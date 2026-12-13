@@ -1,0 +1,43 @@
+{
+  "topic": "How volcanoes build islands",
+  "level": "Intermediate",
+  "outline": [
+    "Why do volcanoes create land from the sea?",
+    "Magma versus lava",
+    "Subduction and hotspots",
+    "Shield versus stratovolcanoes",
+    "Building a Hawaiian island",
+    "Why islands sink",
+    "The life cycle of an island",
+    "What can eruption forecasts tell us?",
+    "Reading volcanic rock layers",
+    "Reviewing island formation"
+  ],
+  "image": "7a9a5ffbf4c0153b9d5e8df1ee495259eb951c2e24e2f359cc9cb366ef13597f",
+  "lesson": {
+    "icons": ["volcano", "water", "stack"],
+    "plan": {
+      "title": "Why do volcanoes create land from the sea?",
+      "layout": "spotlight",
+      "items": [
+        {
+          "label": "Magma rises",
+          "detail": "Buoyant magma can rise through fractures in the oceanic crust."
+        },
+        {
+          "label": "Lava cools",
+          "detail": "Seawater chills the surface of a lava flow while the interior can stay molten."
+        },
+        {
+          "label": "Layers build up",
+          "detail": "Successive flows can raise a submarine volcano above sea level."
+        }
+      ]
+    },
+    "notes": "Most of a volcanic island can lie beneath the waves. When magma reaches the seafloor, it erupts as lava. Repeated eruptions can pile up layers of rock until the summit breaks the surface.",
+    "narrative": "Picture a boat crossing open water. Far below the hull, lava spills out of a crack and its surface cools into rock. Follow the layers upward in the diagram. Each new flow can raise the summit a little higher, until one day the boat has to steer around an island.",
+    "example": "Suppose the summit lies 120 m below sea level. Each eruption adds 8 m to its height. Ignoring erosion and sinking, 120 ÷ 8 = 15 eruptions bring it to sea level. The 16th raises it 8 m above the water.",
+    "question": "If the summit sinks 2 m between eruptions, what is the net gain in height over one complete cycle?",
+    "answer": "The summit gains 8 m from lava and loses 2 m to sinking. The net gain is 6 m per cycle."
+  }
+}

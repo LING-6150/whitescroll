@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "whitescroll": {
+      "command": "cmd.exe",
+      "args": [
+        "/d",
+        "/c",
+        "D:\\Projects\\whitescroll\\run.cmd",
+        "mcp"
+      ]
+    }
+  }
+}

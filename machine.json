@@ -1,0 +1,77 @@
+{
+  "paths": {
+    "python": "E:/Projects/Qwen_pitao/runtime/python312/tools/python.exe",
+    "browser_python": "E:/Projects/Qwen_pitao/.venv/Scripts/python.exe",
+    "llama_server": "E:/Projects/Qwen_pitao/runtime/llama/llama-server.exe",
+    "qwen_q8": "E:/Projects/Qwen_offload/models/Qwen3.8-27B-Q8_0.gguf",
+    "krea_cli": "E:/Projects/Qwen_ppt/runtime/stable-diffusion-cpp/sd-cli.exe",
+    "cuda": "E:/Projects/Qwen_pitao/runtime/llama",
+    "krea_root": "E:/Projects/Qwen_offload/krea2-turbo-q4",
+    "krea_diffusion": "krea2-turbo/krea2_turbo-Q4_K_M.gguf",
+    "krea_encoder": "text-encoder/Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+    "krea_vae": "vae/split_files/vae/wan_2.1_vae.safetensors"
+  },
+  "server": {
+    "port": 8787,
+    "model_port": 18183
+  },
+  "qwen": {
+    "model": "auto",
+    "gpu_layers": "adaptive",
+    "threads": 8,
+    "context_tokens": 4096,
+    "batch_size": 256,
+    "micro_batch_size": 128,
+    "fit_target_mib": 960,
+    "kv_type": "q8_0",
+    "compact": {
+      "max_layers": 18,
+      "reserve_mib": 4700,
+      "layer_mib": 256,
+      "cache_mib": 640,
+      "checkpoints": 2,
+      "draft_tokens": 2
+    },
+    "quality": {
+      "max_layers": 10,
+      "reserve_mib": 4800,
+      "layer_mib": 475,
+      "cache_mib": 1536,
+      "checkpoints": 32
+    },
+    "fast": {
+      "max_layers": 37,
+      "reserve_mib": 2944,
+      "layer_mib": 72,
+      "cache_mib": 256,
+      "checkpoints": 4
+    },
+    "custom": {
+      "cache_mib": 256,
+      "checkpoints": 32
+    }
+  },
+  "krea2": {
+    "enabled": true,
+    "size": 576,
+    "steps": 8,
+    "threads": 4,
+    "max_vram_mib": 3456,
+    "reserve_vram_mib": 1152,
+    "min_budget_mib": 768,
+    "gpu_encoder_threshold_mib": 3900,
+    "min_ram_mib": 3072,
+    "stop_vram_mib": 256,
+    "stop_ram_mib": 1024,
+    "tile_size": 320,
+    "timeout_seconds": 600
+  },
+  "ssd_kv": {
+    "enabled": true,
+    "min_free_mib": 1024
+  },
+  "conversion": {
+    "threads": 8,
+    "buffer_mib": 256
+  }
+}

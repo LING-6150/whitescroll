@@ -1,0 +1,32 @@
+#resourceLibrary{width:min(850px,95vw);height:min(795px,90dvh);padding:0;overflow:hidden}
+#resourceLibrary[open]{display:flex;flex-direction:column}
+.libraryHead,.libraryFilters{display:flex;align-items:center;gap:12px;padding:18px 22px 0}
+.libraryHead h2{margin:0 auto 0 0;font-size:21px}
+.libraryHead button{color:var(--green);font-weight:600}
+.libraryFilters{padding:13px 22px 17px;border-bottom:1px solid var(--line)}
+.libraryFilters>*{font:inherit;color:inherit;border:1px solid #c9dad4;background:#fff;padding:9px 12px;border-radius:10px;min-width:0}
+.libraryFilters input{flex:1}
+.libraryFilters select{max-width:43%}
+.resources{overflow:auto;padding:0 22px 22px;scrollbar-width:thin;overscroll-behavior:contain}
+.resources h3{font-size:14px;font-weight:650;margin:18px 0 10px}
+.resources section>div{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(min(164px,100%),1fr))}
+.resources button{flex-direction:column;border:1px solid #dfebe6;background:#f9fcfb;height:auto;min-height:102px;padding:11px 9px;gap:8px;font-size:13px;border-radius:12px;white-space:normal;overflow-wrap:anywhere}
+.resources .books button{flex-direction:row;justify-content:flex-start;text-align:left;min-height:42px;color:var(--green);background:#edf8f3;font-weight:600}
+.resources .books>div{grid-template-columns:repeat(auto-fill,minmax(min(235px,100%),1fr))}
+.resources .illustrations>div{grid-template-columns:repeat(auto-fill,minmax(108px,1fr))}
+.resources .illustrations svg{height:66px;width:100%}
+.resources .templates svg{width:100%;height:85px;pointer-events:none}
+.resources .pictures img{border-radius:8px;max-width:100%;object-fit:contain}
+.resources .pictures span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}
+.resources button:hover{border-color:#38a98f;background:#effaf6}
+.resources button:focus-visible{outline-offset:-2px}
+@media(max-width:540px){
+  .libraryHead h2{font-size:17px}
+  .libraryHead button{padding:0 4px}
+  .resources,.libraryHead,.libraryFilters{padding-left:13px;padding-right:13px;gap:6px}
+  .libraryHead button{font-size:12px}
+  .resources section>div{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .resources .illustrations>div{grid-template-columns:repeat(auto-fill,minmax(82px,1fr))}
+  .resources button{padding:8px 4px;font-size:12px}
+  .libraryFilters>*{padding:9px 6px;font-size:13px}
+}

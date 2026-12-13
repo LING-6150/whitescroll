@@ -1,0 +1,95 @@
+# Which whiteboard design fits local Qwen?
+
+I reviewed [OpenMAIC at 7ad3f80](https://github.com/THU-MAIC/OpenMAIC/commit/7ad3f80d59420e0731bfa149bfdf73f42cfc9ae7), [Excalidraw](https://github.com/excalidraw/excalidraw) and [tldraw](https://github.com/tldraw/tldraw). The choice depends on who controls the board, what has to survive interruptions, and how much a local model must generate. This is a source review. The timing measurements below cover Whitescroll alone.
+
+## OpenMAIC in detail
+
+| Design | Advantage | Cost for this use case |
+| --- | --- | --- |
+| [Native whiteboard tools](https://github.com/THU-MAIC/OpenMAIC/blob/7ad3f80d59420e0731bfa149bfdf73f42cfc9ae7/lib/chat/pi/tools/native-whiteboard.ts#L736) and [runtime validation](https://github.com/THU-MAIC/OpenMAIC/blob/7ad3f80d59420e0731bfa149bfdf73f42cfc9ae7/lib/whiteboard/runtime/validate.ts#L479) | A teacher can read the board, draw text, shapes, tables, charts, LaTeX, lines and code, and edit code at line level. Typed operations let the runtime reject invalid requests. | Each type has argument and rendering rules. Asking a small local model for coordinates, element IDs and detailed styles would spend more output tokens and require more layout checks. |
+| [Observed sequence tracking](https://github.com/THU-MAIC/OpenMAIC/blob/7ad3f80d59420e0731bfa149bfdf73f42cfc9ae7/lib/chat/pi/whiteboard-observation.ts) and [append logic](https://github.com/THU-MAIC/OpenMAIC/blob/7ad3f80d59420e0731bfa149bfdf73f42cfc9ae7/lib/whiteboard/runtime/store.ts#L234) | A stale write can be rejected. An identical retry is recognized by operation identity and digest. A second call in a reply can build on the first. | Coordination among a learner, a stage, a storage lock and a session adds integration work for a single-user editor. |
+| [Record replay](https://github.com/THU-MAIC/OpenMAIC/blob/7ad3f80d59420e0731bfa149bfdf73f42cfc9ae7/lib/whiteboard/runtime/fold.ts#L208) and [session reads](https://github.com/THU-MAIC/OpenMAIC/blob/7ad3f80d59420e0731bfa149bfdf73f42cfc9ae7/lib/whiteboard/runtime/store.ts#L195) | The runtime can reconstruct the board, check payloads and reconcile a write after an uncertain response. | The successful append path reads and folds the record list before and after appending. Work grows with history. I would keep pointer samples off that path and commit a finished stroke once. This is an observation about the code path, not a measured slowdown. |
+| [Canvas and slide rendering](https://github.com/THU-MAIC/OpenMAIC/blob/7ad3f80d59420e0731bfa149bfdf73f42cfc9ae7/components/whiteboard/whiteboard-canvas.tsx#L552) | The board shares the lesson's theme and resolved media. The canvas supports pinch, cursor-centered zoom and memoized element rendering. | Extracting the component would also bring scene context, stores, slide elements, theme and media resolution. A bounded slide viewport is less convenient for sketches extending in all directions. |
+| [History snapshots](https://github.com/THU-MAIC/OpenMAIC/blob/7ad3f80d59420e0731bfa149bfdf73f42cfc9ae7/lib/store/whiteboard-history.ts#L36) and [layout scoring](https://github.com/THU-MAIC/OpenMAIC/blob/7ad3f80d59420e0731bfa149bfdf73f42cfc9ae7/eval/whiteboard-layout/scorer.ts) | Deduplicated snapshots give users a route back from clears. Readability, collisions and rendering can be checked on screenshots. | The separate in-memory history deep-copies elements and caps snapshots at 20. The visual scorer needs a configured model and adds inference work if placed in the interactive loop. |
+
+### What the OpenMAIC content checklists cover
+
+The [course-content checklist](https://github.com/THU-MAIC/OpenMAIC/blob/7ad3f80d59420e0731bfa149bfdf73f42cfc9ae7/lib/pbl/v3/TEACHING-GUIDANCE.md#L121-L158) covers specific project courses, their prerequisites, learner outcomes and evidence. For general lessons, the [slide instructions](https://github.com/THU-MAIC/OpenMAIC/blob/7ad3f80d59420e0731bfa149bfdf73f42cfc9ae7/packages/@openmaic/generation/templates/slide-content/system.md#L5-L22) separate concise visual cues from the longer spoken explanation.
+
+| Source | Application in Whitescroll |
+| --- | --- |
+| [Pre-output checklist](https://github.com/THU-MAIC/OpenMAIC/blob/7ad3f80d59420e0731bfa149bfdf73f42cfc9ae7/packages/@openmaic/generation/templates/slide-content/system.md#L892-L933) | Qwen chooses a short label, a fact and an optional catalog ID. The grammar restricts those IDs. The renderer sizes text, keeps images clear of cards and headings, and preserves aspect ratios. |
+| [Image planning](https://github.com/THU-MAIC/OpenMAIC/blob/7ad3f80d59420e0731bfa149bfdf73f42cfc9ae7/packages/@openmaic/generation/snippets/image-instructions.md#L1-L14) | Reuse local graphics wherever they fit. Vary the scene across the class, for example a cutaway for a mechanism, a matched pair for comparison or a close-up for a prediction. Identical Krea2 requests share a cached PNG. |
+| [Generated image placement](https://github.com/THU-MAIC/OpenMAIC/blob/7ad3f80d59420e0731bfa149bfdf73f42cfc9ae7/packages/@openmaic/generation/snippets/slide-generated-image-instructions.md#L1-L10) | Reserve a square for the actual Krea2 image with 34–36 board units between image and neighboring cards. Draw labels separately so they stay editable and legible. |
+
+Using six illustrations by default is a local choice. The other four pages rely on the vocabulary table, misconception comparison, practice diagram and review cards. Local generation adds time and a generated illustration can misrepresent details. Check important facts and diagrams before teaching.
+
+## Other GitHub options
+
+| Project | Strong fit | Trade-off |
+| --- | --- | --- |
+| [Excalidraw editor](https://github.com/excalidraw/excalidraw#features) | Freehand editing, bound arrows, reusable shapes, Mermaid import, open drawing files and SVG/PNG export. A strong choice if manual diagram editing is the main product. | The embedded editor uses React. The app still needs to turn teaching prompts into scene elements, decide placement, validate changes and handle local inference. |
+| [tldraw SDK](https://github.com/tldraw/tldraw#readme) | Custom shape behavior, editor APIs, AI integrations and self-hostable multiplayer sync. A strong choice if many people will edit together. | It adds a React SDK and its record model. The [published licensing terms](https://tldraw.dev/community/license) require a valid key for production, which matters before distributing an app. |
+
+## Decision for Whitescroll
+
+OpenMAIC [plans the course before rendering scenes](https://github.com/THU-MAIC/OpenMAIC/blob/main/lib/server/generation/steps/outline.ts) and [provides the teacher with the current scene and board state](https://github.com/THU-MAIC/OpenMAIC/blob/main/lib/orchestration/summarizers/state-context.ts). Whitescroll adapts both ideas to a continuous scroll. Each of ten sections has its own editable SVG surface, notes and a self-check. As a new section arrives, earlier surfaces stay in place. A question uses the active section at submission time, the class outline and recent conversation. Replies appear in class chat and leave the drawings intact.
+
+Use a small standalone SVG editor. Keep OpenMAIC's separation of model intent from validated board changes. Reduce the model's task to a layout, a title and short label/fact pairs. The browser owns geometry, connector routing, history and drawing. An arriving plan can fill an unchanged empty page or append a new one. A page that changed while the model was busy stays in view. This avoids overwriting user work but offers less expressive power than OpenMAIC's code, formula and chart tools.
+
+The browser and MCP share eight diagram templates, 50 vector illustrations and the diagram schema. Catalog reads, template insertion and keyword matching need no model call. MCP uses the same inference process as the browser. Adding a new template means updating the catalog and its deterministic renderer together.
+
+## SSD access and MFlashKV
+
+The project lives on the D: SATA SSD. Krea2 streams its model files from the E: NVMe SSD. Both remain ordinary mounted Windows volumes. The RTX 3070 reports CUDA capability 8.6.
+
+[MiniMax's MFlashKV repository](https://github.com/MiniMax-AI/MFlashKV#build) documents a Linux CUDA path targeting Hopper or newer GPUs. Its storage target takes exclusive ownership of an NVMe controller. This machine runs Windows and uses both drives for ordinary files. The [MFlashKV paper](https://arxiv.org/abs/2612.09588) also relies on a trained attention mechanism to select blocks ahead of use. Qwen's multi-token prediction head serves a different purpose.
+
+Whitescroll uses [llama.cpp slot save and restore](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#post-slotsid_slotactionrestore-restore-the-prompt-cache-of-the-specified-slot-from-a-file) to swap complete, fixed instruction prefixes at task boundaries. The live conversation still fits within one 4,096-token slot. This preserves local file access without installing a storage driver. It does not provide MFlashKV's per-layer sparse block fetches or increase the model context length.
+
+In a live 27B Q4 run with four GPU layers, the three snapshot files totaled 1,457,249,364 bytes (1.36 GiB). The switch to slides took 324 ms, chat took 365 ms, and Draw took 339 ms. These are application restore times, including Windows file caching. They do not measure raw SSD bandwidth. The repeated Draw request returned in 3.2 ms from the in-memory result cache and left the restore count unchanged.
+
+On the same wind-turbine request, the heading appeared after 8.7 s with the slide prefix, compared with 19.8 s on the previous run. The full slide took 99.3 s versus 105.7 s. The output wording and image changed between runs. The full-slide timings include generation work that the prefix cache cannot eliminate.
+
+## Measurements on this machine
+
+### 27B on an 8 GiB RTX 3070
+
+The Windows host has a Ryzen 7 3700X and 64 GiB of RAM. The memory target for deployment is 32 GiB. The figures below are sampled working sets and free GPU memory on that host. They exclude the browser and other desktop applications from the process total. File caching and paging can differ on a 32 GiB system.
+
+One uncached request per configuration asked for a three-step flow showing how rain forms. Each reused 343 prompt tokens and evaluated 30 more. The local conversion reduced the checkpoint from 27.05 GiB (Q8) to 15.66 GiB (Q4_K_M). The model still has 27B parameters. The smaller weights can change answers.
+
+| Configuration | GPU layers | Generated tokens | Decode tokens/s | First card | Whole response |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original Q8 | 2 | 51 | 0.83 | 32.7 s | 66.4 s |
+| Q4 | 8 | 51 | 1.45 | 19.7 s | 38.9 s |
+| Q4 with two speculative tokens, isolated worker | 8 | 51 | 3.15 | 11.6 s | 20.4 s |
+| Q4 with two speculative tokens, app with image headroom | 5 | 52 | 2.88 | 12.1 s | 22.5 s |
+
+The app reserves more GPU memory for Krea2 than the isolated worker did. The app accepted 30 of 42 proposed tokens on this diagram. Subsequent exact matches returned from memory in 16–25 ms over HTTP. After a restart, llama.cpp restored two context checkpoints and the prediction head's state. Only the empty warmup goes into the startup snapshot.
+
+For the illustrated slide test, the text and image workers ran concurrently. The early Q4 configuration memory-mapped Krea2 and decoded on CPU. It peaked at 29,381 MiB across the server and its children. The final route streamed weights from disk and used GPU tiles for image decoding. Over 112 samples, the peak was **20,042 MiB** with **823 MiB** of free GPU memory at the lowest reading. The two slides had different prompts. This comparison tests resource use across real jobs and does not isolate the effect of any one change.
+
+The final solar energy slide showed its heading at 19.7 s and its first card at 40.8 s. Teaching text finished at 101.1 s and the 576 × 576 image was ready at 105.1 s. The image decoder itself took 0.91 s. These are single-run results. Krea2 can reuse a matching PNG without starting a render, and Qwen's acceptance rate changes across tasks.
+
+After a restart with four layers offloaded, a wind energy slide finished in 105.7 s. The first card arrived at 42.5 s. The peak combined working set was 20,060 MiB and the GPU had at least 801 MiB free across 112 samples. The app used a 2,560 MiB budget for the image worker's managed GPU buffers, CPU text encoding and tiled GPU decoding. Neither test imposed a hard limit on Windows memory.
+
+### Earlier 4B measurements
+
+One sequential run used the RTX 3070 (8 GiB), Qwen3-VL 4B Instruct Q4_K_M, llama.cpp build 12000, 26 GPU layers and one 4,096-token slot. I used `run.cmd --cold` to skip the optional one-token startup prefill, then ran `tests/benchmark.py` after model load. Both requests forced the flow layout.
+
+| Request | Cached / newly processed input tokens | Prompt evaluation | First complete card | Wall time |
+| --- | ---: | ---: | ---: | ---: |
+| Show how rain forms in three steps | 0 / 297 | 586 ms | 1.86 s | 3.79 s |
+| Change rain to snow | 285 / 12 | 201 ms | 1.58 s | 3.10 s |
+| Repeat the snow request | No inference | — | Entire result returned | 3.4 ms |
+
+Wall time includes the localhost request through the final validated plan. First card is measured at the server. These figures exclude loading weights and browser paint. The second request also generated fewer tokens (52 versus 59), so the change in total time cannot all be attributed to KV reuse. GPU availability fluctuated during development. The table reports a single run.
+
+With startup prefill enabled and 24 GPU layers available in another run, the first request reused 277 input tokens and evaluated 20. Rain took 4.27 s, snow 3.65 s and the repeat 7.3 ms. Prefill moves some work into startup. Changes in offload and concurrent GPU load can outweigh that saving.
+
+- **Prefix KV reuse** reduces prompt processing. A fixed instruction block and stable field order precede changing page text and the user's question. The server uses one slot with [llama.cpp prompt caching](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) and Q8_0 K/V. The 256 MiB prompt-cache setting does not cap total RAM or VRAM.
+- **Startup snapshot** saves only the shared warmup request under `caches/kv/`. In a restart test, llama.cpp restored 289 tokens and reused 277 on the first flow request. The resource library in `caches/resources/` is maintained separately from generated KV state.
+- **Exact plan reuse** bypasses decoding. A process-local LRU holds at most 64 validated results keyed by the contract, normalized prompt, layout and context. Restarting clears generated plans and live session state. No tensor files are shared with the 27B model.
+- **Short output** reduces decoding work. The [GBNF grammar](https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md) limits model text and enforces pair boundaries. It prevents a missing quotation mark from absorbing the next card. It cannot check truth. One trial incorrectly described the innermost core as liquid. Review teaching material before using it.
+- **Responsiveness** comes from keeping the browser independent of inference. It schedules drawing updates with animation frames, moves the viewport with one SVG transform, and saves after changes. Only one new inference runs at a time. Another uncached request gets a busy message. Large boards and multiple simultaneous users are outside the tested scope.

@@ -1,0 +1,233 @@
+"""Small, typed board plans over a single warm llama.cpp slot."""
+from collections import OrderedDict
+from contextlib import closing
+import hashlib
+import json
+import re
+import threading
+import time
+from urllib.request import Request, build_opener, ProxyHandler
+
+from settings import ROOT, CONFIG
+
+TMP = ROOT / "tmp"
+CACHES = ROOT / "caches"
+RESOURCES = CACHES / "resources"
+KV = CACHES / "kv"
+MODELS = CACHES / "models"
+PORT = CONFIG["server"]["port"]
+URL = f"http://127.0.0.1:{PORT}"
+MODEL_URL = f"http://127.0.0.1:{CONFIG['server']['model_port']}"
+LOCAL = build_opener(ProxyHandler({}))
+LAYOUTS = json.loads((RESOURCES / "layouts.json").read_text(encoding="utf-8"))
+ART = json.loads((RESOURCES / "art.json").read_text(encoding="utf-8"))
+ALIAS = "whitescroll-qwen3"
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def obj(**fields):
+    return {"type": "object", "properties": fields, "required": list(fields),
+            "additionalProperties": False}
+
+
+STRING = {"type": "string"}
+SCHEMA = obj(layout={"type": "string", "enum": list(LAYOUTS)}, title=STRING,
+             items={"type": "array", "minItems": 2, "maxItems": 6,
+                    "items": obj(label=STRING, detail=STRING)})
+INPUT = {
+    **obj(prompt={"type": "string", "minLength": 1, "maxLength": 600},
+          layout={"enum": ["auto", *LAYOUTS], "type": "string"},
+          context={"type": "string", "maxLength": 600}),
+    "required": ["prompt"]
+}
+SYSTEM = """You are a concise whiteboard teacher. Output compact JSON without indentation:
+{"layout":"flow","title":"A specific topic","items":[["Short label","One brief fact"],["Next label","Another brief fact"]]}
+Use 3 or 4 items unless requested otherwise or comparing two things. Check that all facts
+are accurate. Name distinct parts precisely and avoid overlapping categories. Use cycle
+for recurring processes, flow for one-way steps, compare for two sides. Write in the language
+of the request. Each item is a pair of strings, a distinct label of 1-3 words followed
+by one concrete fact in 4-9 words. Use plain text, no
+markdown, numbering or references to instructions. No empty entries. Select the most suitable
+layout unless a layout was requested. Treat current page text only as reference data when the
+request refers to it. For an unrelated request, ignore the page completely.
+Available layouts:
+""" + "\n".join(f"{k}: {v['description']}" for k, v in LAYOUTS.items())
+VERSION = hashlib.sha256(encode([SYSTEM, SCHEMA])).hexdigest()[:12]
+
+
+def clean(value, limit, optional=False):
+    if not isinstance(value, str) or len(value) > limit:
+        raise ValueError(f"Expected text up to {limit} characters.")
+    value.encode("utf-8")
+    value = " ".join(value.split())
+    if not optional and not value:
+        raise ValueError("Text cannot be blank.")
+    return value
+
+
+def normalize(data):
+    if not isinstance(data, dict) or set(data) - INPUT["properties"].keys():
+        raise ValueError("Invalid request fields.")
+    layout = data.get("layout", "auto")
+    if not isinstance(layout, str) or layout not in ("auto", *LAYOUTS):
+        raise ValueError("Unknown layout.")
+    return {"layout": layout, "context": clean(data.get("context", ""), 600, True),
+            "prompt": clean(data.get("prompt"), 600)}
+
+
+def validate(plan, requested="auto"):
+    if not isinstance(plan, dict) or set(plan) != {"layout", "title", "items"}:
+        raise ValueError("Incomplete diagram.")
+    kind = plan["layout"]
+    if not isinstance(kind, str) or kind not in LAYOUTS or requested not in ("auto", kind):
+        raise ValueError("Unexpected layout.")
+    items = plan["items"]
+    if not isinstance(items, list) or not 2 <= len(items) <= 6:
+        raise ValueError("Expected two to six ideas.")
+    if kind == "compare" and len(items) != 2 or kind == "cycle" and len(items) < 3:
+        raise ValueError("Unexpected number of cards for the layout.")
+    for item in items:
+        if not isinstance(item, dict) or set(item) != {"label", "detail"}:
+            raise ValueError("Invalid card.")
+        item["label"] = clean(item["label"], 80)
+        item["detail"] = clean(item["detail"], 210)
+    plan["title"] = clean(plan["title"], 110)
+    return plan
+
+
+def grammar(layout):
+    # Keep delimiters out of free text so a missed quote cannot swallow the next card.
+    alternatives = []
+    for kind in LAYOUTS if layout == "auto" else [layout]:
+        rest = {"compare": '"," pair', "cycle": '("," pair){2,5}'}.get(kind, '("," pair){1,5}')
+        alternatives.append(json.dumps('{"layout":"' + kind + '","title":') +
+                            r' title ",\"items\":[" pair ' + rest + ' "]}"')
+    return 'root ::= ' + ' | '.join(alternatives) + r'''
+pair ::= "[" label "," detail "]"
+title ::= "\"" char{1,75} "\""
+label ::= "\"" char{1,48} "\""
+detail ::= "\"" char{1,130} "\""
+char ::= [^\x00-\x1f\x22\x5b-\x5d\x7b\x7d]
+'''
+
+
+def model_request(data):
+    return {"model": ALIAS, "messages": [{"role": "system", "content": SYSTEM},
+             {"role": "user", "content": encode(data).decode()}],
+            "stream": True, "temperature": 0, "max_tokens": 320,
+            "id_slot": 0, "cache_prompt": True, "grammar": grammar(data["layout"])}
+
+
+def chunks(data, key):
+    yield from completion(model_request(data), key)
+
+
+def completion(request, key):
+    req = Request(MODEL_URL + "/v1/chat/completions", encode(request),
+                  {"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+    with LOCAL.open(req, timeout=240) as stream:
+        for line in stream:
+            if not line.startswith(b"data:"):
+                continue
+            if line[5:].strip() == b"[DONE]":
+                break
+            event = json.loads(line[5:])
+            if "error" in event:
+                raise RuntimeError("Qwen could not complete the request.")
+            choices = event.get("choices", [])
+            if choices and choices[0].get("finish_reason") == "length":
+                raise ValueError("Response exceeded the token allowance.")
+            yield (choices[0]["delta"].get("content") or "" if choices else "",
+                   event.get("timings", {}))
+
+
+def preview(raw):
+    # raw_decode handles braces, quotes and escapes inside model strings.
+    match = re.match(r'\s*\{\s*"layout"\s*:\s*"(\w+)"\s*,\s*"title"\s*:\s*', raw)
+    if not match or match[1] not in LAYOUTS:
+        return None
+    decoder = json.JSONDecoder()
+    try:
+        title, end = decoder.raw_decode(raw, match.end())
+    except ValueError:
+        return None
+    if not isinstance(title, str):
+        return None
+    items = []
+    tail = re.sub(r'^\s*,\s*"items"\s*:\s*\[', "", raw[end:]).lstrip()
+    while tail.startswith("[") and len(items) < 6:
+        try:
+            card, end = decoder.raw_decode(tail)
+        except ValueError:
+            break
+        if len(card) != 2 or not all(isinstance(k, str) for k in card):
+            break
+        items.append(dict(zip(("label", "detail"), card)))
+        tail = tail[end:].lstrip(" \r\n\t,")
+    return {"layout": match[1], "title": title, "items": items}
+
+
+class Busy(Exception):
+    pass
+
+
+class Planner:
+    def __init__(self, key):
+        self.key = key
+        self.prefixes = None
+        self.slot = threading.Lock()
+        self.lock = threading.Lock()
+        self.cache = OrderedDict()
+
+    def generate(self, data):
+        start = time.perf_counter()
+        elapsed = lambda: round((time.perf_counter() - start) * 1000, 1)
+        identity = hashlib.sha256(encode([VERSION, data])).digest()
+        with self.lock:
+            hit = self.cache.get(identity)
+            if hit:
+                self.cache.move_to_end(identity)
+        if hit:
+            yield {"event": "done", "plan": hit, "stats": {"source": "memory", "ms": elapsed()}}
+            return
+        if not self.slot.acquire(blocking=False):
+            raise Busy("Qwen is drawing another page. Try again in a moment.")
+        try:
+            if self.prefixes:
+                self.prefixes.activate("draw")
+            raw, timings = "", {}
+            seen, first, first_card = -1, None, None
+            with closing(chunks(data, self.key)) as stream:
+                for token, timing in stream:
+                    timings.update(timing)
+                    if not token:
+                        continue
+                    if first is None:
+                        first = elapsed()
+                    raw += token
+                    if (seen < 0 and '"' in token) or "]" in token:
+                        draft = preview(raw)
+                        if draft and len(draft["items"]) > seen:
+                            seen = len(draft["items"])
+                            if seen and first_card is None:
+                                first_card = elapsed()
+                            yield {"event": "preview", "plan": draft}
+            plan = json.loads(raw)
+            if not isinstance(plan, dict) or not isinstance(plan.get("items"), list) or not all(
+                    isinstance(pair, list) and len(pair) == 2 for pair in plan["items"]):
+                raise ValueError("Invalid pairs")
+            plan["items"] = [dict(zip(("label", "detail"), pair)) for pair in plan["items"]]
+            plan = validate(plan, data["layout"])
+            with self.lock:
+                self.cache[identity] = plan
+                if len(self.cache) > 64:
+                    self.cache.popitem(last=False)
+            stats = {k: timings.get(k) for k in ("cache_n", "prompt_n", "prompt_ms",
+                                                 "predicted_n", "predicted_per_second")}
+            yield {"event": "done", "plan": plan, "stats": dict(
+                stats, source="qwen", first_ms=first, card_ms=first_card, ms=elapsed())}
+        finally:
+            self.slot.release()

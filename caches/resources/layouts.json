@@ -1,0 +1,101 @@
+{
+  "flow": {
+    "name": "Flowchart",
+    "description": "3 to 5 steps in a process, ordered from first to last",
+    "example": {
+      "title": "How a seed grows",
+      "items": [
+        {"label": "Absorb water", "detail": "The seed swells and its coat splits."},
+        {"label": "Grow roots", "detail": "A first root reaches into the soil."},
+        {"label": "Send up a shoot", "detail": "The shoot grows toward the light."},
+        {"label": "Open leaves", "detail": "Leaves begin making sugars."}
+      ]
+    }
+  },
+  "map": {
+    "name": "Mind map",
+    "description": "3 to 6 connected ideas or causes around a shared concept",
+    "example": {
+      "title": "Parts of a plant",
+      "items": [
+        {"label": "Roots", "detail": "Take up water and minerals."},
+        {"label": "Stems", "detail": "Support leaves and transport fluids."},
+        {"label": "Leaves", "detail": "Use light energy to make sugars."},
+        {"label": "Flowers", "detail": "Produce seeds after fertilization."}
+      ]
+    }
+  },
+  "cycle": {
+    "name": "Cycle",
+    "description": "3 to 6 recurring stages in clockwise order, the last leads back to the first",
+    "example": {
+      "title": "The water cycle",
+      "items": [
+        {"label": "Evaporation", "detail": "Sunlight warms water into vapor."},
+        {"label": "Condensation", "detail": "Cooling vapor forms cloud droplets."},
+        {"label": "Precipitation", "detail": "Water falls as rain or snow."},
+        {"label": "Collection", "detail": "Rivers return water to the ocean."}
+      ]
+    }
+  },
+  "compare": {
+    "name": "Comparison",
+    "description": "exactly 2 sides of a contrast, one item per side with a comparable fact",
+    "example": {
+      "title": "Two kinds of energy",
+      "items": [
+        {"label": "Kinetic", "detail": "Energy of motion, like a rolling ball."},
+        {"label": "Potential", "detail": "Stored energy, like a raised ball."}
+      ]
+    }
+  },
+  "spotlight": {
+    "name": "Spotlight",
+    "description": "a subject illustration with 2 to 6 key features or observations",
+    "example": {
+      "title": "Inside a volcano",
+      "items": [
+        {"label": "Magma chamber", "detail": "Molten rock collects below the surface."},
+        {"label": "Vent", "detail": "Magma and gas rise through an opening."},
+        {"label": "Lava", "detail": "Molten rock flows across the surface and cools."}
+      ]
+    }
+  },
+  "table": {
+    "name": "Reference table",
+    "description": "2 to 6 terms with definitions, or quantities with values",
+    "example": {
+      "title": "Reading a fraction",
+      "items": [
+        {"label": "Numerator", "detail": "The top number counts the selected parts."},
+        {"label": "Denominator", "detail": "The bottom number counts equal parts in one whole."},
+        {"label": "Equivalent fractions", "detail": "3/4 and 6/8 represent the same quantity."}
+      ]
+    }
+  },
+  "timeline": {
+    "name": "Timeline",
+    "description": "2 to 6 dated events or milestones in chronological order",
+    "example": {
+      "title": "The first Moon landing",
+      "items": [
+        {"label": "July 16, 1969", "detail": "Apollo 11 launches from Florida."},
+        {"label": "July 20", "detail": "The lunar module lands on the Moon."},
+        {"label": "July 21 (UTC)", "detail": "Neil Armstrong steps onto the surface."},
+        {"label": "July 24", "detail": "The crew splashes down in the Pacific."}
+      ]
+    }
+  },
+  "recall": {
+    "name": "Flashcards",
+    "description": "2 to 6 self-test cards, a short question as label and its answer as detail",
+    "example": {
+      "title": "Computer memory check",
+      "items": [
+        {"label": "What is RAM?", "detail": "Working memory that holds data while programs run."},
+        {"label": "What is a cache?", "detail": "Fast storage for data likely to be needed again."},
+        {"label": "What survives a restart?", "detail": "Files saved in persistent storage, such as an SSD."}
+      ]
+    }
+  }
+}

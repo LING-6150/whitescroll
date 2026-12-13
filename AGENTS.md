@@ -1,0 +1,27 @@
+# Whitescroll workspace
+
+Use these locations for all work in this project. Resolve paths from the project root.
+
+| Directory | What belongs here |
+| --- | --- |
+| `tests/` | Unit tests, fixtures, browser smoke tests and benchmark scripts. |
+| `tmp/` | Scratch files, temporary scripts, test screenshots, downloads, benchmark output, logs and runtime tokens. Create the directory on demand. Leave the active server's stop token in place. |
+| `caches/kv/` | Local llama.cpp SSD snapshots and compatibility metadata. Save only synthetic Draw, slide and chat instruction prefixes with empty inputs during startup. Keep the bank read-only while serving. Never save live user slots, conversations or generated plans here. |
+| `caches/models/` | Locally converted model weights. Keep these ignored by Git, separate from KV and resource cleanup. Use `model_cache.py` to prepare the 27B Q4 copy. Keep the source Q8 weights intact. |
+| `caches/resources/` | Maintained library with `layouts.json`, `art.json`, `photosynthesis.json` and `volcanic-islands.json`. Preserve these files when clearing generated caches. |
+| `caches/resources/krea2/` | Krea2 PNGs referenced by saved boards. Keep the bundled volcanic islands PNG under version control. Other locally generated images stay ignored. Preserve images when clearing KV. |
+
+Keep `tests/`, `tmp/` and `caches/kv/` ignored by Git. Track the resource library. Use the shared paths in `planner.py` for Python code. Keep generated test data isolated from the live KV snapshot.
+
+Keep machine paths, ports, inference budgets and SSD tuning in [machine.json](machine.json). Use `settings.py` to validate and read them at startup. Preserve the launcher and MCP environment overrides. Use `WHITESCROLL_CONFIG` with a temporary profile under `tmp/` for experiments. Run `.\run.cmd check` before loading models. Stop the server before editing the active profile.
+
+Run checks from the project root with Python 3.11 or newer. Use `-B` to avoid generating bytecode beside source files.
+
+- Run `python -B -m unittest -v` for unit tests.
+- With Whitescroll running, use `python -B -m tests.benchmark` for timings and `python -B -m tests.classroom_live` for a full class and follow-up questions. Run `tests.browser_smoke`, `tests.classroom_browser` and `tests.resources_browser` as Python modules with Playwright and Chrome.
+- Give each illustration a name, group, English and Chinese search tags, dimensions and self-contained SVG markup. Keep layout examples, the board renderer and MCP discovery in sync.
+- Run `tests.background_browser` for background class creation. Use `tests.illustrated_browser` for the 27B and Krea2 integration. The latter can take several minutes. Its `--replay` option uses the last test's text files in `tmp/` and the same image cache.
+- Run `tests.slide_browser` to check sequential scheduling with controlled image latency. Use `tests.slide_live` to time one real slide. It records milestones in `tmp/sequential-slide.json`.
+- Keep the slide narrative, summary and diagram in one model request for new classes. Run `tests.narrative_browser` for reading controls, local voice selection, saved classes and mobile layout. This test simulates speech events.
+- On Windows, use `python -B -m tests.profile_inference draw` or `python -B -m tests.profile_inference slide` with the idle server to record sampled RAM and GPU headroom under `tmp/`. Only an uncached image exercises the live Krea2 process.
+- Use `paths.python` for normal checks and `paths.browser_python` for Playwright. See [README.md](README.md#machine-settings) for launch commands and cache behavior.

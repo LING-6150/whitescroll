@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>Whitescroll · Local whiteboard</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="classroom.css">
+  <link rel="stylesheet" href="library.css">
+</head>
+<body>
+  <main id="scroll" aria-label="Continuous class whiteboard" tabindex="0"></main>
+  <header>
+    <div class="dock brand">
+      <svg width="29" height="29" viewBox="0 0 32 32" aria-hidden="true">
+        <path fill="#079078" d="M2 7l8-3v16l-4 7-4-2zM12 8l8-4v16l-8 8z"/>
+        <path fill="#19b295" d="M22 8l8-4v16l-8 8z"/>
+        <path fill="#056654" d="M2 25l8-7 2 1v9zm10 3 8-10 2 1v9z"/>
+      </svg>
+      <strong>Whitescroll</strong><i></i>
+      <div class="titles">
+        <div id="classTitle"></div>
+        <button id="title" title="Section options"></button>
+      </div>
+      <span id="saved" title="Saved in this browser" data-icon="cloud"></span>
+    </div>
+    <div class="dock pages">
+      <button id="prev" title="Scroll to previous section" data-icon="up"></button>
+      <button id="pages" title="Class outline"></button>
+      <button id="next" title="Scroll to next section" data-icon="down"></button>
+      <i></i><button id="add" title="Append blank section" data-icon="plus"></button>
+    </div>
+    <div class="actions">
+      <button class="dock" id="library" title="Saved classes, templates and illustrations" data-icon="library">Library</button>
+      <button class="dock" id="export" title="Export this section" data-icon="export">Export</button>
+      <button class="dock primary" id="newClass" title="Create a 10-section class" data-icon="cap">New class</button>
+    </div>
+  </header>
+  <nav class="dock" id="tools" aria-label="Drawing tools"></nav>
+  <div class="dock" id="history">
+    <button id="undo" title="Undo (Ctrl+Z)" data-icon="undo"></button>
+    <button id="redo" title="Redo (Ctrl+Y)" data-icon="redo"></button>
+    <i></i><button id="expandBoard" title="Expand board" aria-pressed="false"></button>
+  </div>
+  <div class="dock" id="zoom">
+    <button id="minus" title="Zoom out" data-icon="minus"></button>
+    <button id="scale" title="Reset zoom"></button>
+    <button id="plus" title="Zoom in" data-icon="plus"></button>
+    <i></i><button id="fit" title="Fit to content (F)" data-icon="fit"></button>
+  </div>
+  <aside id="chat" class="dock" aria-label="Class chat" hidden>
+    <div class="chat-head"><span data-icon="spark"></span><strong>Class chat</strong>
+      <button id="closeChat" title="Back to lesson" data-icon="close"></button>
+    </div>
+    <div id="chatFocus"></div>
+    <div id="messages" role="log" aria-live="polite"></div>
+    <div id="suggestions"><button>Explain in more detail</button><button>Give an example</button></div>
+  </aside>
+  <div id="building" class="dock" hidden>
+    <details id="liveSlide"><summary id="buildLabel" title="Preview the slide in progress"></summary></details>
+    <button></button>
+  </div>
+  <form id="ask" class="dock">
+    <div class="entry">
+      <span data-icon="spark"></span>
+      <input id="prompt" type="text" autocomplete="off" maxlength="600" placeholder="Ask a question on this board…" aria-label="Ask Qwen">
+    </div>
+    <div class="options">
+      <button id="model" type="button"><b></b><strong id="modelName">Qwen3</strong> <span>Local</span></button>
+      <i></i>
+      <button type="button" id="chatMode" data-icon="chat">Chat</button>
+      <button type="button" id="drawMode" data-icon="pen">Draw</button>
+      <button id="layout" type="button" hidden></button>
+      <span id="hint"></span>
+      <button id="send" class="primary" title="Ask Qwen" data-icon="send"></button>
+    </div>
+    <div id="progress" aria-live="polite" hidden></div>
+  </form>
+  <section id="menu" class="dock" hidden></section>
+  <div id="toast" role="status" hidden></div>
+  <dialog id="pictureDialog" aria-label="Krea2 illustration">
+    <button id="closePicture" data-icon="close" aria-label="Close illustration"></button>
+    <img id="pictureView" alt="Full slide illustration">
+  </dialog>
+  <dialog id="resourceLibrary" aria-labelledby="libraryName">
+    <div class="libraryHead">
+      <h2 id="libraryName">Library</h2>
+      <button data-choice="createImage" id="createImage" disabled>+ Krea2</button>
+      <button data-choice="import">Paste diagram JSON</button>
+      <button data-icon="close" aria-label="Close library"></button>
+    </div>
+    <div class="libraryFilters">
+      <input type="search" aria-label="Search library" placeholder="Search classes, diagrams and illustrations">
+      <select aria-label="Filter library"><option value="">All resources</option></select>
+    </div>
+    <div class="resources"></div>
+  </dialog>
+  <dialog id="classDialog">
+    <form id="classForm">
+      <h2>New class</h2>
+      <div id="classSetup">
+      <p>Follow one story across 10 slides with diagrams, summaries and practice questions. Each slide builds in order as you read.</p>
+      <label>What would you like to learn?
+        <textarea id="topic" rows="3" maxlength="200" placeholder="For example, how does the water cycle work?" required></textarea>
+      </label>
+      <label>Level
+        <select id="level"><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select>
+      </label>
+      <label class="imageOption"><input id="autoArt" type="checkbox" checked> Illustrate with Krea2</label>
+      <select id="artScope" aria-label="Slides to illustrate">
+        <option value="visual">Six key slides (1, 3–6 and 9)</option>
+        <option value="spotlight">Spotlight slides (1 and 9)</option>
+        <option value="all">Every slide</option>
+      </select>
+      <p id="classEngine"></p>
+      </div>
+      <p id="classStatus" role="status">Your current work will stay in Library.</p>
+      <section id="slidePreview" hidden>
+        <h3 id="previewHeading"></h3>
+        <img id="previewArt" alt="Krea2 illustration for this slide" hidden>
+        <div id="previewRender" role="status"></div>
+        <p id="previewNotes"></p>
+        <ul id="previewPoints"></ul>
+        <p id="previewNarrative"></p>
+        <p id="previewExample"></p>
+      </section>
+      <footer><button type="button" id="cancelClass">Cancel</button><button type="button" id="hideClass" hidden>Keep working</button><button class="primary" id="createClass">Create class</button></footer>
+    </form>
+  </dialog>
+  <dialog id="dialog">
+    <form method="dialog" id="editor">
+      <h2>Edit</h2>
+      <label><span>Text</span><textarea id="value" rows="2" maxlength="300" required></textarea></label>
+      <label><span>Detail</span><textarea id="detail" rows="3" maxlength="210"></textarea></label>
+      <footer><button type="button" id="cancel">Cancel</button><button class="primary" id="confirm">Apply</button></footer>
+    </form>
+  </dialog>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

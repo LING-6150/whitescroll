@@ -1,0 +1,910 @@
+{
+  "sun": {
+    "w": 112,
+    "h": 112,
+    "svg": "<g stroke=\"#ef991a\" stroke-width=\"3.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"> <path d=\"M55 4l1 14M83 12l-7 12M100 31l-12 6M95 57l13 1M88 75l12 8M74 89l6 12M54 94l-1 14M35 88l-8 12M21 75L9 81M16 54L3 53M22 34l-12-8M37 22L30 9\"/> <path d=\"M85 53Q87 73 70 82C52 93 28 82 26 60Q23 39 42 29C61 19 83 31 85 53Z\" fill=\"#ffda51\" stroke-width=\"2.8\"/> <path fill=\"#ffc12a\" stroke=\"none\" d=\"M30 64Q54 89 82 51C87 86 40 97 30 64\"/> <path d=\"M36 50q4-12 16-14\" stroke=\"#fff7bb\" stroke-width=\"5\"/> </g>",
+    "name": "Sun",
+    "group": "Earth & space",
+    "tags": [
+      "sun",
+      "solar",
+      "sunlight",
+      "daylight",
+      "sunshine",
+      "阳光",
+      "太阳",
+      "日照"
+    ]
+  },
+  "cloud": {
+    "w": 120,
+    "h": 85,
+    "svg": "<path d=\"M22 72C-2 69 0 39 21 36Q22 20 40 22C53-5 93 5 92 33C119 28 125 69 98 71Q60 74 22 72Z\" fill=\"#e9f1fa\"/> <path d=\"M7 52Q18 67 33 64C55 66 81 64 94 62Q111 61 114 47Q121 71 93 71L22 72Q7 70 7 52\" fill=\"#c9dff3\"/> <path d=\"M22 72C-2 69 0 39 21 36Q22 20 40 22C53-5 93 5 92 33C119 28 125 69 98 71Q58 75 22 72Z M40 22l-2 7M92 33l-1 8\" stroke-linecap=\"round\" fill=\"none\" stroke=\"#4c698b\" stroke-width=\"3\"/> <text x=\"58\" y=\"57\" fill=\"#384f6d\" font-family=\"Segoe Print, sans-serif\" font-weight=\"bold\" font-size=\"26\" text-anchor=\"middle\">CO₂</text>",
+    "name": "Carbon dioxide",
+    "group": "Life science",
+    "tags": [
+      "carbon dioxide",
+      "co₂",
+      "co2",
+      "二氧化碳"
+    ]
+  },
+  "water": {
+    "w": 94,
+    "h": 98,
+    "svg": "<g stroke=\"#187fcd\" stroke-width=\"3\" stroke-linejoin=\"round\"> <path fill=\"#86d4ff\" d=\"M37 10C33 28 6 51 8 68C10 103 66 102 65 67C65 51 43 29 37 10Z\"/> <path fill=\"#a7e3ff\" d=\"M75 4C73 12 61 24 61 31C61 49 88 50 88 33Q88 25 75 4Z\"/> <path d=\"M15 75Q41 90 61 61Q66 82 44 89Q23 93 15 75Z\" fill=\"#4bb4f5\" stroke=\"none\"/> <path fill=\"none\" d=\"M20 68Q18 61 26 51M68 32l3-7\" stroke=\"white\" stroke-width=\"5\" stroke-linecap=\"round\"/> </g>",
+    "name": "Water drop",
+    "group": "Earth & space",
+    "tags": [
+      "water",
+      "droplet",
+      "hydrogen bonding",
+      "h₂o",
+      "水滴",
+      "水分",
+      "液态水"
+    ]
+  },
+  "oxygen": {
+    "w": 109,
+    "h": 103,
+    "svg": "<g fill=\"#d9f5ef\" stroke=\"#168e88\" stroke-width=\"2.8\"> <circle cx=\"43\" cy=\"59\" r=\"35\"/><circle cx=\"81\" cy=\"20\" r=\"15\"/><circle cx=\"94\" cy=\"62\" r=\"8\"/><circle cx=\"25\" cy=\"12\" r=\"6\"/> <path d=\"M14 68Q47 98 75 53Q76 79 54 88Q25 97 14 68\" fill=\"#a8e7dc\" stroke=\"none\"/> <path d=\"M20 47l6-7m47-20q1-5 6-6\" fill=\"none\" stroke=\"white\" stroke-linecap=\"round\" stroke-width=\"5\"/> </g><text x=\"44\" y=\"69\" font-family=\"Segoe Print, sans-serif\" font-size=\"28\" font-weight=\"bold\" text-anchor=\"middle\" fill=\"#117970\">O₂</text>",
+    "name": "Oxygen",
+    "group": "Life science",
+    "tags": [
+      "oxygen",
+      "o2",
+      "o₂",
+      "氧气"
+    ]
+  },
+  "sugar": {
+    "w": 114,
+    "h": 100,
+    "svg": "<g stroke=\"#96602f\" stroke-width=\"2.5\" stroke-linejoin=\"round\"> <path fill=\"#ffdb93\" d=\"M61 44l27-9 22 12-1 30-26 11-23-12Z\"/><path d=\"M110 47L83 58 61 45l27-10Z\" fill=\"#fff3d6\"/><path d=\"M83 58l27-11-1 30-26 11Z\" fill=\"#f1b461\"/> <path fill=\"#ffe0a4\" d=\"M5 50l28-11 25 12-1 32-28 11L5 81Z\"/><path d=\"M5 50l28-11 25 12-29 12Z\" fill=\"#fff5d9\"/><path d=\"M29 63l29-12-1 32-28 11Z\" fill=\"#f6bd6a\"/> <path fill=\"#ffe1ab\" d=\"M30 17L57 6l25 12-1 30-26 12-25-13Z\"/><path d=\"M30 17L57 6l25 12-28 12Z\" fill=\"#fff4da\"/><path d=\"M54 30l28-12-1 30-26 12Z\" fill=\"#f6bd6a\"/> </g><path d=\"M39 38v1m6 5v1m20-9v1m7-5v1m-56 33v1m-3 8v1m10 4v1m74-13v1m4 4v1m-12-3v1m-49 2v1m7 3v1\" stroke=\"#b87738\" stroke-width=\"3\" stroke-linecap=\"round\"/>",
+    "name": "Glucose",
+    "group": "Life science",
+    "tags": [
+      "sugar",
+      "sugars",
+      "glucose",
+      "葡萄糖",
+      "糖分"
+    ]
+  },
+  "plant": {
+    "w": 330,
+    "h": 410,
+    "svg": "<g stroke-linecap=\"round\" stroke-linejoin=\"round\"> <path d=\"M24 326Q41 312 69 312Q88 301 106 303Q126 288 173 296Q202 289 229 303Q252 301 275 315L310 326Q265 343 222 341Q153 349 79 339Z\" fill=\"#edc08b\"/> <path d=\"M32 331L58 321 93 317 144 304 194 304 224 311 287 323 301 331Q267 340 241 343L198 354 121 359 66 348Z\" fill=\"#f6dcaf\"/> <path d=\"M47 331Q75 357 87 358L121 369 156 394 179 402 208 373 240 359 274 340Q226 356 174 348L102 339Z\" fill=\"#f9e8c8\"/> <path d=\"M18 327Q32 324 46 317Q52 309 69 312Q78 304 95 304Q107 297 122 299Q131 289 161 295Q186 286 209 298L225 299Q239 295 255 310Q271 308 282 319L311 326\" fill=\"#c48549\" stroke=\"#804b29\" stroke-width=\"3\"/> <path d=\"M44 322Q75 319 93 311Q131 307 143 312Q163 300 195 307T224 312Q244 310 282 322L246 326 225 332 196 327 165 335 124 325 99 331 74 325Z\" fill=\"#ab673c\"/> <g stroke=\"#955b32\" stroke-width=\"2.6\" fill=\"none\"> <path d=\"M160 314Q171 330 163 345T167 369L164 394M164 329L145 339 123 337 107 347 89 349M162 346L147 352 137 367 124 371M167 365L179 373 178 386M166 322L184 333 206 334 220 342 248 346M167 339L182 352 209 357 219 365M187 354L194 364 193 376\"/> <path stroke-width=\"1.7\" d=\"M143 340L137 348 126 351M117 341L102 339 90 335M107 347L101 355M144 359L134 357 128 360M138 367L138 376M180 353L184 362M163 373L154 379 150 387M209 335L220 331 232 334M223 344L230 352M207 357L216 354 231 356M168 365l-13-6\"/> </g> <path d=\"M161 315C140 263 190 211 155 157C143 135 148 108 152 82C155 132 164 141 170 156C198 211 157 280 174 312Z\" fill=\"#7fbc43\" stroke=\"#275e34\" stroke-width=\"3.6\"/> <path d=\"M167 311C154 265 186 225 166 167\" stroke=\"#b6db65\" stroke-width=\"3\" fill=\"none\"/> <path d=\"M151 112Q96 94 112 24Q160 44 151 112Z\" fill=\"#99d653\" stroke=\"#285d34\" stroke-width=\"3\"/> <path d=\"M154 130Q127 72 185 40Q208 91 154 130Z\" fill=\"#79bd44\" stroke=\"#285d34\" stroke-width=\"3\"/> <path d=\"M154 124Q155 89 179 53M148 98Q134 62 119 40M166 78l-2-12m0 17l16-10\" fill=\"none\" stroke=\"#3b783d\" stroke-width=\"2.6\"/> <path d=\"M163 174C154 110 202 52 305 41Q310 173 175 175Z\" fill=\"#96d752\"/> <path d=\"M166 172Q199 112 244 92Q278 75 305 42Q306 166 213 171Q197 176 166 172\" fill=\"#69b53e\"/> <path d=\"M163 174C154 110 202 52 305 41Q310 173 175 175ZM166 174Q196 119 253 86Q280 68 293 54M184 145L227 144M204 124Q222 124 251 117M230 102L261 96M191 135Q191 114 203 99M212 117L222 85M243 93L252 72\" fill=\"none\" stroke=\"#235e36\" stroke-width=\"3.4\"/> <path d=\"M183 117Q206 73 273 58\" fill=\"none\" stroke=\"#ceef7c\" stroke-width=\"5\"/> <path d=\"M166 218C96 218 35 197 16 100C107 94 171 135 166 218Z\" fill=\"#9fda58\"/> <path d=\"M16 100Q60 146 102 159Q140 175 166 218Q44 217 16 100Z\" fill=\"#66b743\"/> <path d=\"M166 218C96 218 35 197 16 100C107 94 171 135 166 218ZM168 222Q150 184 99 158Q68 144 33 113M139 189Q120 185 96 187M112 166L74 161M85 151L57 144M138 187L122 145M112 165L93 130M81 148L69 125\" stroke=\"#245e36\" fill=\"none\" stroke-width=\"3.5\"/> <path d=\"M52 111Q107 111 140 153\" fill=\"none\" stroke=\"#cef286\" stroke-width=\"5\"/> <path d=\"M168 268Q184 171 322 187Q300 285 168 268Z\" fill=\"#94d453\"/> <path d=\"M169 268Q206 223 266 216L322 187Q295 288 169 268\" fill=\"#57a943\"/> <path d=\"M168 268Q184 171 322 187Q300 285 168 268ZM166 270Q195 234 251 219Q286 210 307 197M200 243L216 219M232 225L255 206M209 238L243 249M240 222L267 233M270 213L286 218\" fill=\"none\" stroke=\"#205d38\" stroke-width=\"3.4\"/> <path d=\"M221 211Q250 194 286 196\" fill=\"none\" stroke=\"#c8ee77\" stroke-width=\"4\"/> <path d=\"M162 285Q86 291 41 235Q139 210 162 285Z\" fill=\"#83c94d\"/> <path d=\"M43 235Q121 247 162 285Q84 290 43 235\" fill=\"#59aa42\"/> <path d=\"M162 285Q86 291 41 235Q139 210 162 285ZM161 285Q125 253 57 241M120 261L101 244M126 265L100 268M95 252L79 255\" fill=\"none\" stroke=\"#24613b\" stroke-width=\"3\"/> <path d=\"M68 311L52 293Q66 295 71 304L75 283Q82 295 79 307Q84 298 94 295L82 311M249 311L242 289Q253 290 255 306Q263 290 274 291L263 313\" fill=\"#81bf42\" stroke=\"#316933\" stroke-width=\"2.7\"/> <path d=\"M88 319l5-2m14-6 5-1m22 7 4 1m53-2 6-2m25 5 5 2m-10-14 5 1m45 18 6 1M51 331l8 1m24 6h3m161-2h3m-171 8h-5\" stroke=\"#75492c\" stroke-width=\"3.4\"/> <path d=\"M8 329h15m280-1 19-1m-21 9 9 1M30 338h-8\" stroke=\"#aa6838\" stroke-width=\"2.5\"/> </g>",
+    "name": "Plant",
+    "group": "Life science",
+    "tags": [
+      "plant",
+      "plants",
+      "seed",
+      "seeds",
+      "germination",
+      "roots",
+      "stems",
+      "sprout",
+      "photosynthesis",
+      "植物",
+      "光合作用",
+      "种子",
+      "发芽",
+      "根茎"
+    ]
+  },
+  "leaf": {
+    "w": 120,
+    "h": 120,
+    "name": "Leaf",
+    "group": "Life science",
+    "tags": [
+      "leaf",
+      "leaves",
+      "chlorophyll",
+      "stomata",
+      "xylem",
+      "foliage",
+      "叶片",
+      "叶子",
+      "叶绿素",
+      "气孔"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#99df94\" d=\"M22 93Q2 41 59 29Q94 22 102 10Q116 75 76 92Q53 103 22 93Z\"/><path fill=\"#5ebc85\" stroke=\"none\" d=\"M23 91Q65 65 99 20Q106 108 23 91Z\"/><path stroke=\"#226952\" d=\"M9 109Q21 89 59 66Q85 49 94 31M38 79L37 57M52 71L76 76M65 61L66 43M76 51L90 52\"/></g>"
+  },
+  "dna": {
+    "w": 120,
+    "h": 120,
+    "name": "DNA helix",
+    "group": "Life science",
+    "tags": [
+      "dna",
+      "rna",
+      "genes",
+      "gene",
+      "genetics",
+      "genetic",
+      "nucleotides",
+      "genome",
+      "heredity",
+      "基因",
+      "遗传",
+      "双螺旋"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path stroke=\"#7997bc\" stroke-width=\"4\" d=\"M34 14H86M41 26H79M38 49H82M32 60H88M38 71H82M41 94H79M34 106H86\"/><path stroke=\"#167d83\" stroke-width=\"9\" d=\"M30 7C30 42 90 33 90 60S30 78 30 113\"/><path stroke=\"#f1a032\" stroke-width=\"9\" d=\"M90 7C90 42 30 33 30 60S90 78 90 113\"/></g>"
+  },
+  "cell": {
+    "w": 120,
+    "h": 120,
+    "name": "Animal cell",
+    "group": "Life science",
+    "tags": [
+      "cell",
+      "cells",
+      "cytoplasm",
+      "membrane",
+      "organelle",
+      "mitosis",
+      "细胞",
+      "细胞核",
+      "细胞质"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#d8f4fb\" d=\"M9 55C9 24 51 6 81 16C112 26 119 69 99 94C73 122 8 99 9 55Z\"/><circle cx=\"52\" cy=\"58\" r=\"22\" fill=\"#c7adef\"/><circle cx=\"56\" cy=\"55\" r=\"7\" fill=\"#926bc5\"/><path stroke=\"#277f88\" d=\"M75 43q14 18-2 34M82 39q16 18 1 38M21 43l4-6M24 73l4 5\"/><path fill=\"#ffc67b\" d=\"M50 84q18-6 19 4t-21 8q-9-6 2-12ZM48 22q22-5 19 8t-23 3q-6-6 4-11Z\"/></g>"
+  },
+  "chloroplast": {
+    "w": 120,
+    "h": 120,
+    "name": "Chloroplast",
+    "group": "Life science",
+    "tags": [
+      "chloroplast",
+      "chloroplasts",
+      "thylakoid",
+      "thylakoids",
+      "stroma",
+      "calvin cycle",
+      "light reactions",
+      "叶绿体",
+      "类囊体",
+      "卡尔文循环"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><g transform=\"rotate(-20 60 60)\"><ellipse cx=\"60\" cy=\"60\" rx=\"54\" ry=\"36\" fill=\"#aeeb97\"/><ellipse cx=\"60\" cy=\"60\" rx=\"47\" ry=\"29\" stroke=\"#568f53\" stroke-width=\"2\"/><path d=\"M35 59H88\"/><g fill=\"#57b883\" stroke=\"#266a4d\" stroke-width=\"2.2\"><ellipse cx=\"33\" cy=\"67\" rx=\"10\" ry=\"4\"/><ellipse cx=\"33\" cy=\"61\" rx=\"10\" ry=\"4\"/><ellipse cx=\"33\" cy=\"55\" rx=\"10\" ry=\"4\"/><ellipse cx=\"33\" cy=\"49\" rx=\"10\" ry=\"4\"/><ellipse cx=\"60\" cy=\"69\" rx=\"10\" ry=\"4\"/><ellipse cx=\"60\" cy=\"63\" rx=\"10\" ry=\"4\"/><ellipse cx=\"60\" cy=\"57\" rx=\"10\" ry=\"4\"/><ellipse cx=\"60\" cy=\"51\" rx=\"10\" ry=\"4\"/><ellipse cx=\"87\" cy=\"71\" rx=\"10\" ry=\"4\"/><ellipse cx=\"87\" cy=\"65\" rx=\"10\" ry=\"4\"/><ellipse cx=\"87\" cy=\"59\" rx=\"10\" ry=\"4\"/><ellipse cx=\"87\" cy=\"53\" rx=\"10\" ry=\"4\"/></g></g></g>"
+  },
+  "atom": {
+    "w": 120,
+    "h": 120,
+    "name": "Atom",
+    "group": "Physical science",
+    "tags": [
+      "atom",
+      "atoms",
+      "atomic",
+      "electron",
+      "electrons",
+      "quantum",
+      "proton",
+      "neutron",
+      "原子",
+      "电子",
+      "量子"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><circle cx=\"60\" cy=\"60\" r=\"10\" fill=\"#fda457\"/><g transform=\"rotate(0 60 60)\"><ellipse cx=\"60\" cy=\"60\" rx=\"54\" ry=\"20\" stroke=\"#497eaf\"/><circle cx=\"106\" cy=\"50\" r=\"5\" fill=\"#6ed2c4\"/></g><g transform=\"rotate(60 60 60)\"><ellipse cx=\"60\" cy=\"60\" rx=\"54\" ry=\"20\" stroke=\"#497eaf\"/><circle cx=\"106\" cy=\"50\" r=\"5\" fill=\"#6ed2c4\"/></g><g transform=\"rotate(120 60 60)\"><ellipse cx=\"60\" cy=\"60\" rx=\"54\" ry=\"20\" stroke=\"#497eaf\"/><circle cx=\"106\" cy=\"50\" r=\"5\" fill=\"#6ed2c4\"/></g></g>"
+  },
+  "flask": {
+    "w": 120,
+    "h": 120,
+    "name": "Lab flask",
+    "group": "Physical science",
+    "tags": [
+      "chemistry",
+      "chemical",
+      "reaction",
+      "acid",
+      "base solution",
+      "solution concentration",
+      "titration",
+      "laboratory",
+      "experiment",
+      "化学",
+      "实验",
+      "溶液",
+      "酸碱"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#ebfaff\" d=\"M46 15H74V47L107 99Q109 109 99 109H21Q11 109 13 99L46 47Z\"/><path fill=\"#62d7bf\" d=\"M34 69Q49 61 60 68T86 69L104 99Q107 106 98 106H22Q13 106 16 99Z\"/><rect x=\"40\" y=\"8\" width=\"40\" height=\"9\" rx=\"4\" fill=\"#add6e8\"/><path d=\"M46 29H57M46 39H54M20 96H35M27 86H38\"/><g stroke=\"#248776\" fill=\"#b8f4dd\"><circle cx=\"55\" cy=\"82\" r=\"5\"/><circle cx=\"69\" cy=\"93\" r=\"4\"/><circle cx=\"61\" cy=\"54\" r=\"4\"/></g></g>"
+  },
+  "magnet": {
+    "w": 120,
+    "h": 120,
+    "name": "Magnet",
+    "group": "Physical science",
+    "tags": [
+      "magnet",
+      "magnets",
+      "magnetic",
+      "magnetism",
+      "electromagnetism",
+      "poles",
+      "磁场",
+      "磁铁",
+      "磁力"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#fa947e\" d=\"M17 19H43V67A17 17 0 0 0 77 67V19H103V67A43 43 0 0 1 17 67Z\"/><path fill=\"#77b6fb\" d=\"M60 84A17 17 0 0 0 77 67V19H103V67A43 43 0 0 1 60 110Z\"/><path fill=\"#e8f4fb\" d=\"M17 19H43V41H17ZM77 19H103V41H77Z\"/><path stroke=\"#e1a32c\" d=\"M52 44l9-12v7h7l-9 12v-7Z\"/></g>"
+  },
+  "bulb": {
+    "w": 120,
+    "h": 120,
+    "name": "Light bulb",
+    "group": "Physical science",
+    "tags": [
+      "electricity",
+      "electric",
+      "light",
+      "bulb",
+      "circuit",
+      "lighting",
+      "voltage",
+      "power",
+      "灯泡",
+      "电压",
+      "电路",
+      "光能"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#ffe495\" d=\"M44 84C44 69 24 65 24 43A36 35 0 0 1 96 43C96 65 76 69 76 84Z\"/><path d=\"M55 83L48 49L60 59L72 49L65 83\"/><path fill=\"#acc9dd\" d=\"M44 84H76V102L68 111H52L44 102Z\"/><path d=\"M45 94L75 90M47 103L74 99\"/><path stroke=\"#f2a92c\" d=\"M8 30l8 3M8 57l8-2M104 33l8-3M104 55l8 2\"/><path stroke=\"#fff\" stroke-width=\"6\" d=\"M37 39Q39 27 52 22\"/></g>"
+  },
+  "wave": {
+    "w": 120,
+    "h": 120,
+    "name": "Wave",
+    "group": "Physical science",
+    "tags": [
+      "wave",
+      "waves",
+      "amplitude",
+      "frequency",
+      "oscillation",
+      "wavelength",
+      "sound",
+      "sine",
+      "sinusoidal",
+      "频率",
+      "波长",
+      "振幅",
+      "正弦",
+      "声波"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path stroke=\"#86a4b1\" stroke-width=\"2\" stroke-dasharray=\"5 6\" d=\"M7 60H113M31 25V95M89 25V95\"/><path stroke=\"#147f9b\" stroke-width=\"6\" d=\"M6 60Q31-14 60 60T114 60\"/><path stroke=\"#ed913d\" d=\"M31 58V25m-6 7 6-7 6 7M89 62V95m-6-7 6 7 6-7\"/></g>"
+  },
+  "earth": {
+    "w": 120,
+    "h": 120,
+    "name": "Globe",
+    "group": "Earth & space",
+    "tags": [
+      "earth",
+      "world",
+      "geography",
+      "globe",
+      "continents",
+      "climate",
+      "global",
+      "地球",
+      "全球",
+      "气候",
+      "地理"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><circle cx=\"60\" cy=\"60\" r=\"51\" fill=\"#9dd9fc\"/><path fill=\"#92d59b\" stroke-width=\"2.5\" d=\"M20 31L35 20L48 19L48 28L38 35L42 45L31 48L30 55L40 64L53 68L59 79L46 95L40 98L39 85L31 76L32 65L23 58L17 44ZM62 18L78 15L94 26L105 42L90 50L85 44L77 49L85 62L95 66L81 89L73 91L69 72L60 69L54 57L63 45L71 45L73 39L61 36L67 27Z\"/><path stroke=\"#fff\" stroke-width=\"4\" d=\"M66 103Q92 99 100 77\"/></g>"
+  },
+  "rain": {
+    "w": 120,
+    "h": 120,
+    "name": "Rain cloud",
+    "group": "Earth & space",
+    "tags": [
+      "water cycle",
+      "rain",
+      "rainfall",
+      "precipitation",
+      "cloud",
+      "clouds",
+      "storm",
+      "condensation",
+      "weather",
+      "水循环",
+      "降水",
+      "下雨",
+      "凝结",
+      "天气"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#d2e8fa\" d=\"M27 68A20 20 0 0 1 24 28A27 25 0 0 1 74 25Q95 19 97 36A16 16 0 0 1 95 68Z\"/><path stroke=\"#278bc9\" stroke-width=\"5\" d=\"M33 79L25 94M60 79L52 94M87 79L79 94M41 98l-5 10M70 98l-5 10\"/><path stroke=\"#fff\" stroke-width=\"5\" d=\"M34 32Q41 14 57 20\"/></g>"
+  },
+  "volcano": {
+    "w": 120,
+    "h": 120,
+    "name": "Volcano",
+    "group": "Earth & space",
+    "tags": [
+      "volcano",
+      "volcanic",
+      "volcanoes",
+      "eruption",
+      "magma",
+      "lava",
+      "火山",
+      "熔岩",
+      "岩浆"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#dfb794\" d=\"M5 103L34 70L47 36H73L85 71L115 103Z\"/><path fill=\"#ff8242\" d=\"M46 36H74L85 69L70 62L64 80L58 56L45 66L43 54L33 67Z\"/><path fill=\"#ffb539\" d=\"M54 97L57 46H63L66 97Z\"/><ellipse cx=\"60\" cy=\"97\" rx=\"19\" ry=\"9\" fill=\"#fa7841\"/><path stroke=\"#e96731\" stroke-width=\"5\" d=\"M53 25Q43 9 29 16M69 22Q79 9 94 17M60 22L59 7M38 28L31 25M82 30L92 25\"/></g>"
+  },
+  "moon": {
+    "w": 120,
+    "h": 120,
+    "name": "Moon",
+    "group": "Earth & space",
+    "tags": [
+      "moon",
+      "lunar",
+      "tide",
+      "tides",
+      "apollo",
+      "月球",
+      "月亮",
+      "潮汐"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><circle cx=\"57\" cy=\"63\" r=\"47\" fill=\"#eef2fe\"/><path fill=\"#bdcbea\" stroke=\"none\" d=\"M54 18Q114 78 42 106A45 45 0 1 0 54 18Z\"/><g fill=\"#c9d9ea\" stroke=\"#88a2c6\" stroke-width=\"2\"><circle cx=\"38\" cy=\"47\" r=\"10\"/><circle cx=\"62\" cy=\"83\" r=\"13\"/><circle cx=\"75\" cy=\"50\" r=\"6\"/><circle cx=\"31\" cy=\"76\" r=\"5\"/></g><path fill=\"#ffda72\" d=\"M98 6L102 18L114 22L102 26L98 38L94 26L82 22L94 18Z\"/></g>"
+  },
+  "planet": {
+    "w": 120,
+    "h": 120,
+    "name": "Ringed planet",
+    "group": "Earth & space",
+    "tags": [
+      "planet",
+      "planets",
+      "planetary",
+      "solar system",
+      "orbit",
+      "space",
+      "saturn",
+      "astronomy",
+      "gravity",
+      "行星",
+      "太阳系",
+      "土星",
+      "天文",
+      "宇宙",
+      "引力"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><g transform=\"rotate(-26 60 60)\"><ellipse cx=\"60\" cy=\"60\" rx=\"58\" ry=\"15\" stroke=\"#c6854b\" stroke-width=\"6\"/><circle cx=\"60\" cy=\"60\" r=\"39\" fill=\"#fbd785\"/><path d=\"M35 35Q60 46 85 35M28 46Q60 57 93 46M35 85Q60 91 84 85\" stroke=\"#e39b5e\" stroke-width=\"5\"/><path stroke=\"#284960\" stroke-width=\"11\" d=\"M2 60A58 15 0 0 0 118 60\"/><path stroke=\"#f3b591\" stroke-width=\"6\" d=\"M2 60A58 15 0 0 0 118 60\"/></g></g>"
+  },
+  "fraction": {
+    "w": 120,
+    "h": 120,
+    "name": "Three quarters",
+    "group": "Math & data",
+    "tags": [
+      "fraction",
+      "fractions",
+      "numerator",
+      "denominator",
+      "equivalent fractions",
+      "quarters",
+      "分数",
+      "分母",
+      "分子"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#f8c56f\" d=\"M55 63V13A50 50 0 1 0 105 63Z\"/><path fill=\"#d8e7f4\" d=\"M64 56V6A50 50 0 0 1 114 56Z\"/><path d=\"M5 63H55V113\"/></g>"
+  },
+  "triangle": {
+    "w": 120,
+    "h": 120,
+    "name": "Right triangle",
+    "group": "Math & data",
+    "tags": [
+      "triangle",
+      "triangles",
+      "pythagoras",
+      "pythagorean",
+      "geometry",
+      "trigonometry",
+      "angle",
+      "angles",
+      "hypotenuse",
+      "三角形",
+      "几何",
+      "勾股",
+      "直角"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#beece3\" d=\"M14 20V99H109Z\"/><path fill=\"white\" d=\"M14 82H31V99H14Z\"/><path fill=\"#ffd481\" d=\"M109 99H77Q77 87 85 79Z\"/><path d=\"M50 106H73M7 49V67M63 49l12 10\" stroke=\"#df8a45\" stroke-width=\"4\"/></g>"
+  },
+  "graph": {
+    "w": 120,
+    "h": 120,
+    "name": "Function graph",
+    "group": "Math & data",
+    "tags": [
+      "graph",
+      "functions",
+      "quadratic",
+      "parabola",
+      "algebra",
+      "derivative",
+      "calculus",
+      "gradient",
+      "coordinate",
+      "plot",
+      "function",
+      "函数",
+      "代数",
+      "二次",
+      "坐标",
+      "微积分",
+      "导数"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path stroke=\"#cce2ef\" stroke-width=\"1.8\" d=\"M11 28H108M11 51H108M11 74H108M11 97H108M32 15V104M55 15V104M78 15V104M101 15V104\"/><path d=\"M8 74H112l-7-7m7 7-7 7M55 110V8l-7 7m7-7 7 7\"/><path stroke=\"#148871\" stroke-width=\"5\" d=\"M15 22Q55 166 95 22\"/><circle cx=\"55\" cy=\"94\" r=\"5\" fill=\"#ffd775\"/></g>"
+  },
+  "bars": {
+    "w": 120,
+    "h": 120,
+    "name": "Bar chart",
+    "group": "Math & data",
+    "tags": [
+      "statistics",
+      "statistical",
+      "data analysis",
+      "bar chart",
+      "histogram",
+      "growth rate",
+      "percentage",
+      "percentages",
+      "dataset",
+      "data visualization",
+      "统计",
+      "数据分析",
+      "柱状",
+      "百分比"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#72c6ad\" d=\"M19 65H39V100H19Z\"/><path fill=\"#71ade9\" d=\"M52 42H72V100H52Z\"/><path fill=\"#faca6f\" d=\"M85 13H105V100H85Z\"/><path d=\"M8 12V101H114\"/></g>"
+  },
+  "dice": {
+    "w": 120,
+    "h": 120,
+    "name": "Dice",
+    "group": "Math & data",
+    "tags": [
+      "probability",
+      "probabilities",
+      "chance",
+      "dice",
+      "random",
+      "randomness",
+      "distribution",
+      "概率",
+      "随机",
+      "骰子"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><g transform=\"rotate(12 60 60)\"><rect x=\"16\" y=\"16\" width=\"88\" height=\"88\" rx=\"18\" fill=\"#ebedff\"/><circle fill=\"#886bc5\" cx=\"38\" cy=\"38\" r=\"7\"/><circle fill=\"#886bc5\" cx=\"82\" cy=\"38\" r=\"7\"/><circle fill=\"#886bc5\" cx=\"60\" cy=\"60\" r=\"7\"/><circle fill=\"#886bc5\" cx=\"38\" cy=\"82\" r=\"7\"/><circle fill=\"#886bc5\" cx=\"82\" cy=\"82\" r=\"7\"/></g></g>"
+  },
+  "cube": {
+    "w": 120,
+    "h": 120,
+    "name": "Cube",
+    "group": "Math & data",
+    "tags": [
+      "cube",
+      "volume",
+      "cubic",
+      "surface area",
+      "3d",
+      "spatial",
+      "solid geometry",
+      "立方",
+      "体积",
+      "表面积"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#baf1e2\" d=\"M60 7L110 33L60 60L10 33Z\"/><path fill=\"#6bc4bc\" d=\"M110 33V85L60 113V60Z\"/><path fill=\"#d3e3ff\" d=\"M60 113L10 85V33L60 60Z\"/><path stroke-dasharray=\"4 6\" stroke-width=\"2\" d=\"M60 7V58L10 85M60 58L110 85\"/></g>"
+  },
+  "processor": {
+    "w": 120,
+    "h": 120,
+    "name": "Processor",
+    "group": "Computing",
+    "tags": [
+      "cpu",
+      "gpu",
+      "processor",
+      "computer",
+      "computer memory",
+      "cache",
+      "memory",
+      "ram",
+      "hardware",
+      "chip",
+      "计算机",
+      "处理器",
+      "缓存",
+      "内存",
+      "芯片"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><rect fill=\"#85cfbc\" x=\"20\" y=\"20\" width=\"80\" height=\"80\" rx=\"8\"/><rect fill=\"#f4fffb\" x=\"36\" y=\"36\" width=\"48\" height=\"48\" rx=\"5\"/><path d=\"M33 8v12M33 100v12M8 33h12M100 33h12\"/><path d=\"M51 8v12M51 100v12M8 51h12M100 51h12\"/><path d=\"M69 8v12M69 100v12M8 69h12M100 69h12\"/><path d=\"M87 8v12M87 100v12M8 87h12M100 87h12\"/><path d=\"M46 61V47H64\" stroke=\"#29a58c\" stroke-width=\"6\"/></g>"
+  },
+  "data": {
+    "w": 120,
+    "h": 120,
+    "name": "Database",
+    "group": "Computing",
+    "tags": [
+      "database",
+      "databases",
+      "sql",
+      "query",
+      "storage",
+      "relational",
+      "tables",
+      "数据库",
+      "存储",
+      "查询"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#afdbfb\" d=\"M16 23V94A44 16 0 0 0 104 94V23Z\"/><ellipse cx=\"60\" cy=\"23\" rx=\"44\" ry=\"16\" fill=\"#e2f5ff\"/><path d=\"M16 47A44 16 0 0 0 104 47M16 70A44 16 0 0 0 104 70\"/><path stroke=\"#fff\" stroke-width=\"6\" d=\"M34 44l4 1M34 68l4 1M34 91l4 1\"/></g>"
+  },
+  "code": {
+    "w": 120,
+    "h": 120,
+    "name": "Code editor",
+    "group": "Computing",
+    "tags": [
+      "code",
+      "programming",
+      "algorithm",
+      "algorithms",
+      "javascript",
+      "python",
+      "software",
+      "loop",
+      "loops",
+      "coding",
+      "编程",
+      "算法",
+      "代码",
+      "程序"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><rect x=\"6\" y=\"15\" width=\"108\" height=\"90\" rx=\"11\" fill=\"#edf5ff\"/><path fill=\"#a6c9f1\" d=\"M6 37V26Q6 15 17 15H103Q114 15 114 26V37Z\"/><path stroke-width=\"5\" d=\"M19 26h.1M31 26h.1M43 26h.1\"/><path stroke-width=\"5\" stroke=\"#148b79\" d=\"M38 55L21 70L38 85M82 55L99 70L82 85M66 50L54 90\"/></g>"
+  },
+  "network": {
+    "w": 120,
+    "h": 120,
+    "name": "Connected nodes",
+    "group": "Computing",
+    "tags": [
+      "network",
+      "networks",
+      "internet",
+      "internet protocol",
+      "nodes",
+      "neural",
+      "ai",
+      "llm",
+      "machine learning",
+      "deep learning",
+      "transformers",
+      "artificial intelligence",
+      "模型",
+      "网络",
+      "人工智能",
+      "机器学习",
+      "神经",
+      "大模型"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path d=\"M60 17L17 48L33 99H87L103 48Z M60 17V62L33 99M17 48L60 62L103 48M60 62L87 99\"/><circle cx=\"60\" cy=\"17\" r=\"11\" fill=\"#a3ddf1\"/><circle cx=\"17\" cy=\"48\" r=\"11\" fill=\"#a3ddf1\"/><circle cx=\"33\" cy=\"99\" r=\"11\" fill=\"#a3ddf1\"/><circle cx=\"87\" cy=\"99\" r=\"11\" fill=\"#a3ddf1\"/><circle cx=\"103\" cy=\"48\" r=\"11\" fill=\"#a3ddf1\"/><circle cx=\"60\" cy=\"62\" r=\"15\" fill=\"#fdc66c\"/></g>"
+  },
+  "book": {
+    "w": 120,
+    "h": 120,
+    "name": "Open book",
+    "group": "Arts & society",
+    "tags": [
+      "literature",
+      "reading",
+      "novel",
+      "story",
+      "poetry",
+      "writing",
+      "book",
+      "literary",
+      "language",
+      "vocabulary",
+      "books",
+      "阅读",
+      "文学",
+      "英语",
+      "单词",
+      "写作",
+      "语言"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#9bbde8\" d=\"M5 27H115V102H73L60 108L47 102H5Z\"/><path fill=\"#fff5d5\" d=\"M60 32Q42 13 12 18V93Q43 89 60 103Q77 89 108 93V18Q78 13 60 32Z\"/><path d=\"M60 32V103\"/><path stroke=\"#bd9264\" stroke-width=\"2\" d=\"M23 37q14-1 26 5M97 37q-14-1-26 5\"/><path stroke=\"#bd9264\" stroke-width=\"2\" d=\"M23 51q14-1 26 5M97 51q-14-1-26 5\"/><path stroke=\"#bd9264\" stroke-width=\"2\" d=\"M23 65q14-1 26 5M97 65q-14-1-26 5\"/><path stroke=\"#bd9264\" stroke-width=\"2\" d=\"M23 79q14-1 26 5M97 79q-14-1-26 5\"/></g>"
+  },
+  "columns": {
+    "w": 120,
+    "h": 120,
+    "name": "Classical building",
+    "group": "Arts & society",
+    "tags": [
+      "history",
+      "ancient",
+      "civilization",
+      "government",
+      "empire",
+      "democracy",
+      "architecture",
+      "rome",
+      "greece",
+      "历史",
+      "古代",
+      "政府",
+      "建筑",
+      "文明"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#e4ebf7\" d=\"M9 36L60 9L111 36V43H9Z\"/><path fill=\"#fff2d0\" d=\"M20 43H33V91H20ZM53 43H66V91H53ZM86 43H99V91H86Z\"/><circle cx=\"60\" cy=\"27\" r=\"6\" fill=\"#e7b06b\"/><path fill=\"#add2ea\" d=\"M14 91H106V99H112V108H8V99H14Z\"/><path d=\"M14 99H106\"/></g>"
+  },
+  "scales": {
+    "w": 120,
+    "h": 120,
+    "name": "Balance scales",
+    "group": "Arts & society",
+    "tags": [
+      "equilibrium",
+      "balance",
+      "law",
+      "justice",
+      "ethics",
+      "supply and demand",
+      "economics",
+      "法律",
+      "平衡",
+      "经济",
+      "供需",
+      "伦理"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path d=\"M60 11V103M36 106H84M18 31H102M24 31L7 73H41L24 31M96 31L79 73H113L96 31\"/><circle cx=\"60\" cy=\"31\" r=\"8\" fill=\"#fdcc74\"/><path fill=\"#8bd5c4\" d=\"M6 73H42A18 15 0 0 1 6 73ZM78 73H114A18 15 0 0 1 78 73Z\"/></g>"
+  },
+  "music": {
+    "w": 120,
+    "h": 120,
+    "name": "Musical notes",
+    "group": "Arts & society",
+    "tags": [
+      "music",
+      "jazz",
+      "blues",
+      "musician",
+      "爵士",
+      "musical",
+      "rhythm",
+      "harmony",
+      "melody",
+      "chord",
+      "chords",
+      "音乐",
+      "旋律",
+      "音符",
+      "和弦"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#b7a4eb\" d=\"M37 89V27L98 10V75H92V35L43 49V89Z\"/><ellipse cx=\"28\" cy=\"94\" rx=\"17\" ry=\"12\" transform=\"rotate(-23 28 94)\" fill=\"#53bea8\"/><ellipse cx=\"83\" cy=\"78\" rx=\"17\" ry=\"12\" transform=\"rotate(-23 83 78)\" fill=\"#fac16f\"/></g>"
+  },
+  "palette": {
+    "w": 120,
+    "h": 120,
+    "name": "Paint palette",
+    "group": "Arts & society",
+    "tags": [
+      "paint",
+      "art",
+      "color",
+      "colour",
+      "drawing",
+      "painting",
+      "design",
+      "艺术",
+      "色彩",
+      "颜色",
+      "绘画",
+      "美术"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#ffecce\" d=\"M12 72C-4 26 63-13 101 28Q128 70 84 69Q59 69 77 92Q87 119 49 109Q20 101 12 72Z\"/><circle cx=\"32\" cy=\"71\" r=\"9\" fill=\"#879bfa\"/><circle cx=\"33\" cy=\"43\" r=\"9\" fill=\"#fc998a\"/><circle cx=\"57\" cy=\"27\" r=\"9\" fill=\"#ffc656\"/><circle cx=\"84\" cy=\"38\" r=\"9\" fill=\"#67c3a0\"/><circle cx=\"52\" cy=\"88\" r=\"9\" fill=\"white\"/></g>"
+  },
+  "target": {
+    "w": 120,
+    "h": 120,
+    "name": "Target",
+    "group": "Study tools",
+    "tags": [
+      "goal",
+      "goals",
+      "objective",
+      "target",
+      "strategy",
+      "目标",
+      "策略"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><circle cx=\"55\" cy=\"65\" r=\"48\" fill=\"#ff998c\"/><circle cx=\"55\" cy=\"65\" r=\"35\" fill=\"white\"/><circle cx=\"55\" cy=\"65\" r=\"22\" fill=\"#ff998c\"/><circle cx=\"55\" cy=\"65\" r=\"9\" fill=\"white\"/><path d=\"M55 65L101 19\"/><path fill=\"#8dd5c3\" d=\"M84 36L85 20L100 5L101 19L115 20L100 35Z\"/></g>"
+  },
+  "clock": {
+    "w": 120,
+    "h": 120,
+    "name": "Clock",
+    "group": "Study tools",
+    "tags": [
+      "clock",
+      "time",
+      "duration",
+      "hour",
+      "minute",
+      "timing",
+      "seconds",
+      "时间",
+      "时钟",
+      "分钟"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><circle cx=\"60\" cy=\"60\" r=\"52\" fill=\"#a5d0ec\"/><circle cx=\"60\" cy=\"60\" r=\"43\" fill=\"white\"/><path d=\"M60 24V29M60 91V96M24 60H29M91 60H96M60 36V60L80 72\" stroke-width=\"5\"/><circle cx=\"60\" cy=\"60\" r=\"6\" fill=\"#f7af54\"/></g>"
+  },
+  "repeat": {
+    "w": 120,
+    "h": 120,
+    "name": "Cycle arrows",
+    "group": "Study tools",
+    "tags": [
+      "cycle",
+      "cycles",
+      "recycling",
+      "feedback",
+      "循环",
+      "周期",
+      "反馈"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#78cfb6\" d=\"M13 65A47 47 0 0 1 94 27L106 15L107 52L70 50L82 39A31 31 0 0 0 29 65Z\"/><path fill=\"#93beec\" d=\"M107 55A47 47 0 0 1 26 93L14 105L13 68L50 70L38 81A31 31 0 0 0 91 55Z\"/></g>"
+  },
+  "lens": {
+    "w": 120,
+    "h": 120,
+    "name": "Magnifying glass",
+    "group": "Study tools",
+    "tags": [
+      "observation",
+      "research",
+      "search",
+      "investigation",
+      "explore",
+      "exploration",
+      "实验观察",
+      "探索",
+      "研究",
+      "搜索"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><g transform=\"rotate(-45 60 60)\"><rect x=\"51\" y=\"80\" width=\"18\" height=\"47\" rx=\"7\" fill=\"#ffc46b\"/><circle cx=\"60\" cy=\"41\" r=\"41\" fill=\"#84c3cb\"/><circle cx=\"60\" cy=\"41\" r=\"32\" fill=\"#ddf5fb\"/><path stroke=\"white\" stroke-width=\"6\" d=\"M40 41Q40 25 57 21\"/></g></g>"
+  },
+  "mountain": {
+    "w": 120,
+    "h": 120,
+    "name": "Mountain range",
+    "group": "Earth & space",
+    "tags": [
+      "mountain",
+      "mountains",
+      "landform",
+      "erosion",
+      "geology",
+      "rocks",
+      "rock cycle",
+      "山脉",
+      "地质",
+      "地形",
+      "岩石"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><circle cx=\"90\" cy=\"30\" r=\"16\" fill=\"#ffda71\"/><path fill=\"#84c8ac\" d=\"M5 100L43 19L82 100Z\"/><path fill=\"#fff\" d=\"M24 60L43 19L63 60L47 53L39 64L33 54Z\"/><path fill=\"#92bdea\" d=\"M50 100L85 45L116 100Z\"/><path fill=\"#fff\" d=\"M68 72L85 45L100 72L89 68L81 75L77 68Z\"/></g>"
+  },
+  "stack": {
+    "w": 120,
+    "h": 120,
+    "name": "Layers",
+    "group": "Computing",
+    "tags": [
+      "layer",
+      "layers",
+      "stack",
+      "stacks",
+      "architecture layers",
+      "protocol",
+      "protocols",
+      "layered",
+      "堆栈",
+      "协议",
+      "分层",
+      "层次"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#adabe7\" d=\"M8 82L60 56L112 82L60 109Z\"/><path fill=\"#88c7ee\" d=\"M8 60L60 34L112 60L60 87Z\"/><path fill=\"#87dbbf\" d=\"M8 38L60 12L112 38L60 65Z\"/><path stroke=\"white\" d=\"M32 36L60 22\"/></g>"
+  },
+  "butterfly": {
+    "w": 120,
+    "h": 120,
+    "name": "Butterfly",
+    "group": "Life science",
+    "tags": [
+      "butterfly",
+      "butterflies",
+      "insects",
+      "caterpillar",
+      "metamorphosis",
+      "pollination",
+      "蝴蝶",
+      "昆虫",
+      "授粉",
+      "变态发育"
+    ],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#ffca76\" d=\"M56 52Q15 2 9 19T27 68Q7 101 32 105Q51 109 56 74ZM64 52Q105 2 111 19T93 68Q113 101 88 105Q69 109 64 74Z\"/><path fill=\"#75cbbc\" d=\"M56 67Q10 53 23 95Q45 113 56 75ZM64 67Q110 53 97 95Q75 113 64 75Z\"/><path d=\"M60 48Q61 23 77 18M60 48Q59 23 43 18\"/><ellipse cx=\"60\" cy=\"67\" rx=\"7\" ry=\"30\" fill=\"#748aa0\"/><circle cx=\"60\" cy=\"42\" r=\"8\" fill=\"#748aa0\"/><circle cx=\"28\" cy=\"42\" r=\"7\" fill=\"#fff\"/><circle cx=\"92\" cy=\"42\" r=\"7\" fill=\"#fff\"/></g>"
+  },
+  "thermometer": {
+    "w": 120,
+    "h": 120,
+    "name": "Thermometer",
+    "group": "Physical science",
+    "tags": ["temperature","heat","cold","thermometer","celsius","温度","温度计","冷热"],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#e6faff\" d=\"M40 23a15 15 0 0 1 30 0v42a26 26 0 1 1-30 0Z\"/><path d=\"M55 39V86\" stroke=\"#ec6a46\" stroke-width=\"11\"/><circle cx=\"55\" cy=\"86\" r=\"16\" stroke=\"none\" fill=\"#ec6a46\"/><path stroke=\"#fff4d5\" d=\"M45 86Q45 79 51 78\"/><path d=\"M83 19H99 M83 32H92 M83 45H99 M83 58H92\"/></g>"
+  },
+  "battery": {
+    "w": 120,
+    "h": 120,
+    "name": "Battery",
+    "group": "Physical science",
+    "tags": ["battery","batteries","charge","energy storage","电池","蓄电","充电"],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><rect x=\"45\" y=\"6\" width=\"30\" height=\"15\" rx=\"4\" fill=\"#94adbe\"/><rect x=\"26\" y=\"18\" width=\"68\" height=\"95\" rx=\"10\" fill=\"#f6fcff\"/><rect x=\"32\" y=\"43\" width=\"56\" height=\"64\" rx=\"5\" fill=\"#66cdad\" stroke=\"none\"/><path fill=\"#ffe371\" d=\"M66 32 41 69H57L52 96 79 57H62Z\"/><path d=\"M37 29H46M73 29H83M78 24V34\"/></g>"
+  },
+  "electron": {
+    "w": 120,
+    "h": 120,
+    "name": "Electron",
+    "group": "Physical science",
+    "tags": ["electron","electrons","negative charge","电子","负电荷"],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path stroke=\"#447bb5\" d=\"M9 35H36M17 47H27M5 61H18M13 77H29M23 90H40\"/><circle cx=\"72\" cy=\"60\" r=\"40\" fill=\"#98d3fb\"/><path stroke=\"#e7fcff\" stroke-width=\"6\" d=\"M48 48Q53 36 67 34\"/><path stroke-width=\"7\" d=\"M57 60H87\"/></g>"
+  },
+  "roots": {
+    "w": 120,
+    "h": 120,
+    "name": "Roots",
+    "group": "Life science",
+    "tags": ["roots","root hairs","root system","根系","树根","根毛"],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path fill=\"#8dd981\" d=\"M58 45Q24 44 21 11Q54 12 58 45ZM61 38Q61 6 97 7Q92 38 61 38Z\"/><path d=\"M60 55V34M59 41L37 24M60 39L81 20\" stroke=\"#337153\"/><path d=\"M7 55H113\" stroke=\"#c08a61\"/><g stroke=\"#996038\"><path stroke-width=\"6\" d=\"M60 55Q53 70 63 85L60 108\"/><path d=\"M58 62 41 73 23 73 13 85M41 73 32 96 20 103M59 68 76 74 87 92 96 98 M76 74 97 67 109 77 M61 87 49 94 46 111 M62 81 72 98 80 108\"/></g></g>"
+  },
+  "coins": {
+    "w": 120,
+    "h": 120,
+    "name": "Coins",
+    "group": "Arts & society",
+    "tags": ["coins","money","price","cost","income","budget","savings","economics","货币","价格","成本","储蓄","经济"],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><g fill=\"#ffca59\"><path d=\"M9 34V89C9 108 73 108 73 89V34Z\"/><ellipse cx=\"41\" cy=\"34\" rx=\"32\" ry=\"14\" fill=\"#ffeb96\"/><path d=\"M9 48C9 67 73 67 73 48M9 62C9 81 73 81 73 62M9 76C9 95 73 95 73 76\"/><circle cx=\"82\" cy=\"77\" r=\"31\" fill=\"#ffe48c\"/><circle cx=\"82\" cy=\"77\" r=\"22\" stroke=\"#cc8829\"/><path stroke=\"#b46a1f\" d=\"M82 64V90M72 77H92\"/></g></g>"
+  },
+  "truck": {
+    "w": 120,
+    "h": 120,
+    "name": "Delivery truck",
+    "group": "Arts & society",
+    "tags": ["logistics","truck","transport","supply chain","delivery","shipping","货车","运输","物流","供应链"],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><rect x=\"6\" y=\"26\" width=\"64\" height=\"59\" rx=\"5\" fill=\"#84c7ef\"/><path d=\"M70 42H93L112 64V85H70Z\" fill=\"#ffd781\"/><path d=\"M80 50H91L102 64H80Z\" fill=\"#eff9ff\"/><path d=\"M17 41H56M17 50H46\" stroke=\"white\"/><g fill=\"#526879\"><circle cx=\"29\" cy=\"87\" r=\"14\"/><circle cx=\"88\" cy=\"87\" r=\"14\"/></g><g fill=\"white\"><circle cx=\"29\" cy=\"87\" r=\"5\"/><circle cx=\"88\" cy=\"87\" r=\"5\"/></g></g>"
+  },
+  "factory": {
+    "w": 120,
+    "h": 120,
+    "name": "Factory",
+    "group": "Arts & society",
+    "tags": ["factory","industrial","industry","production","manufacturing","工厂","制造业","工业","生产"],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><path d=\"M83 60 87 13H101L105 60\" fill=\"#f99c73\"/><path fill=\"#a2c2df\" d=\"M9 105V57L41 34V57L74 34V56H111V105Z\"/><path d=\"M21 68H34V81H21ZM45 68H58V81H45ZM72 105V71H97V105\" fill=\"#fff2b7\"/><path d=\"M4 106H116M88 26H100\"/></g>"
+  },
+  "people": {
+    "w": 120,
+    "h": 120,
+    "name": "People",
+    "group": "Arts & society",
+    "tags": ["people","group","collaboration","population","community","team","团队","协作","人口","人群","社区"],
+    "svg": "<g stroke=\"#284960\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"><circle cx=\"26\" cy=\"39\" r=\"15\" fill=\"#ffd697\"/><circle cx=\"94\" cy=\"39\" r=\"15\" fill=\"#bd8665\"/><path fill=\"#79d5ba\" d=\"M5 91V78A22 22 0 0 1 49 78V91ZM71 91V78A22 22 0 0 1 115 78V91Z\"/><circle cx=\"60\" cy=\"43\" r=\"20\" fill=\"#f2b389\"/><path d=\"M29 105V97A31 31 0 1 1 91 97V105Z\" fill=\"#97c6ff\"/></g>"
+  }
+}

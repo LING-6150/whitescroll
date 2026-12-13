@@ -1,0 +1,354 @@
+"""Loopback development server and optional managed llama.cpp process."""
+import argparse
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import sys
+import threading
+import time
+from urllib.parse import urlsplit
+from urllib.request import Request
+
+from planner import (ROOT, TMP, KV, RESOURCES, PORT, URL, MODEL_URL, LOCAL, LAYOUTS, ART, ALIAS, Planner,
+                     Busy, normalize, encode, model_request, validate)
+from classroom import Classroom, normalize_request, slide_instructions, tutor_instructions
+from ssd_kv import PrefixBank, ERRORS
+from model_cache import EXE, FAST_MODEL, LARGE_MODEL, COMPACT_MODEL, compact_ready
+from runtime_limits import free_vram, text_route
+from settings import CONFIG_FILE, KREA, QWEN, SSD
+import illustrations
+
+TOKEN = TMP / f"stop-{PORT}.key"
+MODEL = None
+ROUTE = None
+STATIC = {"index.html": "text/html", "style.css": "text/css", "app.js": "text/javascript",
+          "classroom.css": "text/css", "classroom.js": "text/javascript",
+          "library.js": "text/javascript", "library.css": "text/css", "krea.js": "text/javascript",
+          "scene.js": "text/javascript", "icons.js": "text/javascript"}
+PLANNER = Planner(secrets.token_hex(24))
+CLASSROOM = Classroom(PLANNER)
+RENDERER = illustrations.Renderer()
+STOP_KEY = secrets.token_hex(24)
+WARMING = threading.Event()
+KV_OPTIONS = ["--ctx-size", str(QWEN["context_tokens"]), "--parallel", "1", "--flash-attn", "on",
+              "--cache-type-k", QWEN["kv_type"], "--cache-type-v", QWEN["kv_type"]]
+PREFIX_STATE = "disabled"
+
+
+def select_model(fast=False, quality=False):
+    if fast:
+        return FAST_MODEL
+    if quality:
+        return LARGE_MODEL
+    if os.getenv("WHITESCROLL_MODEL"):
+        return Path(os.environ["WHITESCROLL_MODEL"])
+    choice = QWEN["model"]
+    if choice != "auto":
+        return {"fast": FAST_MODEL, "quality": LARGE_MODEL, "compact": COMPACT_MODEL}.get(choice, ROOT / choice)
+    return COMPACT_MODEL if compact_ready(COMPACT_MODEL) else LARGE_MODEL
+
+
+def selected_route(free):
+    return text_route(MODEL, free, os.getenv("WHITESCROLL_GPU_LAYERS"))
+
+
+def check_settings(no_model, use_ssd):
+    """Show effective settings and check active runtime files without loading weights."""
+    files = [] if no_model else [EXE, MODEL]
+    if KREA["enabled"]:
+        files.extend(illustrations.FILES)
+    missing = [str(path) for path in files if not path.is_file()]
+    if KREA["enabled"] and not illustrations.CUDA.is_dir():
+        missing.append(str(illustrations.CUDA))
+    free = None if no_model else free_vram()
+    report = {"config": str(CONFIG_FILE), "python": sys.executable, "board": URL,
+              "llama": None if no_model else MODEL_URL, "model": None if no_model else str(MODEL),
+              "free_vram_mib": free, "estimated_route": None if no_model else vars(selected_route(free)),
+              "qwen": None if no_model else {k: v for k, v in QWEN.items()
+                                             if k not in ("model", "gpu_layers") and not isinstance(v, dict)},
+              "ssd_kv": use_ssd, "krea2": KREA if KREA["enabled"] else False, "missing": missing}
+    print(json.dumps(report, indent=2))
+    if missing:
+        raise SystemExit("Check the missing paths listed above.")
+
+
+def start_model(use_ssd=True):
+    if not EXE.is_file() or not MODEL.is_file():
+        raise FileNotFoundError(f"Check the model and llama.cpp paths in {CONFIG_FILE}: {EXE}, {MODEL}")
+    port = urlsplit(MODEL_URL).port
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", port))
+    global ROUTE
+    ROUTE = selected_route(free_vram())
+    print(f"Loading {MODEL.name} with {ROUTE.layers} GPU layers, "
+          f"{ROUTE.cache_mib} MiB prompt cache and {ROUTE.checkpoints} checkpoints", flush=True)
+    args = [str(EXE), "--model", str(MODEL), "--alias", ALIAS, "--host", "127.0.0.1",
+            "--port", str(port), "--api-key", PLANNER.key, "--offline", "--no-webui",
+            "--reasoning", "off", *KV_OPTIONS,
+            "--n-gpu-layers", ROUTE.layers, "--fit-target", str(QWEN["fit_target_mib"]),
+            "--batch-size", str(QWEN["batch_size"]), "--ubatch-size", str(QWEN["micro_batch_size"]),
+            "--cache-prompt",
+            "--cache-ram", str(ROUTE.cache_mib), "--ctx-checkpoints", str(ROUTE.checkpoints),
+            "--threads", str(ROUTE.threads)]
+    if use_ssd:
+        KV.mkdir(parents=True, exist_ok=True)
+        args.extend(["--slots", "--slot-save-path", KV.as_posix() + "/"])
+    # The local 27B GGUF includes a prediction head. Use it in the same
+    # process without loading a second language model or allocating draft layers on CUDA.
+    if ROUTE.draft_tokens:
+        args.extend(["--spec-type", "draft-mtp", "--spec-draft-n-max", str(ROUTE.draft_tokens),
+                     "--spec-draft-ngl", "0"])
+    with (TMP / "llama.log").open("wb") as log:
+        return subprocess.Popen(args, stdout=log, stderr=log, stdin=subprocess.DEVNULL,
+                                env=dict(os.environ, TEMP=str(TMP), TMP=str(TMP), TMPDIR=str(TMP)),
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def model_api(path, body=None, timeout=180):
+    req = Request(MODEL_URL + path, encode(body) if body is not None else None,
+                  {"Content-Type": "application/json", "Authorization": "Bearer " + PLANNER.key})
+    with LOCAL.open(req, timeout=timeout) as res:
+        return json.load(res)
+
+
+def status():
+    if model is None:
+        return "off"
+    if model.poll() is not None:
+        return "failed"
+    if WARMING.is_set():
+        return "loading"
+    try:
+        if model_api("/health", timeout=1).get("status") == "ok":
+            return "ready"
+    except OSError:
+        pass
+    return "loading"
+
+
+def prefix_id(request):
+    # The Windows server executable loads most of llama.cpp from adjacent DLLs.
+    files = []
+    for path in (MODEL, EXE, *sorted(EXE.parent.glob("llama*.dll"))):
+        stat = path.stat()
+        files.append([str(path.resolve()), stat.st_size, stat.st_mtime_ns])
+    options = KV_OPTIONS
+    if ROUTE and ROUTE.draft_tokens:
+        options = [*options, "draft-mtp", ROUTE.draft_tokens, ROUTE.checkpoints]
+    return hashlib.sha256(encode([files, options, request])).hexdigest()
+
+
+def warmup_request(name):
+    # No live request fields or saved class data can enter the SSD write path.
+    request = model_request({"layout": "auto", "context": "", "prompt": ""})
+    request.update(stream=False, max_tokens=1)
+    if name in ("slides", "chat"):
+        request.pop("grammar")
+        system = slide_instructions if name == "slides" else tutor_instructions
+        request["messages"][0]["content"] = system(CLASSROOM.detailed)
+        blank = encode({"topic": "", "context": "", "prompt": ""}).decode()
+        request["messages"][1]["content"] = ("Class material\n" if name == "chat" else "") + blank
+    return request
+
+
+def prepare_prefix():
+    """Populate only missing static snapshots. Leave Draw hot for the first request."""
+    stem = {LARGE_MODEL.name: "prefix-27b", COMPACT_MODEL.name: "prefix-27b-q4"}.get(MODEL.name, "prefix")
+    bank = PrefixBank(KV, stem, model_api, prefix_id)
+    if MODEL == COMPACT_MODEL:
+        for name in ("slides", "chat"):
+            try:
+                outcome = bank.prepare(name, warmup_request(name), load=False)
+                print(f"SSD KV {name}: {outcome}", flush=True)
+            except ERRORS as exc:
+                print(f"Optional SSD KV {name} unavailable: {exc}", flush=True)
+    try:
+        return bank.prepare("draw", warmup_request("draw"))
+    finally:
+        bank.sealed = True
+        if MODEL == COMPACT_MODEL:
+            PLANNER.prefixes = bank
+
+
+def warm_prefix():
+    global PREFIX_STATE
+    try:
+        for _ in range(600):
+            if model.poll() is not None:
+                return
+            try:
+                if model_api("/health", timeout=1).get("status") == "ok":
+                    break
+            except OSError:
+                pass
+            time.sleep(.25)
+        else:
+            return
+        PREFIX_STATE = prepare_prefix()
+        print(f"Startup KV prefix {PREFIX_STATE} in {KV}", flush=True)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        PREFIX_STATE = "unavailable"
+        print(f"Optional KV snapshot unavailable ({exc}). Continuing with live KV.", flush=True)
+    finally:
+        WARMING.clear()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def allowed(self):
+        if self.headers.get("Host") not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
+            return False
+        origin = self.headers.get("Origin")
+        return origin is None or origin == "http://" + self.headers["Host"]
+
+    def headers_for(self, mime, code=200, size=None):
+        self.send_response(code)
+        self.send_header("Content-Type", mime if mime == "image/png" else mime + "; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                         "img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'")
+        if size is not None:
+            self.send_header("Content-Length", str(size))
+        self.end_headers()
+
+    def send(self, value, code=200, mime="application/json"):
+        body = value if isinstance(value, bytes) else encode(value)
+        self.headers_for(mime, code, len(body))
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if not self.allowed():
+            return self.send({"error": "Local clients only"}, 403)
+        path = urlsplit(self.path).path
+        if path == "/api/status":
+            return self.send({"model": MODEL.name, "state": status(), "busy": PLANNER.slot.locked(),
+                              "route": vars(ROUTE) if ROUTE else None,
+                              "ssd_kv": PLANNER.prefixes.report() if PLANNER.prefixes else None,
+                              "image_busy": RENDERER.busy(), "server_pid": os.getpid(),
+                              "kv_prefix": PREFIX_STATE, "detailed": CLASSROOM.detailed,
+                              "krea": illustrations.installed()})
+        if path == "/api/illustrations":
+            return self.send(illustrations.images())
+        if path.startswith("/api/illustrations/"):
+            key = path.removeprefix("/api/illustrations/")
+            try:
+                if key.endswith(".png"):
+                    return self.send(illustrations.image_path(key[:-4]).read_bytes(), mime="image/png")
+                return self.send(RENDERER.status(key))
+            except (OSError, ValueError):
+                return self.send({"error": "Unknown illustration"}, 404)
+        if path == "/api/resources":
+            return self.send(LAYOUTS)
+        if path == "/api/example":
+            return self.send((RESOURCES / "photosynthesis.json").read_bytes())
+        if path == "/api/volcanic-islands":
+            example = json.loads((RESOURCES / "volcanic-islands.json").read_bytes())
+            if not illustrations.image_path(example["image"]).is_file():
+                example.pop("image")
+            return self.send(example)
+        if path == "/art.json":
+            return self.send(ART)
+        name = "index.html" if path == "/" else path[1:]
+        if name not in STATIC:
+            return self.send({"error": "Unknown resource"}, 404)
+        self.send((ROOT / "web" / name).read_bytes(), mime=STATIC[name])
+
+    def do_POST(self):
+        if not self.allowed() or self.headers.get_content_type() != "application/json":
+            return self.send({"error": "Expected local JSON request"}, 403)
+        if self.path == "/api/stop" and secrets.compare_digest(
+                self.headers.get("Authorization", ""), "Bearer " + STOP_KEY):
+            self.send({"stopping": True})
+            threading.Thread(target=self.server.shutdown).start()
+            return
+        if self.path not in ("/api/plan", "/api/validate", "/api/outline", "/api/lesson", "/api/chat", "/api/illustrate"):
+            return self.send({"error": "Unknown endpoint"}, 404)
+        kind = self.path.split("/")[-1]
+        try:
+            size = int(self.headers.get("Content-Length", -1))
+            if not 0 < size <= (65536 if kind == "chat" else 16384):
+                raise ValueError("Invalid request size")
+            payload = json.loads(self.rfile.read(size))
+            if kind == "illustrate":
+                try:
+                    if not isinstance(payload, dict) or set(payload) != {"scene"}:
+                        raise ValueError()
+                    return self.send(RENDERER.submit(payload["scene"]))
+                except ValueError:
+                    return self.send({"error": "Enter a scene of up to 600 characters."}, 400)
+                except (RuntimeError, OSError) as exc:
+                    return self.send({"error": str(exc)}, 503)
+            if self.path == "/api/validate":
+                return self.send(validate(payload))
+            data = normalize(payload) if kind == "plan" else normalize_request(kind, payload)
+        except (ValueError, RecursionError):
+            if self.path == "/api/validate":
+                return self.send({"error": "Expected a diagram with a layout, title and 2–6 cards."}, 400)
+            if kind != "plan":
+                return self.send({"error": "Check the class topic, page and question lengths."}, 400)
+            return self.send({"error": "Enter a prompt up to 600 characters and a valid layout."}, 400)
+        if status() != "ready":
+            return self.send({"error": "Qwen is unavailable. Check tmp/llama.log or try again."}, 503)
+        self.headers_for("application/x-ndjson")
+        try:
+            events = PLANNER.generate(data) if kind == "plan" else CLASSROOM.generate(kind, data)
+            for event in events:
+                self.wfile.write(encode(event) + b"\n")
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
+        except (Busy, RuntimeError, OSError, ValueError) as exc:
+            message = str(exc) if isinstance(exc, Busy) else "Qwen returned an incomplete response. Please retry."
+            self.log_error("Plan error: %s", type(exc).__name__)
+            self.wfile.write(encode({"event": "error", "error": message}) + b"\n")
+
+
+def main():
+    global model, MODEL
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=["start", "stop", "check"], default="start", nargs="?")
+    parser.add_argument("--no-model", action="store_true", help="Use only local editing and templates")
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--fast", action="store_true", help="Use the 4B checkpoint for faster drafting")
+    choice.add_argument("--quality", action="store_true", help="Use the original 27B Q8 checkpoint")
+    parser.add_argument("--cold", action="store_true", help="Skip KV restore, warmup and save for benchmarking")
+    options = parser.parse_args()
+    MODEL = select_model(options.fast, options.quality)
+    CLASSROOM.detailed = MODEL.name != FAST_MODEL.name
+    use_ssd = SSD["enabled"] and not options.cold and not options.no_model
+    if options.action == "check":
+        return check_settings(options.no_model, use_ssd)
+    if options.action == "stop":
+        if not TOKEN.exists():
+            raise SystemExit("No local Whitescroll instance recorded.")
+        req = Request(URL + "/api/stop", b"{}", {"Content-Type": "application/json",
+                      "Authorization": "Bearer " + TOKEN.read_text()})
+        with LOCAL.open(req, timeout=3) as res:
+            print(res.read().decode())
+        return
+    TMP.mkdir(exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as server:
+        model = None if options.no_model else start_model(use_ssd)
+        try:
+            TOKEN.write_text(STOP_KEY)
+            if model and use_ssd:
+                WARMING.set()
+                threading.Thread(target=warm_prefix, daemon=True).start()
+            print(f"Whitescroll at {URL}  |  Ctrl+C to stop", flush=True)
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            RENDERER.close()
+            if model and model.poll() is None:
+                model.terminate()
+                model.wait(timeout=10)
+            TOKEN.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    main()
