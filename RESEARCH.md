@@ -2,6 +2,19 @@
 
 I reviewed [OpenMAIC at 7ad3f80](https://github.com/THU-MAIC/OpenMAIC/commit/7ad3f80d59420e0731bfa149bfdf73f42cfc9ae7), [Excalidraw](https://github.com/excalidraw/excalidraw) and [tldraw](https://github.com/tldraw/tldraw). The choice depends on who controls the board, what has to survive interruptions, and how much a local model must generate. This is a source review. The timing measurements below cover Whitescroll alone.
 
+## How local models can generate graphics
+
+For a board that needs to preserve numbers and connections, the most useful division of work is for a language model to describe the content and a local renderer to place it. These are documented approaches to local rendering, without a ranking by popularity.
+
+| Task | Common interface | Fit for Whitescroll |
+| --- | --- | --- |
+| Extract data from an instruction | [llama.cpp grammars](https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md) and [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs) constrain the shape of JSON responses. | Qwen uses a grammar and hosted models get the same examples. The server checks the result. Schema checks cannot establish that the model copied every measurement correctly. |
+| Draw a chart | [Vega-Lite](https://vega.github.io/vega-lite/) describes how fields map to marks. Its compiler produces scales and axes. | Whitescroll accepts x and y values. The local module calculates scales, labels and positions, with a zero baseline for bars. |
+| Draw a directed graph | [Graphviz dot](https://graphviz.org/docs/layouts/dot/) lays out directed edges in layers. [Mermaid CLI](https://github.com/mermaid-js/mermaid-cli) turns diagram definitions into SVG, PNG or PDF. | A small graph can use the board's own nodes and attached links. Whitescroll assigns one layer after all predecessors and uses a circle for cycles. Complex graphs may need manual adjustment to separate crossing lines. |
+| Paint an illustration | [ComfyUI](https://docs.comfy.org/development/comfyui-server/comms_routes) queues a workflow at `/prompt`. [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp/blob/master/examples/server/README.md) offers native and compatible image APIs. | Krea2 remains available for pictorial scenes. A workflow in ComfyUI describes model operations. The graph supplied to Whitescroll describes the information to display. |
+
+The [graphic API](README.md#charts-and-directed-graphs) uses the existing model adapters and a small Python renderer. Supplying graph data bypasses text generation even with an API provider selected. The result includes a portable SVG and the native drawing elements the board needs for editing. There is no new rendering service or package to install.
+
 ## OpenMAIC in detail
 
 | Design | Advantage | Cost for this use case |

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "cipher": "AES-256-GCM",
+  "kdf": "Argon2id",
+  "payload": null
+}

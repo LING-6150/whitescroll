@@ -1,0 +1,124 @@
+import {uid} from './scene.js';
+import {modelHeaders} from './classroom.js';
+
+const examples={
+  bar:{title:'Fruit count',points:[['Apples',8],['Pears',3],['Plums',6]]},
+  line:{title:'Distance from home',xLabel:'Time (min)',yLabel:'Distance (m)',
+    points:[[0,0],[2,120],[5,450],[8,450],[10,630]]},
+  network:{title:'A stream splits and rejoins',
+    nodes:[{id:'a',label:'Spring'},{id:'b',label:'East channel'},{id:'c',label:'West channel'},{id:'d',label:'Lake'}],
+    edges:[{source:'a',target:'b'},{source:'a',target:'c'},{source:'b',target:'d'},{source:'c',target:'d'}]}
+};
+
+// Each primitive becomes a regular board object. Keep all external ids in
+// the source graph and use fresh UUIDs for the live nodes and their links.
+function boardObjects(marks){
+  const objects=[];
+  for(const mark of marks){
+    const {type,x,y,w,h,color,text,points,weight,size}=mark;
+    if(type==='link')continue;
+    if(type==='line'){
+      const xs=points.filter((_,i)=>i%2===0),ys=points.filter((_,i)=>i%2);
+      const x=Math.min(...xs),y=Math.min(...ys);
+      objects.push({id:uid(),type:'pen',x,y,w:Math.max(...xs)-x,h:Math.max(...ys)-y,color,weight,
+        points:points.map((v,i)=>v-(i%2?y:x))});
+    }else if(['text','title','node','bar','dot'].includes(type)){
+      const height=type==='title'?84:h;
+      objects.push({id:uid(),type,x:x-w/2,y:y-height/2,w,h:height,color,text,size});
+    }
+  }
+  const nodes=objects.filter(o=>o.type==='node');
+  const links=marks.filter(m=>m.type==='link').map(m=>{
+    const a=nodes[m.a],b=nodes[m.b];
+    return {id:uid(),type:'link',a:a.id,b:b.id,color:m.color,arrow:true,dx:b.x-a.x,dy:b.y-a.y,
+      via:m.via.map((v,i)=>v-(i%2?a.y:a.x))};
+  });
+  return [...links,...objects];
+}
+
+function sourceText(graph){
+  return '{\n'+Object.entries(graph).map(([key,value])=>{
+    const body=Array.isArray(value)?'[\n    '+value.map(item=>JSON.stringify(item)).join(',\n    ')+'\n  ]':JSON.stringify(value);
+    return '  '+JSON.stringify(key)+': '+body;
+  }).join(',\n')+'\n}';
+}
+
+export function openGraphic({source,prompt,autoPreview,save}){
+  const $=id=>document.getElementById(id);
+  const dialog=$('graphicDialog'),form=$('graphicForm'),instruction=$('graphicInstruction'),data=$('graphicData');
+  const apply=$('applyGraphic'),status=$('graphicStatus'),preview=$('graphicPreview'),image=preview.querySelector('img');
+  const headers={'X-Whitescroll-Provider':'local',...modelHeaders()};
+  const provider=headers['X-Whitescroll-Provider'];
+  let result,pending;
+  instruction.value=prompt;
+  data.value=source?sourceText(source):'';
+  apply.textContent=source?'Update graph':'Add to board';
+  function reset(){
+    result=null;apply.disabled=true;
+    image.hidden=true;preview.querySelector('span').hidden=false;
+    status.className='';
+    status.textContent=source?'Updating redraws the graph from its data. Other drawings stay in place.':'';
+    $('graphicRoute').textContent=data.value.trim()?
+      'Rendered locally. Try “purple line with values” or “vertical green diagram”.':
+      provider==='local'?'Local Qwen can plan the graph from an instruction. Paste data to skip the model.':
+      'With no graph data, the instruction goes to '+headers['X-Whitescroll-Model']+' via API.';
+  }
+  function busy(value){
+    for(const el of form.elements)if(el!==apply&&el!==$('cancelGraphic'))el.disabled=value;
+    $('previewGraphic').textContent=value?'Working…':'Preview';
+  }
+  async function render(){
+    reset();
+    const input=instruction.value.trim(),raw=data.value.trim(),payload={};
+    if(input)payload.instruction=input;
+    const request=pending=new AbortController();
+    try{
+      if(raw)payload.graph=JSON.parse(raw);
+      else if(!input)throw Error('Describe a chart or diagram, paste data or pick an example.');
+      busy(true);
+      status.textContent=raw?'Rendering locally…':'Planning the graph…';
+      const response=await fetch('/api/graphic',{method:'POST',signal:request.signal,
+        headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(payload)});
+      const answer=await response.json();
+      if(request.signal.aborted)return;
+      if(!response.ok)throw Error(answer.error||'Could not render this graph.');
+      if(!raw){
+        data.value=sourceText(answer.graph);
+        instruction.value='';
+        reset();
+      }
+      result=answer;
+      image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(answer.svg);
+      image.alt=answer.graph.title;
+      image.hidden=false;preview.querySelector('span').hidden=true;
+      status.textContent=!raw?'Check the generated data. Edit it here and preview again to make changes.':
+        source?'Updating redraws the graph. Other drawings stay in place.':'Each part will be editable on the board.';
+      apply.disabled=false;
+    }catch(error){
+      if(request.signal.aborted)return;
+      status.className='error';
+      status.textContent=error instanceof SyntaxError?'Check the graph JSON for missing quotes, commas or brackets.':error.message;
+    }finally{
+      if(!request.signal.aborted)busy(false);
+      pending=null;
+    }
+  }
+  form.oninput=reset;
+  form.onsubmit=e=>{e.preventDefault();render();};
+  for(const button of form.querySelectorAll('[data-example]'))button.onclick=()=>{
+    data.value=sourceText(examples[button.dataset.example]);
+    render();
+  };
+  $('cancelGraphic').onclick=()=>dialog.close();
+  dialog.onclose=()=>{
+    pending?.abort();busy(false);image.removeAttribute('src');
+  };
+  apply.onclick=()=>{
+    if(!result)return;
+    const objects=boardObjects(result.marks);
+    dialog.close();
+    save(result.graph,objects);
+  };
+  reset();dialog.showModal();
+  if(source||autoPreview)render();
+}

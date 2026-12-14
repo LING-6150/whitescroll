@@ -1,16 +1,28 @@
 """Local MCP server over newline-delimited JSON-RPC, sharing the app's planner."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import json
 import sys
-from urllib.error import HTTPError
-from urllib.request import Request
+from threading import Event, Lock
 
-from .planner import ART, INPUT, LAYOUTS, LOCAL, SCHEMA, URL, encode, normalize, validate
-from .illustrations import images, image_path
+from .illustrations import ENGINES, image_engine, images, image_path
+from .graphics import INPUT as GRAPHIC_INPUT
+from .mcp_tools import CANCELLED, TOOLS
+from .planner import ART, LAYOUTS, SCHEMA, encode
+
+CURRENT = "2026-07-28"
+LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+VERSIONS = [CURRENT, *LEGACY]
+INFO = {"name": "whitescroll", "version": "1.0"}
+CAPABILITIES = {"resources": {}, "tools": {}}
+PROTOCOL = "io.modelcontextprotocol/protocolVersion"
+CLIENT_CAPS = "io.modelcontextprotocol/clientCapabilities"
+SERVER_INFO = "io.modelcontextprotocol/serverInfo"
 
 
 def catalog():
-    resources = {"whitescroll://schema/diagram": ("Diagram schema", SCHEMA)}
+    resources = {"whitescroll://schema/diagram": ("Diagram schema", SCHEMA),
+                 "whitescroll://schema/graphic": ("Graphic request schema", GRAPHIC_INPUT)}
     for kind, entry in LAYOUTS.items():
         resources[f"whitescroll://layout/{kind}"] = (
             entry["name"], {"layout": kind, **entry["example"]})
@@ -19,94 +31,190 @@ def catalog():
     return resources
 
 
-def plan(args):
-    data = normalize(args)
-    req = Request(URL + "/api/plan", encode(data), {"Content-Type": "application/json"})
-    try:
-        stream = LOCAL.open(req, timeout=900)
-    except HTTPError as exc:
-        with exc:
-            if exc.code == 503:
-                raise ValueError(json.load(exc)["error"]) from None
-            raise
-    with stream:
-        for line in stream:
-            item = json.loads(line)
-            if item["event"] == "error":
-                raise ValueError(item["error"])
-            if item["event"] == "done":
-                return validate(item["plan"], data["layout"])
-    raise ValueError("No completed plan received.")
+def read_resource(uri):
+    engine, _, key = uri.removeprefix("whitescroll://").partition("/")
+    if uri.startswith("whitescroll://") and engine in ENGINES:
+        png = image_path(key, engine).read_bytes()
+        return {"uri": uri, "mimeType": "image/png", "blob": base64.b64encode(png).decode("ascii")}
+    return {"uri": uri, "mimeType": "application/json", "text": encode(catalog()[uri][1]).decode()}
 
 
-def handle(msg):
-    def error(code, message):
-        return {"jsonrpc": "2.0", "id": msg.get("id") if isinstance(msg, dict) else None,
-                "error": {"code": code, "message": message}}
+def error(request_id, code, message, data=None):
+    detail = {"code": code, "message": message}
+    if data is not None:
+        detail["data"] = data
+    response = {"jsonrpc": "2.0", "error": detail}
+    if request_id is not None:
+        response["id"] = request_id
+    return response
 
-    if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str):
-        return error(-32600, "Invalid request")
+
+def handle(msg, version=LEGACY[0]):
+    """Dispatch one message. Only legacy clients inherit a negotiated version."""
+    if not isinstance(msg, dict):
+        return error(None, -32600, "Invalid request")
+    request_id = msg.get("id")
+    if "id" in msg and type(request_id) not in (str, int):
+        return error(None, -32600, "Invalid request ID")
+    if (msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str)
+            or "result" in msg or "error" in msg):
+        return error(request_id, -32600, "Invalid request")
     if "id" not in msg:
         return
     method = msg["method"]
     params = msg.get("params", {})
-    if not isinstance(params, dict):
-        return error(-32602, "Invalid params")
-    if method == "initialize":
-        version = params.get("protocolVersion")
-        if version not in ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"):
-            version = "2025-11-25"
-        result = {"protocolVersion": version, "serverInfo": {"name": "whitescroll", "version": "1.0"},
-                  "capabilities": {"resources": {}, "tools": {}}}
-    elif method == "ping":
+    if not isinstance(params, dict) or not isinstance(params.get("_meta", {}), dict):
+        return error(request_id, -32602, "Expected object params and metadata")
+    meta = params.get("_meta", {})
+    modern = PROTOCOL in meta or CLIENT_CAPS in meta or method == "server/discover"
+    if modern:
+        version = meta.get(PROTOCOL)
+        if not isinstance(version, str) or not isinstance(meta.get(CLIENT_CAPS), dict):
+            return error(request_id, -32602, "Expected MCP protocolVersion and clientCapabilities in _meta")
+        if version != CURRENT:
+            return error(request_id, -32022, "Unsupported protocol version",
+                         {"requested": version, "supported": VERSIONS})
+    elif version is None and method not in ("initialize", "ping"):
+        return error(request_id, -32600, "Provide MCP request metadata or complete initialization")
+
+    structured = version in (CURRENT, "2025-11-25", "2025-06-18")
+    if method in ("resources/list", "resources/templates/list", "tools/list") and "cursor" in params:
+        return error(request_id, -32602, "Invalid cursor")
+    if method == "server/discover":
+        result = {"supportedVersions": VERSIONS, "capabilities": CAPABILITIES}
+    elif method == "initialize" and not modern:
+        requested = params.get("protocolVersion")
+        if (not isinstance(requested, str) or not requested or not isinstance(params.get("capabilities", {}), dict)
+                or not isinstance(params.get("clientInfo", {}), dict)):
+            return error(request_id, -32602, "Invalid initialization parameters")
+        result = {"protocolVersion": requested if requested in LEGACY else LEGACY[0],
+                  "serverInfo": INFO, "capabilities": CAPABILITIES}
+    elif method == "ping" and not modern:
         result = {}
     elif method == "resources/list":
         result = {"resources": [{"uri": uri, "name": name, "mimeType": "application/json"}
                                 for uri, (name, _) in catalog().items()]}
-        result["resources"].extend({"uri": "whitescroll://krea2/" + key,
-                                    "name": "Krea2 · " + key[:10], "mimeType": "image/png"}
-                                   for key in images())
+        for key in images():
+            engine = image_engine(key)
+            name = "ImageGen" if engine == "imagegen" else "Krea2"
+            result["resources"].append({"uri": f"whitescroll://{engine}/{key}",
+                                        "name": name + " · " + key[:10], "mimeType": "image/png"})
     elif method == "resources/templates/list":
         result = {"resourceTemplates": []}
     elif method == "resources/read":
         uri = params.get("uri")
-        if isinstance(uri, str) and uri.startswith("whitescroll://krea2/"):
-            try:
-                png = image_path(uri.removeprefix("whitescroll://krea2/")).read_bytes()
-            except (ValueError, OSError):
-                return error(-32002, "Unknown Whitescroll image")
-            result = {"contents": [{"uri": uri, "mimeType": "image/png",
-                                    "blob": base64.b64encode(png).decode("ascii")}]}
-            return {"jsonrpc": "2.0", "id": msg["id"], "result": result}
-        entries = catalog()
-        if not isinstance(uri, str) or uri not in entries:
-            return error(-32002, "Unknown Whitescroll resource")
-        result = {"contents": [{"uri": uri, "mimeType": "application/json",
-                                "text": encode(entries[uri][1]).decode()}]}
-    elif method == "tools/list":
-        result = {"tools": [{"name": "plan_diagram", "inputSchema": INPUT,
-                            "description": "Return editable diagram JSON via the server's default model, which may "
-                                           "use a cloud API. No page is changed."}]}
-    elif method == "tools/call":
-        if params.get("name") != "plan_diagram":
-            return error(-32602, "Unknown tool")
+        if not isinstance(uri, str) or not uri:
+            return error(request_id, -32602, "Expected a resource URI")
         try:
-            value = encode(plan(params.get("arguments", {}))).decode()
-            result = {"content": [{"type": "text", "text": value}]}
-        except (OSError, ValueError, HTTPError) as exc:
-            message = str(exc) if isinstance(exc, ValueError) else "Start Whitescroll with a text model enabled."
-            result = {"isError": True, "content": [{"type": "text", "text": message}]}
+            result = {"contents": [read_resource(uri)]}
+        except (KeyError, ValueError, OSError):
+            return error(request_id, -32602 if modern else -32002, "Unknown Whitescroll resource")
+    elif method == "tools/list":
+        result = {"tools": [tool.definition(name, structured) for name, tool in TOOLS.items()]}
+    elif method == "tools/call":
+        name, args = params.get("name"), params.get("arguments", {})
+        if not isinstance(name, str) or name not in TOOLS:
+            return error(request_id, -32602, "Unknown tool")
+        if not isinstance(args, dict):
+            return error(request_id, -32602, "Expected object arguments")
+        try:
+            value = TOOLS[name].call(args)
+            result = {"content": [{"type": "text", "text": encode(value).decode()}]}
+            if structured:
+                result["structuredContent"] = value
+        except ValueError as exc:
+            result = {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
     else:
-        return error(-32601, "Method not found")
-    return {"jsonrpc": "2.0", "id": msg["id"], "result": result}
+        return error(request_id, -32601, "Method not found")
+    if modern:
+        result.update(resultType="complete", _meta={SERVER_INFO: INFO})
+        if method != "tools/call":
+            result.update(ttlMs=0, cacheScope="private")
+    return {"jsonrpc": "2.0", "id": request_id, "result": result}
+
+
+def reject_constant(value):
+    raise ValueError("Invalid JSON number")
+
+
+def dispatch(msg, version):
+    """Keep a failed request from terminating the stdio process or leaking its arguments."""
+    if version == "2025-03-26" and isinstance(msg, list) and msg:
+        # Only this revision supports batches, and only after initialization.
+        replies = []
+        for item in msg:
+            if not isinstance(item, dict) or item.get("method") == "initialize":
+                replies.append(error(None, -32600, "Invalid batch item"))
+            elif (reply := dispatch(item, version)) is not None:
+                replies.append(reply)
+        return replies or None
+    try:
+        return handle(msg, version)
+    except Exception:
+        return error(msg.get("id") if isinstance(msg, dict) else None, -32603, "Internal error")
+
+
+def serve(source, target):
+    lock = Lock()
+    pending = {}
+
+    def write(response):
+        target.write(encode(response) + b"\n")
+        target.flush()
+
+    def run_tool(msg, version, cancelled):
+        if cancelled.is_set():
+            return
+        token = CANCELLED.set(cancelled)
+        try:
+            response = dispatch(msg, version)
+        finally:
+            CANCELLED.reset(token)
+        with lock:
+            if not cancelled.is_set():
+                del pending[msg["id"]]
+                write(response)
+
+    # The model has one generation slot. Continue reading cancellations and
+    # answering discovery and ping requests while a generation is in flight.
+    negotiated = version = None
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        for index, line in enumerate(source):
+            try:
+                # Windows PowerShell can prefix a piped UTF-8 stream with a BOM.
+                msg = json.loads(line.decode("utf-8" if index else "utf-8-sig"), parse_constant=reject_constant)
+                if b"\\u" in line:
+                    encode(msg)  # Reject escaped unpaired surrogates before echoing an ID.
+            except (ValueError, RecursionError):
+                with lock:
+                    write(error(None, -32700, "Parse error"))
+                continue
+            method = msg.get("method") if isinstance(msg, dict) else None
+            if method == "tools/call" and type(msg.get("id")) in (str, int):
+                with lock:
+                    if msg["id"] in pending:
+                        write(error(msg["id"], -32600, "Duplicate request ID"))
+                        continue
+                    cancelled = pending[msg["id"]] = Event()
+                worker.submit(run_tool, msg, version, cancelled)
+                continue
+            response = dispatch(msg, version)
+            if response is not None:
+                if method == "initialize" and "result" in response:
+                    negotiated = response["result"]["protocolVersion"]
+                    version = None
+                with lock:
+                    write(response)
+            elif method == "notifications/initialized":
+                version = negotiated
+            elif method == "notifications/cancelled" and isinstance(msg.get("params"), dict):
+                request_id = msg["params"].get("requestId")
+                if type(request_id) in (str, int):
+                    with lock:
+                        cancelled = pending.pop(request_id, None)
+                        if cancelled:
+                            cancelled.set()
 
 
 if __name__ == "__main__":
-    for line in sys.stdin.buffer:
-        try:
-            response = handle(json.loads(line))
-        except (ValueError, RecursionError):
-            response = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
-        if response:
-            sys.stdout.buffer.write(encode(response) + b"\n")
-            sys.stdout.buffer.flush()
+    serve(sys.stdin.buffer, sys.stdout.buffer)

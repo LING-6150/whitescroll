@@ -15,6 +15,19 @@
     "port": 8787,
     "model_port": 18183
   },
+  "model_api": {
+    "provider": "local",
+    "models": {
+      "kimi": "kimi-k3.1-pro",
+      "minimax": "MiniMax-M4",
+      "deepseek": "deepseek-flash",
+      "claude": "claude-sonnet-5-5",
+      "codex": "gpt-6.2-sol",
+      "gemini": "gemini-4-hydrogen"
+    },
+    "timeout_seconds": 240,
+    "max_output_tokens": 8192
+  },
   "qwen": {
     "model": "auto",
     "gpu_layers": "adaptive",

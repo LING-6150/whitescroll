@@ -182,6 +182,30 @@ class Busy(Exception):
     pass
 
 
+GRAPHIC_SYSTEM = """Plan data for a local chart or directed graph. Output ONE compact JSON object only.
+For bar, line or scatter use this field order and shape:
+{"title":"Distance","type":"line","xLabel":"Time (s)","yLabel":"Distance (m)","points":[[0,0],[1,2],[3,5]]}
+Omit axis labels when unspecified. Copy every supplied point exactly, in order. Use numeric x for quantities,
+or unique category names for x, e.g. [["A",5],["B",2]]. Use numbers for y. Use at most 12 categories or bars.
+For diagrams use this shape:
+{"title":"Growth","nodes":[{"id":"a","label":"Seed"},{"id":"b","label":"Plant"}],"edges":[{"source":"a","target":"b"}]}
+Use 1-12 nodes with unique short ids. Each directed edge connects two distinct existing ids.
+Use the requested language for titles and labels. Include no markup, styling or screen positions.
+Do not invent measurements. Use a diagram when there is no numerical data unless sample data is requested."""
+GRAPHIC_GRAMMAR = r'''root ::= "{\"title\":" title "," (chart | network) "}"
+chart ::= "\"type\":" ("\"bar\"" | "\"line\"" | "\"scatter\"") (",\"xLabel\":" label)? (",\"yLabel\":" label)? ",\"points\":[" point ("," point){0,95} "]"
+point ::= "[" (number | id) "," number "]"
+number ::= "-"? ("0" | [1-9] [0-9]{0,11}) ("." [0-9]{1,12})? ([eE] [+-]? [0-9]{1,2})?
+network ::= "\"nodes\":[" node ("," node){0,11} "],\"edges\":[" (edge ("," edge){0,23})? "]"
+node ::= "{\"id\":" id ",\"label\":" label "}"
+edge ::= "{\"source\":" id ",\"target\":" id "}"
+title ::= "\"" char{1,110} "\""
+label ::= "\"" char{1,48} "\""
+id ::= "\"" char{1,32} "\""
+char ::= [^\x00-\x1f\x22\x5c]
+'''
+
+
 class Planner:
     def __init__(self, key):
         self.key = key
@@ -189,6 +213,24 @@ class Planner:
         self.slot = threading.Lock()
         self.lock = threading.Lock()
         self.cache = OrderedDict()
+
+    def plan_graphic(self, instruction, remote=None):
+        """Only instruction-only requests enter the model slot. Never send supplied graph data."""
+        request = {"model": ALIAS, "stream": True, "temperature": 0, "max_tokens": 1024,
+                   "id_slot": 0, "cache_prompt": True, "grammar": GRAPHIC_GRAMMAR,
+                   "messages": [{"role": "system", "content": GRAPHIC_SYSTEM},
+                                {"role": "user", "content": instruction}]}
+        if not self.slot.acquire(blocking=False):
+            raise Busy("The model is busy. Try again in a moment.")
+        try:
+            if self.prefixes and not remote:
+                self.prefixes.activate("graphic")
+            if remote:
+                request["json_object"] = True
+            with closing(remote.complete(request) if remote else completion(request, self.key)) as stream:
+                return generated_json("".join(token for token, _ in stream))
+        finally:
+            self.slot.release()
 
     def generate(self, data, remote=None):
         start = time.perf_counter()

@@ -6,16 +6,27 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_FILE = ROOT / (os.getenv("WHITESCROLL_CONFIG") or "machine.json")
+API_TOKENS_FILE = CONFIG_FILE.with_name("api-tokens.json")
 
 # Older machine profiles predate remote text generation.
-DEFAULT_MODELS = {
-    "kimi": "kimi-k3.1-pro", "minimax": "MiniMax-M4", "deepseek": "deepseek-flash",
-    "claude": "claude-sonnet-5-5", "codex": "gpt-6.2-sol", "gemini": "gemini-4-hydrogen",
+MODEL_CHOICES = {
+    "kimi": ("kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k3"),
+    "minimax": ("MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-M3"),
+    "deepseek": ("deepseek-flash", "deepseek-v4-pro"),
+    "claude": ("claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5", "claude-fable-5-2"),
+    "codex": ("gpt-6.2-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.3-astra"),
+    "gemini": ("gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"),
 }
+DEFAULT_MODELS = {p: choices[0] for p, choices in MODEL_CHOICES.items()}
 
 
 def model_id(value):
     return isinstance(value, str) and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", value))
+
+
+def valid_key(value):
+    return (isinstance(value, str) and 0 < len(value) <= 4096 and value.isascii()
+            and value.isprintable() and " " not in value)
 
 
 def integer(low, high=None):
@@ -37,6 +48,7 @@ SCHEMA = {
     "model_api": {
         "provider": lambda v: v in ("local", *DEFAULT_MODELS),
         "models": dict.fromkeys(DEFAULT_MODELS, model_id),
+        "image_model": model_id,
         "timeout_seconds": integer(1, 3600), "max_output_tokens": integer(256, 65536),
     },
     "qwen": {
@@ -84,6 +96,7 @@ def load(path):
         api = data.setdefault("model_api", {})
         if isinstance(api, dict):
             api.setdefault("provider", "local")
+            api.setdefault("image_model", "gpt-image-2.5-sunburst")
             api.setdefault("timeout_seconds", 240)
             api.setdefault("max_output_tokens", 8192)
             models = api.setdefault("models", {})

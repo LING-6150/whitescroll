@@ -1,9 +1,9 @@
 import {icon} from './icons.js';
 import {library} from './library.js';
-import {generate as renderImage,embedImages} from './krea.js';
-import {ink, uid, escape as esc, starter, diagram, draw, illustration, bounds, linkPath, followUp, resizeFollowUp} from './scene.js';
+import {generate as renderImage,embedImages,configureImages,engineName,chartRequest} from './krea.js';
+import {ink, uid, escape as esc, starter, diagram, draw, illustration, bounds, linkPath, followUp, resizeFollowUp, tutorSketch} from './scene.js';
 
-import {book, shelf, saveBooks, classroom, stream, notesHTML, modelHeaders} from './classroom.js';
+import {book, shelf, saveBooks, classroom, stream, notesHTML, modelHeaders, chooseModel} from './classroom.js';
 const $ = id => document.getElementById(id);
 const menu=$('menu'),scrollArea=$('scroll');
 let board, world, activeView;
@@ -13,7 +13,7 @@ const tools=[
   ['eraser','Eraser','E'],null,['text','Text','T'],['box','Rectangle','R'],['arrow','Arrow','A'],['note','Sticky note','N']
 ];
 const colors=[ink,'#71838d','#d15345','#e18a24','#efc835','#148463','#297cd6','#8d55be'];
-let tool='select',color=ink,selected=null,drag=null,space=false;
+let tool='select',color=ink,selected=new Set(),drag=null,space=false;
 let camera={x:0,y:0,z:1};
 let undo=[],redo=[],saveTimer,toastTimer,frame,autoFit=true;
 const page=(name,objects=[])=>({id:uid(),name,objects});
@@ -29,13 +29,14 @@ function toast(text){
 function persist(){
   clearTimeout(saveTimer);
   try{
-    book().expanded=[...views.values()].filter(v=>v.expanded).map(v=>v.page.id);
     saveBooks(state,activeView?scrollArea.scrollTop-activeView.section.offsetTop:0);
     $('saved').innerHTML=icon('cloud',18);
     $('saved').title='Saved in this browser';
+    return true;
   }catch{
     $('saved').title='Not saved';
     toast('Browser storage full or unavailable. Export your page to keep a copy.');
+    return false;
   }
 }
 function saveSoon(){
@@ -64,7 +65,7 @@ function update(list){change({objects:list});}
 function history(from,to){
   if(!from.length)return;
   const offset=scrollArea.scrollTop-activeView.section.offsetTop;
-  const before=current();to.push(state);state=from.pop();selected=null;
+  const before=current();to.push(state);state=from.pop();selected.clear();
   refresh(false);
   jump(before.id===current().id?offset:0);
   saveSoon();
@@ -79,11 +80,6 @@ function navigation(){
   $('pages').innerHTML=(state.index+1)+' <span>/</span> '+state.pages.length;
   $('prev').disabled=!state.index;$('next').disabled=state.index===state.pages.length-1;
   $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
-  const expand=$('expandBoard'),label=activeView.expanded?'Collapse board':'Expand board';
-  expand.title=label;
-  expand.setAttribute('aria-label',label);
-  expand.setAttribute('aria-pressed',String(activeView.expanded));
-  expand.innerHTML=icon(activeView.expanded?'collapse':'expand')+'<span>'+label+'</span>';
   teacher.focusLabel();
   promptHint();
 }
@@ -95,7 +91,7 @@ function go(index){
   closeMenu();activate(index);jump();saveSoon();
 }
 function insert(p,replaceEmpty=false){
-  selected=null;choose('select');
+  choose('select');
   if(replaceEmpty&&!objects().length&&!current().lesson)change(p,true);
   else commit({pages:[...state.pages,p],index:state.pages.length},true);
 }
@@ -108,52 +104,71 @@ function appendSection(p){
   syncSections();navigation();saveSoon();
 }
 function openBook(next){
-  state=next;undo=[];redo=[];selected=null;
+  state=next;undo=[];redo=[];selected.clear();
   refresh();choose('select');jump(book().offset||0);
   $('prompt').value='';setMode('chat');
 }
 function remove(ids){
   const list=objects().filter(o=>!ids.has(o.id)&&!ids.has(o.a)&&!ids.has(o.b));
-  if(list.length!==objects().length){selected=null;update(list);}
+  if(list.length!==objects().length){selected.clear();update(list);}
 }
-function duplicate(o){
-  selected=uid();update([...objects(),{...o,id:selected,x:o.x+24,y:o.y+24}]);
+function duplicate(){
+  const ids=new Map([...selected].map(id=>[id,uid()]));
+  const copies=[];
+  for(const o of objects()){
+    if(o.type==='link'){
+      if(ids.has(o.a)&&ids.has(o.b))copies.push({...o,id:uid(),a:ids.get(o.a),b:ids.get(o.b)});
+    }else if(ids.has(o.id)){
+      const copy={...o,id:ids.get(o.id),x:o.x+24,y:o.y+24};
+      if(ids.has(o.sketch))copy.sketch=ids.get(o.sketch);
+      copies.push(copy);
+    }
+  }
+  selected=new Set(ids.values());
+  update([...objects(),...copies]);
 }
-function selection(o){
-  const gap=5/camera.z;
-  return '<rect x="'+(-gap)+'" y="'+(-gap)+'" width="'+(o.w+gap*2)+'" height="'+(o.h+gap*2)+
-    '" rx="4" vector-effect="non-scaling-stroke" fill="none" stroke="#138b77" stroke-width="1.6" pointer-events="none"/>';
+// Keep selection feedback above the drawing, outside saved and exported objects.
+function drawSelection(ids=selected,area=null){
+  const rect=({x,y,w,h},gap,cls)=>'<rect class="'+cls+'" x="'+(x-gap)+'" y="'+(y-gap)+
+    '" width="'+(w+gap*2)+'" height="'+(h+gap*2)+'" rx="4"/>';
+  let html=area?rect(area,0,'marquee'):'';
+  if(ids.size)for(const o of objects())if(ids.has(o.id))html+=rect(o,5/camera.z,'outline');
+  activeView.selection.innerHTML=html;
+  activeView.selectionZoom=camera.z;
 }
 
 const revealed=new Set();
 function element(o,byId,live,interactive=true){
   if(o.type==='link')return '<g data-link="'+o.id+'" pointer-events="none">'+linkPath(o,byId)+'</g>';
-  const hit=(live||interactive&&o.type==='followup')&&!['pen','marker','curve','arrow','box'].includes(o.type)
+  const hit=(live||interactive&&o.type==='followup')&&!['pen','marker','curve','arrow','box','circle'].includes(o.type)
     ?'<rect width="'+o.w+'" height="'+o.h+'" fill="transparent"/>':'';
   const attrs=interactive&&o.layout==='recall'?' role="button" tabindex="0" aria-expanded="'+revealed.has(o.id)+'"':'';
   return '<g data-id="'+o.id+'" data-type="'+o.type+'"'+attrs+' transform="translate('+o.x+' '+o.y+')"'+(o.type==='marker'?' opacity=".36"':'')+'>'+
-    hit+draw(o)+(live&&selected===o.id?selection(o):'')+'</g>';
+    hit+draw(o,byId)+'</g>';
 }
 function markup(list,live=false,interactive=true){
   const byId=new Map(list.map(o=>[o.id,o]));
   return list.map(o=>element(o,byId,live,interactive)).join('');
 }
-function drawAll(){world.innerHTML=markup(objects(),true);}
+function drawAll(){world.innerHTML=markup(objects(),true);drawSelection();}
 function toggleCard(node){
   const id=node.dataset.id;
   if(revealed.has(id))revealed.delete(id);else revealed.add(id);
   node.setAttribute('aria-expanded',revealed.has(id));
 }
 function growing(view){
-  return view.expanded||!!view.draft||view.page.objects.some(o=>o.type==='followup');
+  return !!view.draft||view.page.objects.some(o=>o.type==='followup'||o.sketch);
+}
+function expanded(view){
+  return view.draft?.expand===true||view.page.objects.some(o=>o.sketch||(o.type==='followup'&&o.expand===true));
 }
 function sizeBoard(view){
   const large=growing(view);
   view.section.classList.toggle('growing',large);
   if(!large){view.svg.style.minHeight='';return;}
   const area=bounds(view.page.objects),d=view.draft;
-  const bottom=Math.max(area.y+area.h,d?d.y+d.h:-Infinity);
-  const room=view.expanded?scrollArea.clientHeight*.8:84;
+  const bottom=Math.max(area.y+area.h,d?d.y+d.h:-Infinity,view.sketchBottom??-Infinity);
+  const room=view.section.classList.contains('expanded')?scrollArea.clientHeight*.4:84;
   const height=view.camera.y+bottom*view.camera.z+room;
   view.svg.style.minHeight=Math.ceil(Math.max(view.baseHeight,height))+'px';
 }
@@ -161,12 +176,16 @@ function applyCamera(view) {
   const {x,y,z}=view.camera;
   const transform='translate('+x+' '+y+') scale('+z+')';
   view.layer.setAttribute('transform',transform);
+  view.selection.setAttribute('transform',transform);
   view.preview?.setAttribute('transform',transform);
   sizeBoard(view);
   const spacing=22*z*2**Math.round(Math.log2(1/z));
   view.svg.style.backgroundPosition=x+'px '+y+'px';
   view.svg.style.backgroundSize=spacing+'px '+spacing+'px';
-  if(view===activeView)$('scale').textContent=Math.round(100*z)+'%';
+  if(view===activeView){
+    $('scale').textContent=Math.round(100*z)+'%';
+    if(selected.size&&view.selectionZoom!==z)drawSelection();
+  }
 }
 function position(){
   activeView.camera=camera;
@@ -177,6 +196,7 @@ const leftMargin=()=>innerWidth<=540?12:innerWidth<=800?65:96;
 function fitView(view){
   // Measure the slide without the extra writing space. A growing board fits
   // across the screen and scrolls vertically, even after many questions.
+  view.section.classList.toggle('expanded',expanded(view));
   view.svg.style.minHeight='';
   view.baseHeight=view.svg.clientHeight;
   const scene=view.page.objects;
@@ -191,6 +211,11 @@ function fitView(view){
   applyCamera(view);
 }
 function fitPage(){fitView(activeView);jump();}
+// Width follows the teacher's writing on this slide, including undo and redo.
+function layoutBoard(view){
+  if(expanded(view)!==view.section.classList.contains('expanded'))fitView(view);
+  else sizeBoard(view);
+}
 function zoom(z,x,y){
   const rect=board.getBoundingClientRect();
   x=x===undefined?rect.width/2:x-rect.left;
@@ -211,7 +236,7 @@ function focusSurface(index){
   const view=views.get(state.pages[index].id);
   if(view===activeView)return;
   if(activeView){
-    if(selected){selected=null;world.innerHTML=markup(activeView.page.objects);}
+    selected.clear();activeView.selection.replaceChildren();
     board.removeAttribute('id');world.removeAttribute('id');
   }
   activeView=view;board=view.svg;world=view.layer;
@@ -261,16 +286,15 @@ async function resumeIllustration(view,task){
 }
 function createView(p){
   const section=document.createElement('article');
-  const expanded=book().expanded?.includes(p.id)??false;
   section.className='section'+(p.lesson?' taught':'');
-  section.classList.toggle('expanded',expanded);
-  section.innerHTML='<svg class="surface" role="application"><g class="layer"></g></svg>'+notesHTML(p,book().topic);
+  section.innerHTML='<svg class="surface" role="application"><g class="layer"></g>'+
+    '<g class="selection" pointer-events="none" aria-hidden="true"></g></svg>'+notesHTML(p,book().topic);
   const svg=section.querySelector('svg');
   const layer=svg.firstElementChild;
-  const view={section,svg,layer,page:p,camera:{x:0,y:0,z:1},autoFit:true,expanded};
+  const view={section,svg,layer,selection:layer.nextElementSibling,page:p,camera:{x:0,y:0,z:1},autoFit:true};
   const activateThis=()=>activate(state.pages.findIndex(v=>v.id===p.id));
   svg.dataset.mode=tool;
-  layer.innerHTML=markup(p.objects);
+  layer.innerHTML=markup(p.objects,true);
   svg.onpointerdown=e=>{activateThis();if(svg===board)startGesture(e);};
   svg.onpointermove=move;
   svg.onpointerup=svg.onpointercancel=end;
@@ -313,8 +337,8 @@ function syncSections(){
     const changed=v.page.objects!==p.objects;
     v.page=p;
     if(changed){
-      if(v!==activeView)v.layer.innerHTML=markup(p.objects);
-      sizeBoard(v);
+      if(v!==activeView)v.layer.innerHTML=markup(p.objects,true);
+      layoutBoard(v);
     }
     v.svg.setAttribute('aria-label','Section '+(i+1)+' · '+p.name);
   });
@@ -331,57 +355,73 @@ function jump(offset=0){
 // undo snapshot until the tutor has returned a complete answer.
 function beginFollowUp(id,question){
   const view=views.get(id);
-  if(view.expanded||!view.page.lesson||innerWidth<=980)$('chat').hidden=true;
   const initial=scrollArea.scrollTop-view.section.offsetTop;
-  view.preview=document.createElementNS('http://www.w3.org/2000/svg','g');
-  view.preview.setAttribute('pointer-events','none');
-  view.preview.setAttribute('transform',view.layer.getAttribute('transform'));
-  view.svg.append(view.preview);
-  let content=view.page.objects;
-  view.draft=followUp(content,question,'',1);
-  const left=camera.x+view.draft.x*camera.z;
-  if(left<leftMargin()-4||left+view.draft.w*camera.z>board.clientWidth-8||camera.z<.3)fitView(view);
-  // Aim for a 17px answer font on smaller screens.
-  const scale=Math.min(2,Math.max(1,.68/view.camera.z));
-  let following=true,lastScroll=scrollArea.scrollTop;
+  let following=true,lastScroll=scrollArea.scrollTop,content,scale;
+  function start(expand){
+    view.preview=document.createElementNS('http://www.w3.org/2000/svg','g');
+    view.preview.setAttribute('pointer-events','none');
+    view.preview.setAttribute('transform',view.layer.getAttribute('transform'));
+    view.svg.append(view.preview);
+    content=view.page.objects;
+    view.draft=followUp(content,question,'',1);
+    view.draft.expand=expand===true;
+    if(view===activeView&&(expanded(view)||!view.page.lesson||innerWidth<=980))$('chat').hidden=true;
+    const {x,z}=view.camera;
+    const left=x+view.draft.x*z;
+    if(following&&(left<leftMargin()-4||left+view.draft.w*z>view.svg.clientWidth-8||z<.3))fitView(view);
+    else resize();
+    // Aim for a 17px answer font on smaller screens.
+    scale=Math.min(2,Math.max(1,.68/view.camera.z));
+  }
   function clearDraft(){
-    view.preview.remove();view.preview=null;view.draft=null;
+    view.preview.remove();view.preview=null;view.draft=null;view.sketchBottom=null;
   }
   function resize(){
     const offset=scrollArea.scrollTop-activeView.section.offsetTop;
-    sizeBoard(view);
-    if(view!==activeView)jump(offset);
+    layoutBoard(view);
+    if(view!==activeView)scrollArea.scrollTop=activeView.section.offsetTop+offset;
   }
-  function write(answer,done=false){
+  function write(answer,{done=false,expand=false,drawing=[]}={}){
     if(views.get(id)!==view)return;
+    // Wait for the teacher's first words before changing the slide layout.
+    following=following&&view===activeView&&!drag&&Math.abs(lastScroll-scrollArea.scrollTop)<2;
+    if(!view.preview)start(expand||drawing.length>0);
     // Take new ink and moved objects into account without moving the diagram.
+    const wide=expand===true||view.draft.expand||drawing.length>0;
     if(content!==view.page.objects){
       content=view.page.objects;
       view.draft=followUp(content,question,answer,scale);
     }else view.draft=resizeFollowUp({...view.draft,scale,detail:answer});
     const note=view.draft;
+    note.expand=wide;
+    const items=[note,...tutorSketch(note,drawing)];
+    const bottomY=Math.max(...items.map(o=>o.y+o.h));
+    if(wide&&view===activeView&&!view.section.classList.contains('expanded'))$('chat').hidden=true;
     if(done){
-      const page={...view.page,objects:[...content,note]};
+      const page={...view.page,objects:[...content,...items]};
       record({...state,pages:state.pages.map(p=>p.id===id?page:p)});
       view.page=page;
       clearDraft();
-      view.layer.insertAdjacentHTML('beforeend',element(note,null,true));
-    }else view.preview.innerHTML=element(note,null,false);
+      view.layer.insertAdjacentHTML('beforeend',markup(items,true));
+    }else{
+      view.sketchBottom=bottomY;
+      view.preview.innerHTML=markup(items);
+    }
     resize();
-    // Leave the reader in place if they scrolled away during generation.
-    following=following&&view===activeView&&!drag&&Math.abs(lastScroll-scrollArea.scrollTop)<2;
     if(following){
       const y=view.camera.y+note.y*view.camera.z;
       const height=scrollArea.clientHeight;
-      const bottom=y+note.h*view.camera.z;
-      jump(Math.max(0,y-height*.48,bottom-height+64));
+      const bottom=view.camera.y+bottomY*view.camera.z;
+      // Give up the extra bottom margin before scrolling the question out of view.
+      const margin=drawing.length?Math.min(64,Math.max(0,(height-(bottom-y))/2)):64;
+      jump(Math.max(0,y-height*.48,bottom-height+margin));
       lastScroll=scrollArea.scrollTop;
     }
   }
-  write('');
   return {
     write,
     cancel(){
+      if(!view.preview)return;
       const restore=following&&view===activeView&&Math.abs(scrollArea.scrollTop-lastScroll)<2;
       clearDraft();resize();
       if(restore)jump(initial);
@@ -461,14 +501,14 @@ function editObject(o){
     const next=resizeFollowUp({...o,text,detail});
     const growth=Math.max(0,next.h-o.h);
     update(objects().map(v=>v===o?next:
-      v.type==='followup'&&v.y>=o.y+o.h?{...v,y:v.y+growth}:v));
+      (v.type==='followup'||v.sketch)&&v.y>=o.y+o.h?{...v,y:v.y+growth}:v));
   },600,true);
   edit('Edit '+(o.type==='card'?'card':'text'),o.text,o.detail,(text,detail)=>{
     update(objects().map(v=>v===o?{...v,text,...(o.detail===undefined?{}:{detail})}:v));
   },o.type==='card'?80:o.type==='label'?40:o.type==='title'?80:200);
 }
 function choose(value){
-  tool=value;for(const v of views.values())v.svg.dataset.mode=tool;selected=null;closeMenu();
+  tool=value;for(const v of views.values())v.svg.dataset.mode=tool;selected.clear();closeMenu();
   document.querySelectorAll('[data-tool]').forEach(b=>{
     const active=tool===b.dataset.tool;
     b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));
@@ -477,12 +517,14 @@ function choose(value){
 }
 $('tools').innerHTML=tools.map(t=>t?'<button data-tool="'+t[0]+'" title="'+t[1]+' ('+t[2]+')">'+icon(t[0])+'</button>':'<i></i>').join('')+
   '<i></i><button id="color" title="Ink color"><b></b></button>';
+$('tools').querySelector('[data-tool="select"]').title+=' · Drag on empty space to select multiple objects. Shift-click to add or remove one.';
 $('tools').onclick=e=>{
   const target=e.target.closest('button');if(!target)return;
   if(target.dataset.tool)return choose(target.dataset.tool);
   popup(target,colors.map(c=>'<button class="'+(color===c?'active':'')+'" data-choice="'+c+'" title="'+c+'"><b class="swatch" style="background:'+c+'"></b></button>').join(''),c=>{
     color=c;$('color').firstElementChild.style.background=c;
-    if(find(selected)?.color)update(objects().map(o=>o.id===selected?{...o,color:c}:o));
+    const recolor=o=>selected.has(o.id)&&o.color&&o.color!==c;
+    if(objects().some(recolor))update(objects().map(o=>recolor(o)?{...o,color:c}:o));
   },'colors');
 };
 $('color').firstElementChild.style.background=color;
@@ -490,11 +532,22 @@ $('color').firstElementChild.style.background=color;
 function addText(type,p){
   const w=type==='note'?200:244,h=type==='note'?180:88;
   edit(type==='note'?'Sticky note':'Add text','',undefined,text=>{
-    choose('select');selected=uid();
-    update([...objects(),{type,text,id:selected,x:p.x-w/2,y:p.y-h/2,w,h,color}]);
+    const id=uid();
+    choose('select');selected.add(id);
+    update([...objects(),{type,text,id,x:p.x-w/2,y:p.y-h/2,w,h,color}]);
   });
 }
-const hit=e=>e.target.closest('[data-id]')?.dataset.id;
+function intersects(o,{x,y,w,h}){
+  return o.x<=x+w&&o.x+o.w>=x&&o.y<=y+h&&o.y+o.h>=y;
+}
+function hit(e,p){
+  const id=e.target.closest('[data-id]')?.dataset.id;
+  if(id)return find(id);
+  // Grab thin strokes and hollow shapes anywhere inside their selection outline.
+  if(tool!=='select'||!selected.size)return;
+  const gap=5/camera.z,area={x:p.x-gap,y:p.y-gap,w:2*gap,h:2*gap};
+  return objects().findLast(o=>selected.has(o.id)&&intersects(o,area));
+}
 const pointers=new Map();
 let lastTap=null;
 function pinch(){
@@ -502,9 +555,32 @@ function pinch(){
   const [a,b]=[...pointers.values()].map(p=>({x:p.x-rect.left,y:p.y-rect.top}));
   return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)||1};
 }
+function dragRect({p,last}){
+  return {x:Math.min(p.x,last.x),y:Math.min(p.y,last.y),w:Math.abs(last.x-p.x),h:Math.abs(last.y-p.y)};
+}
+function marquee(d,done=false){
+  const ids=new Set(d.add?selected:[]);
+  const area=dragRect(d);
+  // A click on empty space clears the selection, even next to an object.
+  const moved=Math.hypot(area.w,area.h)*camera.z>=3;
+  if(moved)for(const o of objects()){
+    if(o.type!=='link'&&intersects(o,area))ids.add(o.id);
+  }
+  if(done)selected=ids;
+  drawSelection(ids,moved&&!done?area:null);
+}
+function startMove(p,o){
+  if(!selected.has(o.id))selected=new Set([o.id]);
+  drawSelection();
+  const nodes=new Map([...world.children].map(node=>[node.dataset.id||node.dataset.link,node]));
+  const byId=new Map(objects().map(item=>[item.id,item]));
+  const items=objects().filter(item=>selected.has(item.id));
+  const links=objects().filter(item=>item.type==='link'&&(selected.has(item.a)||selected.has(item.b)));
+  drag={kind:'move',p,last:p,o,nodes,byId,items,links};
+}
 function startGesture(e){
   if(e.button===2)return;
-  const x=e.clientX,y=e.clientY,p=point(x,y),o=find(hit(e));
+  const x=e.clientX,y=e.clientY,p=point(x,y);
   closeMenu();board.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x,y});
   if(pointers.size>=2){
     drawAll();drag={kind:'pinch',start:pinch(),base:{...camera}};return;
@@ -513,12 +589,24 @@ function startGesture(e){
     drag={kind:'pan',x,y,base:{...camera}};return;
   }
   if(tool==='select'){
-    const twice=o?.text!==undefined&&o.id===lastTap?.id&&e.timeStamp-lastTap.time<430&&
+    const o=hit(e,p);
+    if(!o){
+      lastTap=null;
+      if(e.pointerType==='mouse'&&e.button===0){
+        drag={kind:'marquee',p,last:p,add:e.shiftKey};marquee(drag);
+      }else{selected.clear();drawSelection();}
+      return;
+    }
+    if(e.shiftKey){
+      lastTap=null;
+      if(!selected.delete(o.id))selected.add(o.id);
+      drawSelection();return;
+    }
+    const twice=o.text!==undefined&&o.id===lastTap?.id&&e.timeStamp-lastTap.time<430&&
       Math.hypot(x-lastTap.x,y-lastTap.y)<6;
-    lastTap=o?{id:o.id,time:e.timeStamp,x,y}:null;
+    lastTap={id:o.id,time:e.timeStamp,x,y};
     if(twice){lastTap=null;editObject(o);return;}
-    selected=o?.id;drawAll();
-    if(o)drag={kind:'move',p,o,last:p,node:world.querySelector('[data-id="'+o.id+'"]')};
+    startMove(p,o);
     return;
   }
   if(tool==='eraser'){
@@ -534,8 +622,7 @@ function eraseAt(e){
   if(node&&world.contains(node)){drag.ids.add(node.dataset.id);node.style.visibility='hidden';}
 }
 function drawn(d){
-  let x=Math.min(d.p.x,d.last.x),y=Math.min(d.p.y,d.last.y);
-  let w=Math.abs(d.p.x-d.last.x),h=Math.abs(d.p.y-d.last.y);
+  let {x,y,w,h}=dragRect(d);
   const fields={id:d.id,type:d.type,color:d.type==='marker'&&color===ink?'#f6cf25':color};
   if(d.type==='box')return {...fields,x,y,w,h};
   if(d.type==='arrow')return {...fields,x,y,w,h,ax:d.p.x-x,ay:d.p.y-y,bx:d.last.x-x,by:d.last.y-y};
@@ -551,13 +638,17 @@ function paint(){
   if(d.kind==='draw'){
     // During inking, update just the active stroke once per frame.
     d.node.innerHTML=element(drawn(d),null,false);
+  }else if(d.kind==='marquee'){
+    marquee(d);
   }else if(d.kind==='move'){
-    const x=d.o.x+d.last.x-d.p.x,y=d.o.y+d.last.y-d.p.y;
-    d.node.setAttribute('transform','translate('+x+' '+y+')');
-    for(const link of objects())if(link.a===d.o.id||link.b===d.o.id){
-      const lookup={get:id=>id===d.o.id?{...d.o,x,y}:find(id)};
-      world.querySelector('[data-link="'+link.id+'"]').innerHTML=linkPath(link,lookup);
+    const dx=d.last.x-d.p.x,dy=d.last.y-d.p.y;
+    activeView.selection.setAttribute('transform',world.getAttribute('transform')+' translate('+dx+' '+dy+')');
+    for(const o of d.items){
+      const x=o.x+dx,y=o.y+dy;
+      d.nodes.get(o.id).setAttribute('transform','translate('+x+' '+y+')');
+      d.byId.set(o.id,{...o,x,y});
     }
+    for(const link of d.links)d.nodes.get(link.id).innerHTML=linkPath(link,d.byId);
   }else position();
 }
 function move(e){
@@ -574,6 +665,7 @@ function move(e){
   else {
     const p=point(x,y);
     if(d.kind==='draw'&&Math.hypot(p.x-d.last.x,p.y-d.last.y)>1)d.points.push(p.x,p.y);
+    if(d.kind==='move'&&(p.x!==d.p.x||p.y!==d.p.y))d.moved=true;
     d.last=p;
   }
   if(!frame)frame=requestAnimationFrame(paint);
@@ -584,58 +676,85 @@ function end(e){
   if(frame){cancelAnimationFrame(frame);frame=0;}
   drag=null;position();
   if(e.type==='pointercancel'){drawAll();return;}
-  if(d.kind==='draw'){
+  if(d.kind==='marquee'){
+    d.last=point(e.clientX,e.clientY);marquee(d,true);
+  }else if(d.kind==='draw'){
     const o=drawn(d);
     if(['box','arrow'].includes(o.type)&&o.w+o.h<5){drawAll();return;}
     update([...objects(),o]);
   }else if(d.kind==='move'){
-    const dx=d.last.x-d.p.x,dy=d.last.y-d.p.y;
-    if(dx||dy){lastTap=null;update(objects().map(o=>o===d.o?{...o,x:o.x+dx,y:o.y+dy}:o));}
-    else if(d.o.layout==='recall')toggleCard(d.node);
+    const p=point(e.clientX,e.clientY),dx=p.x-d.p.x,dy=p.y-d.p.y;
+    if(dx||dy){
+      lastTap=null;
+      update(objects().map(o=>selected.has(o.id)?{...o,x:o.x+dx,y:o.y+dy}:o));
+    }else if(d.moved){
+      lastTap=null;drawAll();
+    }else{
+      if(selected.size>1){selected=new Set([d.o.id]);drawSelection();}
+      if(d.o.layout==='recall')toggleCard(d.nodes.get(d.o.id));
+    }
   }else if(d.kind==='erase')remove(d.ids);
 }
+function cancelSelectionDrag(){
+  if(drag?.kind!=='marquee'&&drag?.kind!=='move')return false;
+  drag=null;lastTap=null;pointers.clear();
+  cancelAnimationFrame(frame);frame=0;
+  position();drawAll();
+  return true;
+}
 function contextMenu(e){
-  e.preventDefault();const o=find(hit(e));if(!o)return;
-  selected=o.id;drawAll();
-  popup({left:e.clientX,top:e.clientY,bottom:e.clientY},(o.text!==undefined?row('edit','Edit text','edit'):'')+
+  e.preventDefault();if(drag)return;
+  const o=hit(e,point(e.clientX,e.clientY));if(!o)return;
+  if(!selected.has(o.id))selected=new Set([o.id]);
+  drawSelection();
+  const heading=selected.size>1?'<h3>'+selected.size+' selected</h3>':o.text!==undefined?row('edit','Edit text','edit'):'';
+  popup({left:e.clientX,top:e.clientY,bottom:e.clientY},heading+
     row('copy','Duplicate','copy')+row('remove','Delete','trash'),id=>{
-      if(id==='copy')duplicate(o);else if(id==='edit')editObject(o);else remove(new Set([o.id]));
+      if(id==='copy')duplicate();else if(id==='edit')editObject(o);else remove(selected);
     });
 };
 
 $('undo').onclick=()=>history(undo,redo);$('redo').onclick=()=>history(redo,undo);
-$('expandBoard').onclick=()=>{
-  const v=activeView;
-  const offset=scrollArea.scrollTop-v.section.offsetTop;
-  const top=(offset-camera.y)/camera.z;
-  v.expanded=!v.expanded;
-  v.section.classList.toggle('expanded',v.expanded);
-  $('chat').hidden=true;
-  fitView(v);navigation();
-  jump(offset>0&&growing(v)?Math.max(0,top*camera.z+camera.y):0);
-  saveSoon();
-};
 $('prev').onclick=()=>go(state.index-1);$('next').onclick=()=>go(state.index+1);
 $('add').onclick=()=>insert(page('Untitled '+(state.pages.length+1)));
 $('pages').onclick=()=>popup($('pages'),'<h3>'+esc(book().topic)+'</h3>'+
   state.pages.map((p,i)=>row(i,(i+1)+'. '+p.name,'file',i===state.index)).join('')+
   '<hr>'+row('add','Append blank section','plus'),id=>id==='add'?$('add').click():go(Number(id)));
 $('title').onclick=()=>popup($('title'),'<h3 class="full-title">'+esc(book().topic)+'</h3><p>'+esc(current().name)+'</p><hr>'+
+  (current().graphic?row('editGraph','Edit graph data','edit'):'')+
   row('rename','Rename section','edit')+row('duplicate','Duplicate page','copy')+
   row('clear','Clear page','eraser')+(state.pages.length>1?row('delete','Delete page','trash'):'')+
   '<hr><p>Saved in this browser. Double-click text to edit. Right-click an object for more options.</p>',id=>{
+  if(id==='editGraph')return graphicEditor(current().graphic);
   if(id==='rename')edit('Rename section',current().name,undefined,renameSection,110);
   if(id==='duplicate'){
     const name=current().name.slice(0,105)+' copy';
     insert(page(name,renamed(objects(),name)));
   }
-  if(id==='clear'){selected=null;change({objects:[]},true);}
+  if(id==='clear'){selected.clear();change({objects:[],graphic:undefined},true);}
   if(id==='delete'){
-    selected=null;commit({pages:state.pages.filter(p=>p!==current()),index:Math.max(0,state.index-1)},true);
+    selected.clear();commit({pages:state.pages.filter(p=>p!==current()),index:Math.max(0,state.index-1)},true);
   }
 });
 $('minus').onclick=()=>zoom(camera.z/1.2);$('plus').onclick=()=>zoom(camera.z*1.2);
 $('scale').onclick=()=>zoom(1);$('fit').onclick=fitPage;
+async function graphicEditor(previous,prompt='',autoPreview=false){
+  const origin=current();
+  let editor;
+  try{editor=await import('./graphics.js');}
+  catch{return toast('Restart Whitescroll to load the graph editor.');}
+  const source=previous?{...previous.graph,title:origin.name}:null;
+  editor.openGraphic({source,prompt,autoPreview,save:(graph,items)=>{
+    const graphic={graph,ids:items.map(o=>o.id)};
+    $('chat').hidden=true;
+    if(previous&&current().id===origin.id){
+      const keep=objects().filter(o=>!previous.ids.includes(o.id)&&!previous.ids.includes(o.a)&&!previous.ids.includes(o.b));
+      choose('select');
+      change({name:graph.title,objects:[...items,...keep],graphic},true);
+    }else insert({...page(graph.title,items),graphic},true);
+    if(prompt&&$('prompt').value.trim()===prompt)$('prompt').value='';
+  }});
+}
 function importPlan(){
   edit('Paste diagram JSON','',undefined,async value=>{
     try{
@@ -648,29 +767,49 @@ function importPlan(){
   $('value').rows=8;
   $('dialog').addEventListener('close',()=>{$('value').rows=2;},{once:true});
 }
-const openLibrary=library({shelf,layouts,markup:list=>markup(list,false,false),onPick:pickResource});
+const openLibrary=library({shelf,layouts,markup:list=>markup(list,false,false),onPick:pickResource,
+  onRemove:owner=>teacher.removeBook(owner)});
 $('library').onclick=()=>{
   closeMenu();menu.replaceChildren();
   openLibrary();
 };
+function imageEditor(prompt=''){
+  if($('createImage').disabled)return toast('An illustration is already in progress.');
+  const dialog=$('imageDialog'),field=$('imageScene'),origin=current(),owner=book();
+  field.value=prompt;
+  $('cancelImage').onclick=()=>dialog.close();
+  $('imageToGraph').onclick=()=>{
+    dialog.close();
+    graphicEditor(null,field.value.trim());
+  };
+  $('imageForm').onsubmit=async e=>{
+    e.preventDefault();
+    const scene=field.value.trim(),engine=$('imageEngine').value;
+    if(!scene)return field.focus();
+    if(chartRequest(scene))return $('imageToGraph').click();
+    if(!engine)return;
+    dialog.close();
+    $('chat').hidden=true;
+    $('createImage').disabled=true;
+    $('library').classList.add('rendering');
+    toast(engineName(engine)+' is rendering. You can keep working.');
+    try{
+      const key=await renderImage(scene,undefined,undefined,engine);
+      rememberImage(key,scene.slice(0,70));
+      if(prompt&&$('prompt').value.trim()===prompt)$('prompt').value='';
+      if(book()===owner&&current().id===origin.id&&!drag&&!document.querySelector('dialog[open]')&&$('chat').hidden){
+        pickResource('png-'+key);
+      }else toast('Illustration saved in Library → Resources.');
+    }catch(error){toast(error.message);}
+    finally{$('createImage').disabled=false;$('library').classList.remove('rendering');}
+  };
+  dialog.showModal();
+  field.focus();
+}
 function pickResource(id){
+  if(id==='graphic')return graphicEditor();
   if(id==='volcanicLesson')return teacher.openExample();
-  if(id==='createImage'){
-    const origin=current(),owner=book();
-    return edit('Create with Krea2',current().name,undefined,async scene=>{
-      $('createImage').disabled=true;
-      $('library').classList.add('rendering');
-      toast('Krea2 is rendering locally. You can keep working.');
-      try{
-        const key=await renderImage(scene);
-        rememberImage(key,scene.slice(0,70));
-        if(book()===owner&&current().id===origin.id&&!drag&&!document.querySelector('dialog[open]')&&$('chat').hidden){
-          pickResource('png-'+key);
-        }else toast('Krea2 image saved in Library.');
-      }catch(error){toast(error.message);}
-      finally{$('createImage').disabled=false;$('library').classList.remove('rendering');}
-    },600);
-  }
+  if(id==='createImage')return imageEditor();
   if(/^book\d+$/.test(id))return teacher.switchBook(Number(id.slice(4)));
   if(id==='starter')return insert(page('Photosynthesis',starter()),true);
   if(id==='import')return importPlan();
@@ -704,7 +843,7 @@ function pickResource(id){
     }
     if(score<best){best=score;o.x=x;o.y=y;}
   }
-  choose('select');selected=o.id;update([...objects(),o]);
+  choose('select');selected.add(o.id);update([...objects(),o]);
 }
 
 function download(blob,ext){
@@ -733,23 +872,24 @@ $('export').onclick=()=>popup($('export'),'<h3>Export current page</h3>'+row('pn
   row('svg','SVG vector','export'),exportPage);
 
 document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&cancelSelectionDrag())return;
   if(e.target.matches('input,textarea,select')||document.querySelector('dialog[open]')||drag)return;
-  const k=e.key.toLowerCase(),o=find(selected);
+  const k=e.key.toLowerCase();
   if(e.metaKey||e.ctrlKey){
     if(k==='z'||k==='y'){e.preventDefault();$(k==='y'||e.shiftKey?'redo':'undo').click();}
-    if(k==='d'&&o){e.preventDefault();duplicate(o);}
+    if(k==='d'&&selected.size){e.preventDefault();duplicate();}
     return;
   }
   if(k===' '&&!e.target.matches('button')){e.preventDefault();space=true;board.dataset.mode='hand';}
   if(k==='escape'){if(controller)controller.abort();else $('chat').hidden=true;choose('select');}
   if(k==='pagedown'||k==='pageup'){e.preventDefault();go(state.index+(k==='pagedown'?1:-1));}
   if(k==='f')fitPage();
-  if((k==='backspace'||k==='delete')&&o)remove(new Set([o.id]));
-  if(k==='enter'&&o){e.preventDefault();editObject(o);}
+  if((k==='backspace'||k==='delete')&&selected.size){e.preventDefault();remove(selected);}
+  if(k==='enter'&&selected.size===1){e.preventDefault();editObject(find([...selected][0]));}
   if(k==='/'){e.preventDefault();$('prompt').focus();}
   const next=tools.find(t=>t&&t[2].toLowerCase()===k);if(next)choose(next[0]);
 });
-window.onblur=()=>{space=false;board.dataset.mode=tool;};
+window.onblur=()=>{cancelSelectionDrag();space=false;board.dataset.mode=tool;};
 window.onkeyup=e=>{if(e.key===' '){space=false;board.dataset.mode=tool;}};
 
 let layout='auto',controller=null,status={},stats,includeContext=false;
@@ -758,7 +898,10 @@ function layoutButton(){
 }
 $('layout').onclick=()=>popup($('layout'),'<h3>Diagram layout</h3>'+
   ['auto',...Object.keys(layouts)].map(id=>row(id,layouts[id]?.name||'Auto layout',id,id===layout)).join('')+
-  '<hr>'+row('context','Use current page text',includeContext?'check':'file',includeContext),id=>{
+  '<hr>'+row('graphic','Chart or graph…','map')+row('image','Illustration…','spark')+
+  row('context','Use current page text',includeContext?'check':'file',includeContext),id=>{
+    if(id==='graphic')return graphicEditor(null,$('prompt').value.trim());
+    if(id==='image')return imageEditor($('prompt').value.trim());
     if(id==='context')includeContext=!includeContext;
     else layout=id;
     layoutButton();$('hint').textContent=includeContext?'Using page text':'';
@@ -773,6 +916,7 @@ async function ping(){
   catch{result={state:'failed'};}
   if(request!==checking)return;
   status=result;
+  if(status.provider)chooseModel(status.provider,status.model,false);
   const api=apiProvider();
   const name=api?.name||status.model?.replace(/-Q\d.*$/i,'').replace(/\.gguf$/i,'')||'Qwen';
   $('modelName').textContent=name;
@@ -780,8 +924,7 @@ async function ping(){
   $('classEngine').textContent=api?name+' API · '+status.model+' · Each slide sends class context to the provider.':
     name+(status.detailed?' · Detailed lessons with worked examples. Each section can take several minutes.':' · Fast drafting.');
   if(!controller&&mode==='chat')$('send').title=askTitle();
-  $('autoArt').disabled=!status.krea;
-  $('createImage').disabled=!status.krea||$('library').classList.contains('rendering');
+  configureImages(status);
   $('model').className=status.state;
   $('model').querySelector('span').textContent=({ready:api?'API':'Local',loading:'Loading',failed:'Offline',off:'Off',
     key_required:'Add key'})[status.state]||'Offline';
@@ -808,7 +951,8 @@ $('model').onclick=()=>{
   if(status.route)copy+='<p>GPU layers · '+esc(status.route.layers)+'<br>CPU threads · '+status.route.threads+
     '<br>Prompt cache · '+status.route.cache_mib+' MiB'+(status.route.draft_tokens?
       '<br>Speculative decoding · '+status.route.draft_tokens+' draft tokens':'')+'</p>';
-  copy+='<p>Krea2 Turbo · '+(status.krea?'Installed':'Unavailable')+
+  copy+='<p>ImageGen · '+(status.imagegen?'OpenAI API configured':status.imagegen===false?'Codex key required':'Restart to enable')+
+    '<br>Krea2 Turbo · '+(status.krea?'Installed':'Unavailable')+
     (api?'':'<br>Startup KV · '+esc(status.kv_prefix||'unknown'))+'</p>';
   if(status.ssd_kv)copy+='<p id="ssdCache">'+cacheStatus()+'</p>';
   if(stats)copy+='<hr><h3>Last diagram</h3><p>'+(stats.source==='memory'?'Plan cache hit':
@@ -838,7 +982,7 @@ function setMode(next){
   $('chatMode').classList.toggle('active',chat);
   $('drawMode').classList.toggle('active',!chat);
   $('layout').hidden=chat;
-  $('prompt').placeholder=chat?'Ask a question on this board…':'Describe a diagram to draw…';
+  $('prompt').placeholder=chat?'Ask a question or request a sketch…':'Describe a diagram, chart or illustration…';
   if(!controller)$('send').title=chat?askTitle():'Draw a diagram';
   promptHint();
   if(!chat)$('chat').hidden=true;
@@ -853,6 +997,12 @@ $('ask').onsubmit=async e=>{
   const prompt=$('prompt').value.trim();
   if(!prompt){$('prompt').focus();return;}
   const origin=current(),requestMode=mode;
+  const command=prompt.replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,'');
+  const automatic=requestMode==='draw'?layout==='auto':
+    /^(?:draw|make|create|generate|plot|show|illustrate|paint|render)\b|^(?:请)?(?:绘制|画|生成|制作)/i.test(command);
+  if(automatic&&chartRequest(prompt))return graphicEditor(null,prompt,true);
+  if(automatic&&/^(?:illustrate|paint)\b|\b(?:image|picture|illustration|painting|photo) of\b|^(?:请)?(?:画|生成|绘制).*?(?:插图|图片|照片)/i.test(command))
+    return imageEditor(prompt);
   controller=new AbortController();
   $('send').innerHTML=icon('stop');$('send').title='Cancel';
   $('drawMode').disabled=true;$('chatMode').disabled=requestMode==='draw';

@@ -1,6 +1,6 @@
 # Whitescroll
 
-Whitescroll is a local, single-user whiteboard with scrollable classes and a Qwen tutor. The drawing tools and built-in ten-section photosynthesis class work while Qwen loads. The [GitHub review and measurements](RESEARCH.md) cover the OpenMAIC design and local model caching.
+Whitescroll is a single-user whiteboard with scrollable classes. The tutor uses local Qwen by default. You can also [choose a model API](#model-settings). The drawing tools and built-in ten-section photosynthesis class work while Qwen loads. The [GitHub review and measurements](RESEARCH.md) cover the OpenMAIC design and local model caching.
 
 ![Whitescroll showing an editable photosynthesis diagram](preview.png)
 
@@ -22,29 +22,74 @@ The default teacher uses **Qwen3.8-27B Q4_K_M** when the local conversion is ava
 | `.\run.cmd --quality` | Original 27B Q8, with higher RAM use |
 | `.\run.cmd --fast` | 4B drafting model |
 
-Stop the server before changing modes and refresh the browser afterward. Only one teacher runs at a time. Each model has a separate startup KV snapshot. The converted 27B model also reuses SSD snapshots when you switch between slides, chat and Draw.
+Stop the server before changing local checkpoints and refresh the browser afterward. Each local model has a separate startup KV snapshot. The converted 27B model also reuses SSD snapshots when you switch between slides, chat and Draw.
 
 To tune this computer, edit [machine.json](machine.json) and run `.\run.cmd check`. See [Machine settings](#machine-settings) for the fields and when to restart.
+
+## Model settings
+
+1. Click the model name beside **Chat**, then **Model settings**. Pause any class in progress and let the current slide finish first.
+2. Choose a provider and drag the **Model ID** slider or use the arrow keys. The first stop uses the configured default. The last stop, **Custom ID**, accepts a model ID from your account. Enter an API key if needed and click **Apply**. The choice follows this tab across reloads. Choose **Qwen · Local** to switch back when Qwen is running.
+3. Chat, Draw, narratives and new lessons use the selected model. An API provider receives your prompts and relevant text, which can include slide content, recent questions and answers. Charges may apply. Krea2, built-in graphics and speech playback stay local.
+
+| Provider | Server environment variable | API |
+| --- | --- | --- |
+| Kimi | `MOONSHOT_API_KEY` or `KIMI_API_KEY` | [Moonshot Chat Completions](https://platform.kimi.ai/docs/api/chat) |
+| MiniMax | `MINIMAX_API_KEY` | [MiniMax Chat Completions](https://platform.minimax.io/docs/api-reference/text-openai-api) |
+| DeepSeek | `DEEPSEEK_API_KEY` | [DeepSeek Chat Completions](https://api-docs.deepseek.com/) |
+| Claude | `ANTHROPIC_API_KEY` or `CLAUDE_API_KEY` | [Anthropic Messages](https://platform.claude.com/docs/en/api/messages/create) |
+| Codex | `OPENAI_API_KEY` or `CODEX_API_KEY` | [OpenAI Responses](https://developers.openai.com/api/docs/guides/streaming-responses) |
+| Gemini | `GEMINI_API_KEY` or `GOOGLE_API_KEY` | [Gemini streamGenerateContent](https://ai.google.dev/api/generate-content) |
+
+DeepSeek uses [JSON Output](https://api-docs.deepseek.com/guides/json_mode/) for lesson pages. Whitescroll uses the assigned layout, skips unrecognized icons and accepts a slide without a worked example if the diagram, summary, narrative and quiz pass validation. If a slide fails, **Resume** retries that slide and keeps the completed pages.
+
+### Save API keys with a master password
+
+1. On a fresh checkout, run `.\run.cmd dependencies` once before starting the server. This installs [the encryption dependency](requirements.txt) inside `.venv/whitescroll/`. Local models, session keys and environment variables work without it.
+2. In **Model settings**, select a provider, enter its API key, check **Remember API key** and click **Apply** after filling in the password fields. The first save creates a master password for this project. Choose a unique passphrase of at least 12 characters and keep it in a password manager. Whitescroll cannot recover a lost password.
+3. After a restart, select any API provider and click **Unlock saved keys**. Enter your password, click **Unlock**, then choose the provider and click **Apply**. **Lock saved keys** locks all saved keys again. **Remove saved key** requires your password and removes just the selected provider. Removing the last key resets the file to its empty state.
+
+Whitescroll creates `api-tokens.json` beside the active machine profile, including when you set `WHITESCROLL_CONFIG`. Git ignores the file. [The empty example](api-tokens.example.json) contains no secrets. Enter keys through Model settings and keep them out of source files. For an older file with plaintext keys, run `.\run.cmd encrypt-tokens` in an interactive terminal before startup. It prompts for a new password and replaces the file with an encrypted copy. Whitescroll rejects plaintext keys during normal startup.
+
+The server encrypts the provider map with [AES-256-GCM](https://cryptography.io/en/stable/hazmat/primitives/aead/#cryptography.hazmat.primitives.ciphers.aead.AESGCM) and derives the key from the password with [Argon2id](https://www.rfc-editor.org/rfc/rfc9106.html#section-7.4) using 64 MiB, three passes and four lanes. Each save generates a fresh 16-byte salt and 12-byte nonce. The password is independent of your Windows login. Anyone with the file and password can unlock it. Once unlocked, the server keeps the provider keys in memory and all clients of this single-user server can use them, including MCP. Locking affects future requests.
+
+Uncheck **Remember API key** for a session key. Session keys override environment variables, which override saved keys. **Forget session key** or a restart clears the session override. Saving a replacement also clears that provider's session override.
+
+For a terminal or MCP workflow, run `.\run.cmd --unlock` to enter the password at startup. Use `.\run.cmd check --unlock` to verify decryption in a separate process. A plain `.\run.cmd check` reports the file's startup state in `token_state` and available sources in `key_sources`. It leaves encrypted keys locked. Checks never print keys or contact a provider. The first generation request checks provider access.
+
+**Codex usage** appears beside the slider when you choose Codex and the local Codex CLI is signed in with ChatGPT. Whitescroll uses the [Codex app server](https://developers.openai.com/codex/app-server/) to read the percentage used and local reset time for each available window. Windows the account omits show **Not reported**. The panel refreshes about once a minute while open. Generation still uses your OpenAI API key and the Responses API.
+
+**API requests** shows the selected provider's rolling five-hour and seven-day counts when a key is configured. Counts include requests accepted by the provider from this Whitescroll server across all models for that key. Cache hits are excluded. These counters live in memory and reset on restart or key change. They measure activity in Whitescroll separately from subscription limits.
+
+To start without loading Qwen, run `.\run.cmd --no-model` and choose an API in the tab. For an API default across new tabs and MCP, set `model_api.provider` in [machine.json](machine.json) or set `$env:WHITESCROLL_PROVIDER = 'gemini'` before starting the server. Run `.\run.cmd check` to verify configuration without sending a request. Set `krea2.enabled` to `false` on machines without local image generation. An API startup skips llama.cpp and SSD snapshots. Switching an already running Qwen session to an API leaves Qwen loaded for a quick switch back.
 
 ## Take a class
 
 1. Scroll down through the built-in **Photosynthesis** class. In **Narrative**, follow one carbon atom from the air into an oak tree. Switch to **Summary** to skim the key idea. Each slide has an editable diagram and a **Quick check** with a hidden answer. Use the arrows or click the section count to jump. Scrolling preserves the position of drawings and zoom in each section.
-2. Choose **New class**, enter a topic such as **Understanding fractions**, and select a level. Qwen starts slide 1 immediately. Each of the ten slides adds its heading to the outline as it finishes. The previous headings guide the next slide. **Pause** lets the current slide finish. **Resume** continues from the next one. Saved classes that already have a full outline keep their planned headings.
-3. Ask **Why does this happen?**, then **Can you give a different example?** Each question appears below the drawing on the slide where you asked it. Qwen writes its answer there in a handwriting style. The board grows downward as you go. Use **Expand board** beside Undo and Redo for a full-width drawing area with extra space to write. **Collapse board** brings back the lesson.
-4. Use **Library** to return to another class, including its own chat. If you reload during generation, select **Resume**. Earlier standalone whiteboards are retained as **My whiteboard**.
-5. Check the generated content. Qwen can make factual mistakes and the tutor reads text only. It cannot interpret freehand strokes.
+2. Choose **New class**, enter a topic such as **Understanding fractions**, and select a level. When you click **Create class**, a local check can ask you to narrow a broad topic like **Math**. Pick a suggestion, edit the topic, or choose **Use original** to keep your wording. The teacher chooses **3–12 slides** for your topic and level while writing the first slide. The progress indicator shows the chosen length. Each slide adds its heading to the outline as it finishes. **Pause** lets the current slide finish. **Resume** keeps the chosen length and continues from the next slide. Older classes retain their ten-slide sequence.
+3. Ask **Why does this happen?**, then **Can you give a different example?** The tutor writes each question and answer in handwriting below the drawing on the same slide. For a worked example or a longer explanation, the tutor can widen that slide's board automatically. Scroll down to find the lesson notes and quick check below a wide board. The board stays wide while it contains an exchange that needs the space.
+4. Open **Library** to see past classes. Search by topic or the last section you viewed, then select a class to return to its saved board, reading position and chat. If you reload during generation, select **Resume**. Earlier standalone whiteboards are retained as **My whiteboard**.
+5. Check the generated content. The tutor can make factual mistakes. It reads text only and cannot interpret freehand strokes.
 
-Each completed question and answer is one board object. Drag it, double-click to edit it, or use **Undo** to remove it. **Chat** keeps the original conversation even if you change the board. Cancelling a reply removes the unfinished writing. The tutor sees the class topic, level, outline, current section text and up to four recent exchanges within a context budget. New questions take priority between sections.
+To remove a past class, open **Library**, click the trash icon beside the class and confirm **Remove class**. This permanently deletes its saved board and chat from this browser and stops any remaining slides for that class. Shared images and templates stay in **Resources**.
 
-**Listen** reads the visible narrative or summary and highlights each sentence. Playback uses a matching local browser voice and stops when you press **Stop**, switch slides or open chat. The text remains available if your device has no matching voice. Reading aloud does not use the Qwen slot.
+In **Chat**, choose **Draw this** or ask for a specific sketch, such as **Draw water moving from soil to roots to a leaf**. The tutor can also choose to draw when a picture helps. The slide widens automatically. Below the handwritten explanation, the tutor draws shapes and illustrations in the requested order, connects them with arrows, then adds labels in the same order as the subjects. You can edit each part with the usual board tools.
 
-For a saved slide that predates narratives, select **Add narrative**. Qwen writes the passage from the existing lesson and card text. The original notes remain under **Summary**. This one-time request leaves your drawings and chat history alone. If you stop it, the previous notes stay visible. The bundled examples receive their narratives automatically.
+Try **Plot a low frequency sine wave** in Chat. Whitescroll calculates the curve locally and draws one cycle over four seconds (0.25 Hz). You can move the curve as a single stroke. Simple sine and cosine examples share the same time scale. Whitescroll also calculates **Plot y = x²** locally, using x from −2 to 2 by default. Other equations and custom wave parameters go to the selected tutor.
 
-For new classes, Qwen writes the narrative alongside each diagram in a single request. The opening scene and previous takeaway help connect the slides. The 27B teacher also adds a worked example to each new section. The first slide preview shows its heading, points, text and image as they arrive. **Keep working** hides that preview while you edit the previous board. Use **Show** to return to the progress dialog or **Open** when the first section is ready. For subsequent slides, expand the slide progress label near the top of the board to watch the next slide take shape. This leaves the current drawing and scroll position alone.
+For [rotary position embeddings](https://arxiv.org/abs/2104.09864), try **query rotation key**. The board shows the original and rotated query and key vectors for one coordinate pair. This example uses 30° per position. The board also fills recognizable empty RoPE and wave frames in older tutor sketches when displaying or exporting them. Your saved objects stay unchanged.
 
-**Illustrate with Krea2** defaults to six slides in a new class. Qwen plans the opening scene (1), mechanism (3), comparison (4), worked example (5), practical application (6) and prediction (9). Choose **Spotlight slides** for only 1 and 9, **Every slide** for all ten, or uncheck the option to skip scene writing and rendering. More pictures can increase generation time. Existing drawings and saved settings stay in place.
+The question and answer form one text object. Drag it or double-click to edit it. A single **Undo** removes the new reply and its sketch together. **Chat** keeps the original conversation even if you change the board. Cancelling a reply removes the unfinished writing and drawing. The tutor sees the class topic, level, outline, current section text and up to four recent exchanges within a context budget. New questions take priority between sections.
 
-Krea2 starts as soon as Qwen finishes the scene description. While it renders, Qwen writes the diagram cards, selects a relevant library graphic for each card when one fits, and finishes the teaching notes and questions. This uses a single text request per slide. The browser waits for both before appending the slide, saving it locally and starting the next one. If rendering fails, the cards and local graphics remain available. Chat can run while only the image is pending. See the [OpenMAIC checklist review](RESEARCH.md#what-the-openmaic-content-checklists-cover).
+**Listen** reads the visible narrative or summary and highlights each sentence. Playback uses a matching local browser voice and stops when you press **Stop**, switch slides or open chat. The text remains available if your device has no matching voice. Reading aloud does not use the text model.
+
+For a saved slide that predates narratives, select **Add narrative**. The tutor writes the passage from the existing lesson and card text. The original notes remain under **Summary**. This one-time request leaves your drawings and chat history alone. If you stop it, the previous notes stay visible. The bundled examples receive their narratives automatically.
+
+For new classes, the tutor writes the narrative alongside each diagram in a single request. The opening scene and previous takeaway help connect the slides. API models and the local 27B teacher also add a worked example to each new section. The first slide preview shows its heading, points, text and image as they arrive. **Keep working** hides that preview while you edit the previous board. Use **Show** to return to the progress dialog or **Open** when the first section is ready. For subsequent slides, expand the slide progress label near the top of the board to watch the next slide take shape. This leaves the current drawing and scroll position alone.
+
+**Illustrate with Krea2** defaults to **Key slides**. The teacher illustrates the opening, mechanism, comparison, worked example, practical application and prediction when those slides are part of the class. **Spotlight slides** covers the opening and any prediction slide. Choose **Every slide** to illustrate the entire class or uncheck the option to skip image generation. More pictures can increase generation time. Existing drawings and saved settings stay in place.
+
+Krea2 starts as soon as the tutor finishes the scene description. While it renders, the tutor writes the diagram cards, selects a relevant library graphic for each card when one fits, and finishes the teaching notes and questions. This uses a single text request per slide. The browser waits for both before appending the slide, saving it locally and starting the next one. If rendering fails, the cards and local graphics remain available. Chat can run while only the image is pending. See the [OpenMAIC checklist review](RESEARCH.md#what-the-openmaic-content-checklists-cover).
 
 The top left shows the class and active section. Long names wrap in the lesson and chat panels. Double-click a diagram heading or use **Rename section** to update the drawing, outline and chat focus together. When an older class has placeholders such as `title1`, the browser uses saved card labels or lesson text to recover headings. A section without usable text gets a topic and teaching role. Existing drawings stay in place.
 
@@ -52,18 +97,66 @@ Use **View Krea2 illustration** in the teaching notes to inspect the picture at 
 
 ## Find a resource
 
-Use **Library → + Krea2** to describe a scene up to 600 characters. When ready, the picture goes into Library and onto the original section if it is still active and free to edit. Reusing a completed scene with the same model files and settings uses the cached PNG. The board and chat text remain editable separately from the illustration. Check generated images before teaching. SVG and PNG exports embed the image.
+Open **Library → Resources** to browse previews, search by name or keyword in English or Chinese, or filter by subject. Select a template to add a diagram or an illustration to place it on the current drawing. You can also open the **How volcanoes build islands** sample here. Once you switch away from it, it appears in your past classes.
 
-Open **Library** to browse previews, search by name or keyword in English or Chinese, or filter by subject. Select a template to add a diagram or an illustration to place it on the current drawing. The catalog has 50 reusable vector illustrations across seven subject groups. Qwen can choose these even with Krea2 off. Standalone diagrams match keywords from the heading, card labels, details and class topic locally. An unmatched spotlight uses a magnifying glass.
+Use **Library → Resources → + Krea2** to describe a scene up to 600 characters. When ready, the picture goes into Resources and onto the original section if it is still active and free to edit. Reusing a completed scene with the same model files and settings uses the cached PNG. The board and chat text remain editable separately from the illustration. Check generated images before teaching. SVG and PNG exports embed the image.
+
+The catalog has 50 reusable vector illustrations across seven subject groups. The tutor can choose these even with Krea2 off. Standalone diagrams match keywords from the heading, card labels, details and class topic locally. An unmatched spotlight uses a magnifying glass.
 
 The eight layouts are **Flowchart**, **Mind map**, **Cycle**, **Comparison**, **Spotlight**, **Reference table**, **Timeline** and **Flashcards**. In Select mode, click a flashcard or focus it and press Enter or Space to reveal its answer. Export includes all answers. Generated classes use seven of the layouts. Choose **Cycle** in Draw mode for a repeating process.
+
+## Charts and directed graphs
+
+Open **Library → Resources → + Graph** or **Draw → Auto layout → Chart or graph**. Choose **Bars**, **Line** or **Network** to try example data. Change the instruction or JSON, select **Preview**, then **Add to board**. Drag individual elements, double-click labels or export the section as SVG or PNG. Links follow their nodes.
+
+- **With graph data**, Whitescroll renders locally, including with `--no-model`. Style instructions use a small set of keywords. Try “purple line with values” or “vertical green diagram”. Other words are ignored. The renderer keeps the supplied data and edge directions.
+- **With only an instruction**, the selected text model plans the graph. An API provider receives the instruction and may charge for the request. Try “Draw a bar chart of apples 8, pears 3 and plums 6.” Check the generated numbers and connections in **Graph JSON**. Subsequent previews with that data use the local renderer.
+- **To revise the source**, open the section title menu and choose **Edit graph data**. Updating rebuilds the graphic from the JSON and resets manual changes to its parts. Other annotations stay on the board. Undo restores the previous version.
+
+Send JSON to `POST /api/graphic` on the local board server or use [MCP](#reuse-from-an-mcp-client) with the same arguments. Supply `graph`, `instruction` (1–600 characters), or both. For example, this request draws a line using the actual time intervals.
+
+```json
+{
+  "graph": {
+    "title": "Distance from home",
+    "xLabel": "Time (min)",
+    "yLabel": "Distance (m)",
+    "points": [[0, 0], [2, 120], [5, 450], [8, 450], [10, 630]]
+  },
+  "instruction": "Green line with values"
+}
+```
+
+A directed graph can branch, join or form a cycle.
+
+```json
+{
+  "graph": {
+    "title": "Stream channels",
+    "nodes": [{"id":"a","label":"Spring"}, {"id":"b","label":"East"}, {"id":"c","label":"West"}],
+    "edges": [{"source":"a","target":"b"}, {"source":"a","target":"c"}]
+  },
+  "instruction": "Vertical diagram"
+}
+```
+
+| Input | Options |
+| --- | --- |
+| Charts | Use 1–96 `[x,y]` pairs in drawing order. Use finite numbers within ±10¹². For categories, use distinct strings for all x values. Limit categories and bars to 12. Numeric x defaults to a line for two or more points. A single numeric point defaults to scatter. Categories default to bars. |
+| Chart settings | Optional `type` accepts `bar`, `line` or `scatter`. Bars space categories equally. Lines need two points and scatter needs numeric x. Optional `xLabel`, `yLabel` and boolean `showValues` control labels. An instruction can change the type or say “show values” or “hide values”. |
+| Diagrams | Supply 1–12 nodes with unique string IDs and an array of up to 24 directed edges. Each edge must reference two distinct nodes. Omit duplicate edges. Optional `layout` or instruction keywords select `horizontal` (default), `vertical` or `circular`. Cycles always use the circular layout. |
+| Both | Optional `title` and `color`. Supported color words are blue, green, orange, red and purple. Recognized instruction keywords override the corresponding settings. |
+
+The response is a single JSON object. Reuse `graph` for edits, save `svg` as a standalone image, or use `marks` for individual shapes. Positions are in board units with y increasing downward. Text, nodes, bars and dots use centers. Lines use flat coordinate pairs. Links reference zero-based node indices `a` and `b`, with intermediate coordinates in `via`. Whitescroll accepts data only and builds the SVG itself. See [the comparison of local rendering options](RESEARCH.md#how-local-models-can-generate-graphics).
 
 ## Draw and edit
 
 - **Draw** creates a separate diagram using an automatic or chosen layout. For example, try **Explain how rain forms in three steps**. Enable **Use current page text** for a diagram based on the current section. Chat uses section context automatically.
-- Drag an object or double-click its text to edit it. Right-click to duplicate or delete. **+** adds a blank section. **Library** also contains individual templates, illustrations and diagram JSON import.
-- **Export** saves the active whiteboard as a PNG or SVG, including handwritten follow-ups. The lesson panel and separate chat history stay out of the export.
-- Click **Qwen3** for local model status and timings for the last standalone diagram.
+- With **Select** (V), drag from empty space to select objects whose bounds touch the box. **Shift-click** an object to add or remove it, or **Shift-drag** from empty space to add more. Click empty space to clear the selection.
+- Drag any selected object to move the whole selection. Right-click a selected object to duplicate or delete the selection. **Undo** reverses the whole edit in one step. Double-click text to edit it.
+- **+** adds a blank section. **Library → Resources** contains individual templates, illustrations and diagram JSON import.
+- **Export** saves the active whiteboard as a PNG or SVG, including handwritten follow-ups and tutor sketches. The lesson panel and separate chat history stay out of the export.
+- Click the model name for **Model settings**, model status and timings for the last standalone diagram.
 
 Classes, drawing changes and chat history are stored in this browser's local storage on this origin. Use one editing tab. Clearing browser storage removes saved classes. Undo and redo cover up to 75 edits in the active class and reset when switching classes. The server keeps generated plans in memory only.
 
@@ -74,7 +167,8 @@ Classes, drawing changes and chat history are stored in this browser's local sto
 | Text, rectangle, arrow, sticky note | T, R, A, N |
 | Scroll through class | Mouse wheel, trackpad, touch, Page Up or Page Down |
 | Fit, zoom active drawing | F, Ctrl/Cmd + wheel, pinch or zoom buttons |
-| Edit, duplicate, delete selected item | Enter, Ctrl+D, Delete |
+| Edit one selected text object | Enter |
+| Duplicate or delete the selection | Ctrl/Cmd+D, Delete or Backspace |
 | Undo, redo | Ctrl+Z, Ctrl+Y |
 | Focus prompt, cancel | /, Escape on canvas |
 
@@ -91,6 +185,7 @@ Classes, drawing changes and chat history are stored in this browser's local sto
 | --- | --- |
 | `paths` | Set Python, llama.cpp, the Q8 source, Krea2 and CUDA paths. `browser_python` is for Playwright tests. Paths resolve from the project folder, except `krea_diffusion`, `krea_encoder` and `krea_vae`, which resolve from `krea_root`. Absolute paths also work. Fast mode shares the Krea2 encoder. |
 | `server` | Use distinct ports for `port` (board) and `model_port` (private llama.cpp). |
+| `model_api` | Choose `local` (default), `kimi`, `minimax`, `deepseek`, `claude`, `codex` or `gemini` for `provider`. Override each provider's model ID under `models`. `timeout_seconds` and `max_output_tokens` bound API calls. Older profiles default to local Qwen. |
 | `qwen` | `model` accepts `"auto"` (prefer local Q4, fall back to Q8), `"compact"`, `"quality"`, `"fast"` or a GGUF path. Start with `threads` and `gpu_layers`. Use `"adaptive"` or a fixed integer, including `0` for CPU layers. Fixed counts bypass the adaptive memory reserve. |
 | `qwen.compact`, `quality`, `fast` | Adaptive mode subtracts `reserve_mib` from free GPU memory, divides by `layer_mib` and caps the count at `max_layers`. Increase the reserve if Krea2 runs short of VRAM. `cache_mib` and `checkpoints` control prompt reuse. Set `compact.draft_tokens` to `0` to disable speculative decoding. Unrecognized GGUF names use `custom` and llama.cpp's own placement in adaptive mode. |
 | `krea2` | Set `enabled` to `false` to disable new renders. Existing images remain available. For faster previews, try `size` of 512 and `steps` of 6. Size and tile size are multiples of 32. Changing size or steps produces new cache entries. |
@@ -105,6 +200,7 @@ For a separate profile, copy the complete file and set `$env:WHITESCROLL_CONFIG 
 | Environment override | Setting |
 | --- | --- |
 | `WHITESCROLL_PYTHON` | `paths.python` in the launcher, with a fallback to Python on PATH |
+| `WHITESCROLL_PROVIDER` | `model_api.provider`. An explicit GGUF in `WHITESCROLL_MODEL` selects local inference unless this variable is set. |
 | `WHITESCROLL_LLAMA`, `WHITESCROLL_MODEL` | `paths.llama_server`, `qwen.model` (GGUF path) |
 | `WHITESCROLL_KREA_ROOT`, `WHITESCROLL_KREA_CLI`, `WHITESCROLL_CUDA` | `paths.krea_root`, `paths.krea_cli`, `paths.cuda` |
 | `WHITESCROLL_GPU_LAYERS` | `qwen.gpu_layers` |
@@ -142,27 +238,59 @@ Click the model indicator to see the size, active task and last restore time. `G
 
 ## Reuse from an MCP client
 
-[mcp.example.json](mcp.example.json) starts `run.cmd mcp` with the same machine settings. If you move the checkout, update the absolute launcher path in your MCP client. The adapter uses [MCP stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [resource discovery and reads](https://modelcontextprotocol.io/specification/2025-11-25/server/resources). It serves a fixed catalog without reading browser storage.
+[mcp.example.json](mcp.example.json) starts `run.cmd mcp` with the same machine settings. If you move the checkout, update the absolute launcher path in your MCP client. Pass the same profile and web port overrides to the adapter and server. The adapter uses [MCP stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio) and never reads browser storage or edits the active board.
 
-- `resources/list` discovers 51 built-in JSON entries plus local Krea2 images. `resources/read` accepts a catalog URI. A client connected to this local adapter can read the cached images as PNG blobs via `whitescroll://krea2/<id>`. Image prompts are excluded from the catalog.
+Use `tools/list` to discover the [tools and their schemas](https://modelcontextprotocol.io/specification/2026-07-28/server/tools). Call them with `tools/call`. The same arguments work across local and hosted models. Text generation uses the running server's default provider, independently of the browser selection. A cloud provider can receive the supplied prompts, class material and conversation history. Use `get_status` to check the provider first.
+
+| Tool | Use |
+| --- | --- |
+| `plan_diagram` | Supply a `prompt` and optional `layout` and `context` for editable diagram JSON. |
+| `validate_diagram` | Pass the diagram's `layout`, `title` and `items` directly. Works offline. |
+| `plan_outline` | Supply `topic` and `level` for ten headings in `outline`. |
+| `generate_lesson` | Supply `topic`, `level`, zero-based `index` and `outline`. Start with `[]` and append each returned `plan.title`, or pass a complete outline. For an automatic length, send `slide_count: "auto"` on slide zero and reuse the returned count. |
+| `ask_tutor` | Supply `topic`, `level`, `page` and `question`. Optional `board: true` allows a sketch. |
+| `render_graphic` | Supply [graph JSON](#charts-and-directed-graphs) with optional styling instructions for offline SVG and editable marks. An instruction alone uses the server's default text model. |
+| `generate_illustration` | Supply a `scene` to queue a local Krea2 render or reuse a cached PNG. |
+| `illustration_status` | Pass the returned `id` to check progress. Once ready, read the returned `uri` with `resources/read`. |
+| `get_status` | Send empty arguments for provider, model and renderer readiness. |
+
+The [resource catalog](https://modelcontextprotocol.io/specification/2026-07-28/server/resources) works when the web server is stopped.
+
+- `resources/list` discovers the built-in JSON entries plus local Krea2 images. `resources/read` accepts a catalog URI. A client connected to this local adapter can read the cached images as PNG blobs via `whitescroll://krea2/<id>`. Image prompts are excluded from the catalog.
 - `whitescroll://layout/flow` returns an example plan. The other layout IDs are `map`, `cycle`, `compare`, `spotlight`, `table`, `timeline` and `recall`. `whitescroll://schema/diagram` returns the common JSON schema. The app also enforces text lengths and layout-specific card counts.
 - `whitescroll://art/plant` and the other illustrations provide name, group, search tags, width, height and SVG markup for reuse.
-- `tools/call` with the tool `plan_diagram` uses the running app and the same Qwen slot and plan cache. Optional arguments are `layout` and `context`. If using environment overrides, pass the same profile and web port to the adapter. Catalog reads work even when the web server is stopped.
+- `whitescroll://schema/graphic` describes the arguments for `render_graphic`. Paste its result's `graph` field into **Library → Resources → + Graph**.
 
-Example MCP request after initialization
+For [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning), include version and client capabilities in each request. Discovery is optional. Send one JSON object per line.
 
-```json
-{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"plan_diagram","arguments":{"prompt":"Explain the stages of germination","layout":"flow"}}}
+```jsonl
+{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"plan_diagram","arguments":{"prompt":"Explain the stages of germination","layout":"flow"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"ask_tutor","arguments":{"topic":"Waves","level":"Beginner","page":"Frequency","question":"Plot a low frequency sine wave","board":true}}}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"render_graphic","arguments":{"graph":{"points":[["A",3],["B",6]]},"instruction":"green bars"}}}
 ```
 
-Paste the JSON text from `result.content[0].text` into **Library → Paste diagram JSON**. For a layout resource, use `result.contents[0].text`. The validator accepts data only. The tool never modifies the active page directly.
+Clients using [the earlier handshake](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) send `initialize`, wait for the negotiated version, then send `notifications/initialized`. The adapter supports revisions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05. After initialization, send the same tool requests without version metadata.
+
+```jsonl
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"plan_diagram","arguments":{"prompt":"Explain the stages of germination","layout":"flow"}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"ask_tutor","arguments":{"topic":"Waves","level":"Beginner","page":"Frequency","question":"Plot a low frequency sine wave","board":true}}}
+{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"render_graphic","arguments":{"graph":{"points":[["A",3],["B",6]]},"instruction":"green bars"}}}
+```
+
+Check for a JSON-RPC `error` or `result.isError` before using a reply. Successful calls return JSON text in `result.content[0].text` and the same object in `result.structuredContent` from revision 2025-06-18 onward. Paste diagram JSON into **Library → Resources → Paste diagram JSON**. For a layout resource, use `result.contents[0].text`.
 
 ## Development and checks
 
 - Edit `web/` and reload the browser for UI changes. Restart the server and any running MCP adapter after changing Python code or the resource library.
 - Lesson results contain a `narrative` paragraph and a short `notes` summary. Each streamed `narrative` event contains the full paragraph so far. Sequential requests may include `opening` (up to 240 characters) and `previous` (up to 220 characters) from earlier slides.
-- New classes call `POST /api/lesson` with `sequential: true`, a zero-based `index`, the topic, level, previous `outline` headings and an `images` setting of `none`, `spotlight`, `visual` (default) or `all`. The first call sends an empty outline. An existing ten-heading outline also works. The response streams the title, optional scene, cards, notes and practice content. Each card's `icon` is a library ID or null. The final result keeps `icons` parallel to `plan.items`, preserving the shared diagram schema. A cache hit can go straight to the final validated result. `POST /api/outline` remains available to clients that want to plan all ten titles up front. `POST /api/chat` streams text only.
+- New classes call `POST /api/lesson` with `sequential: true`, a zero-based `index`, the topic, level, previous `outline` headings and an `images` setting of `none`, `spotlight`, `visual` (default) or `all`. Start with `index: 0`, `outline: []` and `slide_count: "auto"`. The teacher chooses a length in the same request. A `slide_count` event previews the count. Pass the integer `result.slide_count` with all later requests. Omitting the field keeps the legacy length of ten. A complete outline of the given length also works.
+- The response streams the title, optional scene, cards, notes and practice content. Each card's `icon` is a library ID or null. The final result keeps `icons` parallel to `plan.items`, preserving the shared diagram schema. A cache hit can go straight to the final validated result. `POST /api/outline` remains available to clients that want to plan all ten titles up front.
+- `POST /api/chat` streams plain text by default. For handwritten follow-ups, the browser sends `board: true`. The teacher chooses the layout in the same model response. Each text delta and the final result include an `expand` boolean. An unmarked reply keeps the current width.
+- A tutor sketch starts with a caption. The local grammar orders the vectors into `[SHAPES]` (icons, circles, boxes and lines), `[ARROWS]`, then `[LABELS]`. Each stage allows up to eight commands. Direct plot requests require a shape. The server streams only validated `stroke` events, holding early arrows and labels until their stage. Stage headers stay out of the chat. The final `drawing` array matches the stream order. A `line` contains 2–97 coordinate pairs in a flat `points` array, with x from 0 to 900 and y from 0 to 400.
 - `GET /api/status` reports readiness. `POST /api/plan` takes the same arguments as the tool and streams newline-delimited JSON previews followed by a validated plan and timings. `POST /api/validate` validates an existing plan without inference.
+- The board includes `X-Whitescroll-Provider` and, for API models, `X-Whitescroll-Model` on status and text requests. Omitting these headers uses the startup default. `POST /api/model-settings` accepts a provider ID and a `key` string, or `null` to forget the session key. The same local endpoint accepts an `action` of `lock`, `unlock`, `save` or `remove`. All except `lock` require a `password`. Both `save` and `remove` require a `provider`, and `save` requires a `key`. Responses omit secret values.
 - The `kv_prefix` field in `/api/status` reports the startup result for Draw. `ssd_kv` reports the available Q4 snapshots and task switches. User requests and the 64-entry plan cache stay in memory. A busy slot still permits cached plan reads.
 
 Run these checks in PowerShell from this folder. Browser checks use the existing Playwright installation and a fresh Chrome profile.
@@ -180,7 +308,12 @@ $browser = $paths.browser_python
 & $python -B -m tests.slide_live
 & $browser -B -m tests.browser_smoke
 & $browser -B -m tests.classroom_browser
+& $browser -B -m tests.clarification_browser
 & $browser -B -m tests.followup_browser
+& $browser -B -m tests.plot_browser
+& $browser -B -m tests.graphics_browser
+& $browser -B -m tests.tutor_live_browser
+& $browser -B -m tests.model_api_browser
 & $browser -B -m tests.resources_browser
 & $browser -B -m tests.background_browser
 & $browser -B -m tests.slide_browser
@@ -190,4 +323,4 @@ $browser = $paths.browser_python
 
 Run the Windows memory checks against an idle instance. Each samples the combined working set of the HTTP server and its child processes, plus free memory for the whole system and first GPU. Results go to `tmp/memory-draw.jsonl` and `tmp/memory-slide.jsonl`. Use a fresh prompt such as `tests.profile_inference slide --topic "How solar panels generate electricity"` when the default scene is already cached. A cache hit cannot measure active image generation.
 
-Browser checks require a running instance. The illustrated test uses 27B and Krea2 for one spotlight section. Add `--replay` to reuse its text files in `tmp/`. The full classroom tests generate ten sections and can take an hour or more on 27B. For a cold-slot measurement, restart with `.\run.cmd --cold` before the benchmark. This skips snapshot restore, warmup and saving. Subsequent runs can hit the plan cache on every request.
+Browser checks require a running instance. The illustrated test uses 27B and Krea2 for one spotlight section. Add `--replay` to reuse its text files in `tmp/`. Full classroom tests can take an hour or more on 27B. For a cold-slot measurement, restart with `.\run.cmd --cold` before the benchmark. This skips snapshot restore, warmup and saving. Subsequent runs can hit the plan cache on every request.

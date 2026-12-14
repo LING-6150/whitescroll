@@ -21,8 +21,6 @@ const paths = {
   export:'M4 15v4a2 2 0 0 0 2 2h12q2 0 2-2v-4M12 3v12m-5-5 5 5 5-5',
   plus:'M12 5v14M5 12h14', minus:'M5 12h14',
   fit:'M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4m0 6v4q0 2-2 2h-4m-6 0H5q-2 0-2-2v-4',
-  expand:'M4 10V4h6m4 16h6v-6M4 4l6 6m4 4 6 6',
-  collapse:'M10 4v6H4m16 4h-6v6M4 4l6 6m4 4 6 6',
   send:'M12 20V4M5 11l7-7 7 7', close:'M5 5l14 14M19 5 5 19',
   spark:'M10 4Q9 12 2 13q7 1 8 9 1-8 8-9-7-1-8-9ZM18 2v6m-3-3h6',
   check:'M4 12l5 5L20 6', trash:'M3 6h18M5 6l1 15h12l1-15M9 6V3h6v3m-5 4v7m4-7v7',

@@ -9,6 +9,7 @@ if not defined WHITESCROLL_PYTHON (
 if not exist "%WHITESCROLL_PYTHON%" set "WHITESCROLL_PYTHON=python"
 if /i "%~1"=="mcp" goto mcp
 if /i "%~1"=="prepare" goto prepare
+if /i "%~1"=="dependencies" goto dependencies
 "%WHITESCROLL_PYTHON%" -B -m src.server %*
 exit /b %errorlevel%
 :mcp
@@ -16,3 +17,7 @@ exit /b %errorlevel%
 exit /b %errorlevel%
 :prepare
 "%WHITESCROLL_PYTHON%" -B -m src.model_cache
+exit /b %errorlevel%
+:dependencies
+"%WHITESCROLL_PYTHON%" -B -m pip install --only-binary=:all: --no-compile --upgrade --target .venv\whitescroll -r requirements.txt
+exit /b %errorlevel%

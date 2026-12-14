@@ -59,7 +59,7 @@ function repairOutline(owner){
       const labels=page?.objects.filter(o=>o.type==='card').map(o=>o.text.replace(/^[\s:：]+/,'')).filter(Boolean)||[];
       const lead=page?.lesson.notes.replace(/^[\s:：]+/,'').split(/[。！？!?]|\.\s/)[0];
       name=[labels.join(' · '),lead,labels[0]].find(s=>s&&s.length<=68&&!placeholder.test(s)&&!used.has(s.toLowerCase()))
-        ||owner.topic.slice(0,60)+' · '+roles[i];
+        ||owner.topic.slice(0,60)+' · '+(roles[i]||String(i+1));
     }
     used.add(name.toLowerCase());
     if(old!==name&&page){
@@ -75,8 +75,15 @@ function repairOutline(owner){
 }
 
 export const shelf = loadBooks();
+// Saved classes from before the tutor chose a length used ten slides,
+// even when only the first few headings had been generated.
+const legacyCount=10;
+function validCount(n){
+  return Number.isInteger(n)&&n>=3&&n<=12;
+}
 // Add the new text to previously opened starter classes without replacing user edits.
 for(const owner of shelf.books){
+  if(owner.outline&&!validCount(owner.slideCount))owner.slideCount=legacyCount;
   if(!owner.example&&!owner.volcanic)continue;
   for(const {lesson} of owner.state.pages){
     if(!lesson||lesson.narrative)continue;
@@ -136,8 +143,8 @@ export function notesHTML(p, topic) {
     '<button class="listen" title="Read aloud with a local voice">'+icon('speaker',16)+' Listen</button></div>'+
     '<p class="narrative"'+(lesson.narrative?'':' hidden')+'>'+esc(lesson.narrative||'')+'</p>'+
     '<p class="summaryText"'+(lesson.narrative?' hidden':'')+'>'+esc(lesson.notes)+'</p>'+
-    (illustration?.id?'<button class="renderState viewPicture" data-picture="'+esc(illustration.id)+'">View Krea2 illustration '+icon('fit',14)+'</button>':
-      illustration?'<p class="renderState" role="status">Preparing Krea2 illustration…</p>':'')+
+    (illustration?.id?'<button class="renderState viewPicture" data-picture="'+esc(illustration.id)+'">View illustration '+icon('fit',14)+'</button>':
+      illustration?'<p class="renderState" role="status">Preparing illustration…</p>':'')+
     (lesson.imageError?'<p class="renderState" role="status">'+esc(lesson.imageError)+' Using the diagram.</p>':'')+
     (lesson.example?'<div class="worked"><h3>Worked example</h3><p>'+esc(lesson.example)+'</p></div>':'')+
     '<div class="check"><h3>'+icon('check',16)+' Quick check</h3><p>'+esc(lesson.question)+'</p>'+
@@ -146,12 +153,13 @@ export function notesHTML(p, topic) {
     '<button class="discuss">'+icon('chat',17)+' Ask about this</button></aside>';
 }
 
-// Only the provider and model ID live in this tab. Credentials stay on the server.
+// Pin requests to the displayed model, even if the server is restarted with a new default.
 const selectionKey='whitescroll.model';
-let selection=JSON.parse(sessionStorage.getItem(selectionKey)||'null');
-export function chooseModel(provider,model){
+let selection;
+try{selection=JSON.parse(sessionStorage.getItem(selectionKey));}catch{}
+export function chooseModel(provider,model,remember=true){
   selection={provider,model};
-  sessionStorage.setItem(selectionKey,JSON.stringify(selection));
+  if(remember)sessionStorage.setItem(selectionKey,JSON.stringify(selection));
 }
 export function modelHeaders(){
   if(!selection)return {};
@@ -160,7 +168,8 @@ export function modelHeaders(){
   return headers;
 }
 export async function stream(kind, data, signal, onEvent=()=>{}) {
-  const response = await fetch('/api/'+kind, {method:'POST',headers:{'Content-Type':'application/json',...modelHeaders()},
+  const response = await fetch('/api/'+kind, {method:'POST',headers:{'Content-Type':'application/json',
+                                            'X-Whitescroll-Provider':'local',...modelHeaders()},
                                             body:JSON.stringify(data),signal});
   if (!response.ok) throw Error((await response.json()).error);
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -179,6 +188,63 @@ export async function stream(kind, data, signal, onEvent=()=>{}) {
     }
   }
   throw Error('The response was interrupted. Please retry.');
+}
+
+// Match the whole subject, so a focused question or a short, specific name
+// such as "photosynthesis" can go straight to the first slide.
+const topicIdeas = [
+  [/^(?:maths?|mathematics)$/, ['Adding fractions with different denominators','Solving linear equations','Finding the area of a triangle']],
+  [/^science$/, ['Why the Moon changes shape','How plants turn light into sugar','What makes magnets attract or repel']],
+  [/^(?:world )?history$/, ['How the Silk Road connected cities','Why the Roman Republic fell','How steam power changed work']],
+  [/^physics$/, ['Why a bicycle stays upright','How sound travels through air','How lenses focus light']],
+  [/^chemistry$/, ['How atoms form bonds','What makes a solution acidic','Why iron rusts']],
+  [/^biology$/, ['How cells divide','How the heart pumps blood','How plants respond to light']],
+  [/^(?:ai|artificial intelligence|machine learning|ml)$/, ['How a model learns from examples','How chatbots predict the next word','Why training data can introduce bias']],
+  [/^(?:programming|coding|computer science)$/, ['Writing a loop in Python','How a computer stores text','Building a web page with HTML']],
+  [/^python$/, ['Writing a Python function','Reading a CSV file with Python','How pythons hunt and digest food']],
+  [/^java$/, ['Classes and objects in Java','How the Java virtual machine works','The volcanic geography of Java']],
+  [/^mercury$/, ['Why Mercury has extreme temperatures','Why mercury is liquid at room temperature','Mercury in Roman mythology']],
+  [/^(?:space|astronomy)$/, ['How stars form','Why planets stay in orbit','How telescopes collect light']],
+  [/^(?:english|english language)$/, ['When to use the past tense','Asking for directions in English','Writing a clear paragraph']],
+  [/^(?:finance|economics|money)$/, ['How compound interest works','Why prices rise','How exchange rates change']],
+  [/^数学$/, ['如何给分母不同的分数做加法','如何解一元一次方程','如何计算三角形的面积']],
+  [/^科学$/, ['月亮为什么有时圆有时弯','植物如何进行光合作用','磁铁为什么会相互吸引或排斥']],
+  [/^(?:世界)?历史$/, ['丝绸之路如何连接不同城市','罗马共和国为何衰落','蒸汽机如何改变生产方式']],
+  [/^(?:人工智能|机器学习)$/, ['模型如何从例子中学习','聊天机器人如何预测下一个词','训练数据如何带来偏差']],
+  [/^编程$/, ['如何用 Python 写循环','计算机如何存储文字','如何用 HTML 制作网页']]
+];
+const broadSubjects=new Set([
+  'algebra','geometry','calculus','statistics','probability','data science','technology','engineering',
+  'computer','computers','software','data','computer programming','deep learning','web development',
+  'business','marketing','investing','accounting','law','politics','government','geography','social studies',
+  'society','culture','religion','world war','current events','art','design','music','literature','writing',
+  'reading','languages','grammar','education','philosophy','psychology','health','medicine','nutrition',
+  'fitness','sports','nature','animals','plants','earth','weather','climate','energy','electricity','universe',
+  '物理','化学','生物','英语','语文','地理','经济','金融','科技','计算机','艺术','音乐','哲学','心理学'
+]);
+const vagueWords=new Set((
+  'a an any all random topic subject class lesson something anything everything stuff things this that '+
+  'it what why how does do work me i help with more some new interesting useful fun cool please surprise'
+).split(' '));
+
+function clarificationIdeas(topic){
+  // Remove common request phrasing only for matching. Keep the original for the learner.
+  const subject=topic.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu,' ').trim()
+    .replace(/^(?:(?:please|can you|could you|i want to|i would like to|i d like to)(?: |$))+/,'')
+    .replace(/^(?:(?:help me|teach me|tell me|show me|give me|explain|learn|understand|study|know|what is)(?: |$))+/,'')
+    .replace(/^(?:(?:a class|a lesson|more|something|everything|all) )?(?:on|about|with)(?: |$)/,'')
+    .replace(/^(?:(?:an? )?(?:introduction to|overview of)|(?:the )?basics of|the) /,'')
+    .replace(/ (?:please|basics|101|for beginners|stuff|in general)$/,'')
+    .replace(/^(?:请)?(?:教我|讲讲|介绍一下|我想学习|我想学|我想了解|关于)/,'')
+    .replace(/(?:入门|基础知识)$/,'').trim();
+  if(!subject||/^(?:test|hello|hi)$/.test(subject)||subject.split(' ').every(word=>vagueWords.has(word)))
+    return ['How the water cycle works','Why we have seasons','Using fractions in a recipe'];
+  if(/^(?:随便|随便讲讲|什么都行|学点东西|一些有趣的东西)$/.test(subject))
+    return ['水循环是如何运作的','为什么会有四季','如何在食谱中使用分数'];
+  const match=topicIdeas.find(([pattern])=>pattern.test(subject));
+  if(match)return match[1];
+  if(broadSubjects.has(subject))return [];
+  return null;
 }
 
 export function classroom(ui) {
@@ -316,7 +382,7 @@ export function classroom(ui) {
 
   function focusLabel() {
     const page = ui.page();
-    if(reading && !reading.lesson.closest('.section:not(.expanded)')?.querySelector('#board'))stopReading();
+    if(reading && !reading.lesson.closest('.section')?.querySelector('#board'))stopReading();
     if(composing&&!composing.button.isConnected)composing.controller.abort();
     const name = document.createElement('strong');
     name.textContent = book().topic;
@@ -374,7 +440,7 @@ export function classroom(ui) {
     const text = page.objects.filter(o=>o.type!=='followup').flatMap(o=>[o.text, o.detail]).filter(Boolean);
     const context = [page.lesson?.narrative,page.lesson?.notes,page.lesson?.example,...text,page.lesson?.question,page.lesson?.answer]
       .filter(Boolean).join(' ').slice(0,1800);
-    const data = {topic:owner.topic,level:owner.level,outline,page:pageName,context,question,
+    const data = {topic:owner.topic,level:owner.level,outline,page:pageName,context,question,board:true,
                   history:owner.history.slice(-4).map(turn=>({...turn,answer:turn.answer.slice(0,2500)}))};
     showChat();
     message('student', question, pageName);
@@ -384,19 +450,27 @@ export function classroom(ui) {
       await waitForLesson(signal);
       target.textContent = 'Thinking…';
       let text = '';
+      const drawing=[];
       const {result} = await stream('chat',data,signal,event=>{
-        if(event.event!=='delta'||signal.aborted)return;
+        if(signal.aborted)return;
+        if(event.event==='stroke'){
+          drawing.push(event.stroke);
+          writing.write(text,{drawing,expand:true});
+          return;
+        }
+        if(event.event!=='delta')return;
         const log = $('messages');
         const follow = log.scrollHeight-log.scrollTop-log.clientHeight<64;
         text += event.text;
         target.textContent = text;
-        writing.write(text);
+        writing.write(text,{drawing,expand:event.expand});
         if (follow) log.scrollTop = log.scrollHeight;
       });
       signal.throwIfAborted();
       if(!result.answer?.trim())throw Error('No answer returned. Try again.');
       target.textContent = result.answer;
-      writing.write(result.answer,true);
+      writing.write(result.answer,{done:true,expand:result.expand,drawing:result.drawing??drawing});
+      if(result.drawing?.length===0)ui.toast('The sketch could not be drawn. The explanation is on the board.');
       owner.history.push({page:pageName,question,answer:result.answer});
       ui.save();
     } catch (error) {
@@ -413,21 +487,19 @@ export function classroom(ui) {
     signal.throwIfAborted();
   }
   const preview=$('slidePreview');
-  const labels=['Motivation','Key terms','How it works','Comparison','Worked example','Application',
-    'Misconception','Practice','Prediction','Review'];
-  const total=10;
   function showProgress(error='') {
     const owner=buildingOwner||book(), active=owner===book();
+    const total=owner.slideCount;
     buildBar.hidden=dialog.open||!owner.outline||owner.completed>=total;
     if(buildBar.hidden)return;
     const running=job&&!job.signal.aborted&&!paused;
-    $('buildLabel').textContent=error||(running?'Slide '+(owner.completed+1)+' of '+total:
-      owner.completed+' of '+total+' ready');
+    $('buildLabel').textContent=error||(!total?'Choosing class length…':
+      running?'Slide '+(owner.completed+1)+' of '+total:owner.completed+' of '+total+' ready');
     buildBar.querySelector('button').textContent=!active?(owner.completed?'Open':'Show'):(running?'Pause':'Resume');
   }
 
   function resetPreview(owner,index){
-    $('previewHeading').textContent=owner.outline[index]||labels[index];
+    $('previewHeading').textContent=owner.outline[index]||'Slide '+(index+1);
     for(const id of ['previewNotes','previewNarrative','previewRender','previewExample','previewPoints'])$(id).replaceChildren();
     $('previewArt').hidden=true;
     $('previewArt').removeAttribute('src');
@@ -441,10 +513,10 @@ export function classroom(ui) {
     const index=owner.completed;
     const images=owner.autoArt?(owner.artScope||'spotlight'):'none';
     const request={topic:owner.topic,level:owner.level,outline:owner.outline,index,sequential:true,
-                   images,...storyContext(owner,index)};
+                   slide_count:owner.slideCount??'auto',images,...storyContext(owner,index)};
     resetPreview(owner,index);
     const step=name=>{
-      const status='Slide '+(index+1)+' of '+total+' · '+name;
+      const status=owner.slideCount?'Slide '+(index+1)+' of '+owner.slideCount+' · '+name:'Choosing class length…';
       if(!index)$('classStatus').textContent=status;
       if(!paused)$('buildLabel').textContent=status;
     };
@@ -453,7 +525,7 @@ export function classroom(ui) {
     function addPoint(label,detail,id){
       const point=document.createElement('li');
       // The preview uses the same local SVG as the committed card.
-      if(id&&index!==total-1)point.innerHTML=cardIcon(id,0,0,32);
+      if(id&&index!==owner.slideCount-1)point.innerHTML=cardIcon(id,0,0,32);
       const heading=document.createElement('strong');
       heading.textContent=label;
       point.append(heading,' · '+detail);
@@ -462,12 +534,12 @@ export function classroom(ui) {
     function launch(scene){
       if(art||images==='none'||!scene)return;
       $('previewRender').textContent='Preparing image…';
-      art=generate(scene,text=>$('previewRender').textContent=text,signal)
+      art=generate(scene,text=>$('previewRender').textContent=text,signal,owner.imageEngine)
         .then(id=>{
           if(signal.aborted)return;
           $('previewArt').src=imageURL(id);
           $('previewArt').hidden=false;
-          $('previewRender').textContent='Krea2 image ready';
+          $('previewRender').textContent='Illustration ready';
           return id;
         }).catch(err=>{
           if(signal.aborted)return;
@@ -480,6 +552,9 @@ export function classroom(ui) {
     background=stream('lesson',request,signal,event=>{
       if(signal.aborted)return;
       switch(event.event){
+        case 'slide_count':
+          if(!index&&validCount(event.count)){owner.slideCount=event.count;step('Heading');}
+          break;
         case 'title': $('previewHeading').textContent=event.text;step('Diagram');break;
         case 'scene': launch(event.text);break;
         case 'notes': $('previewNotes').textContent=event.text;step('Summary');break;
@@ -493,6 +568,11 @@ export function classroom(ui) {
     const {result}=await background;
     background=null;
     signal.throwIfAborted();
+    if(!index){
+      // A cache hit has no preview events. Older servers omitted the count entirely.
+      owner.slideCount=result.slide_count??owner.slideCount??legacyCount;
+      if(!validCount(owner.slideCount))throw Error('Invalid class length. Please try again.');
+    }
     // A cache hit contains the final result without any preview events.
     if(!art&&images!=='none'&&(result.scene||images==='all'||result.plan.layout==='spotlight')){
       $('previewHeading').textContent=result.plan.title;
@@ -524,7 +604,7 @@ export function classroom(ui) {
         if(page.objects.some(o=>o.krea?.scene))await ui.prepare(page);
         signal.throwIfAborted();
       }
-      while(owner.completed<total){
+      while(!owner.completed||owner.completed<owner.slideCount){
         signal.throwIfAborted();
         while((ui.busy()||composing)&&!paused){await pause(120);signal.throwIfAborted();}
         if(paused)break;
@@ -553,7 +633,7 @@ export function classroom(ui) {
       }
     }finally{
       if(job===controller){
-        if(owner!==book()&&owner.completed===total)ui.toast('Your new class is ready in Library.');
+        if(!signal.aborted&&owner!==book()&&owner.completed===owner.slideCount)ui.toast('Your new class is ready in Library.');
         job=null;buildingOwner=null;background=null;paused=false;
         $('createClass').disabled=false;
         $('hideClass').hidden=true;
@@ -589,6 +669,21 @@ export function classroom(ui) {
     ui.save();
     showProgress();
   }
+  function removeBook(owner){
+    const {books,active}=shelf;
+    if(owner===book()||!books.includes(owner))return false;
+    shelf.books=books.filter(b=>b!==owner);
+    shelf.active=shelf.books.indexOf(books[active]);
+    if(!ui.save()){
+      Object.assign(shelf,{books,active});
+      return false;
+    }
+    if(buildingOwner===owner){
+      job.abort();
+      buildBar.hidden=true;
+    }
+    return true;
+  }
   async function openExample(){
     if(ui.busy())return ui.toast('Finish or stop your current request first.');
     const existing=shelf.books.findIndex(b=>b.volcanic);
@@ -600,7 +695,7 @@ export function classroom(ui) {
         shelf.imageNames??={};
         shelf.imageNames[image]='Underwater eruption';
       }
-      shelf.books.push({id:uid(),volcanic:true,topic,level,outline,history:[],completed:1,
+      shelf.books.push({id:uid(),volcanic:true,topic,level,outline,slideCount:outline.length,history:[],completed:1,
                         autoArt:true,artScope:'visual',state:{index:0,pages:[page]}});
       switchBook(shelf.books.length-1);
     }catch{ui.toast('The volcanic islands example could not be opened.');}
@@ -628,16 +723,52 @@ export function classroom(ui) {
   };
   $('newClass').onclick = newClass;
   $('hideClass').onclick=()=>{dialog.close();showProgress();};
+  const clarify=$('clarifyDialog'),refined=$('refinedTopic'),ideas=$('topicIdeas');
+  function createClass(topic){
+    $('topic').value=topic;
+    if(clarify.open)clarify.close();
+    start({id:uid(),topic,level:$('level').value,autoArt:$('autoArt').checked&&!$('autoArt').disabled,
+      artScope:$('artScope').value,imageEngine:$('classImageEngine').value,outline:[],history:[],completed:0});
+  }
+  function checkRefinement(){
+    const value=refined.value.trim();
+    $('createRefined').disabled=!value||value===$('topic').value.trim();
+    for(const button of ideas.children)
+      button.setAttribute('aria-pressed',String(value===button.textContent));
+  }
   $('classForm').onsubmit = e => {
     e.preventDefault();
-    const topic = $('topic').value.trim();
-    if (!topic) return $('topic').focus();
-    start({id:uid(),topic,level:$('level').value,autoArt:$('autoArt').checked&&!$('autoArt').disabled,
-      artScope:$('artScope').value,outline:[],history:[],completed:0});
+    const topic=$('topic').value.trim();
+    if(!topic)return $('topic').focus();
+    const suggestions=clarificationIdeas(topic);
+    if(!suggestions)return createClass(topic);
+    $('clarifyHint').textContent='“'+topic+'” could cover several topics. '+
+      (suggestions.length?'Pick an idea or edit your topic below.':'Name a specific question, skill or example to explore.');
+    ideas.replaceChildren(...suggestions.map(text=>{
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=text;
+      button.onclick=()=>{
+        refined.value=text;
+        checkRefinement();
+      };
+      return button;
+    }));
+    refined.value=topic;
+    checkRefinement();
+    clarify.showModal();
+  };
+  refined.oninput=checkRefinement;
+  $('backToSetup').onclick=()=>clarify.close();
+  clarify.onclose=()=>{if(!job&&dialog.open)$('topic').focus();};
+  $('keepTopic').onclick=()=>createClass($('topic').value.trim());
+  $('clarifyForm').onsubmit=e=>{
+    e.preventDefault();
+    if(!$('createRefined').disabled)createClass(refined.value.trim());
   };
   $('cancelClass').onclick = () => {job?.abort();dialog.close();};
   dialog.oncancel = () => job?.abort();
   showProgress();
-  return {chat,showChat,focusLabel,storyControl,waitForLesson,switchBook,openExample,
+  return {chat,showChat,focusLabel,storyControl,waitForLesson,switchBook,removeBook,openExample,
     generating:()=>Boolean(job||composing)};
 }

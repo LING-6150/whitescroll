@@ -32,16 +32,15 @@
       <i></i><button id="add" title="Append blank section" data-icon="plus"></button>
     </div>
     <div class="actions">
-      <button class="dock" id="library" title="Saved classes, templates and illustrations" data-icon="library">Library</button>
+      <button class="dock" id="library" title="Class library" data-icon="library" aria-haspopup="dialog">Library</button>
       <button class="dock" id="export" title="Export this section" data-icon="export">Export</button>
-      <button class="dock primary" id="newClass" title="Create a 10-section class" data-icon="cap">New class</button>
+      <button class="dock primary" id="newClass" title="Create a class" data-icon="cap">New class</button>
     </div>
   </header>
   <nav class="dock" id="tools" aria-label="Drawing tools"></nav>
   <div class="dock" id="history">
     <button id="undo" title="Undo (Ctrl+Z)" data-icon="undo"></button>
     <button id="redo" title="Redo (Ctrl+Y)" data-icon="redo"></button>
-    <i></i><button id="expandBoard" title="Expand board" aria-pressed="false"></button>
   </div>
   <div class="dock" id="zoom">
     <button id="minus" title="Zoom out" data-icon="minus"></button>
@@ -55,7 +54,7 @@
     </div>
     <div id="chatFocus"></div>
     <div id="messages" role="log" aria-live="polite"></div>
-    <div id="suggestions"><button>Explain in more detail</button><button>Give an example</button></div>
+    <div id="suggestions"><button>Explain in more detail</button><button>Give an example</button><button>Draw this</button></div>
   </aside>
   <div id="building" class="dock" hidden>
     <details id="liveSlide"><summary id="buildLabel" title="Preview the slide in progress"></summary></details>
@@ -64,7 +63,7 @@
   <form id="ask" class="dock">
     <div class="entry">
       <span data-icon="spark"></span>
-      <input id="prompt" type="text" autocomplete="off" maxlength="600" placeholder="Ask a question on this board…" aria-label="Ask the tutor">
+      <input id="prompt" type="text" autocomplete="off" maxlength="600" placeholder="Ask a question or request a sketch…" aria-label="Ask the tutor">
     </div>
     <div class="options">
       <button id="model" type="button" title="Model settings and status" aria-haspopup="true"><b></b><strong id="modelName">Qwen3</strong> <span>Local</span></button>
@@ -83,69 +82,164 @@
     <form id="modelForm" autocomplete="off">
       <h2 id="modelHeading">Model settings</h2>
       <p>Choose a text model for Chat, Draw and classes in this tab.</p>
-      <label for="provider">Provider</label>
-      <select id="provider"></select>
-      <div id="apiFields" hidden>
-        <div class="settingRow">
-          <label for="apiModel">Model ID</label>
-          <button type="button" id="resetModel">Use default</button>
+      <div id="modelColumns">
+        <div>
+          <label for="provider">Provider</label>
+          <select id="provider"></select>
+          <div id="apiFields" hidden>
+            <div class="settingRow">
+              <label for="apiModel">Model ID</label>
+              <output id="modelValue" for="apiModel"></output>
+            </div>
+            <input type="range" id="apiModel" min="0" step="1" list="modelStops">
+            <datalist id="modelStops"></datalist>
+            <div class="settingRow" id="modelEnds">
+              <button type="button" id="resetModel">Use default</button>
+              <button type="button" id="useCustom">Custom ID</button>
+            </div>
+            <input id="customModel" aria-label="Custom model ID" placeholder="Enter a model ID"
+                   maxlength="128" spellcheck="false" autocapitalize="off" hidden disabled required>
+            <div class="settingRow">
+              <label for="apiKey">API key</label>
+              <button type="button" id="forgetKey" hidden>Forget session key</button>
+              <button type="button" id="removeKey" hidden>Remove saved key</button>
+            </div>
+            <input id="apiKey" type="password" autocomplete="new-password" maxlength="4096" aria-describedby="keyHelp">
+            <div class="settingRow" id="tokenOptions" hidden>
+              <label for="rememberKey"><input type="checkbox" id="rememberKey">Remember API key</label>
+              <button type="button" id="toggleLock" hidden></button>
+            </div>
+            <p id="keyHelp"></p>
+            <div id="passwordFields" hidden>
+              <label for="masterPassword" id="masterLabel">Master password</label>
+              <input type="password" id="masterPassword" maxlength="1024" autocomplete="off"
+                     aria-describedby="passwordHelp" disabled required>
+              <div id="confirmFields" hidden>
+                <label for="confirmPassword">Confirm master password</label>
+                <input type="password" id="confirmPassword" maxlength="1024" autocomplete="new-password" disabled required>
+              </div>
+              <p id="passwordHelp"></p>
+            </div>
+          </div>
+          <p id="modelNotice"></p>
+          <p id="modelError" role="alert" hidden></p>
         </div>
-        <input id="apiModel" maxlength="128" spellcheck="false" autocapitalize="off" required>
-        <div class="settingRow">
-          <label for="apiKey">API key</label>
-          <button type="button" id="forgetKey" hidden>Forget session key</button>
-        </div>
-        <input id="apiKey" type="password" autocomplete="new-password" maxlength="4096" aria-describedby="keyHelp">
-        <p id="keyHelp"></p>
+        <aside id="modelUsage" aria-label="Usage" aria-live="polite" hidden></aside>
       </div>
-      <p id="modelNotice"></p>
-      <p id="modelError" role="alert" hidden></p>
       <footer>
         <button type="button" id="cancelModel">Cancel</button>
         <button id="saveModel" class="primary">Apply</button>
       </footer>
     </form>
   </dialog>
-  <dialog id="pictureDialog" aria-label="Krea2 illustration">
+  <dialog id="pictureDialog" aria-label="Illustration">
     <button id="closePicture" data-icon="close" aria-label="Close illustration"></button>
     <img id="pictureView" alt="Full slide illustration">
   </dialog>
   <dialog id="resourceLibrary" aria-labelledby="libraryName">
     <div class="libraryHead">
-      <h2 id="libraryName">Library</h2>
-      <button data-choice="createImage" id="createImage" disabled>+ Krea2</button>
-      <button data-choice="import">Paste diagram JSON</button>
+      <button id="backToClasses" data-icon="left" aria-label="Back to classes" title="Back to classes" hidden></button>
+      <h2 id="libraryName">Class library</h2>
+      <button class="dock" id="resources" data-icon="auto">Resources</button>
+      <div id="resourceActions" hidden>
+        <button data-choice="graphic">+ Graph</button>
+        <button data-choice="createImage" id="createImage">+ Illustration</button>
+        <button data-choice="import">Paste diagram JSON</button>
+      </div>
       <button data-icon="close" aria-label="Close library"></button>
     </div>
     <div class="libraryFilters">
-      <input type="search" aria-label="Search library" placeholder="Search classes, diagrams and illustrations">
-      <select aria-label="Filter library"><option value="">All resources</option></select>
+      <input type="search" aria-label="Search classes" placeholder="Search classes">
+      <select aria-label="Filter resources" hidden><option value="">All resources</option></select>
     </div>
     <div class="resources"></div>
+  </dialog>
+  <dialog id="imageDialog" aria-labelledby="imageHeading">
+    <form id="imageForm">
+      <h2 id="imageHeading">Create an illustration</h2>
+      <label>Scene
+        <textarea id="imageScene" rows="4" maxlength="600" required placeholder="A sea turtle swimming through a sunlit coral reef"></textarea>
+      </label>
+      <label>Image model
+        <select id="imageEngine" class="imageEngine"></select>
+      </label>
+      <p id="imageNotice" role="status"></p>
+      <footer>
+        <button type="button" id="cancelImage">Cancel</button>
+        <button type="button" id="imageToGraph">Chart or graph</button>
+        <button type="submit" id="renderImage" class="primary">Generate</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog id="graphicDialog" aria-labelledby="graphicHeading">
+    <form id="graphicForm">
+      <h2 id="graphicHeading">Chart or graph</h2>
+      <div class="graphicColumns">
+        <div>
+          <label for="graphicInstruction">Instruction</label>
+          <textarea id="graphicInstruction" rows="2" maxlength="600" placeholder="Draw a green bar chart of apples 8, pears 3 and plums 6."></textarea>
+          <div class="graphExamples">
+            <label for="graphicData">Graph JSON</label>
+            <button type="button" data-example="bar">Bars</button>
+            <button type="button" data-example="line">Line</button>
+            <button type="button" data-example="network">Network</button>
+          </div>
+          <textarea id="graphicData" spellcheck="false" rows="10" maxlength="15000" placeholder="Paste data or try an example above. Leave blank to generate data from the instruction."></textarea>
+          <p id="graphicRoute"></p>
+        </div>
+        <div class="graphicOutput">
+          <div id="graphicPreview">
+            <span>Preview your graphic here</span>
+            <img alt="" hidden>
+          </div>
+          <p id="graphicStatus" role="status"></p>
+        </div>
+      </div>
+      <footer>
+        <button type="button" id="cancelGraphic">Cancel</button>
+        <button type="submit" id="previewGraphic">Preview</button>
+        <button type="button" id="applyGraphic" class="primary" disabled>Add to board</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog id="removeClassDialog" aria-labelledby="removeHeading" aria-describedby="removeDetails">
+    <form method="dialog">
+      <h2 id="removeHeading">Remove class?</h2>
+      <p id="removeDetails">This permanently deletes the saved board and chat for <strong id="removeTopic"></strong> from this browser. Shared resources stay available.</p>
+      <p id="removeError" role="alert" hidden>Couldn’t save the change. The class is still in your library.</p>
+      <footer>
+        <button autofocus>Cancel</button>
+        <button type="button" id="confirmRemove">Remove class</button>
+      </footer>
+    </form>
   </dialog>
   <dialog id="classDialog">
     <form id="classForm">
       <h2>New class</h2>
       <div id="classSetup">
-      <p>Follow one story across 10 slides with diagrams, summaries and practice questions. Each slide builds in order as you read.</p>
+      <p>Your teacher chooses 3–12 slides based on your topic and level. Each slide builds as you read, with a diagram, a summary and a practice question.</p>
       <label>What would you like to learn?
         <textarea id="topic" rows="3" maxlength="200" placeholder="For example, how does the water cycle work?" required></textarea>
       </label>
       <label>Level
         <select id="level"><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select>
       </label>
-      <label class="imageOption"><input id="autoArt" type="checkbox" checked> Illustrate with Krea2</label>
+      <label class="imageOption"><input id="autoArt" type="checkbox" checked disabled> Illustrate slides</label>
+      <div id="classArt">
+      <select id="classImageEngine" class="imageEngine" aria-label="Image model"></select>
       <select id="artScope" aria-label="Slides to illustrate">
-        <option value="visual">Six key slides (1, 3–6 and 9)</option>
-        <option value="spotlight">Spotlight slides (1 and 9)</option>
+        <option value="visual">Key slides</option>
+        <option value="spotlight">Spotlight slides</option>
         <option value="all">Every slide</option>
       </select>
+      <small id="classImageNotice"></small>
+      </div>
       <p id="classEngine"></p>
       </div>
       <p id="classStatus" role="status">Your current work will stay in Library.</p>
       <section id="slidePreview" hidden>
         <h3 id="previewHeading"></h3>
-        <img id="previewArt" alt="Krea2 illustration for this slide" hidden>
+        <img id="previewArt" alt="Illustration for this slide" hidden>
         <div id="previewRender" role="status"></div>
         <p id="previewNotes"></p>
         <ul id="previewPoints"></ul>
@@ -153,6 +247,21 @@
         <p id="previewExample"></p>
       </section>
       <footer><button type="button" id="cancelClass">Cancel</button><button type="button" id="hideClass" hidden>Keep working</button><button class="primary" id="createClass">Create class</button></footer>
+    </form>
+  </dialog>
+  <dialog id="clarifyDialog" aria-labelledby="clarifyHeading" aria-describedby="clarifyHint">
+    <form id="clarifyForm">
+      <h2 id="clarifyHeading">What should this class focus on?</h2>
+      <p id="clarifyHint"></p>
+      <div id="topicIdeas" role="group" aria-label="Suggested topics"></div>
+      <label>Class topic
+        <textarea id="refinedTopic" rows="2" maxlength="200" required></textarea>
+      </label>
+      <footer>
+        <button type="button" id="backToSetup">Back</button>
+        <button type="button" id="keepTopic">Use original</button>
+        <button class="primary" id="createRefined">Create class</button>
+      </footer>
     </form>
   </dialog>
   <dialog id="dialog">

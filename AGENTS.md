@@ -19,9 +19,20 @@ Keep `tests/`, `tmp/` and `caches/kv/` ignored by Git. Track the resource librar
 
 Keep machine paths, ports, inference budgets and SSD tuning in [machine.json](machine.json). Use `src/settings.py` to validate and read them at startup. Preserve the launcher and MCP environment overrides. Use `WHITESCROLL_CONFIG` with a temporary profile under `tmp/` for experiments. Run `.\run.cmd check` before loading models. Stop the server before editing the active profile.
 
+## MCP commands across models
+
+- All Whitescroll commands exposed to models or agents must use the [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28/server/tools). Register each command once in `src/mcp_tools.py` for both `tools/list` and `tools/call`. Share stable names, descriptions, `inputSchema` and `outputSchema` across local and hosted models. Keep provider-specific formats inside their adapters.
+- Reuse the app's validation and enforce the advertised arguments. Return a final result as JSON text in `content` and matching `structuredContent` where supported. Use JSON-RPC errors for malformed requests and unknown tools, and `isError: true` for invalid tool inputs and execution failures.
+- Serve reusable data through `resources/list` and `resources/read` with stable `whitescroll://` URIs. Keep credentials, account details, shell access and server administration outside the model interface.
+- Preserve `.\run.cmd mcp` and `src/mcp_stdio.py`. Use one UTF-8 JSON-RPC 2.0 message per line, reserve stdout for MCP, echo request IDs and never reply to notifications. Support per-request version metadata and `server/discover` alongside the older `initialize` and `notifications/initialized` handshake.
+- Update [the client examples](README.md#reuse-from-an-mcp-client) and test discovery, calls, errors and resource reads over stdio for both client generations whenever commands change.
+
+## Checks
+
 Run checks from the project root with Python 3.11 or newer. Use `-B` to avoid generating bytecode beside source files.
 
 - Run `python -B -m unittest -v` for unit tests.
+- Run `python -B -m unittest -v tests.test_mcp` for launcher and cross-model checks. Use `paths.browser_python` for the additional JSON Schema validation in that suite.
 - With Whitescroll running, use `python -B -m tests.benchmark` for timings and `python -B -m tests.classroom_live` for a full class and follow-up questions. Run `tests.browser_smoke`, `tests.classroom_browser` and `tests.resources_browser` as Python modules with Playwright and Chrome.
 - Give each illustration a name, group, English and Chinese search tags, dimensions and self-contained SVG markup. Keep layout examples, the board renderer and MCP discovery in sync.
 - Run `tests.background_browser` for background class creation. Use `tests.illustrated_browser` for the 27B and Krea2 integration. The latter can take several minutes. Its `--replay` option uses the last test's text files in `tmp/` and the same image cache.
