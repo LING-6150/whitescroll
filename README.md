@@ -30,9 +30,11 @@ To tune this computer, edit [machine.json](machine.json) and run `.\run.cmd chec
 
 1. Scroll down through the built-in **Photosynthesis** class. In **Narrative**, follow one carbon atom from the air into an oak tree. Switch to **Summary** to skim the key idea. Each slide has an editable diagram and a **Quick check** with a hidden answer. Use the arrows or click the section count to jump. Scrolling preserves the position of drawings and zoom in each section.
 2. Choose **New class**, enter a topic such as **Understanding fractions**, and select a level. Qwen starts slide 1 immediately. Each of the ten slides adds its heading to the outline as it finishes. The previous headings guide the next slide. **Pause** lets the current slide finish. **Resume** continues from the next one. Saved classes that already have a full outline keep their planned headings.
-3. In **Chat**, ask **Why does this happen?**, then **Can you give a different example?** The tutor sees the class topic, level, outline, current section text and up to four recent exchanges within a context budget. New questions take priority between sections. The answer streams into the side panel and leaves the board untouched. Close the panel to see the teaching notes again.
+3. Ask **Why does this happen?**, then **Can you give a different example?** Each question appears below the drawing on the slide where you asked it. Qwen writes its answer there in a handwriting style. The board grows downward as you go. Use **Expand board** beside Undo and Redo for a full-width drawing area with extra space to write. **Collapse board** brings back the lesson.
 4. Use **Library** to return to another class, including its own chat. If you reload during generation, select **Resume**. Earlier standalone whiteboards are retained as **My whiteboard**.
 5. Check the generated content. Qwen can make factual mistakes and the tutor reads text only. It cannot interpret freehand strokes.
+
+Each completed question and answer is one board object. Drag it, double-click to edit it, or use **Undo** to remove it. **Chat** keeps the original conversation even if you change the board. Cancelling a reply removes the unfinished writing. The tutor sees the class topic, level, outline, current section text and up to four recent exchanges within a context budget. New questions take priority between sections.
 
 **Listen** reads the visible narrative or summary and highlights each sentence. Playback uses a matching local browser voice and stops when you press **Stop**, switch slides or open chat. The text remains available if your device has no matching voice. Reading aloud does not use the Qwen slot.
 
@@ -60,7 +62,7 @@ The eight layouts are **Flowchart**, **Mind map**, **Cycle**, **Comparison**, **
 
 - **Draw** creates a separate diagram using an automatic or chosen layout. For example, try **Explain how rain forms in three steps**. Enable **Use current page text** for a diagram based on the current section. Chat uses section context automatically.
 - Drag an object or double-click its text to edit it. Right-click to duplicate or delete. **+** adds a blank section. **Library** also contains individual templates, illustrations and diagram JSON import.
-- **Export** saves the active whiteboard drawing as a PNG or SVG. It excludes notes and chat.
+- **Export** saves the active whiteboard as a PNG or SVG, including handwritten follow-ups. The lesson panel and separate chat history stay out of the export.
 - Click **Qwen3** for local model status and timings for the last standalone diagram.
 
 Classes, drawing changes and chat history are stored in this browser's local storage on this origin. Use one editing tab. Clearing browser storage removes saved classes. Undo and redo cover up to 75 edits in the active class and reset when switching classes. The server keeps generated plans in memory only.
@@ -118,6 +120,8 @@ On a fresh checkout, run this once with the server stopped to prepare the smalle
 
 | Directory | Contents |
 | --- | --- |
+| `src/` | Python application modules and scripts launched by `run.cmd` |
+| `web/` | Browser JavaScript, stylesheets and HTML |
 | `tests/` | Unit tests, browser checks and benchmark code |
 | `tmp/` | Runtime logs, stop token, screenshots and `benchmark.jsonl`. Stop the app before clearing temporary files. |
 | `caches/models/` | Reusable 27B Q4 checkpoint. Keep this file when clearing KV. |
@@ -176,6 +180,7 @@ $browser = $paths.browser_python
 & $python -B -m tests.slide_live
 & $browser -B -m tests.browser_smoke
 & $browser -B -m tests.classroom_browser
+& $browser -B -m tests.followup_browser
 & $browser -B -m tests.resources_browser
 & $browser -B -m tests.background_browser
 & $browser -B -m tests.slide_browser

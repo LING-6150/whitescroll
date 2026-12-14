@@ -4,16 +4,20 @@ Use these locations for all work in this project. Resolve paths from the project
 
 | Directory | What belongs here |
 | --- | --- |
+| `src/` | Application Python scripts and modules, including the server, MCP adapter and model tools. Use relative imports within the package. |
+| `web/` | Browser JavaScript, stylesheets and HTML. |
 | `tests/` | Unit tests, fixtures, browser smoke tests and benchmark scripts. |
 | `tmp/` | Scratch files, temporary scripts, test screenshots, downloads, benchmark output, logs and runtime tokens. Create the directory on demand. Leave the active server's stop token in place. |
 | `caches/kv/` | Local llama.cpp SSD snapshots and compatibility metadata. Save only synthetic Draw, slide and chat instruction prefixes with empty inputs during startup. Keep the bank read-only while serving. Never save live user slots, conversations or generated plans here. |
-| `caches/models/` | Locally converted model weights. Keep these ignored by Git, separate from KV and resource cleanup. Use `model_cache.py` to prepare the 27B Q4 copy. Keep the source Q8 weights intact. |
+| `caches/models/` | Locally converted model weights. Keep these ignored by Git, separate from KV and resource cleanup. Use `.\run.cmd prepare` to run `src/model_cache.py` and prepare the 27B Q4 copy. Keep the source Q8 weights intact. |
 | `caches/resources/` | Maintained library with `layouts.json`, `art.json`, `photosynthesis.json` and `volcanic-islands.json`. Preserve these files when clearing generated caches. |
 | `caches/resources/krea2/` | Krea2 PNGs referenced by saved boards. Keep the bundled volcanic islands PNG under version control. Other locally generated images stay ignored. Preserve images when clearing KV. |
 
-Keep `tests/`, `tmp/` and `caches/kv/` ignored by Git. Track the resource library. Use the shared paths in `planner.py` for Python code. Keep generated test data isolated from the live KV snapshot.
+Keep `run.cmd` at the project root. Run Python entry points from there as modules, for example `python -B -m src.server check`. In tests, import from the `src` package, for example `from src.planner import TMP`.
 
-Keep machine paths, ports, inference budgets and SSD tuning in [machine.json](machine.json). Use `settings.py` to validate and read them at startup. Preserve the launcher and MCP environment overrides. Use `WHITESCROLL_CONFIG` with a temporary profile under `tmp/` for experiments. Run `.\run.cmd check` before loading models. Stop the server before editing the active profile.
+Keep `tests/`, `tmp/` and `caches/kv/` ignored by Git. Track the resource library. Use the shared paths in `src/planner.py` for Python code. Keep generated test data isolated from the live KV snapshot.
+
+Keep machine paths, ports, inference budgets and SSD tuning in [machine.json](machine.json). Use `src/settings.py` to validate and read them at startup. Preserve the launcher and MCP environment overrides. Use `WHITESCROLL_CONFIG` with a temporary profile under `tmp/` for experiments. Run `.\run.cmd check` before loading models. Stop the server before editing the active profile.
 
 Run checks from the project root with Python 3.11 or newer. Use `-B` to avoid generating bytecode beside source files.
 

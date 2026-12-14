@@ -4,8 +4,6 @@
 __pycache__/
 *.py[cod]
 .venv/
+/caches/
 
 tests/
-
-/caches/resources/krea2/*
-!/caches/resources/krea2/7a9a5ffbf4c0153b9d5e8df1ee495259eb951c2e24e2f359cc9cb366ef13597f.png

@@ -56,12 +56,16 @@ function block(value, x, y, w, h, size, color, font=sans, weight=500) {
 // Keep these coordinates in board units so marks made over an answer stay
 // aligned on zoom, reload and export. Add lines instead of shrinking the type.
 const writingFont="'Segoe Print','Chalkboard SE','Comic Sans MS','KaiTi','Kaiti SC',cursive";
+const writtenLayout=new WeakMap();
 function writtenLines(o){
+  if(writtenLayout.has(o))return writtenLayout.get(o);
   const width=o.w/o.scale-76;
   const question=wrap(o.text,width,30,writingFont,700);
   const answer=wrap(o.detail,width,25,writingFont,400);
   const start=question.length*46+14;
-  return {width,question,answer,start,height:(start+Math.max(1,answer.length)*39+4)*o.scale};
+  const layout={width,question,answer,start,height:(start+Math.max(1,answer.length)*39+4)*o.scale};
+  writtenLayout.set(o,layout);
+  return layout;
 }
 
 export function followUp(objects,text,detail,scale){
@@ -72,7 +76,9 @@ export function followUp(objects,text,detail,scale){
 }
 
 export function resizeFollowUp(o){
-  return {...o,h:writtenLines(o).height};
+  const next={...o};
+  next.h=writtenLines(next).height;
+  return next;
 }
 
 function handwriting(o){

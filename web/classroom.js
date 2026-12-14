@@ -146,8 +146,21 @@ export function notesHTML(p, topic) {
     '<button class="discuss">'+icon('chat',17)+' Ask about this</button></aside>';
 }
 
+// Only the provider and model ID live in this tab. Credentials stay on the server.
+const selectionKey='whitescroll.model';
+let selection=JSON.parse(sessionStorage.getItem(selectionKey)||'null');
+export function chooseModel(provider,model){
+  selection={provider,model};
+  sessionStorage.setItem(selectionKey,JSON.stringify(selection));
+}
+export function modelHeaders(){
+  if(!selection)return {};
+  const headers={'X-Whitescroll-Provider':selection.provider};
+  if(selection.provider!=='local')headers['X-Whitescroll-Model']=selection.model;
+  return headers;
+}
 export async function stream(kind, data, signal, onEvent=()=>{}) {
-  const response = await fetch('/api/'+kind, {method:'POST',headers:{'Content-Type':'application/json'},
+  const response = await fetch('/api/'+kind, {method:'POST',headers:{'Content-Type':'application/json',...modelHeaders()},
                                             body:JSON.stringify(data),signal});
   if (!response.ok) throw Error((await response.json()).error);
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -303,7 +316,7 @@ export function classroom(ui) {
 
   function focusLabel() {
     const page = ui.page();
-    if(reading && !reading.lesson.closest('.section')?.querySelector('#board'))stopReading();
+    if(reading && !reading.lesson.closest('.section:not(.expanded)')?.querySelector('#board'))stopReading();
     if(composing&&!composing.button.isConnected)composing.controller.abort();
     const name = document.createElement('strong');
     name.textContent = book().topic;
@@ -335,7 +348,7 @@ export function classroom(ui) {
     const item = document.createElement('div');
     item.className = who;
     const label = document.createElement('small');
-    label.textContent = who === 'tutor' ? 'Qwen3' : 'You · '+page;
+    label.textContent = who === 'tutor' ? 'Tutor' : 'You · '+page;
     const content = document.createElement('p');
     content.textContent = text;
     item.append(label,content);
@@ -393,7 +406,7 @@ export function classroom(ui) {
     }
   }
 
-  // One local model slot. Hand it to the learner between sections.
+  // One shared model slot. Hand it to the learner between sections.
   async function waitForLesson(signal) {
     if (background) await background.catch(()=>{});
     if (composing) await composing.done;
@@ -462,7 +475,7 @@ export function classroom(ui) {
           $('previewRender').textContent=imageError;
         });
     }
-    // Qwen streams the scene first. Only its own slide can start an image.
+    // The model streams the scene first. Only its own slide can start an image.
     // Release the text slot before waiting on art, so chat can still run.
     background=stream('lesson',request,signal,event=>{
       if(signal.aborted)return;
@@ -625,5 +638,6 @@ export function classroom(ui) {
   $('cancelClass').onclick = () => {job?.abort();dialog.close();};
   dialog.oncancel = () => job?.abort();
   showProgress();
-  return {chat,showChat,focusLabel,storyControl,waitForLesson,switchBook,openExample};
+  return {chat,showChat,focusLabel,storyControl,waitForLesson,switchBook,openExample,
+    generating:()=>Boolean(job||composing)};
 }

@@ -64,10 +64,10 @@
   <form id="ask" class="dock">
     <div class="entry">
       <span data-icon="spark"></span>
-      <input id="prompt" type="text" autocomplete="off" maxlength="600" placeholder="Ask a question on this board…" aria-label="Ask Qwen">
+      <input id="prompt" type="text" autocomplete="off" maxlength="600" placeholder="Ask a question on this board…" aria-label="Ask the tutor">
     </div>
     <div class="options">
-      <button id="model" type="button"><b></b><strong id="modelName">Qwen3</strong> <span>Local</span></button>
+      <button id="model" type="button" title="Model settings and status" aria-haspopup="true"><b></b><strong id="modelName">Qwen3</strong> <span>Local</span></button>
       <i></i>
       <button type="button" id="chatMode" data-icon="chat">Chat</button>
       <button type="button" id="drawMode" data-icon="pen">Draw</button>
@@ -79,6 +79,33 @@
   </form>
   <section id="menu" class="dock" hidden></section>
   <div id="toast" role="status" hidden></div>
+  <dialog id="modelDialog" aria-labelledby="modelHeading">
+    <form id="modelForm" autocomplete="off">
+      <h2 id="modelHeading">Model settings</h2>
+      <p>Choose a text model for Chat, Draw and classes in this tab.</p>
+      <label for="provider">Provider</label>
+      <select id="provider"></select>
+      <div id="apiFields" hidden>
+        <div class="settingRow">
+          <label for="apiModel">Model ID</label>
+          <button type="button" id="resetModel">Use default</button>
+        </div>
+        <input id="apiModel" maxlength="128" spellcheck="false" autocapitalize="off" required>
+        <div class="settingRow">
+          <label for="apiKey">API key</label>
+          <button type="button" id="forgetKey" hidden>Forget session key</button>
+        </div>
+        <input id="apiKey" type="password" autocomplete="new-password" maxlength="4096" aria-describedby="keyHelp">
+        <p id="keyHelp"></p>
+      </div>
+      <p id="modelNotice"></p>
+      <p id="modelError" role="alert" hidden></p>
+      <footer>
+        <button type="button" id="cancelModel">Cancel</button>
+        <button id="saveModel" class="primary">Apply</button>
+      </footer>
+    </form>
+  </dialog>
   <dialog id="pictureDialog" aria-label="Krea2 illustration">
     <button id="closePicture" data-icon="close" aria-label="Close illustration"></button>
     <img id="pictureView" alt="Full slide illustration">

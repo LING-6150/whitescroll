@@ -6,7 +6,7 @@ import json
 import re
 import threading
 
-from planner import ALIAS, ART, Busy, clean, completion, encode, validate
+from .planner import ALIAS, ART, Busy, clean, completion, encode, generated_json, validate
 
 
 COUNT = 10
@@ -290,10 +290,38 @@ def request_for(kind, data, detailed=False):
                           {"role": "user", "content": as_text(data)}])
 
 
-def generate_outline(request, key):
+def api_instructions(kind, data, detailed):
+    """Describe the same contract as the local grammar to unconstrained APIs."""
+    if kind == "chat":
+        return ""
+    if kind == "outline":
+        return "\nOutput only the JSON array. Use ten unique headings, each at most 90 characters."
+    sequential = data.get("sequential")
+    layout = data["layout"]
+    card = ["label", "fact", "icon ID or -"] if sequential else ["label", "fact"]
+    shape = {}
+    if sequential:
+        if not data["focus"]:
+            shape["title"] = "new heading"
+        if data["illustrate"]:
+            shape["scene"] = "English scene"
+    else:
+        shape["notes"] = "summary"
+    shape.update(layout=layout, items=[card] * (2 if layout == "compare" else 3))
+    shape.update(notes="summary", narrative="story", question="question", answer="answer")
+    if detailed:
+        shape["example"] = "worked example"
+        if not sequential and layout == "spotlight":
+            shape["scene"] = "English scene"
+    return ("\nOutput only JSON. Match these exact keys, order, layout and array lengths. "
+            "Use your own content. Character limits: title 90, label 80, fact 210, notes 12-220, "
+            "narrative 40-540, scene 360, question and answer 250 each, example 420.\n" + as_text(shape))
+
+
+def generate_outline(request, complete):
     """Retry a bad outline before the first page is built or cached."""
     for attempt in range(2):
-        with closing(completion(request, key)) as stream:
+        with closing(complete(request)) as stream:
             text = ""
             for token, _ in stream:
                 text += token or ""
@@ -302,7 +330,7 @@ def generate_outline(request, key):
                     if names:
                         yield {"event": "outline", "titles": names[:COUNT]}
         try:
-            return titles(json.loads(text))
+            return titles(generated_json(text))
         except ValueError:
             if attempt:
                 raise
@@ -347,28 +375,40 @@ def parse_page(raw, title, detailed=False, *, image=None):
     return page
 
 
+JSON_STRING = r'"(?:[^"\\]|\\.)*"'
+SLIDE_FIELD = re.compile(
+    r'"(title|scene|notes|narrative|question|answer|example)"\s*:\s*"((?:[^"\\]|\\.)*)("?)'
+    rf'|(\[\s*{JSON_STRING}\s*,\s*{JSON_STRING}(?:\s*,\s*{JSON_STRING})?\s*\])')
+
+
 def slide_events(text, sent):
-    """The grammar excludes quotes, brackets and escapes inside values.
-    Stream prose incrementally but dispatch only complete scenes and cards."""
-    pattern = (r'"(title|scene|notes|narrative|question|answer|example)":"([^"]*)("?)'
-               r'|\["([^"]+)","([^"]+)"(?:,"([^"]+)")?\]')
-    for match in re.finditer(pattern, text):
-        name, value, closed, label, detail, icon = match.groups()
-        if label:
+    """Stream prose but dispatch only complete scenes and cards, including escaped API text."""
+    for match in SLIDE_FIELD.finditer(text):
+        name, value, closed, card = match.groups()
+        if card:
             if match.start() not in sent:
                 sent.add(match.start())
+                label, detail, *icons = json.loads(card)
+                icon = icons[0] if icons else None
                 yield {"event": "card", "label": lesson_text(label, 80), "detail": lesson_text(detail, 210),
                        "icon": icon if icon in ART else None}
             continue
         if name in sent or (not closed and name not in ("notes", "narrative", "example")):
             continue
+        try:
+            value = json.loads('"' + value + '"')
+            value.encode()
+        except ValueError:
+            if closed:
+                raise
+            continue  # A unicode escape can span several streamed chunks.
         if closed:
             sent.add(name)
         if value.strip(" :："):
             yield {"event": name, "text": lesson_text(value, 600)}
 
 
-def generate_slide(request, data, key, detailed):
+def generate_slide(request, data, complete, detailed):
     """One generation per slide, with a bounded retry for an unusable title."""
     previous = data["outline"]
     for attempt in range(2):
@@ -376,7 +416,7 @@ def generate_slide(request, data, key, detailed):
         if title:
             yield {"event": "title", "text": title}
         invalid = False
-        with closing(completion(request, key)) as stream:
+        with closing(complete(request)) as stream:
             for token, _ in stream:
                 if not token:
                     continue
@@ -396,14 +436,14 @@ def generate_slide(request, data, key, detailed):
                 if invalid:
                     break
         if not invalid and title:
-            raw = json.loads(text)
+            raw = generated_json(text)
             if not isinstance(raw, dict) or raw.get("layout") != data["layout"]:
                 raise ValueError("Unexpected slide layout.")
             if not data["focus"]:
                 raw.pop("title", None)
             # Keep the shared diagram schema stable for Draw, MCP and saved classes.
             cards = raw.get("items")
-            if not isinstance(cards, list) or not all(
+            if not isinstance(cards, list) or len(cards) != (2 if data["layout"] == "compare" else 3) or not all(
                     isinstance(c, list) and len(c) == 3 and isinstance(c[2], str)
                     and (c[2] == "-" or c[2] in ART) for c in cards):
                 raise ValueError("Invalid slide graphics.")
@@ -425,9 +465,12 @@ class Classroom:
         self.cache = OrderedDict()
         self.lock = threading.Lock()
 
-    def generate(self, kind, data):
-        request = request_for(kind, data, self.detailed)
-        key = hashlib.sha256(encode(request)).digest()
+    def generate(self, kind, data, remote=None):
+        detailed = self.detailed or remote is not None
+        request = request_for(kind, data, detailed)
+        if remote:
+            request["messages"][0]["content"] += api_instructions(kind, data, detailed)
+        key = hashlib.sha256(encode([remote.identity if remote else None, request])).digest()
         if kind != "chat":
             with self.lock:
                 hit = self.cache.get(key)
@@ -437,19 +480,20 @@ class Classroom:
                 yield {"event": "done", "result": hit, "cached": True}
                 return
         if not self.planner.slot.acquire(blocking=False):
-            raise Busy("Qwen is busy. Please try again in a moment.")
+            raise Busy("The model is busy. Please try again in a moment.")
         try:
-            if self.planner.prefixes:
+            if self.planner.prefixes and not remote:
                 profile = "slides" if data.get("sequential") else kind
                 self.planner.prefixes.activate(profile)
+            complete = remote.complete if remote else lambda req: completion(req, self.planner.key)
             if kind == "outline":
-                result = yield from generate_outline(request, self.planner.key)
+                result = yield from generate_outline(request, complete)
             elif kind == "lesson" and data.get("sequential"):
-                result = yield from generate_slide(request, data, self.planner.key, self.detailed)
+                result = yield from generate_slide(request, data, complete, detailed)
             else:
                 text = ""
                 stage, sent = "", set()
-                with closing(completion(request, self.planner.key)) as stream:
+                with closing(complete(request)) as stream:
                     for token, _ in stream:
                         if not token:
                             continue
@@ -460,15 +504,20 @@ class Classroom:
                             for event in slide_events(text, sent):
                                 if event["event"] in ("notes", "narrative"):
                                     yield event
-                            if self.detailed and ":" in token:
-                                fields = re.findall(r'"(layout|items|question|answer|example|scene)":', text)
+                            if detailed and ":" in token:
+                                fields = re.findall(r'"(layout|items|question|answer|example|scene)"\s*:', text)
                                 if fields and fields[-1] != stage:
                                     stage = fields[-1]
                                     yield {"event": "stage", "field": stage}
                 if not text.strip():
                     raise ValueError("Empty response.")
-                result = ({"answer": text.strip()} if kind == "chat"
-                          else parse_page(json.loads(text), data["focus"], self.detailed))
+                if kind == "chat":
+                    result = {"answer": text.strip()}
+                else:
+                    raw = generated_json(text)
+                    if not isinstance(raw, dict) or raw.get("layout") != data["layout"]:
+                        raise ValueError("Unexpected lesson layout.")
+                    result = parse_page(raw, data["focus"], detailed)
             if kind != "chat":
                 with self.lock:
                     self.cache[key] = result

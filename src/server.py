@@ -14,19 +14,24 @@ import time
 from urllib.parse import urlsplit
 from urllib.request import Request
 
-from planner import (ROOT, TMP, KV, RESOURCES, PORT, URL, MODEL_URL, LOCAL, LAYOUTS, ART, ALIAS, Planner,
-                     Busy, normalize, encode, model_request, validate)
-from classroom import Classroom, normalize_request, slide_instructions, tutor_instructions
-from ssd_kv import PrefixBank, ERRORS
-from model_cache import EXE, FAST_MODEL, LARGE_MODEL, COMPACT_MODEL, compact_ready
-from runtime_limits import free_vram, text_route
-from settings import CONFIG_FILE, KREA, QWEN, SSD
-import illustrations
+from .planner import (ROOT, TMP, KV, RESOURCES, PORT, URL, MODEL_URL, LOCAL, LAYOUTS, ART, ALIAS, Planner,
+                      Busy, normalize, encode, model_request, validate)
+from .classroom import Classroom, normalize_request, slide_instructions, tutor_instructions
+from .ssd_kv import PrefixBank, ERRORS
+from .model_cache import EXE, FAST_MODEL, LARGE_MODEL, COMPACT_MODEL, compact_ready
+from .runtime_limits import free_vram, text_route
+from .settings import CONFIG_FILE, KREA, QWEN, SSD, MODEL_API
+from .model_api import Credentials, ModelError, PROVIDERS
+from . import illustrations
 
 TOKEN = TMP / f"stop-{PORT}.key"
 MODEL = None
+model = None
 ROUTE = None
+DEFAULT_PROVIDER = MODEL_API["provider"]
+CREDENTIALS = Credentials()
 STATIC = {"index.html": "text/html", "style.css": "text/css", "app.js": "text/javascript",
+          "model-settings.js": "text/javascript",
           "classroom.css": "text/css", "classroom.js": "text/javascript",
           "library.js": "text/javascript", "library.css": "text/css", "krea.js": "text/javascript",
           "scene.js": "text/javascript", "icons.js": "text/javascript"}
@@ -67,14 +72,21 @@ def check_settings(no_model, use_ssd):
         missing.append(str(illustrations.CUDA))
     free = None if no_model else free_vram()
     report = {"config": str(CONFIG_FILE), "python": sys.executable, "board": URL,
+              "provider": DEFAULT_PROVIDER,
               "llama": None if no_model else MODEL_URL, "model": None if no_model else str(MODEL),
               "free_vram_mib": free, "estimated_route": None if no_model else vars(selected_route(free)),
               "qwen": None if no_model else {k: v for k, v in QWEN.items()
                                              if k not in ("model", "gpu_layers") and not isinstance(v, dict)},
               "ssd_kv": use_ssd, "krea2": KREA if KREA["enabled"] else False, "missing": missing}
+    remote = CREDENTIALS.select(DEFAULT_PROVIDER)
+    if remote:
+        report.update(model=remote.model, key_env=PROVIDERS[remote.provider].env,
+                      key_configured=bool(remote.key))
     print(json.dumps(report, indent=2))
     if missing:
         raise SystemExit("Check the missing paths listed above.")
+    if remote and not remote.key:
+        raise SystemExit(f"Set {report['key_env']} or enter an API key in Model settings after starting.")
 
 
 def start_model(use_ssd=True):
@@ -199,6 +211,11 @@ def warm_prefix():
 
 
 class Handler(BaseHTTPRequestHandler):
+    def selected_model(self):
+        # A tab can choose a different model without changing other clients or MCP.
+        return CREDENTIALS.select(self.headers.get("X-Whitescroll-Provider", DEFAULT_PROVIDER),
+                                  self.headers.get("X-Whitescroll-Model"))
+
     def allowed(self):
         if self.headers.get("Host") not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
             return False
@@ -226,11 +243,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"error": "Local clients only"}, 403)
         path = urlsplit(self.path).path
         if path == "/api/status":
-            return self.send({"model": MODEL.name, "state": status(), "busy": PLANNER.slot.locked(),
-                              "route": vars(ROUTE) if ROUTE else None,
-                              "ssd_kv": PLANNER.prefixes.report() if PLANNER.prefixes else None,
+            try:
+                remote = self.selected_model()
+            except ValueError as exc:
+                return self.send({"error": str(exc)}, 400)
+            state = ("ready" if remote.key else "key_required") if remote else status()
+            return self.send({"model": remote.model if remote else MODEL.name, "state": state,
+                              "provider": remote.provider if remote else "local",
+                              "providers": CREDENTIALS.catalog(), "local_available": model is not None,
+                              "busy": PLANNER.slot.locked(),
+                              "route": vars(ROUTE) if ROUTE and not remote else None,
+                              "ssd_kv": PLANNER.prefixes.report() if PLANNER.prefixes and not remote else None,
                               "image_busy": RENDERER.busy(), "server_pid": os.getpid(),
-                              "kv_prefix": PREFIX_STATE, "detailed": CLASSROOM.detailed,
+                              "kv_prefix": "disabled" if remote else PREFIX_STATE,
+                              "detailed": CLASSROOM.detailed or remote is not None,
                               "krea": illustrations.installed()})
         if path == "/api/illustrations":
             return self.send(illustrations.images())
@@ -266,7 +292,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send({"stopping": True})
             threading.Thread(target=self.server.shutdown).start()
             return
-        if self.path not in ("/api/plan", "/api/validate", "/api/outline", "/api/lesson", "/api/chat", "/api/illustrate"):
+        if self.path not in ("/api/plan", "/api/validate", "/api/outline", "/api/lesson", "/api/chat",
+                             "/api/illustrate", "/api/model-settings"):
             return self.send({"error": "Unknown endpoint"}, 404)
         kind = self.path.split("/")[-1]
         try:
@@ -274,6 +301,9 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= (65536 if kind == "chat" else 16384):
                 raise ValueError("Invalid request size")
             payload = json.loads(self.rfile.read(size))
+            if kind == "model-settings":
+                CREDENTIALS.update(payload)
+                return self.send({"providers": CREDENTIALS.catalog()})
             if kind == "illustrate":
                 try:
                     if not isinstance(payload, dict) or set(payload) != {"scene"}:
@@ -287,28 +317,38 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(validate(payload))
             data = normalize(payload) if kind == "plan" else normalize_request(kind, payload)
         except (ValueError, RecursionError):
+            if kind == "model-settings":
+                return self.send({"error": "Check the provider and API key. Remove spaces and line breaks."}, 400)
             if self.path == "/api/validate":
                 return self.send({"error": "Expected a diagram with a layout, title and 2–6 cards."}, 400)
             if kind != "plan":
                 return self.send({"error": "Check the class topic, page and question lengths."}, 400)
             return self.send({"error": "Enter a prompt up to 600 characters and a valid layout."}, 400)
-        if status() != "ready":
+        try:
+            remote = self.selected_model()
+        except ValueError as exc:
+            return self.send({"error": str(exc)}, 400)
+        if remote and not remote.key:
+            return self.send({"error": f"Add a {PROVIDERS[remote.provider].name} API key in Model settings."}, 503)
+        if not remote and status() != "ready":
             return self.send({"error": "Qwen is unavailable. Check tmp/llama.log or try again."}, 503)
         self.headers_for("application/x-ndjson")
         try:
-            events = PLANNER.generate(data) if kind == "plan" else CLASSROOM.generate(kind, data)
+            events = PLANNER.generate(data, remote) if kind == "plan" else CLASSROOM.generate(kind, data, remote)
             for event in events:
                 self.wfile.write(encode(event) + b"\n")
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return
-        except (Busy, RuntimeError, OSError, ValueError) as exc:
-            message = str(exc) if isinstance(exc, Busy) else "Qwen returned an incomplete response. Please retry."
+        except (Busy, RuntimeError, OSError, ValueError, RecursionError) as exc:
+            name = PROVIDERS[remote.provider].name if remote else "Qwen"
+            message = str(exc) if isinstance(exc, (Busy, ModelError)) else (
+                f"{name} returned an incomplete or invalid response. Please retry.")
             self.log_error("Plan error: %s", type(exc).__name__)
             self.wfile.write(encode({"event": "error", "error": message}) + b"\n")
 
 
 def main():
-    global model, MODEL
+    global model, MODEL, DEFAULT_PROVIDER
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["start", "stop", "check"], default="start", nargs="?")
     parser.add_argument("--no-model", action="store_true", help="Use only local editing and templates")
@@ -317,11 +357,15 @@ def main():
     choice.add_argument("--quality", action="store_true", help="Use the original 27B Q8 checkpoint")
     parser.add_argument("--cold", action="store_true", help="Skip KV restore, warmup and save for benchmarking")
     options = parser.parse_args()
+    if options.no_model or options.fast or options.quality or (
+            os.getenv("WHITESCROLL_MODEL") and not os.getenv("WHITESCROLL_PROVIDER")):
+        DEFAULT_PROVIDER = "local"
+    skip_local = options.no_model or DEFAULT_PROVIDER != "local"
     MODEL = select_model(options.fast, options.quality)
     CLASSROOM.detailed = MODEL.name != FAST_MODEL.name
-    use_ssd = SSD["enabled"] and not options.cold and not options.no_model
+    use_ssd = SSD["enabled"] and not options.cold and not skip_local
     if options.action == "check":
-        return check_settings(options.no_model, use_ssd)
+        return check_settings(skip_local, use_ssd)
     if options.action == "stop":
         if not TOKEN.exists():
             raise SystemExit("No local Whitescroll instance recorded.")
@@ -332,7 +376,7 @@ def main():
         return
     TMP.mkdir(exist_ok=True)
     with ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as server:
-        model = None if options.no_model else start_model(use_ssd)
+        model = None if skip_local else start_model(use_ssd)
         try:
             TOKEN.write_text(STOP_KEY)
             if model and use_ssd:

@@ -10,9 +10,9 @@ import threading
 import time
 import uuid
 
-from planner import RESOURCES, TMP, clean, encode
-from runtime_limits import free_ram, free_vram, image_route
-from settings import ENCODER, KREA, KREA_ROOT, runtime_path
+from .planner import RESOURCES, TMP, clean, encode
+from .runtime_limits import free_ram, free_vram, image_route
+from .settings import ENCODER, KREA, KREA_ROOT, runtime_path
 
 CACHE = RESOURCES / "krea2"
 CLI = runtime_path("krea_cli", "KREA_CLI")

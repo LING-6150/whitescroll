@@ -2,9 +2,20 @@
 import json
 import os
 from pathlib import Path
+import re
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 CONFIG_FILE = ROOT / (os.getenv("WHITESCROLL_CONFIG") or "machine.json")
+
+# Older machine profiles predate remote text generation.
+DEFAULT_MODELS = {
+    "kimi": "kimi-k3.1-pro", "minimax": "MiniMax-M4", "deepseek": "deepseek-flash",
+    "claude": "claude-sonnet-5-5", "codex": "gpt-6.2-sol", "gemini": "gemini-4-hydrogen",
+}
+
+
+def model_id(value):
+    return isinstance(value, str) and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", value))
 
 
 def integer(low, high=None):
@@ -23,6 +34,11 @@ SCHEMA = {
     "paths": dict.fromkeys(("python", "browser_python", "llama_server", "qwen_q8", "krea_cli",
                             "cuda", "krea_root", "krea_diffusion", "krea_encoder", "krea_vae"), nonempty),
     "server": {"port": integer(1, 65535), "model_port": integer(1, 65535)},
+    "model_api": {
+        "provider": lambda v: v in ("local", *DEFAULT_MODELS),
+        "models": dict.fromkeys(DEFAULT_MODELS, model_id),
+        "timeout_seconds": integer(1, 3600), "max_output_tokens": integer(256, 65536),
+    },
     "qwen": {
         "model": lambda v: nonempty(v) and (v in ("auto", "compact", "quality", "fast")
                                             or v.lower().endswith(".gguf")),
@@ -64,6 +80,17 @@ def validate_fields(data, schema, prefix=""):
 
 def load(path):
     data = json.loads(path.read_text(encoding="utf-8-sig"))
+    if isinstance(data, dict):
+        api = data.setdefault("model_api", {})
+        if isinstance(api, dict):
+            api.setdefault("provider", "local")
+            api.setdefault("timeout_seconds", 240)
+            api.setdefault("max_output_tokens", 8192)
+            models = api.setdefault("models", {})
+            if isinstance(models, dict):
+                api["models"] = {**DEFAULT_MODELS, **models}
+            if os.getenv("WHITESCROLL_PROVIDER"):
+                api["provider"] = os.environ["WHITESCROLL_PROVIDER"]
     validate_fields(data, SCHEMA)
     ports = data["server"]
     for key in ports:
@@ -93,6 +120,7 @@ except (OSError, ValueError) as exc:
     raise SystemExit(f"Check {CONFIG_FILE}: {exc}") from None
 
 QWEN = CONFIG["qwen"]
+MODEL_API = CONFIG["model_api"]
 KREA = CONFIG["krea2"]
 SSD = CONFIG["ssd_kv"]
 

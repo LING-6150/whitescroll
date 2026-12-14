@@ -3,7 +3,7 @@ import {library} from './library.js';
 import {generate as renderImage,embedImages} from './krea.js';
 import {ink, uid, escape as esc, starter, diagram, draw, illustration, bounds, linkPath, followUp, resizeFollowUp} from './scene.js';
 
-import {book, shelf, saveBooks, classroom, stream, notesHTML} from './classroom.js';
+import {book, shelf, saveBooks, classroom, stream, notesHTML, modelHeaders} from './classroom.js';
 const $ = id => document.getElementById(id);
 const menu=$('menu'),scrollArea=$('scroll');
 let board, world, activeView;
@@ -29,6 +29,7 @@ function toast(text){
 function persist(){
   clearTimeout(saveTimer);
   try{
+    book().expanded=[...views.values()].filter(v=>v.expanded).map(v=>v.page.id);
     saveBooks(state,activeView?scrollArea.scrollTop-activeView.section.offsetTop:0);
     $('saved').innerHTML=icon('cloud',18);
     $('saved').title='Saved in this browser';
@@ -49,7 +50,11 @@ function record(next){
   $('undo').disabled=false;$('redo').disabled=true;
 }
 function commit(next,fit=false){
-  record(next);refresh(fit);saveSoon();
+  const offset=scrollArea.scrollTop-activeView.section.offsetTop;
+  const height=activeView.section.offsetHeight;
+  record(next);refresh(fit);
+  if(!fit&&activeView.section.offsetHeight<height)jump(offset);
+  saveSoon();
 }
 function change(changes,fit=false){
   const pages=state.pages.slice();
@@ -61,7 +66,7 @@ function history(from,to){
   const offset=scrollArea.scrollTop-activeView.section.offsetTop;
   const before=current();to.push(state);state=from.pop();selected=null;
   refresh(false);
-  jump(before.id===current().id?Math.min(offset,activeView.section.offsetHeight-scrollArea.clientHeight):0);
+  jump(before.id===current().id?offset:0);
   saveSoon();
 }
 function navigation(){
@@ -123,7 +128,7 @@ function selection(o){
 const revealed=new Set();
 function element(o,byId,live,interactive=true){
   if(o.type==='link')return '<g data-link="'+o.id+'" pointer-events="none">'+linkPath(o,byId)+'</g>';
-  const hit=live&&!['pen','marker','curve','arrow','box'].includes(o.type)
+  const hit=(live||interactive&&o.type==='followup')&&!['pen','marker','curve','arrow','box'].includes(o.type)
     ?'<rect width="'+o.w+'" height="'+o.h+'" fill="transparent"/>':'';
   const attrs=interactive&&o.layout==='recall'?' role="button" tabindex="0" aria-expanded="'+revealed.has(o.id)+'"':'';
   return '<g data-id="'+o.id+'" data-type="'+o.type+'"'+attrs+' transform="translate('+o.x+' '+o.y+')"'+(o.type==='marker'?' opacity=".36"':'')+'>'+
@@ -174,10 +179,12 @@ function fitView(view){
   // across the screen and scrolls vertically, even after many questions.
   view.svg.style.minHeight='';
   view.baseHeight=view.svg.clientHeight;
-  const {w,h,x,y}=bounds(view.page.objects);
+  const scene=view.page.objects;
+  const {w,h,x,y}=bounds(view.draft?[...scene,view.draft]:scene);
   const left=leftMargin();
   const width=view.svg.clientWidth-left-14,height=view.baseHeight-20;
-  const z=view.page.objects.length||view.draft?Math.max(.08,Math.min(1.24,width/(w+14),growing(view)?Infinity:height/(h+10))):1;
+  const fitHeight=growing(view)?Infinity:height/(h+10);
+  const z=scene.length||view.draft?Math.max(.08,Math.min(1.24,width/(w+14),fitHeight)):1;
   view.camera={x:left+width/2-(x+w/2)*z,y:10+Math.max(0,(height-h*z)/2)-y*z,z};
   view.autoFit=true;
   if(view===activeView){camera=view.camera;autoFit=true;}
@@ -254,11 +261,13 @@ async function resumeIllustration(view,task){
 }
 function createView(p){
   const section=document.createElement('article');
+  const expanded=book().expanded?.includes(p.id)??false;
   section.className='section'+(p.lesson?' taught':'');
+  section.classList.toggle('expanded',expanded);
   section.innerHTML='<svg class="surface" role="application"><g class="layer"></g></svg>'+notesHTML(p,book().topic);
   const svg=section.querySelector('svg');
   const layer=svg.firstElementChild;
-  const view={section,svg,layer,page:p,camera:{x:0,y:0,z:1},autoFit:true,expanded:false};
+  const view={section,svg,layer,page:p,camera:{x:0,y:0,z:1},autoFit:true,expanded};
   const activateThis=()=>activate(state.pages.findIndex(v=>v.id===p.id));
   svg.dataset.mode=tool;
   layer.innerHTML=markup(p.objects);
@@ -301,18 +310,21 @@ function syncSections(){
     if(!v){v=createView(p);views.set(p.id,v);added.push(v);}
     if(scrollArea.children[i]!==v.section)scrollArea.insertBefore(v.section,scrollArea.children[i]||null);
     if(v.page.name!==p.name&&p.lesson)v.section.querySelector('h2').textContent=p.name;
-    if(v.page.objects!==p.objects){
+    const changed=v.page.objects!==p.objects;
+    v.page=p;
+    if(changed){
       if(v!==activeView)v.layer.innerHTML=markup(p.objects);
-      v.page=p;sizeBoard(v);
+      sizeBoard(v);
     }
     v.svg.setAttribute('aria-label','Section '+(i+1)+' · '+p.name);
-    v.page=p;
   });
   for(const v of added){fitView(v);if(v.page.lesson)illustrate(v);}
   focusSurface(state.index);
 }
 function jump(offset=0){
-  scrollArea.scrollTop=activeView.section.offsetTop+offset;
+  const section=activeView.section;
+  // The board can be shorter after resizing, undoing or reopening a class.
+  scrollArea.scrollTop=section.offsetTop+Math.min(offset,section.offsetHeight-scrollArea.clientHeight);
 }
 
 // A live reply is a separate SVG layer. It never enters a save, export or
@@ -320,34 +332,44 @@ function jump(offset=0){
 function beginFollowUp(id,question){
   const view=views.get(id);
   if(view.expanded||!view.page.lesson||innerWidth<=980)$('chat').hidden=true;
-  const initial=scrollArea.scrollTop;
-  let following=true,lastScroll=initial;
+  const initial=scrollArea.scrollTop-view.section.offsetTop;
   view.preview=document.createElementNS('http://www.w3.org/2000/svg','g');
   view.preview.setAttribute('pointer-events','none');
   view.preview.setAttribute('transform',view.layer.getAttribute('transform'));
   view.svg.append(view.preview);
+  let content=view.page.objects;
+  view.draft=followUp(content,question,'',1);
+  const left=camera.x+view.draft.x*camera.z;
+  if(left<leftMargin()-4||left+view.draft.w*camera.z>board.clientWidth-8||camera.z<.3)fitView(view);
+  // Aim for a 17px answer font on smaller screens.
   const scale=Math.min(2,Math.max(1,.68/view.camera.z));
-  let content;
+  let following=true,lastScroll=scrollArea.scrollTop;
+  function clearDraft(){
+    view.preview.remove();view.preview=null;view.draft=null;
+  }
+  function resize(){
+    const offset=scrollArea.scrollTop-activeView.section.offsetTop;
+    sizeBoard(view);
+    if(view!==activeView)jump(offset);
+  }
   function write(answer,done=false){
     if(views.get(id)!==view)return;
     // Take new ink and moved objects into account without moving the diagram.
     if(content!==view.page.objects){
       content=view.page.objects;
       view.draft=followUp(content,question,answer,scale);
-    }else view.draft=resizeFollowUp({...view.draft,detail:answer});
+    }else view.draft=resizeFollowUp({...view.draft,scale,detail:answer});
     const note=view.draft;
-    const top=activeView.section.offsetTop;
     if(done){
       const page={...view.page,objects:[...content,note]};
       record({...state,pages:state.pages.map(p=>p.id===id?page:p)});
       view.page=page;
-      view.preview.remove();view.preview=null;view.draft=null;
+      clearDraft();
       view.layer.insertAdjacentHTML('beforeend',element(note,null,true));
     }else view.preview.innerHTML=element(note,null,false);
-    sizeBoard(view);
+    resize();
     // Leave the reader in place if they scrolled away during generation.
     following=following&&view===activeView&&!drag&&Math.abs(lastScroll-scrollArea.scrollTop)<2;
-    if(view!==activeView)scrollArea.scrollTop+=activeView.section.offsetTop-top;
     if(following){
       const y=view.camera.y+note.y*view.camera.z;
       const height=scrollArea.clientHeight;
@@ -360,11 +382,9 @@ function beginFollowUp(id,question){
   return {
     write,
     cancel(){
-      const top=activeView.section.offsetTop;
-      view.preview.remove();view.preview=null;view.draft=null;
-      sizeBoard(view);
-      if(view!==activeView)scrollArea.scrollTop+=activeView.section.offsetTop-top;
-      else if(following&&Math.abs(scrollArea.scrollTop-lastScroll)<2)scrollArea.scrollTop=initial;
+      const restore=following&&view===activeView&&Math.abs(scrollArea.scrollTop-lastScroll)<2;
+      clearDraft();resize();
+      if(restore)jump(initial);
     }
   };
 }
@@ -593,6 +613,7 @@ $('expandBoard').onclick=()=>{
   $('chat').hidden=true;
   fitView(v);navigation();
   jump(offset>0&&growing(v)?Math.max(0,top*camera.z+camera.y):0);
+  saveSoon();
 };
 $('prev').onclick=()=>go(state.index-1);$('next').onclick=()=>go(state.index+1);
 $('add').onclick=()=>insert(page('Untitled '+(state.pages.length+1)));
@@ -742,16 +763,28 @@ $('layout').onclick=()=>popup($('layout'),'<h3>Diagram layout</h3>'+
     else layout=id;
     layoutButton();$('hint').textContent=includeContext?'Using page text':'';
 });
+let checking=0;
+const apiProvider=()=>status.providers?.[status.provider];
+const askTitle=()=>'Ask '+(apiProvider()?.name||'Qwen');
 async function ping(){
-  try{status=await fetch('/api/status').then(r=>r.json());}catch{status={state:'failed'};}
-  const name=status.model?.replace(/-Q\d.*$/i,'').replace(/\.gguf$/i,'')||'Qwen';
+  const request=++checking;
+  let result;
+  try{result=await fetch('/api/status',{headers:modelHeaders()}).then(r=>r.json());}
+  catch{result={state:'failed'};}
+  if(request!==checking)return;
+  status=result;
+  const api=apiProvider();
+  const name=api?.name||status.model?.replace(/-Q\d.*$/i,'').replace(/\.gguf$/i,'')||'Qwen';
   $('modelName').textContent=name;
-  $('model').title=status.model||'Local model status';
-  $('classEngine').textContent=name+(status.detailed?' · Detailed lessons with worked examples. Each section can take several minutes.':' · Fast drafting.');
+  $('model').title='Model settings · '+(status.model||'Server unavailable');
+  $('classEngine').textContent=api?name+' API · '+status.model+' · Each slide sends class context to the provider.':
+    name+(status.detailed?' · Detailed lessons with worked examples. Each section can take several minutes.':' · Fast drafting.');
+  if(!controller&&mode==='chat')$('send').title=askTitle();
   $('autoArt').disabled=!status.krea;
   $('createImage').disabled=!status.krea||$('library').classList.contains('rendering');
   $('model').className=status.state;
-  $('model').querySelector('span').textContent=({ready:'Local',loading:'Loading',failed:'Offline',off:'Off'})[status.state];
+  $('model').querySelector('span').textContent=({ready:api?'API':'Local',loading:'Loading',failed:'Offline',off:'Off',
+    key_required:'Add key'})[status.state]||'Offline';
   if(status.state==='loading')setTimeout(ping,1200);
 }
 function cacheStatus(){
@@ -768,16 +801,26 @@ $('model').onclick=()=>{
     const line=$('ssdCache');
     if(line)line.innerHTML=cacheStatus();
   });
-  let copy='<h3>Local inference</h3><p>'+esc(status.model||'Server unavailable')+'</p>';
+  const api=apiProvider();
+  let copy=row('settings','Model settings','settings')+'<hr><h3>'+(api?esc(api.name)+' API':'Local inference')+
+    '</h3><p>'+esc(status.model||'Server unavailable')+'</p>';
+  if(api)copy+='<p>'+(api.key_source?'Key configured':'API key required')+' · Prompts and context go to the provider.</p>';
   if(status.route)copy+='<p>GPU layers · '+esc(status.route.layers)+'<br>CPU threads · '+status.route.threads+
     '<br>Prompt cache · '+status.route.cache_mib+' MiB'+(status.route.draft_tokens?
       '<br>Speculative decoding · '+status.route.draft_tokens+' draft tokens':'')+'</p>';
-  copy+='<p>Krea2 Turbo · '+(status.krea?'Installed':'Unavailable')+'<br>Startup KV · '+esc(status.kv_prefix||'unknown')+'</p>';
+  copy+='<p>Krea2 Turbo · '+(status.krea?'Installed':'Unavailable')+
+    (api?'':'<br>Startup KV · '+esc(status.kv_prefix||'unknown'))+'</p>';
   if(status.ssd_kv)copy+='<p id="ssdCache">'+cacheStatus()+'</p>';
   if(stats)copy+='<hr><h3>Last diagram</h3><p>'+(stats.source==='memory'?'Plan cache hit':
-    'Qwen · '+(stats.cache_n??'—')+' reused tokens<br>First card · '+(stats.card_ms??'—')+' ms')+
+    (stats.source==='qwen'?'Qwen · '+(stats.cache_n??'—')+' reused tokens<br>':'')+'First card · '+(stats.card_ms??'—')+' ms')+
     '<br>Total · '+stats.ms+' ms</p>';
-  popup($('model'),copy+'<hr><p>Chat includes the current section and recent questions automatically. Draw adds a diagram below the current work. Check generated facts before teaching.</p>');
+  popup($('model'),copy+'<hr><p>Chat includes the current section and recent questions automatically. Draw adds a diagram below the current work. Check generated facts before teaching.</p>',async()=>{
+    if(controller||teacher.generating())return toast('Finish your request or pause the class before switching models.');
+    await ping();
+    if(!status.providers)return toast('Restart Whitescroll to load model settings.');
+    const {openSettings}=await import('./model-settings.js');
+    openSettings(status,()=>{stats=null;return ping();});
+  });
 };
 function preview(plan){
   const lines=plan.items.map(o=>o.label);
@@ -796,7 +839,7 @@ function setMode(next){
   $('drawMode').classList.toggle('active',!chat);
   $('layout').hidden=chat;
   $('prompt').placeholder=chat?'Ask a question on this board…':'Describe a diagram to draw…';
-  if(!controller)$('send').title=chat?'Ask Qwen':'Draw a diagram';
+  if(!controller)$('send').title=chat?askTitle():'Draw a diagram';
   promptHint();
   if(!chat)$('chat').hidden=true;
 }
@@ -819,7 +862,7 @@ $('ask').onsubmit=async e=>{
       await teacher.chat(prompt,controller.signal);
     }else{
       const context=includeContext?[origin.name,...origin.objects.map(o=>[o.text,o.detail].filter(Boolean).join(' '))].join(' ').slice(0,600):'';
-      $('progress').hidden=false;$('progress').textContent='Qwen is planning your diagram…';
+      $('progress').hidden=false;$('progress').textContent='Planning your diagram…';
       await teacher.waitForLesson(controller.signal);
       const answer=await stream('plan',{layout,context,prompt},controller.signal,
         event=>{if(event.event==='preview')preview(event.plan);});
@@ -838,7 +881,7 @@ $('ask').onsubmit=async e=>{
     toast(err.name==='AbortError'?'Request cancelled':err.message);
   }finally{
     $('progress').hidden=true;$('send').innerHTML=icon('send');$('drawMode').disabled=false;$('chatMode').disabled=false;
-    $('send').title=mode==='chat'?'Ask Qwen':'Draw a diagram';controller=null;ping();
+    $('send').title=mode==='chat'?askTitle():'Draw a diagram';controller=null;ping();
   }
 };
 $('prompt').oninput=promptHint;

@@ -16,10 +16,11 @@ body{background-color:#fcfdfc;background-image:radial-gradient(circle,#dde5e1 .9
 }
 #expandBoard{color:var(--green);font-size:13px;font-weight:600;gap:6px;padding:0 9px}
 #expandBoard[aria-pressed=true]{background:#dcf4ec}
-@media(max-width:1070px){
+@media(max-width:1130px){
   #expandBoard{padding:0 6px}
   #expandBoard span{display:none}
 }
+@media(max-width:345px){#history i{display:none}#history button{min-width:29px}}
 .lesson,#chat{border-radius:20px;border:1px solid #dbe6e1;box-shadow:0 4px 22px #203b3410,0 1px 3px #24423909;background:#fff;user-select:text}
 .lesson{padding:clamp(19px,1.8vw,29px);margin:14px 0;overflow-wrap:anywhere;line-height:1.58;font-size:15px}
 .eyebrow,.check h3,.lesson summary,.chat-head{display:flex;align-items:center;gap:9px}

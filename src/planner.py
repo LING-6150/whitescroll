@@ -1,4 +1,4 @@
-"""Small, typed board plans over a single warm llama.cpp slot."""
+"""Small, typed board plans shared by local and API models."""
 from collections import OrderedDict
 from contextlib import closing
 import hashlib
@@ -8,7 +8,7 @@ import threading
 import time
 from urllib.request import Request, build_opener, ProxyHandler
 
-from settings import ROOT, CONFIG
+from .settings import ROOT, CONFIG
 
 TMP = ROOT / "tmp"
 CACHES = ROOT / "caches"
@@ -26,6 +26,14 @@ ALIAS = "whitescroll-qwen3"
 
 def encode(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def generated_json(text):
+    # Some APIs wrap an otherwise valid answer in a Markdown JSON block.
+    text = text.strip()
+    if text.startswith("```") and text.endswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text[:-3], flags=re.I)
+    return json.loads(text)
 
 
 def obj(**fields):
@@ -146,7 +154,7 @@ def completion(request, key):
 
 def preview(raw):
     # raw_decode handles braces, quotes and escapes inside model strings.
-    match = re.match(r'\s*\{\s*"layout"\s*:\s*"(\w+)"\s*,\s*"title"\s*:\s*', raw)
+    match = re.match(r'\s*(?:```(?:json)?\s*)?\{\s*"layout"\s*:\s*"(\w+)"\s*,\s*"title"\s*:\s*', raw)
     if not match or match[1] not in LAYOUTS:
         return None
     decoder = json.JSONDecoder()
@@ -163,7 +171,7 @@ def preview(raw):
             card, end = decoder.raw_decode(tail)
         except ValueError:
             break
-        if len(card) != 2 or not all(isinstance(k, str) for k in card):
+        if not isinstance(card, list) or len(card) != 2 or not all(isinstance(k, str) for k in card):
             break
         items.append(dict(zip(("label", "detail"), card)))
         tail = tail[end:].lstrip(" \r\n\t,")
@@ -182,10 +190,10 @@ class Planner:
         self.lock = threading.Lock()
         self.cache = OrderedDict()
 
-    def generate(self, data):
+    def generate(self, data, remote=None):
         start = time.perf_counter()
         elapsed = lambda: round((time.perf_counter() - start) * 1000, 1)
-        identity = hashlib.sha256(encode([VERSION, data])).digest()
+        identity = hashlib.sha256(encode([VERSION, remote.identity if remote else None, data])).digest()
         with self.lock:
             hit = self.cache.get(identity)
             if hit:
@@ -194,13 +202,21 @@ class Planner:
             yield {"event": "done", "plan": hit, "stats": {"source": "memory", "ms": elapsed()}}
             return
         if not self.slot.acquire(blocking=False):
-            raise Busy("Qwen is drawing another page. Try again in a moment.")
+            raise Busy("The model is busy. Try again in a moment.")
         try:
-            if self.prefixes:
+            if self.prefixes and not remote:
                 self.prefixes.activate("draw")
             raw, timings = "", {}
             seen, first, first_card = -1, None, None
-            with closing(chunks(data, self.key)) as stream:
+            if remote:
+                request = model_request(data)
+                request["messages"][0]["content"] += (
+                    "\nReturn only the JSON object. Use exactly 2 pairs for compare, 3–6 for cycle, "
+                    "2–6 otherwise. Keep the field order shown above.")
+                stream = remote.complete(request)
+            else:
+                stream = chunks(data, self.key)
+            with closing(stream):
                 for token, timing in stream:
                     timings.update(timing)
                     if not token:
@@ -215,7 +231,7 @@ class Planner:
                             if seen and first_card is None:
                                 first_card = elapsed()
                             yield {"event": "preview", "plan": draft}
-            plan = json.loads(raw)
+            plan = generated_json(raw)
             if not isinstance(plan, dict) or not isinstance(plan.get("items"), list) or not all(
                     isinstance(pair, list) and len(pair) == 2 for pair in plan["items"]):
                 raise ValueError("Invalid pairs")
@@ -228,6 +244,6 @@ class Planner:
             stats = {k: timings.get(k) for k in ("cache_n", "prompt_n", "prompt_ms",
                                                  "predicted_n", "predicted_per_second")}
             yield {"event": "done", "plan": plan, "stats": dict(
-                stats, source="qwen", first_ms=first, card_ms=first_card, ms=elapsed())}
+                stats, source=remote.provider if remote else "qwen", first_ms=first, card_ms=first_card, ms=elapsed())}
         finally:
             self.slot.release()

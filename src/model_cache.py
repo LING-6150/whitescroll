@@ -4,8 +4,8 @@ import shutil
 import subprocess
 import uuid
 
-from planner import MODELS, TMP
-from settings import CONFIG, ENCODER, runtime_path
+from .planner import MODELS, TMP
+from .settings import CONFIG, ENCODER, runtime_path
 
 EXE = runtime_path("llama_server", "LLAMA")
 FAST_MODEL = ENCODER

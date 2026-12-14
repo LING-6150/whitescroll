@@ -4,8 +4,8 @@ from dataclasses import dataclass
 import os
 import subprocess
 
-from model_cache import COMPACT_MODEL, LARGE_MODEL, FAST_MODEL
-from settings import KREA, QWEN
+from .model_cache import COMPACT_MODEL, LARGE_MODEL, FAST_MODEL
+from .settings import KREA, QWEN
 
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 

@@ -9,10 +9,10 @@ if not defined WHITESCROLL_PYTHON (
 if not exist "%WHITESCROLL_PYTHON%" set "WHITESCROLL_PYTHON=python"
 if /i "%~1"=="mcp" goto mcp
 if /i "%~1"=="prepare" goto prepare
-"%WHITESCROLL_PYTHON%" -B server.py %*
+"%WHITESCROLL_PYTHON%" -B -m src.server %*
 exit /b %errorlevel%
 :mcp
-"%WHITESCROLL_PYTHON%" -B mcp_stdio.py
+"%WHITESCROLL_PYTHON%" -B -m src.mcp_stdio
 exit /b %errorlevel%
 :prepare
-"%WHITESCROLL_PYTHON%" -B model_cache.py
+"%WHITESCROLL_PYTHON%" -B -m src.model_cache

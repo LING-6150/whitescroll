@@ -4,8 +4,8 @@ import json
 import shutil
 import time
 
-from planner import encode
-from settings import SSD
+from .planner import encode
+from .settings import SSD
 
 
 def digest(path):

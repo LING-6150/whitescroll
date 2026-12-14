@@ -5,8 +5,8 @@ import sys
 from urllib.error import HTTPError
 from urllib.request import Request
 
-from planner import ART, INPUT, LAYOUTS, LOCAL, SCHEMA, URL, encode, normalize, validate
-from illustrations import images, image_path
+from .planner import ART, INPUT, LAYOUTS, LOCAL, SCHEMA, URL, encode, normalize, validate
+from .illustrations import images, image_path
 
 
 def catalog():
@@ -22,7 +22,14 @@ def catalog():
 def plan(args):
     data = normalize(args)
     req = Request(URL + "/api/plan", encode(data), {"Content-Type": "application/json"})
-    with LOCAL.open(req, timeout=900) as stream:
+    try:
+        stream = LOCAL.open(req, timeout=900)
+    except HTTPError as exc:
+        with exc:
+            if exc.code == 503:
+                raise ValueError(json.load(exc)["error"]) from None
+            raise
+    with stream:
         for line in stream:
             item = json.loads(line)
             if item["event"] == "error":
@@ -78,7 +85,8 @@ def handle(msg):
                                 "text": encode(entries[uri][1]).decode()}]}
     elif method == "tools/list":
         result = {"tools": [{"name": "plan_diagram", "inputSchema": INPUT,
-                            "description": "Return editable diagram JSON via local Qwen. No page is changed."}]}
+                            "description": "Return editable diagram JSON via the server's default model, which may "
+                                           "use a cloud API. No page is changed."}]}
     elif method == "tools/call":
         if params.get("name") != "plan_diagram":
             return error(-32602, "Unknown tool")
@@ -86,7 +94,7 @@ def handle(msg):
             value = encode(plan(params.get("arguments", {}))).decode()
             result = {"content": [{"type": "text", "text": value}]}
         except (OSError, ValueError, HTTPError) as exc:
-            message = str(exc) if isinstance(exc, ValueError) else "Start Whitescroll with Qwen enabled."
+            message = str(exc) if isinstance(exc, ValueError) else "Start Whitescroll with a text model enabled."
             result = {"isError": True, "content": [{"type": "text", "text": message}]}
     else:
         return error(-32601, "Method not found")
