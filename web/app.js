@@ -982,6 +982,7 @@ function imageEditor(prompt=''){
 }
 function pickResource(id){
   if(id==='graphic')return graphicEditor();
+  if(id==='inclineLesson')return teacher.openIncline();
   if(id==='volcanicLesson')return teacher.openExample();
   if(id==='createImage')return imageEditor();
   if(/^book\d+$/.test(id))return teacher.switchBook(Number(id.slice(4)));

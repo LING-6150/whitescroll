@@ -288,6 +288,26 @@
       </footer>
     </form>
   </dialog>
+  <dialog id="inclineDialog" aria-labelledby="inclineTitle">
+    <form id="inclineForm">
+      <h2 id="inclineTitle">Friction on a 30° ramp</h2>
+      <p>Change how the wooden block slides. Lean supplies the equations and arrow directions for three editable slides.</p>
+      <div class="inclineFields">
+        <label>Mass (kg)<input name="mass" inputmode="decimal" value="2" required></label>
+        <label>Gravity (m/s²)<input name="gravity" inputmode="decimal" value="9.8" required></label>
+        <label>Kinetic friction (μₖ)<input name="mu" inputmode="decimal" value="0.20" required></label>
+        <label>Sliding direction<select name="motion"><option value="down">Downhill</option><option value="up">Uphill</option></select></label>
+      </div>
+      <div class="inclinePreview">
+        <div id="inclineDiagram" aria-hidden="true"></div>
+        <output id="inclineResult" aria-live="polite"></output>
+      </div>
+      <footer>
+        <button type="button" id="cancelIncline">Cancel</button>
+        <button class="primary" id="createIncline">Create lesson</button>
+      </footer>
+    </form>
+  </dialog>
   <dialog id="classDialog">
     <form id="classForm">
       <h2>New class</h2>
@@ -296,6 +316,7 @@
       <label>What would you like to learn?
         <textarea id="topic" rows="3" maxlength="200" placeholder="For example, how does the water cycle work?" required></textarea>
       </label>
+      <button type="button" id="tryIncline" hidden>Try the 30° friction calculator</button>
       <label>Level
         <select id="level"><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select>
       </label>

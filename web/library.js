@@ -136,8 +136,11 @@ export function library({shelf,layouts,markup,onPick,onRemove}){
   dialog.oncancel=()=>list.replaceChildren();
   async function showResources(){
     setView('resources');
-    const sample=shelf.books.some(b=>b.volcanic)?'':group('Sample class','samples',[
-      tile('volcanicLesson','How volcanoes build islands',icon('spark',18),'Krea2 Qwen')]);
+    const samples=[tile('inclineLesson','Friction on a ramp',icon('arrow',18),
+      'Lean physics incline wooden block gravity acceleration 斜面 摩擦力 物理 木块')];
+    if(!shelf.books.some(b=>b.volcanic))
+      samples.push(tile('volcanicLesson','How volcanoes build islands',icon('spark',18),'Krea2 Qwen'));
+    const sample=group('Sample classes','samples',samples);
     list.innerHTML=sample+resources()+
       '<p role="status" hidden>No matches. Try another subject or choose All resources.</p>';
     const templates=list.querySelector('.templates');

@@ -9,6 +9,7 @@ import threading
 
 from .planner import ALIAS, ART, Busy, clean, completion, encode, generated_json, validate
 from .plots import MAX_LINE_POINTS, board_plot, requests_plot
+from .vectors import BEARINGS, board_vectors, measured_vector, ramp_cues, ramp_diagram, ramp_inputs, vector_bindings
 
 
 COUNT = 10  # Earlier saved classes and clients without a slide count.
@@ -178,6 +179,12 @@ illustration. Draw only what this sentence adds. Keep earlier shapes in place.
 For example, draw an object in step one, then an arrow and the next object in step two.
 Use at most 158 characters per step. No markup or separate drawing field."""
 
+VECTOR_RULE = """For a measured arrow, always use vector color startX startY length direction.
+Copy the requested length and direction, never estimate the endpoint. Use board units,
+up/down/left/right, up-right/up-left/down-right/down-left or an angle in degrees
+counterclockwise from right. Copy direction words literally rather than converting them to angles.
+Decimal vector values are allowed. Keep both ends inside the canvas."""
+
 SVG_COMMANDS = f"""
 Use integers on a 400 by 400 square, origin top left, y down. Keep a 20px margin.
 Use the icon IDs above for recognizable objects. Connect related elements with
@@ -185,7 +192,8 @@ lines or directional arrows and add short labels in the topic's language.
 Colors: {' '.join(INKS)}. Supported commands:
 icon id centerX centerY size
 line color x1 y1 x2 y2 (more coordinate pairs allowed)
-arrow color x1 y1 x2 y2
+arrow color x1 y1 x2 y2 (connections only)
+{VECTOR_RULE}
 circle color centerX centerY radius
 box color left top width height
 text color centerX centerY label
@@ -215,7 +223,8 @@ Icon names: {' '.join(ART)}
 [ARROWS]
 Connect each source to its destination in the same sequence. Stop just outside the shapes.
 Use distinct paths. Avoid crossing other objects or retracing another arrow.
-arrow color startX startY endX endY
+arrow color startX startY endX endY (connections only)
+{VECTOR_RULE}
 [LABELS]
 Label the subjects in their original order. Center each short label below its subject, clear of arrows.
 text color centerX centerY short label
@@ -235,12 +244,14 @@ text green 720 290 Light bulb"""
 # Constrain board replies alone. Ordinary answers can still use paragraphs.
 SKETCH_GRAMMAR = r'''sketch ::= "[DRAW]\n" printable{1,220} "\n[SHAPES]" ("\n" shape){MIN,LIMIT} "\n[ARROWS]" ("\n" arrow){0,LIMIT} "\n[LABELS]" ("\n" label){0,LIMIT} "\n"?
 shape ::= "icon " icon " " point " " number | "circle " color " " point " " number | "box " color " " point " " point | "line " color " " point (" " point){1,11}
-arrow ::= "arrow " color " " point " " point
+arrow ::= "arrow " color " " point " " point | "vector " color " " decimal " " decimal " " decimal " " bearing
+decimal ::= [0-9]{1,3} ("." [0-9]{1,6})?
+bearing ::= "-"? decimal | DIRECTIONS
 label ::= "text " color " " point " " printable{1,48}
 point ::= ([0-9]{1,2} | [1-8][0-9][0-9] | "900") " " ([0-9]{1,2} | [1-3][0-9][0-9] | "400")
 number ::= [0-9]{1,3}
 printable ::= [^\x00-\x1f]
-'''.replace("LIMIT", str(VECTORS_PER_STAGE)) + (
+'''.replace("LIMIT", str(VECTORS_PER_STAGE)).replace("DIRECTIONS", " | ".join(map(json.dumps, BEARINGS))) + (
     "color ::= " + " | ".join(map(json.dumps, INKS)) + "\n"
     "icon ::= " + " | ".join(map(json.dumps, ART)) + "\n"
 )
@@ -386,7 +397,12 @@ def normalize_request(kind, data):
             opening = clean(data.get("opening", ""), 240, True) if index else ""
             previous = clean(data.get("previous", ""), 220, True) if index else ""
             # Leave the final self-test free of visual hints to the answers.
-            if svg and layout != "recall":
+            if role in (0, 2) and (inputs := ramp_inputs(base["topic"])):
+                # Neither provider supplies pixels for measured forces. A diagram is
+                # reserved here before either a scene or a partial stroke can stream.
+                base["ramp"] = inputs
+                illustrate = False
+            elif svg and layout != "recall":
                 base["svg"] = True
             return dict(base, slide_count=count, outline=outline, focus=outline[index] if len(values) == count else "",
                         layout=layout, purpose=purpose, index=index, sequential=True,
@@ -456,9 +472,17 @@ def request_for(kind, data, detailed=False):
                "temperature": 0.2, "max_tokens": 512}
     if kind == "chat":
         plot = data.get("board") and requests_plot(data["question"])
+        messages = tutor_messages(data, detailed, plot=plot)
         if data.get("board"):
             request["grammar"] = PLOT_GRAMMAR if plot else BOARD_GRAMMAR
-        return dict(request, messages=tutor_messages(data, detailed, plot=plot))
+            if not plot and (bindings := vector_bindings(data["question"])):
+                # A local grammar can pin the complete arrow layer. The shared
+                # reader enforces the same values for APIs without grammars.
+                commands = "\n" + "\n".join(bindings)
+                messages[-1]["content"] += "\nUse [DRAW]. Copy these exact [ARROWS] lines:" + commands
+                request["grammar"] = ("root ::= sketch\n" + SKETCH_GRAMMAR.replace("MIN", "0")
+                                      .replace(r'("\n" arrow){0,'+str(VECTORS_PER_STAGE)+'}', json.dumps(commands)))
+        return dict(request, messages=messages)
     if kind == "outline":
         topic = data['topic']
         prompt = f"Write ten accurate headings for a {data['level'].lower()} class about {topic}."
@@ -472,6 +496,16 @@ def request_for(kind, data, detailed=False):
         svg = data.get("svg", False)
         guided = data.get("guided", False)
         instructions = slide_instructions(detailed)
+        if data.get("ramp"):
+            facts, _ = ramp_diagram(data["ramp"], data["layout"])
+            order = ("slope component, friction, net force and acceleration" if data["layout"] == "flow"
+                     else "sliding block, weight and normal force, kinetic friction")
+            instructions += ("\nThe board supplies measured force arrows, cards and spoken steps for a 30° ramp "
+                             "descending to the right. Use the supplied ramp inputs (kg, m/s², kinetic "
+                             "coefficient and motion). State these assumptions. Use these checked readings "
+                             "exactly, without recomputing from rounded values: " + as_text(facts) +
+                             ". Write the three cards in this order: " + order +
+                             ". Do not return a drawing, add commands or a scene.")
         if svg:
             instructions += (STEP_SVG if guided else SVG_INSTRUCTIONS) + SVG_COMMANDS
         grammar = lesson_grammar(data["layout"], detailed, new_title=not data["focus"],
@@ -760,7 +794,12 @@ def generate_slide(request, data, complete, detailed, remote=None):
     """One generation per slide, with a bounded retry for an unusable title."""
     previous = data["outline"]
     used = {name.casefold() for name in previous}
+    groups = None
+    if data.get("ramp"):
+        facts, groups = ramp_diagram(data["ramp"], data["layout"])
+        cues = ramp_cues(data["ramp"], data["layout"], facts, bool(re.search(r"[\u4e00-\u9fff]", data["topic"])))
     for attempt in range(2):
+        measured = []
         text, sent, title = "", set(), data["focus"]
         needs_label = False
         count = data["slide_count"]
@@ -781,6 +820,16 @@ def generate_slide(request, data, complete, detailed, remote=None):
                 for event in slide_events(text, sent, svg=data.get("svg"), guided=data.get("guided")):
                     if event["event"] == "scene" and not data["illustrate"]:
                         continue
+                    # Bind the words and the force geometry atomically. A provider
+                    # may emit contradictory draft directions before a card closes.
+                    if groups and event["event"] in ("step", "card_preview", "narrative"):
+                        continue
+                    if groups and event["event"] == "card":
+                        index = len(measured)
+                        if index >= len(groups):
+                            raise SlideError("Too many force diagram cards.")
+                        label, detail = cues[index]
+                        event = dict(event="card", index=index, label=label, detail=detail, icon=None)
                     if event["event"] == "title":
                         if data["focus"]:
                             continue
@@ -814,7 +863,16 @@ def generate_slide(request, data, complete, detailed, remote=None):
                     if not title:
                         invalid = True
                         break
-                    yield event
+                    if groups and event["event"] == "card":
+                        if data.get("guided"):
+                            yield dict(event="step", index=index, text=detail)
+                        yield event
+                        measured.append(groups[index])
+                        yield dict(event="drawing", index=index, drawing=list(chain.from_iterable(measured)))
+                        if len(measured) == len(groups) and not data.get("guided"):
+                            yield dict(event="narrative", text=" ".join(detail for _, detail in cues))
+                    else:
+                        yield event
                 if invalid:
                     break
         if not invalid and title:
@@ -850,6 +908,13 @@ def generate_slide(request, data, complete, detailed, remote=None):
                 raw.pop("title", None)
             # Keep the shared diagram schema stable for Draw, MCP and saved classes.
             steps = None
+            if groups:
+                raw.pop("drawing", None)
+                raw.pop("scene", None)
+                if isinstance(raw.get("steps"), list):
+                    for row in raw["steps"]:
+                        if isinstance(row, dict):
+                            row.pop("add", None)
             if data.get("guided") and "steps" in raw:
                 steps, drawing = unpack_steps(raw, data.get("svg"))
             else:
@@ -864,6 +929,13 @@ def generate_slide(request, data, complete, detailed, remote=None):
                     isinstance(c, list) and len(c) == 3 and isinstance(c[2], str)
                     and (c[2] == "-" or c[2] in ART) for c in cards):
                 raise SlideError("Invalid slide graphics. Check the card format.")
+            if groups:
+                drawing = list(chain.from_iterable(groups))
+                cards = [[label, detail, "-"] for label, detail in cues]
+                raw["narrative"] = " ".join(detail for _, detail in cues)
+                if steps:
+                    steps = [dict(text=detail, strokes=sum(map(len, groups[:i+1])))
+                             for i, (_, detail) in enumerate(cues)]
             raw["items"] = [c[:2] for c in cards]
             page = parse_page(raw, title, require_example, image=data["illustrate"])
             if steps:
@@ -896,7 +968,7 @@ def slide_drawing(value, *, has_shapes=False):
         return None
     shapes = []
     for line in lines:
-        stroke = sketch_stroke(line)
+        stroke = sketch_stroke(line, width=400)
         if not stroke:
             return None
         x, y, *rest = stroke["points"]
@@ -909,7 +981,7 @@ def slide_drawing(value, *, has_shapes=False):
     return shapes if has_shapes or any(s["type"] != "text" for s in shapes) else None
 
 
-def sketch_stroke(line):
+def sketch_stroke(line, *, width=900):
     """Accept only bounded primitives. Never send model markup to the renderer."""
     if len(line) > 12 + 8 * MAX_LINE_POINTS:
         return None
@@ -917,6 +989,8 @@ def sketch_stroke(line):
     if len(fields) < 5:
         return None
     kind, style = fields[0].lower(), fields[1].lower()
+    if kind == "vector" and style in INKS:
+        return measured_vector(style, fields[2:], width)
     values = fields[2:4] if kind == "text" else fields[2:]
     if not all(re.fullmatch(r"[0-9]{1,3}", v) for v in values):
         return None
@@ -966,10 +1040,11 @@ def sketch_lines(stream, first):
                 yield line
 
 
-def generate_sketch(stream, first, *, plot_question=""):
+def generate_sketch(stream, first, *, plot_question="", bindings=()):
     """Stream layers in order, including for providers without a grammar."""
     answer, drawing = "", []
     layers = [[] for _ in VECTOR_STAGES]
+    layers[1] = [sketch_stroke(command) for command in bindings]
     phase = 0
     # The final marker also flushes early arrows and labels from older,
     # unsectioned responses. Never paint back over an already completed layer.
@@ -991,6 +1066,8 @@ def generate_sketch(stream, first, *, plot_question=""):
                     raise PlotError("A plotted line was invalid. Try a smaller range or fewer points.")
                 continue
             layer = {"arrow": 1, "text": 2}.get(stroke["type"], 0)
+            if bindings and layer == 1:
+                continue
             if layer < phase or len(layers[layer]) >= VECTORS_PER_STAGE:
                 continue
             layers[layer].append(stroke)
@@ -1006,7 +1083,7 @@ def generate_sketch(stream, first, *, plot_question=""):
     return {"answer":answer, "expand":True, "drawing":drawing}
 
 
-def generate_reply(stream, board, *, plot_question=""):
+def generate_reply(stream, board, *, plot_question="", bindings=()):
     """Read the teacher's optional first tag without streaming it to the student."""
     answer = pending = ""
     layout = {}
@@ -1021,7 +1098,7 @@ def generate_reply(stream, board, *, plot_question=""):
             if any(tag.startswith(start) and tag != start for tag in ("[EXPAND]", "[KEEP]", "[DRAW]")):
                 continue
             if start.startswith("[DRAW]"):
-                return (yield from generate_sketch(stream, pending[6:], plot_question=plot_question))
+                return (yield from generate_sketch(stream, pending[6:], plot_question=plot_question, bindings=bindings))
             if plot_question:
                 raise PlotError("The tutor returned text without a plot. Try specifying the curve or points.")
             layout["expand"] = start.startswith("[EXPAND]")
@@ -1033,6 +1110,11 @@ def generate_reply(stream, board, *, plot_question=""):
             yield {"event": "delta", "text": token, **layout}
     if not answer.strip():
         raise ValueError("Empty response.")
+    if bindings:
+        drawing = [sketch_stroke(command) for command in bindings]
+        for stroke in drawing:
+            yield {"event": "stroke", "stroke": stroke}
+        return dict(answer=answer.strip(), expand=True, drawing=drawing)
     return {"answer": answer.strip(), **layout}
 
 
@@ -1044,13 +1126,15 @@ class Classroom:
         self.lock = threading.Lock()
 
     def generate(self, kind, data, remote=None):
-        if kind == "chat" and data.get("board") and (plot := board_plot(data)):
+        board = kind == "chat" and data.get("board")
+        vectors = board_vectors(data) if board else None
+        if board and (plot := vectors or board_plot(data)):
             yield {"event": "delta", "text": plot["answer"], "expand": True}
             for index, stroke in enumerate(plot["drawing"]):
                 event = {"event": "stroke", "stroke": stroke}
                 # Function plots store the curve behind ticks and axes. The live
                 # board can trace it last without changing the saved layer order.
-                if index == 0 and stroke["type"] == "line":
+                if not vectors and index == 0 and stroke["type"] == "line":
                     event["curve"] = True
                 yield event
             yield {"event": "done", "result": plot}
@@ -1084,7 +1168,9 @@ class Classroom:
             elif kind == "chat":
                 plot_question = data["question"] if request.get("grammar") == PLOT_GRAMMAR else ""
                 with closing(complete(request)) as stream:
-                    result = yield from generate_reply(stream, data.get("board"), plot_question=plot_question)
+                    bindings = vector_bindings(data["question"]) if data.get("board") and not plot_question else ()
+                    result = yield from generate_reply(stream, data.get("board"), plot_question=plot_question,
+                                                       bindings=bindings)
             else:
                 text = ""
                 stage, sent = "", set()

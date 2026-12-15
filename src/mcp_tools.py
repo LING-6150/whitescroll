@@ -44,7 +44,7 @@ CHAT = optional(
 STROKE = optional(
     obj(type={"type": "string", "enum": ["icon", "circle", "box", "line", "arrow", "text"]},
         points={"type": "array", "minItems": 2, "maxItems": 2 * MAX_LINE_POINTS,
-                "items": {"type": "integer", "minimum": 0, "maximum": 900}}),
+                "items": {"type": "number", "minimum": 0, "maximum": 900}}),
     name=STRING, color={"type": "string", "enum": list(INKS)}, text=text(48))
 PAGE = optional(
     obj(plan=SCHEMA, notes=STRING, narrative=STRING, question=STRING, answer=STRING),
@@ -190,9 +190,12 @@ TOOLS = {
     "generate_lesson": Tool("Generate one slide with a diagram, narrative, notes and quiz. Start with "
                             "index 0 and outline []. Pass the returned plan.title in the next outline. "
                             "An optional scene describes an image. Set svg to true for local vector drawing "
-                            "commands instead. No image generator is called." + PROVIDER,
+                            "commands instead. Supported 30° ramp lessons include scaled force vectors. "
+                            "No image generator is called." + PROVIDER,
                             LESSON, PAGE, lesson),
-    "ask_tutor": Tool("Answer a question about a class page using the supplied context and history." + PROVIDER,
+    "ask_tutor": Tool("Answer a question about a class page using the supplied context and history. "
+                      "With board enabled, ask for a measured vector, e.g. draw an arrow of length 87.5 "
+                      "at 30 degrees. Angles increase counterclockwise from right." + PROVIDER,
                       CHAT, REPLY, chat),
     "render_graphic": Tool("Render an editable chart or directed diagram and SVG. Supply graph points as "
                            "[x,y] pairs or nodes and edges for offline rendering. Optional instruction "

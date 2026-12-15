@@ -1,7 +1,7 @@
 import Lean.Data.Json
 
 /- Generate the finite catalogue consumed by web/scene.js. Coordinates are
-   signed half-units until serialization. No model or lesson text enters Lean. -/
+   signed half-units for boxes and quarter-units for anchors. -/
 namespace Board
 
 inductive Kind where
@@ -54,12 +54,30 @@ def box (x y w h : Int) : Box := ⟨2*x, 2*y, 2*w, 2*h⟩
 instance : Lean.ToJson Box where
   toJson b := .arr ([b.x, b.y, b.w, b.h].map fun v => Lean.Json.num ⟨v * 5, 1⟩).toArray
 
+-- A half-unit box can have a quarter-unit center. Keep these exact through
+-- the proof and emit terminating decimals, including negative port offsets.
+structure Point where
+  x : Int
+  y : Int
+  deriving Inhabited
+
+instance : Lean.ToJson Point where
+  toJson p := .arr #[.num ⟨p.x * 25, 2⟩, .num ⟨p.y * 25, 2⟩]
+
+structure Link where
+  src : Nat
+  dst : Nat
+  arrow : Bool
+  deriving Lean.ToJson
+
 structure Frame where
   title : Box
   art : Option Box
   cards : List Box
   -- Zero-based card indices. The hub of a mind map has index cards.length.
-  links : List (Nat × Nat)
+  links : List Link
+  -- Timeline markers are also connector anchors relative to the card.
+  markers : List Point
   deriving Lean.ToJson
 
 def grid (n i : Int) (recall : Bool) : Box :=
@@ -126,12 +144,48 @@ def body (s : Case) : Option Box × List Box :=
 def layout (s : Case) : Frame :=
   let (art, cards) := body s
   let n := s.count
-  let links := match s.kind with
-    | .flow | .timeline => (List.range (n-1)).map fun i => (i, i+1)
-    | .cycle => (List.range n).map fun i => (i, (i+1)%n)
-    | .map => (List.range n).map fun i => (n, i)
+  let links : List Link := match s.kind with
+    | .flow | .timeline => (List.range (n-1)).map fun i => ⟨i, i+1, true⟩
+    | .cycle => (List.range n).map fun i => ⟨i, (i+1)%n, true⟩
+    | .map => (List.range n).map fun i => ⟨n, i, false⟩
     | _ => []
-  ⟨box (if s.mode == .badge then 135 else 80) 0 890 104, art, cards, links⟩
+  let markers : List Point := if s.kind != .timeline then [] else
+    cards.zipIdx.map fun (b,i) =>
+      if s.mode == .image then ⟨-38*4, b.h⟩
+      else ⟨b.w, if i%2 == 0 then 2*b.h + 46*4 else -46*4⟩
+  ⟨box (if s.mode == .badge then 135 else 80) 0 890 104, art, cards, links, markers⟩
+
+def anchor (f : Frame) (i : Nat) : Point :=
+  let b := f.cards[i]?.getD (f.art.getD (box 0 0 0 0))
+  let p := f.markers[i]?.getD ⟨b.w, b.h⟩
+  ⟨2*b.x + p.x, 2*b.y + p.y⟩
+
+-- Test physical direction separately from connectivity. A reversed row or
+-- mirrored ring can still have valid IDs and nonintersecting rectangles.
+def directed (s : Case) (f : Frame) (e : Link) (i : Nat) : Bool :=
+  let a := anchor f e.src
+  let b := anchor f e.dst
+  let dx := b.x - a.x
+  let dy := b.y - a.y
+  let next := e.arrow && e.src == i && e.dst == i+1
+  match s.kind with
+  | .flow => next && (if s.mode == .image then dx == 0 && dy > 0
+    else if dy == 0 then (if i < (s.count+1)/2 then dx > 0 else dx < 0)
+    else dx == 0 && dy > 0)
+  | .timeline => next && (if s.mode == .image then dx == 0 && dy > 0 else dx > 0 && dy == 0)
+  | .cycle =>
+    let c := anchor f s.count
+    -- Positive cross product is clockwise in SVG's downward y axis.
+    e.arrow && e.src == i && e.dst == (i+1)%s.count &&
+      (a.x-c.x)*(b.y-c.y) > (a.y-c.y)*(b.x-c.x)
+  | .map => !e.arrow && e.src == s.count && e.dst == i && (dx != 0 || dy != 0)
+  | _ => false
+
+def linkCount (s : Case) : Nat :=
+  match s.kind with
+  | .flow | .timeline => s.count-1
+  | .cycle | .map => s.count
+  | _ => 0
 
 abbrev inside (height : Int) (b : Box) : Prop :=
   0 ≤ b.x ∧ 0 ≤ b.y ∧ 0 < b.w ∧ 0 < b.h ∧ b.x + b.w ≤ 2*1050 ∧ b.y + b.h ≤ 2*height
@@ -153,8 +207,9 @@ abbrev fits (s : Case) : Prop :=
   (∀ b ∈ f.art, b.w = b.h) ∧
   (∀ b ∈ boxes, inside (if flow then 600 else 640) b) ∧
   boxes.Pairwise (clear (if flow then 14 else 5)) ∧
-  (∀ p ∈ f.links, p.2 < s.count ∧ p.1 ≠ p.2 ∧
-    (p.1 < s.count ∨ (p.1 = s.count ∧ f.art.isSome = true))) ∧
+  f.markers.length = (if s.kind == .timeline then s.count else 0) ∧
+  f.links.length = linkCount s ∧
+  (∀ p ∈ f.links.zipIdx, directed s f p.1 p.2 = true) ∧
   (flow = true → ∀ p ∈ f.cards.zip f.cards.tail, neighbor p.1 p.2)
 
 set_option maxRecDepth 4096 in
