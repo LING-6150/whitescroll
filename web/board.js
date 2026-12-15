@@ -199,7 +199,9 @@ export function propose(objects,name,args){
     case 'wb_relate':next=replace(relate(target,args,lookup));break;
     case 'wb_repair_layout':{
       allowed=new Set(args.movable);
-      for(const id of [...allowed,...(args.locked||[])])lookup(id);
+      for(const id of allowed)lookup(id);
+      // A connector has no box of its own. Lock its rendered path for this repair.
+      const lockedLinks=(args.locked||[]).map(id=>lookup(id,true)).filter(o=>o.type==='link');
       const area=args.canvas||canvas;
       const size=args.constraints?.minFontSize;
       const fitted=objects.map(o=>{
@@ -209,7 +211,10 @@ export function propose(objects,name,args){
         return result;
       });
       next=repair(fitted,allowed,area,args.constraints?.gap??0,candidate=>{
-        try{checkRelations(before,candidate);return true;}catch{return false;}
+        try{checkRelations(before,candidate);}catch{return false;}
+        if(!lockedLinks.length)return true;
+        const after=index(candidate);
+        return lockedLinks.every(edge=>linkPath(edge,before)===linkPath(edge,after));
       });
       break;
     }

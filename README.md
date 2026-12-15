@@ -307,7 +307,7 @@ Use `tools/list` to discover the [tools and their schemas](https://modelcontextp
 | `wb_connect` | Connect object IDs `a` and `b`. Set `arrow` to false for an undirected line. |
 | `wb_delete` | Delete `target`, remove its incident links and detach surviving dependents. |
 | `wb_relate` | Set `relation` on `target` relative to `other`. Omit `other` for `locked`. Set `enabled` to false to remove the relation. |
-| `wb_repair_layout` | Pass 1–24 IDs in `movable`, optional disjoint `locked` IDs, `canvas` and `constraints`. All unlisted objects stay put. |
+| `wb_repair_layout` | Pass 1–24 IDs in `movable`, optional disjoint `locked` IDs, `canvas` and `constraints`. Unlisted objects stay put. Links follow their endpoints. Listing a link in `locked` preserves its path during this repair. |
 
 The [resource catalog](https://modelcontextprotocol.io/specification/2026-07-28/server/resources) works when the web server is stopped.
 
