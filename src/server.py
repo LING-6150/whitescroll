@@ -25,7 +25,7 @@ from .api_tokens import TokenError, encrypt_legacy, prompt_password
 from .model_api import Credentials, ModelError, PROVIDERS
 from .model_usage import CodexUsage
 from .coding_plans import CodexPlan, Plans
-from . import graphics, illustrations, kokoro
+from . import board, graphics, illustrations, kokoro, mcp_tools
 
 TOKEN = TMP / f"stop-{PORT}.key"
 MODEL = None
@@ -35,9 +35,10 @@ DEFAULT_PROVIDER = MODEL_API["provider"]
 CREDENTIALS = Credentials()
 CODEX_USAGE = CodexUsage()
 PLANS = Plans()
+BOARD = board.BoardChannel()
 STATIC = {"index.html": "text/html", "style.css": "text/css", "app.js": "text/javascript",
           "model-settings.js": "text/javascript",
-          "graphics.js": "text/javascript",
+          "graphics.js": "text/javascript", "board.js": "text/javascript", "repair.js": "text/javascript",
           "classroom.css": "text/css", "classroom.js": "text/javascript",
           "library.js": "text/javascript", "library.css": "text/css", "krea.js": "text/javascript",
           "scene.js": "text/javascript", "icons.js": "text/javascript"}
@@ -388,14 +389,22 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path not in ("/api/plan", "/api/validate", "/api/outline", "/api/lesson", "/api/chat",
                              "/api/illustrate", "/api/graphic", "/api/model-settings", "/api/coding-plans",
-                             "/api/speech"):
+                             "/api/speech", "/api/board/call", "/api/board/exchange", "/api/board/edit"):
             return self.send({"error": "Unknown endpoint"}, 404)
         kind = self.path.split("/")[-1]
         try:
             size = int(self.headers.get("Content-Length", -1))
-            if not 0 < size <= (65536 if kind in ("chat", "graphic") else 16384):
+            limit = 4194304 if kind == "exchange" else 65536 if kind in ("chat", "graphic", "call", "edit") else 16384
+            if not 0 < size <= limit:
                 raise ValueError("Invalid request size")
             payload = json.loads(self.rfile.read(size))
+            if kind == "exchange":
+                return self.send(BOARD.exchange(payload))
+            if kind == "call":
+                if self.headers.get("Origin") or not isinstance(payload, dict) or payload.keys() != {"name", "arguments"}:
+                    raise ValueError("Expected a local MCP board request.")
+                params = mcp_tools.board_arguments(payload["name"], payload["arguments"])
+                return self.send(BOARD.call(params["name"], params["arguments"]))
             if kind == "speech":
                 try:
                     return self.send(kokoro.synthesize(payload), mime="audio/wav")
@@ -414,7 +423,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(result)
                 except ValueError as exc:
                     return self.send({"error": str(exc)}, 400)
-            if kind == "graphic":
+            if kind == "edit":
+                data = payload
+            elif kind == "graphic":
                 data = graphics.validate_request(payload)
                 if "graph" in data:
                     return self.graphic(data)
@@ -454,6 +465,8 @@ class Handler(BaseHTTPRequestHandler):
         except TokenError as exc:
             return self.send({"error": str(exc)}, 400)
         except (ValueError, RecursionError) as exc:
+            if kind in ("call", "exchange", "edit"):
+                return self.send({"error": str(exc) if type(exc) is ValueError else "Invalid board request."}, 400)
             if kind == "speech":
                 return self.send({"error": "Supply up to 600 characters of English or Chinese text."}, 400)
             if kind == "graphic":
@@ -477,6 +490,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"error": f"Add a {PROVIDERS[remote.provider].name} API key in Model settings."}, 503)
         if not remote and status() != "ready":
             return self.send({"error": "Qwen is unavailable. Check tmp/llama.log or try again."}, 503)
+        if kind == "edit":
+            try:
+                return self.send(mcp_tools.plan_edit(data, PLANNER, remote))
+            except (Busy, ModelError) as exc:
+                return self.send({"error": str(exc)}, 503)
+            except (ValueError, RuntimeError, RecursionError, OSError) as exc:
+                message = str(exc) if type(exc) is ValueError else "Could not prepare a valid board edit."
+                return self.send({"error": message}, 400)
         if kind == "graphic":
             return self.graphic(data, remote)
         self.headers_for("application/x-ndjson")

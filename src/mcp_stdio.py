@@ -7,7 +7,7 @@ from threading import Event, Lock
 
 from .illustrations import ENGINES, image_engine, images, image_path
 from .graphics import INPUT as GRAPHIC_INPUT
-from .mcp_tools import CANCELLED, TOOLS
+from .mcp_tools import CANCELLED, SCENE, TOOLS
 from .planner import ART, LAYOUTS, SCHEMA, encode
 
 CURRENT = "2026-07-28"
@@ -22,6 +22,7 @@ SERVER_INFO = "io.modelcontextprotocol/serverInfo"
 
 def catalog():
     resources = {"whitescroll://schema/diagram": ("Diagram schema", SCHEMA),
+                 "whitescroll://schema/scene": ("Shared board scene schema", SCENE),
                  "whitescroll://schema/graphic": ("Graphic request schema", GRAPHIC_INPUT)}
     for kind, entry in LAYOUTS.items():
         resources[f"whitescroll://layout/{kind}"] = (

@@ -29,6 +29,12 @@ i{display:block;width:1px;background:#e2e7e6;height:18px;margin:0 5px;flex:none}
 #title{font-size:14px;gap:9px;max-width:23vw}
 #title span,#menu button span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #saved{color:#849092;margin-left:6px}
+#sharing{background:#dcf4ec;color:#006b58;font-size:12px}
+#editArgs{font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto;background:#f1f6f4;padding:12px;border-radius:8px;user-select:text}
+#editSummary{line-height:1.55;overflow-wrap:anywhere}
+#boardEdit{width:min(690px,94vw)}
+#boardEdit summary{cursor:pointer;color:#48615c;font-size:13px}
+#editPreview{width:100%;height:min(340px,42vh);border-radius:10px;border:1px solid var(--line);margin-bottom:14px}
 .pages{position:absolute;left:50%;transform:translateX(-50%);padding:4px}
 .pages svg{width:17px}
 #pages{font-variant-numeric:tabular-nums;font-size:13px;gap:7px;padding:0 9px}
@@ -161,6 +167,12 @@ footer button{padding:0 15px;height:37px}
   .actions button{padding:0 10px;font-size:13px}.brand{padding:4px 8px}#saved{display:none}
 }
 @media(max-width:540px){
+  .options :is(#editMode,#drawMode,#chatMode) svg{display:none}
+  #ask .options #model{max-width:32vw;min-width:46px}
+  #model strong{overflow:hidden;text-overflow:ellipsis}
+  #ask:has(#layout:not([hidden])) #model span{display:none}
+  #layout{min-width:32px;overflow:hidden}
+  .brand:has(#sharing:not([hidden])) #title{max-width:27vw}
   .actions button{font-size:0;gap:0;padding:0;width:40px;height:40px}.actions{gap:6px}
   #title{max-width:44vw}.pages{top:62px}
   #tools{left:50%;top:auto;bottom:154px;transform:translateX(-50%);flex-direction:row;width:max-content;max-width:96vw;overflow:auto}

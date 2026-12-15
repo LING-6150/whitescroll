@@ -24,6 +24,7 @@
         <button id="title" title="Section options"></button>
       </div>
       <span id="saved" title="Saved in this browser" data-icon="cloud"></span>
+      <button id="sharing" title="Stop sharing this section with MCP clients" hidden>MCP ×</button>
     </div>
     <div class="dock pages">
       <button id="prev" title="Scroll to previous section" data-icon="up"></button>
@@ -70,6 +71,7 @@
       <i></i>
       <button type="button" id="chatMode" data-icon="chat">Chat</button>
       <button type="button" id="drawMode" data-icon="pen">Draw</button>
+      <button type="button" id="editMode" data-icon="edit" title="Send this section's objects to the selected model to propose one edit">Edit</button>
       <button id="layout" type="button" hidden></button>
       <span id="hint"></span>
       <button id="send" class="primary" title="Ask Qwen" data-icon="send"></button>
@@ -78,6 +80,16 @@
   </form>
   <section id="menu" class="dock" hidden></section>
   <div id="toast" role="status" hidden></div>
+  <dialog id="boardEdit" aria-labelledby="boardEditTitle">
+    <form method="dialog">
+      <h2 id="boardEditTitle">Review board edit</h2>
+      <p id="editSummary"></p>
+      <svg id="editPreview" role="img" aria-label="Section after proposed edit"></svg>
+      <details><summary>Tool arguments</summary><pre id="editArgs"></pre></details>
+      <footer><button value="cancel" autofocus>Cancel</button>
+        <button value="apply" class="primary">Apply edit</button></footer>
+    </form>
+  </dialog>
   <dialog id="modelDialog" aria-labelledby="modelHeading">
     <form id="modelForm" autocomplete="off">
       <h2 id="modelHeading">Model settings</h2>

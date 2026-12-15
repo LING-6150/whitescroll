@@ -220,6 +220,24 @@ class Planner:
         self.lock = threading.Lock()
         self.cache = OrderedDict()
 
+    def choose_edit(self, system, instruction, remote=None):
+        request = {"model": ALIAS, "stream": True, "temperature": 0, "max_tokens": 512,
+                   "id_slot": 0, "cache_prompt": False,
+                   "messages": [{"role": "system", "content": system}, {"role": "user", "content": instruction}]}
+        if not self.slot.acquire(blocking=False):
+            raise Busy("The model is busy. Try again in a moment.")
+        try:
+            if self.prefixes and not remote:
+                self.prefixes.activate("edit")
+            if remote:
+                request["json_object"] = True
+            else:
+                request["response_format"] = {"type": "json_object"}
+            with closing(remote.complete(request) if remote else completion(request, self.key)) as stream:
+                return generated_json("".join(t for t, _ in stream))
+        finally:
+            self.slot.release()
+
     def plan_graphic(self, instruction, remote=None, *, preview=None):
         """Only instruction-only requests enter the model slot. Never send supplied graph data."""
         request = {"model": ALIAS, "stream": True, "temperature": 0, "max_tokens": 1024,

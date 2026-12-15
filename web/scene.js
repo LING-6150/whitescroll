@@ -373,6 +373,10 @@ export function arrangements(objects,layouts){
   const heading=objects.find(o=>o.type==='title');
   if(!heading||objects.some(o=>o.vectorSource===heading.id))return [];
   const group=diagramGroup(objects,heading);
+  // Free notes can be locked independently of a diagram reset.
+  const ids=new Set(group.map(o=>o.id));
+  if(group.some(o=>o.locked||o.relations?.length)||
+     objects.some(o=>o.relations?.some(r=>ids.has(r.other))))return [];
   const cards=group.filter(o=>o.type==='card').sort((a,b)=>a.index-b.index);
   if(!cards.length||!Object.hasOwn(layouts,cards[0].layout))return [];
   const artwork=group.find(o=>o.type==='art'||o.type==='vector');
@@ -595,7 +599,7 @@ export function draw(o,byId){
     }
     case 'hub':return '<rect width="'+w+'" height="'+h+'" rx="55" fill="#fff" stroke="'+color+'" stroke-width="3"/>'+
       block(text,w/2,h/2,w-36,h-15,26,color,hand,700);
-    case 'note':return '<path fill="#ffed9d" d="M0 0H200V151L171 180H0Z"/><path fill="#e8c75b" d="M171 180V151H200Z"/>'+
+    case 'note':return '<g transform="scale('+w/200+' '+h/180+')"><path fill="#ffed9d" d="M0 0H200V151L171 180H0Z"/><path fill="#e8c75b" d="M171 180V151H200Z"/></g>'+
       block(text,w/2,h/2-5,w-22,h-44,22,color,hand);
     case 'text':return block(text,w/2,h/2,w,h,o.size||27,color,o.size?sans:o.sketch?writingFont:hand,600);
     default:return strokePath(o);

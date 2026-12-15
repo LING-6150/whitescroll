@@ -190,6 +190,8 @@ For HTTP previews, send `Accept: application/x-ndjson`. Each `preview` event con
 
 ## Draw and edit
 
+- **Edit** sends the instruction and the current section's object descriptions, IDs, text, selection and geometry to the selected instruction model. A cloud model receives that data. Review the proposed section and tool arguments before choosing **Apply edit**. Try selecting a card, then asking “Move the selected card 60 units to the right.” One request proposes one tool call. Cancel leaves the page unchanged.
+- Right-click an object to **Lock position** or **Unlock object**. Right-click a selection and choose **Repair selection** to try moving just those objects clear of surrounding rectangles without a model. A lock prevents automated edits and dragging. Use **Undo** to revert a whole edit.
 - **Draw** creates a separate diagram using an automatic or chosen layout. For example, try **Explain how rain forms in three steps**. Enable **Use current page text** for a diagram based on the current section. Chat uses section context automatically.
 - With **Select** (V), drag from empty space to select objects whose bounds touch the box. **Shift-click** an object to add or remove it, or **Shift-drag** from empty space to add more. Click empty space to clear the selection.
 - Drag any selected object to move the whole selection. Right-click a selected object to duplicate or delete the selection. **Undo** reverses the whole edit in one step. Double-click text to edit it.
@@ -282,7 +284,7 @@ Click the model indicator to see the size, active task and last restore time. `G
 
 ## Reuse from an MCP client
 
-[mcp.example.json](mcp.example.json) starts `run.cmd mcp` with the same machine settings. If you move the checkout, update the absolute launcher path in your MCP client. Pass the same profile and web port overrides to the adapter and server. The adapter uses [MCP stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio) and never reads browser storage or edits the active board.
+[mcp.example.json](mcp.example.json) starts `run.cmd mcp` with the same machine settings. If you move the checkout, update the absolute launcher path in your MCP client. Pass the same profile and web port overrides to the adapter and server. The adapter uses [MCP stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio). To let local clients read and change one section, open its title and select **Allow MCP edits**. Sharing is off by default. The browser executes authorized MCP calls immediately. Click **MCP ×**, change sections or close the tab to end sharing. Use one sharing tab per server.
 
 Use `tools/list` to discover the [tools and their schemas](https://modelcontextprotocol.io/specification/2026-07-28/server/tools). Call them with `tools/call`. The same arguments work across local and hosted models. Text generation uses the running server's default provider, independently of the browser selection. A cloud provider can receive the supplied prompts, class material and conversation history. Use `get_status` to check the provider first.
 
@@ -297,6 +299,15 @@ Use `tools/list` to discover the [tools and their schemas](https://modelcontextp
 | `generate_illustration` | Supply a `scene` and optional `engine`. `imagegen` sends the scene to OpenAI. `krea2` renders locally. Omitting the engine prefers ImageGen when configured. |
 | `illustration_status` | Pass the returned `id` to check progress. Once ready, read the returned `uri` with `resources/read`. |
 | `get_status` | Send empty arguments for provider, model and renderer readiness. |
+| `wb_get_scene` | Send `{}` to read the shared page, current revision, canvas and editable objects. Rendered text reports bounds, minimum font size in board units and overflow. |
+| `wb_move` | Translate `target` by `dx` and `dy`. Positive y points down. |
+| `wb_move_group` | Move `target` and optional additional IDs in `members`. By default follow explicit dependents recursively. Setting `preserveRelations` to false requires naming any necessary dependents yourself. |
+| `wb_resize` | Set absolute `width` and `height`, keeping the top left fixed. Fixed-size objects reject unsupported changes. |
+| `wb_update_text` | Set `text` on an editable target. Omit `detail` to preserve it. Text edits and resizes on supported labels and cards reject unreadable fits below 12 board units. |
+| `wb_connect` | Connect object IDs `a` and `b`. Set `arrow` to false for an undirected line. |
+| `wb_delete` | Delete `target`, remove its incident links and detach surviving dependents. |
+| `wb_relate` | Set `relation` on `target` relative to `other`. Omit `other` for `locked`. Set `enabled` to false to remove the relation. |
+| `wb_repair_layout` | Pass 1–24 IDs in `movable`, optional disjoint `locked` IDs, `canvas` and `constraints`. All unlisted objects stay put. |
 
 The [resource catalog](https://modelcontextprotocol.io/specification/2026-07-28/server/resources) works when the web server is stopped.
 
@@ -304,6 +315,7 @@ The [resource catalog](https://modelcontextprotocol.io/specification/2026-07-28/
 - `whitescroll://layout/flow` returns an example plan. The other layout IDs are `map`, `cycle`, `compare`, `spotlight`, `table`, `timeline` and `recall`. `whitescroll://schema/diagram` returns the common JSON schema. The app also enforces text lengths and layout-specific card counts.
 - `whitescroll://art/plant` and the other illustrations provide name, group, search tags, width, height and SVG markup for reuse.
 - `whitescroll://schema/graphic` describes the arguments for `render_graphic`. Paste its result's `graph` field into **Library → Resources → + Graph**.
+- `whitescroll://schema/scene` describes the board snapshot. Only a live `wb_get_scene` call reads shared content. An MCP client can forward the result to its chosen model.
 
 For [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning), include version and client capabilities in each request. Discovery is optional. Send one JSON object per line.
 
@@ -331,9 +343,42 @@ Clients using [the earlier handshake](https://modelcontextprotocol.io/specificat
 
 Check for a JSON-RPC `error` or `result.isError` before using a reply. Successful calls return JSON text in `result.content[0].text` and the same object in `result.structuredContent` from revision 2025-06-18 onward. Paste diagram JSON into **Library → Resources → Paste diagram JSON**. For a layout resource, use `result.contents[0].text`.
 
+### Editing a shared section
+
+Read the scene first and substitute real IDs for the sample IDs. Include the latest `revision` when editing to detect intervening edits. After each successful edit use its returned revision. The result lists changed IDs, affected links and the sum of absolute x and y displacements in board units. No-op calls add no history entry. If an acknowledgement times out, read the scene again before retrying a relative move.
+
+Modern client example
+
+```jsonl
+{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_get_scene","arguments":{}}}
+{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_relate","arguments":{"target":"velocity","relation":"attached_to","other":"car-01","revision":"v1"}}}
+{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_move_group","arguments":{"target":"car-01","dx":120,"dy":0,"preserveRelations":true,"revision":"v2"}}}
+```
+
+Earlier clients after initialization
+
+```jsonl
+{"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"wb_get_scene","arguments":{}}}
+{"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"wb_move_group","arguments":{"target":"car-01","members":["speed-label"],"dx":120,"dy":0,"preserveRelations":true,"revision":"v3"}}}
+{"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"wb_repair_layout","arguments":{"movable":["label-1","label-2"],"locked":["cell","nucleus"],"constraints":{"preserveContent":true,"avoidOverlap":true,"stayInsideCanvas":true,"minimizeMovement":true,"gap":4,"minFontSize":14},"revision":"v4"}}}
+```
+
+Use `attached_to` and `moves_with` to preserve relative positions. For a nested group, attach the wheels and velocity arrow to the car, then attach its label to the arrow. A `points_to` arrow aims at a rectangular target's boundary. The `inside`, `below` and `aligned_with` checks enforce containment, vertical order and equal center y respectively. A contained child follows its container on group moves. Links update from endpoint IDs. For old drawings without explicit relationships, supply `members` or set the relationships first. Template rearrangement is unavailable when locks or explicit relations involve the diagram.
+
+Repair works in an explicit `{x,y,w,h}` canvas, defaulting to 1050 × 640 at the origin. It tests each movable object's bounding rectangle against the other objects, excluding links and explicit containment pairs. Existing overlaps between fixed objects are left alone. The four boolean safeguards in the example are always on. A positive `gap` adds clearance. Optional `minFontSize` allows a movable card to grow in height using Chrome's SVG measurements. The bounded search tries translations at conflicting edges, preferring smaller total Manhattan displacement. It can fail to find a feasible solution and gives no global optimality guarantee. Failed validation leaves the page unchanged.
+
 ## Development and checks
 
-[Lean 4](src/BoardLayout.lean) generates the placement table embedded in `web/scene.js`. The app needs no Lean installation to run. After changing the Lean source, run `lean --run src/BoardLayout.lean --write` at the project root, then `lean --run src/BoardLayout.lean --check` to verify the proof and compare the embedded table. Running without either flag prints the JSON. Tested with Lean 4.22.0.
+[BoardLayout.lean](src/BoardLayout.lean) generates the placement table in `web/scene.js`. [BoardRepair.lean](src/BoardRepair.lean) generates the containment and clearance tests in `web/repair.js` and proves the integer checker equivalent to its geometric specification for arbitrary lists of supplied rectangles. The search, obstacle selection, DOM measurements and JS execution are outside that proof. The app runs without Lean installed. After editing a generator, use `--write` for that file at the project root. Use `--check` to verify the proofs and compare the generated sections with the application code. Tested with Lean 4.22.0.
+
+```powershell
+lean --run src/BoardLayout.lean --write
+lean --run src/BoardRepair.lean --write
+lean --run src/BoardLayout.lean --check
+lean --run src/BoardRepair.lean --check
+```
+
+With the local test suite and browser Python, run `python -B -m tests.board_browser` for both MCP client generations and the Edit preview using a simulated model. Run `python -B -m tests.board_eval --lean lean` for synthetic classroom cases, a small exhaustive search comparison and an independent Lean replay. Omit `--lean lean` to skip replay. See `tmp/board-edits/` for screenshots, scene inputs, sample tools/call parameters and results. Use `--trace path/to/calls.json` to score one candidate call per case with the same evaluator. The repository ignores local test and output directories.
 
 Use the browser Python for `python -B -m tests.lean_layout_browser` with Lean on PATH or pass the executable as the last argument. Run `python -B -m tests.friction_browser` for a controlled three-slide lesson, with exports under `tmp/friction/`. With the local server ready, `python -B -m tests.friction_live` runs the separate Qwen, Krea2 and SVG check. [Layout checks and findings](RESEARCH.md#lean-4-for-whiteboard-layout) describe the limits of the geometry proof.
 

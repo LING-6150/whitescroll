@@ -60,6 +60,14 @@ Lean uses signed half-units for placement. Its [`decide` tactic](https://lean-la
 
 The Chrome comparison checks generated slots, previews, links, pending pictures and completed diagrams against the planner's accepted counts. The friction test also exercises editing during generation, step replay, changes to an illustration, rearrangement, undo, reload and export. Its controlled example uses a 2 kg block sliding down a 30° ramp with kinetic friction coefficient 0.20 and g = 9.8 m/s². The acceleration is about 3.20 m/s² downhill. In a separate live run the model disagreed with itself on the acceleration and the generated PNG placed several force arrows along the slope. The controlled vector example draws the directions explicitly.
 
+### Repairs on an existing board
+
+[BoardRepair.lean](src/BoardRepair.lean) uses the same containment and separation formulas for a checker over signed integers and for the two browser predicates. For every list of input rows, `Repair.correct` proves that acceptance is equivalent to satisfying the bounds and clearance in each row. The browser rounds obstacles outward and the canvas inward at 1024 ticks per board unit. It rechecks the final translated coordinates. Lean can replay the rows independently. The theorem assumes the supplied obstacle lists and coordinates. It does not prove the search complete, the selected movement minimal, or text readable.
+
+The local browser tests use ten synthetic scenes. Eight reconstruct classroom failures or controls from descriptions. Two exercise font fitting and joint displacement of two labels. In one additional UI regression a note intersected a flowchart card over 29,000 square board units. Moving only that note left by 234.5 eliminated the intersection. Undo restored the original objects. On 200 seeded 12 × 12 integer grids with one movable rectangle, the repair cost or failure matched exhaustive search. These observations concern the implementation and reference calls.
+
+For a model comparison, keep the starting scene, instruction, available context, retry limit and scoring rules fixed across runs. Compare DS Flash with free coordinates (A), templates (B), object and relation tools (C) and verified repair (D). Give a stronger model free coordinates (E) and verified repair (F). Record successful edits, content and ID preservation, changes outside the requested set, relation failures, avoidable refusals, correct refusals, displacement, latency and tokens separately. Use D versus F to compare models with equal tools and C versus D to measure the effect of adding repair. The current trace evaluator accepts a single MCP edit per scene. Equivalent scoring for free-coordinate and template outputs and live model comparisons remain open.
+
 See [development and checks](README.md#development-and-checks) for regeneration and verification commands.
 
 ## SSD access and MFlashKV

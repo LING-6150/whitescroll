@@ -1,4 +1,5 @@
 import {icon} from './icons.js';
+import {dependents, propose, scene, shareSection, withoutObjects} from './board.js';
 import {library} from './library.js';
 import {generate as renderImage,embedImages,configureImages,engineName,chartRequest,
         imageSelection,resetImageSelection} from './krea.js';
@@ -21,6 +22,7 @@ let camera={x:0,y:0,z:1};
 let undo=[],redo=[],saveTimer,toastTimer,frame,autoFit=true;
 const page=(name,objects=[])=>({id:uid(),name,objects});
 let state=book().state;
+let shared,revision,revisionPage;
 const current=()=>state.pages[state.index];
 const objects=()=>current().objects;
 const find=id=>objects().find(o=>o.id===id);
@@ -74,6 +76,7 @@ function history(from,to){
   saveSoon();
 }
 function navigation(){
+  if(shared&&shared.page!==current().id)stopSharing('Section changed. MCP sharing stopped.');
   $('classTitle').textContent=book().topic;
   $('classTitle').hidden=book().topic===current().name;
   $('classTitle').title=book().topic;
@@ -112,7 +115,7 @@ function openBook(next){
   $('prompt').value='';setMode('chat');
 }
 function remove(ids){
-  const list=objects().filter(o=>!ids.has(o.id)&&!ids.has(o.a)&&!ids.has(o.b));
+  const list=withoutObjects(objects(),ids);
   if(list.length!==objects().length){selected.clear();update(list);}
 }
 function duplicate(){
@@ -126,6 +129,7 @@ function duplicate(){
       const copy={...o,id:ids.get(o.id),x:o.x+24,y:o.y+24};
       if(o.diagramId)copy.diagramId=ids.get(o.diagramId);
       if(ids.has(o.sketch))copy.sketch=ids.get(o.sketch);
+      if(o.relations)copy.relations=o.relations.filter(r=>ids.has(r.other)).map(r=>({...r,other:ids.get(r.other)}));
       copies.push(copy);
     }
   }
@@ -156,6 +160,59 @@ function markup(list,live=false,interactive=true){
   return list.map(o=>element(o,byId,live,interactive)).join('');
 }
 function drawAll(){teacher.stopReading();world.innerHTML=markup(objects(),true);drawSelection();}
+
+function boardRevision(){
+  if(revisionPage!==current()){revisionPage=current();revision=uid();}
+  return revision;
+}
+function boardCall(name,args,deadline){
+  if(drag||activeView.preview||document.querySelector('dialog[open]'))throw Error('Finish the current interaction first.');
+  if(args.revision&&args.revision!==boardRevision())throw Error('Section changed. Read the scene again.');
+  if(name==='wb_get_scene')return scene(current(),boardRevision(),world,selected);
+  const result=propose(objects(),name,args);
+  const {objects:list,changed,affectedLinks,movement}=result;
+  if(changed.length){
+    const page={...current(),objects:list};
+    if(name==='wb_update_text'&&headingObject(list)?.id===args.target)page.name=args.text;
+    const pages=state.pages.slice();
+    pages[state.index]=page;
+    // Render before committing so drawing errors leave the undo stack intact.
+    const dirty=new Set([...changed,...affectedLinks]),byId=new Map(list.map(o=>[o.id,o]));
+    const patches=new Map();
+    for(const id of dirty)patches.set(id,byId.has(id)?element(byId.get(id),byId,true):null);
+    if(deadline&&Date.now()>deadline)throw Error('Edit expired. Read the scene again.');
+    teacher.stopReading();
+    record({...state,pages});
+    syncSections();navigation();
+    // Keep unrelated SVG nodes alive, including any decoded image and local UI state.
+    const nodes=new Map([...world.children].map(n=>[n.dataset.id||n.dataset.link,n]));
+    for(const [id,html] of patches){
+      const node=nodes.get(id);
+      if(html===null){node?.remove();selected.delete(id);continue;}
+      if(node)node.outerHTML=html;else world.insertAdjacentHTML('afterbegin',html);
+    }
+    drawSelection();saveSoon();
+  }
+  return {page:current().id,revision:boardRevision(),changed,affectedLinks,movement};
+}
+function stopSharing(message){
+  shared?.close();shared=null;
+  $('sharing').hidden=true;
+  if(message)toast(message);
+}
+function startSharing(){
+  const page=current().id;
+  const close=shareSection((name,args,deadline)=>{
+    if(current().id!==page||shared?.close!==close)throw Error('Section changed.');
+    const result=boardCall(name,args,deadline);
+    if(result.changed?.length)toast('MCP edited this section. Use Undo to revert.');
+    return result;
+  },stopSharing);
+  shared={page,close};
+  $('sharing').hidden=false;
+}
+$('sharing').onclick=()=>stopSharing();
+window.addEventListener('pagehide',()=>stopSharing());
 function toggleCard(node){
   const id=node.dataset.id;
   if(revealed.has(id))revealed.delete(id);else revealed.add(id);
@@ -632,7 +689,9 @@ function marquee(d,done=false){
 }
 function startMove(p,o){
   if(!selected.has(o.id))selected=new Set([o.id]);
+  selected=dependents(objects(),selected);
   drawSelection();
+  if(objects().some(v=>selected.has(v.id)&&v.locked))return toast('This selection includes a locked object.');
   const nodes=new Map([...world.children].map(node=>[node.dataset.id||node.dataset.link,node]));
   const byId=new Map(objects().map(item=>[item.id,item]));
   const items=objects().filter(item=>selected.has(item.id));
@@ -747,7 +806,10 @@ function end(e){
     const p=point(e.clientX,e.clientY),dx=p.x-d.p.x,dy=p.y-d.p.y;
     if(dx||dy){
       lastTap=null;
-      update(objects().map(o=>selected.has(o.id)?{...o,x:o.x+dx,y:o.y+dy}:o));
+      try{
+        const [target,...members]=selected;
+        update(propose(objects(),'wb_move_group',{target,members,dx,dy}).objects);
+      }catch(error){drawAll();toast(error.message);}
     }else if(d.moved){
       lastTap=null;drawAll();
     }else{
@@ -774,8 +836,23 @@ function contextMenu(e){
   const replay=selected.size===1&&(card||answer)?row('replay',card?'Replay card':'Replay answer','replay'):'';
   popup({left:e.clientX,top:e.clientY,bottom:e.clientY},replay+heading+
     (selected.size===1&&o.type==='vector'?row('ungroup','Ungroup illustration','auto'):'')+
+    (selected.size===1?row('lock',o.locked?'Unlock object':'Lock position','check',!!o.locked):'')+
+    row('repair','Repair selection','auto')+
     row('copy','Duplicate','copy')+row('remove','Delete','trash'),id=>{
+      if(id==='lock'||id==='repair'){
+        try{
+          if(id==='lock')boardCall('wb_relate',{target:o.id,relation:'locked',enabled:!o.locked});
+          else{
+            if(selected.size>24)return toast('Select up to 24 objects for repair.');
+            const result=boardCall('wb_repair_layout',{movable:[...selected]});
+            toast(result.changed.length?'Repaired selection. Use Undo to revert.':'No changes needed.');
+          }
+        }catch(error){toast(error.message);}
+        return;
+      }
       if(id==='ungroup'){
+        if(o.locked||o.relations?.length||objects().some(v=>v.relations?.some(r=>r.other===o.id)))
+          return toast('Remove the lock or object relations before ungrouping.');
         const parts=ungroupVector(o,current().lesson?.steps);
         // Keep the outline as an editable link endpoint on mind maps.
         if(objects().some(v=>v.a===o.id||v.b===o.id))
@@ -802,12 +879,15 @@ $('pages').onclick=()=>popup($('pages'),'<h3>'+esc(book().topic)+'</h3>'+
 $('title').onclick=()=>{
   const options=arrangements(objects(),layouts);
   popup($('title'),'<h3 class="full-title">'+esc(book().topic)+'</h3><p>'+esc(current().name)+'</p><hr>'+
+  row('shareBoard',shared?'Stop MCP sharing':'Allow MCP edits','spark',!!shared)+
+  '<p>Local MCP clients can read and edit this section while sharing is on.</p>'+
   (options.length?row('arrange','Arrange diagram','auto'):'')+
   (current().lesson?row('editLesson','Edit lesson text','edit'):'')+
   (current().graphic?row('editGraph','Edit graph data','edit'):'')+
   row('rename','Rename section','edit')+row('duplicate','Duplicate page','copy')+
   row('clear','Clear page','eraser')+(state.pages.length>1?row('delete','Delete page','trash'):'')+
   '<hr><p>Saved in this browser. Double-click text to edit. Right-click an object for more options.</p>',id=>{
+  if(id==='shareBoard')return shared?stopSharing():startSharing();
   if(id==='editGraph')return graphicEditor(current().graphic);
   if(id==='editLesson')return editLesson();
   if(id==='arrange')return popup($('title'),'<h3>Arrange diagram</h3>'+
@@ -1124,17 +1204,18 @@ function drawProgress(signal){
 }
 let mode='chat';
 function promptHint(){
-  $('hint').textContent=mode==='draw'?(includeContext?'Using section text':''):
+  $('hint').textContent=mode==='edit'?'Uses section data':mode==='draw'?(includeContext?'Using section text':''):
     ($('prompt').value?'':state.index===0&&state.pages.length>1?'Scroll down for more':'');
 }
 function setMode(next){
   mode=next;
   const chat=mode==='chat';
   $('chatMode').classList.toggle('active',chat);
-  $('drawMode').classList.toggle('active',!chat);
-  $('layout').hidden=chat;
-  $('prompt').placeholder=chat?'Ask a question or request a sketch…':'Describe a diagram, chart or illustration…';
-  if(!controller)$('send').title=chat?askTitle():'Draw a diagram';
+  $('drawMode').classList.toggle('active',mode==='draw');
+  $('editMode').classList.toggle('active',mode==='edit');
+  $('layout').hidden=mode!=='draw';
+  $('prompt').placeholder=mode==='edit'?'Describe an edit to this section…':chat?'Ask a question or request a sketch…':'Describe a diagram, chart or illustration…';
+  if(!controller)$('send').title=mode==='edit'?'Preview board edit':chat?askTitle():'Draw a diagram';
   promptHint();
   if(!chat)$('chat').hidden=true;
 }
@@ -1142,6 +1223,42 @@ const teacher=classroom({page:current,state:()=>state,save:persist,toast,open:op
   append:appendSection,prepare:illustrate,chatMode:()=>setMode('chat'),busy:()=>Boolean(controller)});
 $('chatMode').onclick=()=>teacher.showChat();
 $('drawMode').onclick=()=>{if(!controller){setMode('draw');$('prompt').focus();}};
+$('editMode').onclick=()=>{if(!controller){setMode('edit');$('prompt').focus();}};
+async function editBoard(prompt,signal){
+  const snapshot=boardCall('wb_get_scene',{});
+  $('progress').hidden=false;$('progress').textContent='Preparing an edit with '+(apiProvider()?.name||'Qwen')+'…';
+  const items=snapshot.objects.map(({render,diagramId,sketch,vectorSource,...o})=>o);
+  const response=await fetch('/api/board/edit',{method:'POST',signal,
+    headers:{'Content-Type':'application/json',...modelHeaders()},body:JSON.stringify({prompt,objects:items})});
+  const call=await response.json();
+  if(!response.ok)throw Error(call.error);
+  signal.throwIfAborted();
+  if(boardRevision()!==snapshot.revision||drag||document.querySelector('dialog[open]'))
+    throw Error('The section changed. Request the edit again.');
+  const preview=propose(objects(),call.name,call.arguments);
+  if(!preview.changed.length)return toast('No changes needed.');
+  const dialog=$('boardEdit');
+  const area=bounds(preview.objects);
+  const svg=$('editPreview');
+  svg.setAttribute('viewBox',[area.x-18,area.y-18,area.w+36,area.h+36].join(' '));
+  svg.innerHTML=markup(preview.objects,false,false);
+  const n=preview.changed.length;
+  $('editSummary').textContent=n+(n===1?' object':' objects')+' affected'+
+    (preview.movement?' · Total movement '+Number(preview.movement.toFixed(2))+' board units':'');
+  dialog.querySelector('details').open=false;
+  $('editArgs').textContent=JSON.stringify(call,null,2);
+  dialog.returnValue='cancel';
+  dialog.onclose=()=>{
+    svg.replaceChildren();
+    if(dialog.returnValue!=='apply')return;
+    try{
+      boardCall(call.name,{...call.arguments,revision:snapshot.revision});
+      if($('prompt').value.trim()===prompt)$('prompt').value='';
+      toast('Edit applied. Use Undo to revert.');
+    }catch(error){toast(error.message);}
+  };
+  dialog.showModal();
+}
 $('ask').onsubmit=async e=>{
   e.preventDefault();closeMenu();
   if(controller){controller.abort();return;}
@@ -1149,7 +1266,7 @@ $('ask').onsubmit=async e=>{
   if(!prompt){$('prompt').focus();return;}
   const origin=current(),requestMode=mode;
   const command=prompt.replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,'');
-  const automatic=requestMode==='draw'?layout==='auto':
+  const automatic=requestMode==='edit'?false:requestMode==='draw'?layout==='auto':
     /^(?:draw|make|create|generate|plot|show|illustrate|paint|render)\b|^(?:请)?(?:绘制|画|生成|制作)/i.test(command)||
     /^(?:(?:bar|column|line|scatter)[ -]?(?:chart|graph|plot)|chart|illustration|image|picture) (?:of|for|with|showing)\b/i.test(command);
   if(automatic&&chartRequest(prompt))return graphicEditor(null,prompt,true);
@@ -1157,9 +1274,11 @@ $('ask').onsubmit=async e=>{
     return imageEditor(prompt);
   controller=new AbortController();
   $('send').innerHTML=icon('stop');$('send').title='Cancel';
-  $('drawMode').disabled=true;$('chatMode').disabled=requestMode==='draw';
+  $('drawMode').disabled=true;$('editMode').disabled=true;$('chatMode').disabled=requestMode!=='chat';
   try{
-    if(requestMode==='chat'){
+    if(requestMode==='edit'){
+      await editBoard(prompt,controller.signal);
+    }else if(requestMode==='chat'){
       $('prompt').value='';
       await teacher.chat(prompt,controller.signal);
     }else{
@@ -1186,7 +1305,8 @@ $('ask').onsubmit=async e=>{
     toast(err.name==='AbortError'?'Request cancelled':err.message);
   }finally{
     $('progress').hidden=true;$('send').innerHTML=icon('send');$('drawMode').disabled=false;$('chatMode').disabled=false;
-    $('send').title=mode==='chat'?askTitle():'Draw a diagram';controller=null;ping();
+    $('editMode').disabled=false;
+    $('send').title=mode==='edit'?'Preview board edit':mode==='chat'?askTitle():'Draw a diagram';controller=null;ping();
   }
 };
 $('prompt').oninput=promptHint;
