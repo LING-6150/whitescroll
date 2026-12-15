@@ -1,17 +1,30 @@
-import {bounds, cardIcon, diagram, escape as esc, starter, title, uid} from './scene.js';
+import {bounds, cardIcon, diagram, escape as esc, previewDrawing, starter, title, uid} from './scene.js';
 import {icon} from './icons.js';
-import {generate, imageURL} from './krea.js';
+import {generate, imageURL, imageSelection, resetImageSelection} from './krea.js';
+import {modelHeaders} from './model-settings.js';
 
 const $ = id => document.getElementById(id);
 const key = 'whitescroll.classes.v2';
 const sample = await fetch('/api/example').then(response => response.json());
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 
-export function lessonPage(result, index, topic) {
-  const {plan, notes, narrative, question, answer, example} = result;
-  const objects=plan?diagram(plan,topic,result.imageId,result.icons):starter();
+// Space out bursts of steps and strokes. Slow model output is shown immediately.
+export function stepPacer(signal){
+  let last=-Infinity;
+  return async ms=>{
+    const wait=last+ms-performance.now();
+    if(wait>0&&!document.hidden&&!reducedMotion.matches)await pause(wait);
+    signal.throwIfAborted();
+    last=performance.now();
+  };
+}
+
+export function lessonPage(result, index, topic, picture) {
+  const {plan, notes, narrative, question, answer, example, steps} = result;
+  const objects=plan?diagram(plan,topic,result.imageId,result.icons,picture):starter();
   return {id:uid(), name:plan?.title || result.title, objects,
-          lesson:{index, notes, narrative, question, answer, example}};
+          lesson:{index, notes, narrative, question, answer, example, steps}};
 }
 
 function example() {
@@ -128,6 +141,189 @@ function storyContext(owner,index){
           previous:Array.from(prior?.notes||'').slice(0,220).join('')};
 }
 
+export function illustrationStatus(task){
+  if(!task)return '';
+  if(task.id)return '<button class="renderState viewPicture" data-picture="'+esc(task.id)+'">View illustration '+icon('fit',14)+'</button>';
+  return '<p class="renderState" role="status">'+(task.error?esc(task.error)+' Using the diagram.':'Preparing illustration…')+'</p>';
+}
+
+function lessonCards(page){
+  return page.objects.filter(o=>o.type==='card').sort((a,b)=>a.index-b.index);
+}
+
+export function replayControls(p){
+  const cards=lessonCards(p);
+  return '<div class="replayBar" role="group" aria-label="Replay lesson">'+
+    '<button class="replay" title="Replay slide from the beginning">'+icon('replay',15)+' Replay</button>'+
+    (cards.length?'<span>Card</span>'+cards.map((o,i)=>{
+      const label=esc('Replay card '+(i+1)+' · '+o.text);
+      return '<button data-card="'+i+'" data-object="'+esc(o.id)+'" aria-label="'+label+'" title="'+label+'">'+(i+1)+'</button>';
+    }).join(''):'')+
+    '<button class="stopReplay" hidden>'+icon('stop',12)+' Stop</button></div>';
+}
+
+function sentenceParts(text,lang){
+  if(Intl.Segmenter)
+    return Array.from(new Intl.Segmenter(lang,{granularity:'sentence'}).segment(text),s=>s.segment);
+  return text.match(/[^.!?。！？]+[.!?。！？]*\s*|[.!?。！？]+\s*/gu)||[text];
+}
+
+function readingTime(text,lang){
+  const count=Intl.Segmenter?
+    Array.from(new Intl.Segmenter(lang,{granularity:'word'}).segment(text)).filter(s=>s.isWordLike).length:
+    text.trim().split(/\s+/).length;
+  return Math.max(1700,count*320);
+}
+
+const listenTitle='Read aloud with Kokoro on this computer';
+
+async function narrate(story,lang,listen,signal){
+  // Open audio during the click, before waiting for local inference.
+  const context=new AudioContext();
+  signal.addEventListener('abort',()=>context.close(),{once:true});
+  async function load(i){
+    try{
+      const text=story.frames[i].textContent.trim();
+      const response=await fetch('/api/speech',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({text,lang}),signal});
+      if(response.status===404)return {error:'Restart Whitescroll to enable Kokoro narration.'};
+      if(!response.ok)return {error:(await response.json()).error};
+      return {buffer:await context.decodeAudioData(await response.arrayBuffer())};
+    }catch{
+      return {error:'Could not play Kokoro audio. Check that Whitescroll is running.'};
+    }
+  }
+  await context.resume();
+  signal.throwIfAborted();
+  let pending=load(story.start);
+  for(let i=story.start;i<story.end;i++){
+    listen.setAttribute('aria-busy','true');
+    const {buffer,error}=await pending;
+    signal.throwIfAborted();
+    if(error)throw Error(error);
+    listen.removeAttribute('aria-busy');
+    const source=context.createBufferSource();
+    source.buffer=buffer;
+    source.connect(context.destination);
+    const ended=new Promise(resolve=>source.onended=resolve);
+    story.show(i);
+    source.start();
+    // Prepare just the next cue. A failed prefetch should let this one finish.
+    if(i+1<story.end)pending=load(i+1);
+    await ended;
+    signal.throwIfAborted();
+  }
+}
+
+// Work only on the displayed section. A replay must never change saved art,
+// the undo stack, or the result of exporting the board.
+function prepareStory(lesson,page,passage,lang,selected){
+  const section=lesson.closest('.section');
+  const narrative=passage.classList.contains('narrative')||!page.lesson.narrative;
+  const steps=narrative&&page.lesson.steps;
+  const parts=steps?.length?steps.map((s,i)=>(i?' ':'')+s.text):sentenceParts(passage.textContent,lang);
+  const cards=lessonCards(page);
+  // Saved paragraphs can mention cards in a different order from the diagram.
+  // Prefer the first mention of a label, then distribute unmatched cards in order.
+  const at=(i,n)=>Math.round(i*(parts.length-1)/Math.max(1,n-1));
+  const cardAt=cards.map((o,i)=>{
+    if(steps?.length)return Math.min(o.storyIndex??o.index,parts.length-1);
+    const label=o.text.toLocaleLowerCase(lang);
+    const mention=parts.findIndex(s=>s.toLocaleLowerCase(lang).includes(label));
+    return mention<0?at(i,cards.length):mention;
+  });
+  const start=cardAt[selected]??0;
+  const frames=[],paragraphs=[],staged=[],animations=[];
+  function stage(node,when,card=false,delay=0){
+    if(node)staged.push({node,when,card,delay});
+  }
+  function paragraph(node,pieces){
+    paragraphs.push([node,node.textContent]);
+    node.replaceChildren();
+    for(const text of pieces){
+      const span=document.createElement('span');
+      span.textContent=text;
+      node.append(span);
+      stage(span,frames.length);
+      frames.push(span);
+    }
+  }
+  paragraph(passage,parts);
+  if(narrative){
+    section.classList.add('playingStory');
+    const byId=new Map(Array.from(section.querySelectorAll('.layer > g'),node=>
+      [node.dataset.id||node.dataset.link,node]));
+    const reveal=new Map();
+    cards.forEach((o,i)=>{
+      const when=selected!==undefined&&cardAt[i]===start&&i!==selected?Infinity:cardAt[i];
+      reveal.set(o.id,when);
+      stage(byId.get(o.id),when,true);
+      stage(lesson.querySelector('[data-card="'+i+'"]'),when,true);
+    });
+    for(const o of page.objects){
+      const node=byId.get(o.id);
+      if(!node)continue;
+      if(o.type==='link'&&(reveal.has(o.a)||reveal.has(o.b)))
+        stage(node,Math.max(reveal.get(o.a)??0,reveal.get(o.b)??0));
+      if(o.type==='art'&&o.krea)stage(node,parts.length-1);
+      if(o.vectorSource)stage(node,Math.min(o.vectorStep,parts.length-1));
+      if(o.type==='followup'||o.sketch)stage(node,Infinity);
+      if(o.type==='vector'){
+        const groups=node.querySelectorAll('.slideIllustration > g');
+        let prior=-1,delay=0;
+        groups.forEach((part,i)=>{
+          const exact=steps?.length?steps.findIndex(s=>i<s.strokes):-1;
+          const when=exact>=0?exact:cardAt[o.parts[i].step]??at(i,groups.length);
+          delay=when===prior?delay+130:0;
+          stage(part,when,false,delay);
+          prior=when;
+        });
+      }
+    }
+    // The original hand-drawn plant has five groups of symbols and arrows.
+    if(!cards.length&&page.objects[1]?.name==='plant'&&page.objects[17]?.type==='equation'){
+      page.objects.slice(2,17).forEach((o,i)=>stage(byId.get(o.id),at(Math.floor(i/3),5)));
+      stage(byId.get(page.objects[17].id),parts.length-1);
+    }
+    stage(lesson.querySelector('.renderState'),parts.length-1);
+    for(const selector of ['.worked','.check']){
+      const box=lesson.querySelector(selector);
+      if(!box)continue;
+      stage(box,frames.length);
+      const p=box.querySelector('p');
+      paragraph(p,sentenceParts(p.textContent,lang));
+    }
+  }
+  function show(i){
+    for(const {node,when,card,delay} of staged){
+      if(node.hasAttribute('data-card')){
+        if(when===i)node.setAttribute('aria-current','step');
+        else node.removeAttribute('aria-current');
+      }else node.classList.toggle('upcoming',when>i);
+      if(card)node.classList.toggle('currentCard',when===i);
+      if(when===i&&node instanceof SVGElement&&!reducedMotion.matches)
+        animations.push(node.animate([{opacity:0},{opacity:1}],{duration:240,delay,fill:'backwards'}));
+    }
+    if(i)frames[i-1].classList.remove('spoken');
+    frames[i].classList.add('spoken');
+    // Keep a long worked example and the quick check above the phone toolbar.
+    const scroll=$('scroll'),viewport=scroll.getBoundingClientRect();
+    const rect=frames[i].getBoundingClientRect();
+    if(rect.bottom>viewport.bottom&&rect.top<viewport.bottom+80)
+      scroll.scrollTop+=rect.bottom-viewport.bottom+16;
+  }
+  function restore(){
+    section.classList.remove('playingStory');
+    for(const animation of animations)animation.cancel();
+    for(const [node,text] of paragraphs)node.textContent=text;
+    for(const {node} of staged){
+      node.classList.remove('upcoming','currentCard');
+      if(node.hasAttribute('data-card'))node.removeAttribute('aria-current');
+    }
+  }
+  return {frames,start,end:selected===undefined?frames.length:start+1,show,restore};
+}
+
 export function notesHTML(p, topic) {
   const lesson = p.lesson;
   if (!lesson) return '';
@@ -140,11 +336,11 @@ export function notesHTML(p, topic) {
     '<div class="storyViews" role="group" aria-label="Slide text"'+(lesson.narrative?'':' hidden')+'>'+
       '<button data-view="narrative" aria-pressed="true">Narrative</button>'+
       '<button data-view="summary" aria-pressed="false">Summary</button></div>'+
-    '<button class="listen" title="Read aloud with a local voice">'+icon('speaker',16)+' Listen</button></div>'+
+    '<button class="listen" title="'+listenTitle+'">'+icon('speaker',16)+' Listen</button>'+
+    replayControls(p)+'</div>'+
     '<p class="narrative"'+(lesson.narrative?'':' hidden')+'>'+esc(lesson.narrative||'')+'</p>'+
     '<p class="summaryText"'+(lesson.narrative?' hidden':'')+'>'+esc(lesson.notes)+'</p>'+
-    (illustration?.id?'<button class="renderState viewPicture" data-picture="'+esc(illustration.id)+'">View illustration '+icon('fit',14)+'</button>':
-      illustration?'<p class="renderState" role="status">Preparing illustration…</p>':'')+
+    illustrationStatus(illustration)+
     (lesson.imageError?'<p class="renderState" role="status">'+esc(lesson.imageError)+' Using the diagram.</p>':'')+
     (lesson.example?'<div class="worked"><h3>Worked example</h3><p>'+esc(lesson.example)+'</p></div>':'')+
     '<div class="check"><h3>'+icon('check',16)+' Quick check</h3><p>'+esc(lesson.question)+'</p>'+
@@ -153,25 +349,13 @@ export function notesHTML(p, topic) {
     '<button class="discuss">'+icon('chat',17)+' Ask about this</button></aside>';
 }
 
-// Pin requests to the displayed model, even if the server is restarted with a new default.
-const selectionKey='whitescroll.model';
-let selection;
-try{selection=JSON.parse(sessionStorage.getItem(selectionKey));}catch{}
-export function chooseModel(provider,model,remember=true){
-  selection={provider,model};
-  if(remember)sessionStorage.setItem(selectionKey,JSON.stringify(selection));
-}
-export function modelHeaders(){
-  if(!selection)return {};
-  const headers={'X-Whitescroll-Provider':selection.provider};
-  if(selection.provider!=='local')headers['X-Whitescroll-Model']=selection.model;
-  return headers;
-}
 export async function stream(kind, data, signal, onEvent=()=>{}) {
   const response = await fetch('/api/'+kind, {method:'POST',headers:{'Content-Type':'application/json',
-                                            'X-Whitescroll-Provider':'local',...modelHeaders()},
+                                            Accept:'application/x-ndjson','X-Whitescroll-Provider':'local',...modelHeaders()},
                                             body:JSON.stringify(data),signal});
   if (!response.ok) throw Error((await response.json()).error);
+  if(kind==='graphic'&&response.headers.get('Content-Type')?.startsWith('application/json'))
+    return {result:await response.json()};
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = '';
   for (;;) {
@@ -184,7 +368,7 @@ export async function stream(kind, data, signal, onEvent=()=>{}) {
       const message = JSON.parse(line);
       if (message.error) throw Error(message.error);
       if (message.event === 'done') return message;
-      onEvent(message);
+      await onEvent(message);
     }
   }
   throw Error('The response was interrupted. Please retry.');
@@ -249,23 +433,67 @@ function clarificationIdeas(topic){
 
 export function classroom(ui) {
   const dialog = $('classDialog'), buildBar = $('building');
+  const svgOnly=$('svgOnly'),svgKey='whitescroll.svgOnly';
+  svgOnly.onchange=()=>{
+    $('classImageEngine').onchange?.();
+    if(!svgOnly.checked)ui.checkImageLogin();
+  };
   let job = null, buildingOwner = null, background = null, lastChat = null, paused = false;
-  // Keep playback on the device. One sentence at a time keeps highlighting
-  // aligned even with voices that don't provide word-boundary events.
-  const speech=window.speechSynthesis;
-  speech?.getVoices(); // Some browsers populate the list asynchronously.
   let reading=null, composing=null;
   function stopReading(){
     if(!reading)return;
-    const {button,passage,text}=reading;
+    const {lesson,voice,timer,story}=reading;
     reading=null;
-    speech.cancel();
-    passage.textContent=text;
-    button.classList.remove('playing');
-    button.title='Read aloud with a local voice';
-    button.innerHTML=icon('speaker',16)+' Listen';
+    clearTimeout(timer);
+    story.restore();
+    if(lesson)lesson.querySelector('.stopReplay').hidden=true;
+    if(voice){
+      voice.abort();
+      const button=lesson.querySelector('.listen');
+      button.removeAttribute('aria-busy');
+      button.classList.remove('playing');
+      button.title=listenTitle;
+      button.innerHTML=icon('speaker',16)+' Listen';
+    }
   }
   window.addEventListener('pagehide',stopReading);
+
+  // A saved board answer already contains its handwriting and the editable
+  // objects of its sketch. Replay those objects in place, including any edits.
+  function replayAnswer(layer,note,objects){
+    stopReading();
+    liveSlide.open=false;
+    const nodes=new Map(Array.from(layer.children,node=>[node.dataset.id,node]));
+    const lines=nodes.get(note.id).querySelectorAll('.answerLines > text');
+    const strokes=objects.filter(o=>o.sketch===note.id);
+    // Plot curves are stored behind the axes. Reveal them after their axes.
+    const isCurve=o=>o.type==='pen'&&o.points?.length>=10;
+    strokes.sort((a,b)=>Number(isCurve(a))-Number(isCurve(b)));
+    const frames=[...lines,...strokes.map(o=>nodes.get(o.id))];
+    let trace;
+    const story={restore(){
+      trace?.cancel();
+      frames.forEach(node=>node.classList.remove('upcoming','adding'));
+    }};
+    const session=reading={section:layer.closest('.section'),story};
+    frames.forEach(node=>node.classList.add('upcoming'));
+    function show(i){
+      if(reading!==session)return;
+      if(i===frames.length)return stopReading();
+      const node=frames[i];
+      node.classList.remove('upcoming');
+      node.classList.add('adding');
+      const stroke=strokes[i-lines.length];
+      let delay=stroke?(stroke.type==='pen'?75:200):readingTime(node.textContent,navigator.language);
+      if(stroke&&isCurve(stroke)&&!reducedMotion.matches){
+        const path=node.querySelector('path'),length=path.getTotalLength();
+        delay=900;
+        trace=path.animate({strokeDasharray:[length+'px',length+'px'],strokeDashoffset:[length+'px','0px']},delay);
+      }
+      session.timer=setTimeout(()=>show(i+1),delay);
+    }
+    session.timer=setTimeout(()=>show(0),300);
+  }
   // Older user classes have notes but no story. Reuse the local tutor with
   // no chat history and commit only the finished passage to that lesson.
   async function composeStory(button,owner,page,signal){
@@ -285,6 +513,7 @@ export function classroom(ui) {
     try{
       button.textContent='Queued · Stop';
       listen.disabled=true;
+      panel.querySelector('.replayBar').hidden=true;
       if(background)await background.catch(()=>{});
       signal.throwIfAborted();
       button.textContent='Writing · Stop';
@@ -312,12 +541,17 @@ export function classroom(ui) {
       if(!signal.aborted)ui.toast(error.message);
     }finally{
       listen.disabled=false;
+      panel.querySelector('.replayBar').hidden=false;
     }
   }
   function storyControl(button){
     const lesson=button.closest('.lesson');
-    const stop=reading?.button===button;
+    const listen=lesson.querySelector('.listen');
+    const speaking=reading?.voice&&reading.lesson===lesson;
+    const stop=button.classList.contains('stopReplay')||button===listen&&speaking;
+    const aloud=button===listen||speaking&&button.closest('.replayBar');
     stopReading();
+    if(stop)return;
     if(button.classList.contains('composeStory')){
       if(composing?.button===button)return composing.controller.abort();
       if(composing||ui.busy())return ui.toast('Finish or stop the current request first.');
@@ -327,50 +561,45 @@ export function classroom(ui) {
       done.finally(()=>composing=null);
       return;
     }
-    if(button.dataset.view){
-      const summary=button.dataset.view==='summary';
+    if(listen.disabled)return;
+    if(button!==listen){
+      const summary=button.dataset.view==='summary'||!ui.page().lesson.narrative;
       for(const option of lesson.querySelectorAll('[data-view]'))
-        option.setAttribute('aria-pressed',String(option===button));
+        option.setAttribute('aria-pressed',String(option.dataset.view===(summary?'summary':'narrative')));
       lesson.querySelector('.narrative').hidden=summary;
       lesson.querySelector('.summaryText').hidden=!summary;
-      return;
+      if(button.dataset.view)return;
     }
-    if(stop)return;
     const passage=lesson.querySelector(':is(.narrative,.summaryText):not([hidden])');
     const text=passage.textContent;
-    const lang=/[\u3040-\u30ff]/u.test(text)?'ja':/\p{Script=Han}/u.test(text)?'zh':
-      /[가-힣]/u.test(text)?'ko':navigator.language.split('-')[0];
-    const voices=speech?.getVoices().filter(v=>v.localService&&v.lang.toLowerCase().split(/[-_]/)[0]===lang);
-    const voice=voices?.find(v=>v.default)||voices?.[0];
-    if(!voice||!window.SpeechSynthesisUtterance)return ui.toast('No matching local voice is available on this device.');
-    const parts=Intl.Segmenter?Array.from(new Intl.Segmenter(lang,{granularity:'sentence'}).segment(text),s=>s.segment):[text];
-    const session=reading={lesson,button,passage,text};
-    button.classList.add('playing');
-    button.title='Stop reading';
-    button.innerHTML=icon('stop',14)+' Stop';
-    const spans=parts.map(part=>{
-      const span=document.createElement('span');
-      span.textContent=part;
-      return span;
-    });
-    passage.replaceChildren(...spans);
+    const lang=/[\u3040-\u30ff]/u.test(text)?'ja':/[가-힣]/u.test(text)?'ko':
+      /\p{Script=Han}/u.test(text)?'zh':/\p{Script=Latin}/u.test(text)?'en':navigator.language.split('-')[0];
+    if(aloud&&!['en','zh'].includes(lang))return ui.toast('Kokoro narration supports English and Mandarin.');
+    const voice=aloud?new AbortController():null;
+    liveSlide.open=false;
+    const selected=button.hasAttribute('data-card')?Number(button.dataset.card):undefined;
+    const story=prepareStory(lesson,ui.page(),passage,lang,selected);
+    const session=reading={lesson,section:lesson.closest('.section'),story,voice};
+    if(aloud){
+      listen.classList.add('playing');
+      listen.title='Stop reading';
+      listen.innerHTML=icon('stop',14)+' Stop';
+      narrate(story,lang,listen,voice.signal).catch(error=>{
+        if(session===reading)ui.toast(error.message);
+      }).finally(()=>{
+        if(session===reading)stopReading();
+      });
+      return;
+    }
+    lesson.querySelector('.stopReplay').hidden=false;
     function play(i){
       if(session!==reading)return;
-      if(i===parts.length)return stopReading();
-      if(i)spans[i-1].classList.remove('spoken');
-      spans[i].classList.add('spoken');
-      const utterance=new SpeechSynthesisUtterance(parts[i]);
-      utterance.voice=voice;
-      utterance.lang=voice.lang;
-      utterance.onend=()=>play(i+1);
-      utterance.onerror=()=>{
-        if(session!==reading)return;
-        stopReading();
-        ui.toast('The local voice could not read this passage.');
-      };
-      speech.speak(utterance);
+      if(i===story.end)return stopReading();
+      story.show(i);
+      const sentence=story.frames[i].textContent;
+      session.timer=setTimeout(()=>play(i+1),readingTime(sentence,lang));
     }
-    play(0);
+    play(story.start);
   }
   $('scroll').addEventListener('click',event=>{
     const key=event.target.closest('.viewPicture')?.dataset.picture;
@@ -382,7 +611,7 @@ export function classroom(ui) {
 
   function focusLabel() {
     const page = ui.page();
-    if(reading && !reading.lesson.closest('.section')?.querySelector('#board'))stopReading();
+    if(reading && !reading.section.querySelector('#board'))stopReading();
     if(composing&&!composing.button.isConnected)composing.controller.abort();
     const name = document.createElement('strong');
     name.textContent = book().topic;
@@ -393,6 +622,7 @@ export function classroom(ui) {
 
   function showChat() {
     stopReading();
+    liveSlide.open=false;
     ui.chatMode();
     $('chat').hidden = false;
     focusLabel();
@@ -451,11 +681,31 @@ export function classroom(ui) {
       target.textContent = 'Thinking…';
       let text = '';
       const drawing=[];
+      const pace=stepPacer(signal);
+      let curve;
+      async function addStroke(stroke){
+        const {type,points}=stroke;
+        if(curve&&stroke!==curve&&type==='line'){
+          // Show the short tick marks with the axes.
+          drawing.push(stroke);
+          return;
+        }
+        await pace(curve?85:110);
+        if(type==='line'&&points.length>=10){
+          const stride=2*Math.ceil(points.length/64);
+          for(let end=4;end<points.length&&!document.hidden&&!reducedMotion.matches;end+=stride){
+            writing.write(text,{expand:true,drawing:[...drawing,{...stroke,points:points.slice(0,end)}]});
+            await pace(24);
+          }
+        }
+        drawing.push(stroke);
+        writing.write(text,{drawing,expand:true});
+      }
       const {result} = await stream('chat',data,signal,event=>{
         if(signal.aborted)return;
         if(event.event==='stroke'){
-          drawing.push(event.stroke);
-          writing.write(text,{drawing,expand:true});
+          if(!event.curve)return addStroke(event.stroke);
+          curve=event.stroke;
           return;
         }
         if(event.event!=='delta')return;
@@ -469,6 +719,10 @@ export function classroom(ui) {
       signal.throwIfAborted();
       if(!result.answer?.trim())throw Error('No answer returned. Try again.');
       target.textContent = result.answer;
+      if(curve){
+        await addStroke(curve);
+        signal.throwIfAborted();
+      }
       writing.write(result.answer,{done:true,expand:result.expand,drawing:result.drawing??drawing});
       if(result.drawing?.length===0)ui.toast('The sketch could not be drawn. The explanation is on the board.');
       owner.history.push({page:pageName,question,answer:result.answer});
@@ -486,7 +740,12 @@ export function classroom(ui) {
     if (composing) await composing.done;
     signal.throwIfAborted();
   }
-  const preview=$('slidePreview');
+  const preview=$('slidePreview'), liveSlide=$('liveSlide');
+  let autoPreview=true;
+  // A reader can collapse the preview for the rest of this build.
+  $('buildLabel').onclick=()=>{
+    if(liveSlide.contains(preview)&&!preview.hidden)autoPreview=!liveSlide.open;
+  };
   function showProgress(error='') {
     const owner=buildingOwner||book(), active=owner===book();
     const total=owner.slideCount;
@@ -499,46 +758,64 @@ export function classroom(ui) {
   }
 
   function resetPreview(owner,index){
+    delete preview.dataset.started;
+    preview.classList.remove('guided');
     $('previewHeading').textContent=owner.outline[index]||'Slide '+(index+1);
-    for(const id of ['previewNotes','previewNarrative','previewRender','previewExample','previewPoints'])$(id).replaceChildren();
+    for(const id of ['previewDiagram','previewNotes','previewNarrative','previewRender','previewQuestion','previewExample',
+                     'previewPoints','previewDrawing'])$(id).replaceChildren();
     $('previewArt').hidden=true;
     $('previewArt').removeAttribute('src');
     if(index===0)$('classStatus').after(preview);
-    else $('liveSlide').append(preview);
+    else liveSlide.append(preview);
     preview.hidden=false;
     preview.scrollTop=0;
   }
 
   async function makeSlide(owner, signal){
     const index=owner.completed;
-    const images=owner.autoArt?(owner.artScope||'spotlight'):'none';
-    const request={topic:owner.topic,level:owner.level,outline:owner.outline,index,sequential:true,
+    const images=!owner.svgOnly&&owner.autoArt?(owner.artScope||'spotlight'):'none';
+    const request={topic:owner.topic,level:owner.level,outline:owner.outline,index,sequential:true,guided:true,
                    slide_count:owner.slideCount??'auto',images,...storyContext(owner,index)};
+    if(owner.svgOnly)request.svg=true;
     resetPreview(owner,index);
     const step=name=>{
       const status=owner.slideCount?'Slide '+(index+1)+' of '+owner.slideCount+' · '+name:'Choosing class length…';
-      if(!index)$('classStatus').textContent=status;
-      if(!paused)$('buildLabel').textContent=status;
+      if(!index&&$('classStatus').textContent!==status)$('classStatus').textContent=status;
+      if(!paused&&$('buildLabel').textContent!==status)$('buildLabel').textContent=status;
     };
     step('Heading');
     let art=null, imageError='';
-    function addPoint(label,detail,id){
-      const point=document.createElement('li');
+    const points=$('previewPoints'), review=index===owner.slideCount-1;
+    const plan={items:[]}, pace=stepPacer(signal);
+    let drawn=0, readyForImage=false;
+    function showImage(){
+      if(readyForImage&&$('previewArt').hasAttribute('src'))$('previewArt').hidden=false;
+    }
+    function addPoint(label,detail,id,draft=false){
+      const point=points.querySelector('.draft')||document.createElement('li');
+      if(draft&&point.isConnected){
+        if(!review)point.lastChild.textContent=detail?' · '+detail:'';
+        return;
+      }
+      point.classList.toggle('draft',draft);
+      point.replaceChildren();
       // The preview uses the same local SVG as the committed card.
-      if(id&&index!==owner.slideCount-1)point.innerHTML=cardIcon(id,0,0,32);
+      if(id&&!review)point.innerHTML=cardIcon(id,0,0,32);
       const heading=document.createElement('strong');
       heading.textContent=label;
-      point.append(heading,' · '+detail);
-      $('previewPoints').append(point);
+      point.append(heading);
+      if(!review)point.append(detail?' · '+detail:'');
+      if(!point.isConnected)points.append(point);
     }
     function launch(scene){
       if(art||images==='none'||!scene)return;
       $('previewRender').textContent='Preparing image…';
-      art=generate(scene,text=>$('previewRender').textContent=text,signal,owner.imageEngine)
+      art=generate(scene,{progress:text=>$('previewRender').textContent=text,signal,
+                          engine:owner.imageEngine,imageModel:owner.imageModel})
         .then(id=>{
           if(signal.aborted)return;
           $('previewArt').src=imageURL(id);
-          $('previewArt').hidden=false;
+          showImage();
           $('previewRender').textContent='Illustration ready';
           return id;
         }).catch(err=>{
@@ -547,24 +824,74 @@ export function classroom(ui) {
           $('previewRender').textContent=imageError;
         });
     }
-    // The model streams the scene first. Only its own slide can start an image.
+    // MiniMax can send a complete scene before returning an unusable slide.
+    // Wait for its validated result before starting a potentially paid image.
+    const backgroundArt=modelHeaders()['X-Whitescroll-Provider']==='minimax';
     // Release the text slot before waiting on art, so chat can still run.
-    background=stream('lesson',request,signal,event=>{
+    async function updatePreview(event){
       if(signal.aborted)return;
+      if(index&&!preview.dataset.started&&autoPreview&&!reading&&owner===book()&&!ui.busy()&&$('chat').hidden)
+        liveSlide.open=true;
+      preview.dataset.started='true';
+      // Follow the text within the preview only, until the reader scrolls back.
+      const follow=preview.scrollHeight-preview.scrollTop-preview.clientHeight<32;
       switch(event.event){
         case 'slide_count':
           if(!index&&validCount(event.count)){owner.slideCount=event.count;step('Heading');}
           break;
-        case 'title': $('previewHeading').textContent=event.text;step('Diagram');break;
-        case 'scene': launch(event.text);break;
-        case 'notes': $('previewNotes').textContent=event.text;step('Summary');break;
+        case 'title':
+          plan.title=event.text;
+          plan.layout=event.layout;
+          $('previewHeading').textContent=event.text;step('Diagram');break;
+        case 'scene': if(!backgroundArt)launch(event.text);break;
+        case 'step': {
+          preview.classList.add('guided');
+          const passage=$('previewNarrative');
+          if(event.index>=passage.childElementCount){
+            if(preview.clientHeight)await pace(720);
+            passage.append(document.createElement('span'));
+          }
+          passage.lastElementChild.textContent=(event.index?' ':'')+event.text;
+          step('Step '+(event.index+1));
+          break;
+        }
+        case 'notes':
+          if(!readyForImage&&preview.clientHeight&&preview.classList.contains('guided'))await pace(550);
+          readyForImage=true;
+          showImage();
+          $('previewNotes').textContent=event.text;step('Summary');break;
         case 'narrative': $('previewNarrative').textContent=event.text;step('Narrative');break;
-        case 'card': addPoint(event.label,event.detail,event.icon);step('Diagram');break;
-        case 'question': step('Quick check');break;
-        case 'answer': step('Explanation');break;
-        case 'example': $('previewExample').textContent=event.text;step('Worked example');break;
+        case 'card_preview':
+        case 'card':
+          if(event.event==='card'&&plan.layout&&!review){
+            if(preview.clientHeight)await pace(220);
+            plan.items.push({label:event.label,detail:event.detail});
+            $('previewDiagram').innerHTML=ui.diagramPreview(plan,plan.layout==='compare'?2:3);
+          }
+          addPoint(event.label,event.detail,event.icon,event.event==='card_preview');
+          step((event.index===undefined?'Point ':'Step ')+points.childElementCount);
+          break;
+        case 'question':
+        case 'example': {
+          const quiz=event.event==='question';
+          const field=$(quiz?'previewQuestion':'previewExample');
+          if(!field.textContent&&preview.clientHeight&&preview.classList.contains('guided'))await pace(550);
+          field.textContent=event.text;
+          step(quiz?'Quick check':'Worked example');
+          break;
+        }
+        case 'drawing':
+          step('Illustration');
+          while(drawn<event.drawing.length){
+            if(preview.clientHeight)await pace(140);
+            $('previewDrawing').innerHTML=previewDrawing(event.drawing.slice(0,++drawn));
+            if(follow)preview.scrollTop=preview.scrollHeight;
+          }
+          break;
       }
-    });
+      if(follow)preview.scrollTop=preview.scrollHeight;
+    }
+    background=stream('lesson',request,signal,updatePreview);
     const {result}=await background;
     background=null;
     signal.throwIfAborted();
@@ -573,15 +900,40 @@ export function classroom(ui) {
       owner.slideCount=result.slide_count??owner.slideCount??legacyCount;
       if(!validCount(owner.slideCount))throw Error('Invalid class length. Please try again.');
     }
-    // A cache hit contains the final result without any preview events.
+    // A cached lesson has no token stream. Use its saved sentence and stroke
+    // boundaries to show the same sequence without asking the model again.
+    if(!preview.dataset.started&&result.steps?.length){
+      const {title,layout,items}=result.plan;
+      await updatePreview({event:'title',text:title,layout});
+      if(!backgroundArt)launch(result.scene);
+      for(const [index,part] of result.steps.entries()){
+        await updatePreview({event:'step',index,text:part.text});
+        await updatePreview({event:'card',index,...items[index],icon:result.icons?.[index]});
+        if(part.strokes)await updatePreview({event:'drawing',index,drawing:result.drawing.slice(0,part.strokes)});
+      }
+      for(const event of ['notes','example','question'])
+        if(result[event])await updatePreview({event,text:result[event]});
+    }
+    // Let a quick check paint even if the provider sent the whole reply at once.
+    if(preview.clientHeight&&preview.classList.contains('guided'))await pace(600);
+    readyForImage=true;
+    showImage();
+    if(owner.svgOnly){
+      return lessonPage(result,index,owner.topic,{svg:true,drawing:result.drawing});
+    }
     if(!art&&images!=='none'&&(result.scene||images==='all'||result.plan.layout==='spotlight')){
-      $('previewHeading').textContent=result.plan.title;
-      $('previewNotes').textContent=result.notes;
-      $('previewNarrative').textContent=result.narrative||'';
-      $('previewExample').textContent=result.example||'';
-      $('previewPoints').replaceChildren();
-      result.plan.items.forEach((item,i)=>addPoint(item.label,item.detail,result.icons?.[i]));
-      launch(result.scene||[owner.topic,result.plan.title,result.notes].join('. ').slice(0,600));
+      const scene=result.scene||[owner.topic,result.plan.title,result.notes].join('. ').slice(0,600);
+      // The validated text can be read and used as context while the image renders.
+      if(backgroundArt)return lessonPage(result,index,owner.topic,{pendingImage:{scene}});
+      if(!preview.dataset.started){
+        $('previewHeading').textContent=result.plan.title;
+        $('previewNotes').textContent=result.notes;
+        $('previewNarrative').textContent=result.narrative||'';
+        $('previewQuestion').textContent=result.question||'';
+        $('previewExample').textContent=result.example||'';
+        result.plan.items.forEach((item,i)=>addPoint(item.label,item.detail,result.icons?.[i]));
+      }
+      launch(scene);
     }
     if(art)step('Finishing image');
     const imageId=await art;
@@ -597,12 +949,11 @@ export function classroom(ui) {
 
   async function build(owner,controller){
     const signal=controller.signal;
-    let error='';
+    let error='',retryOpening=false;
     try{
-      // An older book may have been saved during a background render.
+      // A resumed class may still have images in flight.
       for(const page of owner.state?.pages||[]){
-        if(page.objects.some(o=>o.krea?.scene))await ui.prepare(page);
-        signal.throwIfAborted();
+        if(page.objects.some(o=>o.krea?.scene))ui.prepare(page,owner);
       }
       while(!owner.completed||owner.completed<owner.slideCount){
         signal.throwIfAborted();
@@ -610,6 +961,10 @@ export function classroom(ui) {
         if(paused)break;
         const page=await makeSlide(owner,signal);
         signal.throwIfAborted();
+        liveSlide.open=false;
+        preview.hidden=true;
+        $('previewDiagram').replaceChildren();
+        $('previewDrawing').replaceChildren();
         if(owner.outline.length===owner.completed)owner.outline.push(page.name);
         owner.completed++;
         if(owner.completed===1){
@@ -623,23 +978,33 @@ export function classroom(ui) {
         else owner.state.pages.push(page);
         showProgress();
         ui.save();
+        // Open pages already start their own images when mounted.
+        if(owner!==book())ui.prepare(page,owner);
         await pause(100);
       }
     }catch(err){
       if(!signal.aborted){
         controller.abort();
-        if(dialog.open)$('classStatus').textContent=err.message;
-        else{error='Paused after slide '+owner.completed;ui.toast(err.message);}
+        if(dialog.open){
+          retryOpening=!owner.completed&&!!preview.dataset.started;
+          $('classStatus').textContent=err.message;
+          if(retryOpening&&!$('previewArt').src)$('previewRender').textContent='';
+        }else{error='Paused after slide '+owner.completed;ui.toast(err.message);}
       }
     }finally{
       if(job===controller){
-        if(!signal.aborted&&owner!==book()&&owner.completed===owner.slideCount)ui.toast('Your new class is ready in Library.');
+        if(!signal.aborted&&owner!==book()&&owner.completed===owner.slideCount){
+          const pending=owner.state.pages.some(p=>p.objects.some(o=>o.krea?.scene));
+          ui.toast(pending?'Slides ready in Library. Illustrations are still rendering.':'Your new class is ready in Library.');
+        }
         job=null;buildingOwner=null;background=null;paused=false;
         $('createClass').disabled=false;
         $('hideClass').hidden=true;
-        $('classSetup').hidden=false;
-        $('liveSlide').open=false;
-        preview.hidden=true;
+        $('classSetup').hidden=retryOpening;
+        $('editClass').hidden=!retryOpening;
+        $('createClass').textContent=retryOpening?'Retry slide':'Create class';
+        liveSlide.open=false;
+        preview.hidden=!retryOpening;
         showProgress(error);
       }
     }
@@ -651,9 +1016,11 @@ export function classroom(ui) {
     buildingOwner=owner;
     if(dialog.open){
       $('hideClass').hidden=false;
+      $('editClass').hidden=true;
       $('classSetup').hidden=true;
     }
-    $('liveSlide').open=false;
+    autoPreview=true;
+    liveSlide.open=false;
     $('createClass').disabled = true;
     showProgress();
     build(owner,job);
@@ -668,6 +1035,8 @@ export function classroom(ui) {
     ui.open(book().state);
     ui.save();
     showProgress();
+    if(buildingOwner===book()&&autoPreview&&liveSlide.contains(preview)&&!preview.hidden)
+      liveSlide.open=true;
   }
   function removeBook(owner){
     const {books,active}=shelf;
@@ -700,12 +1069,22 @@ export function classroom(ui) {
       switchBook(shelf.books.length-1);
     }catch{ui.toast('The volcanic islands example could not be opened.');}
   }
+  function showSetup(){
+    $('classStatus').textContent='Your current work will stay in Library.';
+    $('classSetup').hidden=false;
+    $('editClass').hidden=true;
+    $('createClass').textContent='Create class';
+    preview.hidden=true;
+  }
+  $('editClass').onclick=()=>{showSetup();$('topic').focus();};
   function newClass() {
     if (ui.busy()) return ui.toast('Finish or stop your current request first.');
     if (job) return ui.toast(paused ? 'Finishing the current section…' : 'Pause the current class before starting another.');
-    $('classStatus').textContent = 'Your current work will stay in Library.';
-    preview.hidden=true;
+    showSetup();
     $('topic').value = '';
+    try{svgOnly.checked=localStorage.getItem(svgKey)==='true';}catch{}
+    resetImageSelection($('classImageEngine'));
+    if(!svgOnly.checked)ui.checkImageLogin();
     dialog.showModal();$('topic').focus();
   }
   buildBar.querySelector('button').onclick = () => {
@@ -718,8 +1097,8 @@ export function classroom(ui) {
     paused=!paused;
     showProgress();
   };
-  $('liveSlide').ontoggle=()=>{
-    if($('liveSlide').open&&(!job||preview.hidden||!$('liveSlide').contains(preview)))$('liveSlide').open=false;
+  liveSlide.ontoggle=()=>{
+    if(liveSlide.open&&(!job||preview.hidden||!liveSlide.contains(preview)))liveSlide.open=false;
   };
   $('newClass').onclick = newClass;
   $('hideClass').onclick=()=>{dialog.close();showProgress();};
@@ -727,8 +1106,11 @@ export function classroom(ui) {
   function createClass(topic){
     $('topic').value=topic;
     if(clarify.open)clarify.close();
-    start({id:uid(),topic,level:$('level').value,autoArt:$('autoArt').checked&&!$('autoArt').disabled,
-      artScope:$('artScope').value,imageEngine:$('classImageEngine').value,outline:[],history:[],completed:0});
+    const svg=svgOnly.checked;
+    try{localStorage.setItem(svgKey,String(svg));}catch{}
+    const {engine,imageModel}=svg?{}:imageSelection($('classImageEngine'));
+    start({id:uid(),topic,level:$('level').value,svgOnly:svg,autoArt:!svg&&$('autoArt').checked&&!$('autoArt').disabled,
+      artScope:$('artScope').value,imageEngine:engine,imageModel,outline:[],history:[],completed:0});
   }
   function checkRefinement(){
     const value=refined.value.trim();
@@ -738,8 +1120,10 @@ export function classroom(ui) {
   }
   $('classForm').onsubmit = e => {
     e.preventDefault();
+    if(job)return;
     const topic=$('topic').value.trim();
     if(!topic)return $('topic').focus();
+    if(!$('editClass').hidden)return createClass(topic);
     const suggestions=clarificationIdeas(topic);
     if(!suggestions)return createClass(topic);
     $('clarifyHint').textContent='“'+topic+'” could cover several topics. '+
@@ -769,6 +1153,6 @@ export function classroom(ui) {
   $('cancelClass').onclick = () => {job?.abort();dialog.close();};
   dialog.oncancel = () => job?.abort();
   showProgress();
-  return {chat,showChat,focusLabel,storyControl,waitForLesson,switchBook,removeBook,openExample,
+  return {chat,showChat,focusLabel,storyControl,stopReading,replayAnswer,waitForLesson,switchBook,removeBook,openExample,
     generating:()=>Boolean(job||composing)};
 }

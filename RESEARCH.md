@@ -48,9 +48,19 @@ Using six illustrations by default is a local choice. The other four pages rely 
 
 OpenMAIC [plans the course before rendering scenes](https://github.com/THU-MAIC/OpenMAIC/blob/main/lib/server/generation/steps/outline.ts) and [provides the teacher with the current scene and board state](https://github.com/THU-MAIC/OpenMAIC/blob/main/lib/orchestration/summarizers/state-context.ts). Whitescroll adapts both ideas to a continuous scroll. Each of ten sections has its own editable SVG surface, notes and a self-check. As a new section arrives, earlier surfaces stay in place. A question uses the active section at submission time, the class outline and recent conversation. Replies appear in class chat and leave the drawings intact.
 
-Use a small standalone SVG editor. Keep OpenMAIC's separation of model intent from validated board changes. Reduce the model's task to a layout, a title and short label/fact pairs. The browser owns geometry, connector routing, history and drawing. An arriving plan can fill an unchanged empty page or append a new one. A page that changed while the model was busy stays in view. This avoids overwriting user work but offers less expressive power than OpenMAIC's code, formula and chart tools.
+Use a small standalone SVG editor. Keep OpenMAIC's separation of model intent from validated board changes. Reduce the model's task to a layout, a title and short label/fact pairs. Lean determines template geometry. The browser handles live connector routing, history and drawing. An arriving plan can fill an unchanged empty page or append a new one. A page that changed while the model was busy stays in view. This avoids overwriting user work but offers less expressive power than OpenMAIC's code, formula and chart tools.
 
 The browser and MCP share eight diagram templates, 50 vector illustrations and the diagram schema. Catalog reads, template insertion and keyword matching need no model call. MCP uses the same inference process as the browser. Adding a new template means updating the catalog and its deterministic renderer together.
+
+## Lean 4 for whiteboard layout
+
+[BoardLayout.lean](src/BoardLayout.lean) generates the rectangles and connector endpoints for all eight diagram templates. The [browser](web/scene.js) ships with that table and uses it for Draw, library templates, pasted plans, class pages, previews and explicit rearrangement. Each entry has a layout name, card count and mode. The 86 entries cover 35 ordinary layouts, 16 variants with a title icon and 35 with an illustration. Waiting for a PNG and displaying it use the same reserved square.
+
+Lean uses signed half-units for placement. Its [`decide` tactic](https://lean-lang.org/doc/reference/latest/Type-Classes/Basic-Classes/) checks every entry for card count, required square art, positive dimensions, containment, clearance and valid link endpoints. The frame is 1050 × 640 board units with at least 5 units between rectangles. Standard flowcharts retain the prototype's tighter 1050 × 600 frame, 14-unit clearance and horizontal or downward adjacency rule. Text metrics, freehand marks, arrow paths, edits and the factual content of generated diagrams still need browser or subject checks.
+
+The Chrome comparison checks generated slots, previews, links, pending pictures and completed diagrams against the planner's accepted counts. The friction test also exercises editing during generation, step replay, changes to an illustration, rearrangement, undo, reload and export. Its controlled example uses a 2 kg block sliding down a 30° ramp with kinetic friction coefficient 0.20 and g = 9.8 m/s². The acceleration is about 3.20 m/s² downhill. In a separate live run the model disagreed with itself on the acceleration and the generated PNG placed several force arrows along the slope. The controlled vector example draws the directions explicitly.
+
+See [development and checks](README.md#development-and-checks) for regeneration and verification commands.
 
 ## SSD access and MFlashKV
 

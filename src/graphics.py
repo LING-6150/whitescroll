@@ -61,7 +61,7 @@ def _choice(graph, key, options, default):
     return value
 
 
-def _chart(graph, instruction):
+def _chart(graph, instruction, draft):
     points = graph["points"]
     if not isinstance(points, list) or not 1 <= len(points) <= MAX_POINTS:
         raise ValueError(f"Supply 1–{MAX_POINTS} points.")
@@ -81,7 +81,7 @@ def _chart(graph, instruction):
         kind = "bar"
     elif re.search(r"\bline(?:s|chart)?\b|折线", instruction):
         kind = "line"
-    if kind == "line" and len(pairs) < 2:
+    if kind == "line" and len(pairs) < 2 and not draft:
         raise ValueError("A line needs at least two points.")
     if kind == "scatter" and category:
         raise ValueError("A scatter plot needs numeric x values.")
@@ -154,7 +154,7 @@ def _network(graph, instruction):
     return dict(nodes=nodes, edges=links, layout=layout)
 
 
-def normalize(graph, instruction=""):
+def normalize(graph, instruction="", *, draft=False):
     """Apply presentation hints without letting a model rewrite supplied graph data."""
     if not isinstance(graph, dict):
         raise ValueError("Expected a graph object.")
@@ -167,7 +167,7 @@ def normalize(graph, instruction=""):
         if re.search(rf"\b{name}\b|{zh}色", hint):
             color = name
             break
-    data = _chart(graph, hint) if schema is CHART else _network(graph, hint)
+    data = _chart(graph, hint, draft) if schema is CHART else _network(graph, hint)
     default = {"bar": "Bar chart", "line": "Line chart", "scatter": "Scatter plot"}
     title = _label(graph.get("title", default.get(data.get("type"), "Directed graph")), 110)
     return dict(title=title, color=color, **data)
@@ -248,7 +248,7 @@ def _chart_marks(graph):
         yield _text_mark(_format(value), column, 525, min(110, step-6), 18, MUTED)
 
     coords = [(column, y(value)) for column, value in zip(positions, ys)]
-    if kind == "line":
+    if kind == "line" and len(coords)>1:
         yield _line(coords, color, 4)
     for (cx, cy), value in zip(coords, ys):
         if kind == "bar":
@@ -373,9 +373,56 @@ def _svg_mark(mark, nodes):
                     f'{escape(label)}</text>')
 
 
-def render(graph, instruction=""):
-    """Return the editable source, board primitives and a standalone SVG, with no I/O."""
-    graph = normalize(graph, clean(instruction, 600, True))
+def _steps(graph, marks):
+    """Keep the final scale and node positions fixed when all the data is known."""
+    if "nodes" in graph:
+        nodes = [m for m in marks if m["type"] == "node"]
+        links = [m for m in marks if m["type"] == "link"]
+        title = [m for m in marks if m["type"] == "title"]
+        for i in range(len(nodes)):
+            yield title + nodes[:i], f"Nodes · {i} of {len(nodes)}"
+        for i in range(len(links)):
+            yield links[:i] + title + nodes, f"Connections · {i} of {len(links)}"
+        return
+
+    # Data and optional value labels follow the grid in the same point order.
+    total = len(graph["points"])
+    first = next(i for i, mark in enumerate(marks) if mark["type"] in ("dot", "bar"))
+    line = graph["type"] == "line"
+    grid = marks[:first-1] if line else marks[:first]
+    yield grid, "Drawing the scale"
+    for count in range(1, total, math.ceil(total/12)):
+        frame = grid.copy()
+        if line and count > 1:
+            curve = marks[first-1]
+            frame.append(dict(curve, points=curve["points"][:2*count]))
+        frame.extend(marks[first:first+count])
+        frame.extend(marks[first+total:first+total+count])
+        yield frame, f"Plotted {count} of {total} values"
+
+
+def draft_picture(graph, instruction):
+    """A model can supply the first point before a line is ready to save."""
+    graph = normalize(graph, instruction, draft=True)
+    if "points" in graph:
+        x, y = graph["points"][-1]
+        kind = "Bar" if graph["type"] == "bar" else "Point"
+        status = f'{kind} {len(graph["points"])} · {x}, {y}'
+    elif graph["edges"]:
+        edge = graph["edges"][-1]
+        labels = {node["id"]: node["label"] for node in graph["nodes"]}
+        status = f'{labels[edge["source"]]} → {labels[edge["target"]]}'
+    else:
+        status = f'Node {len(graph["nodes"])} · {graph["nodes"][-1]["label"]}'
+    return _render(graph)["svg"], status
+
+
+def render(graph, instruction="", *, preview=None):
+    """Return the editable source, board primitives and a standalone SVG."""
+    return _render(normalize(graph, clean(instruction, 600, True)), preview)
+
+
+def _render(graph, preview=None):
     if "points" in graph:
         width, height = 1020, 600
         marks = [_text_mark(graph["title"], width/2, 43, 980, 36, kind="title"), *_chart_marks(graph)]
@@ -390,8 +437,14 @@ def render(graph, instruction=""):
         svg += ('<defs><marker id="arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">'
                 f'<path d="M0 0L5 3L0 6Z" fill="{MUTED}"/></marker></defs>')
     marks.sort(key=lambda mark: mark["type"] == "link", reverse=True)
-    svg += "".join(_svg_mark(m, nodes) for m in marks) + "</svg>"
-    return dict(graph=graph, marks=marks, svg=svg)
+
+    def picture(frame):
+        return svg + "".join(_svg_mark(m, nodes) for m in frame) + "</svg>"
+
+    if preview:
+        for frame, status in _steps(graph, marks):
+            preview(picture(frame), status)
+    return dict(graph=graph, marks=marks, svg=picture(marks))
 
 
 COORD = {"type": "number"}

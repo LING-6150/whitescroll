@@ -41,8 +41,9 @@ def validate_request(payload):
             or ("engine" in payload and payload["engine"] not in ENGINES)):
         raise ValueError("Supply a scene and optionally an engine (imagegen or krea2).")
     scene = clean(payload["scene"], 600)
-    if CHART.search(scene):
-        raise ValueError("For precise charts, use Chart or graph or the render_graphic tool.")
+    if CHART.search(scene) or (re.search(r"\b(?:charts?|bars (?:for|with|showing))\b", scene, re.I)
+                               and re.search(r"\d", scene) and not re.search(r"\bflow[ -]chart\b", scene, re.I)):
+        raise ValueError("Use the graph editor or render_graphic for precise charts.")
     return {**payload, "scene": scene}
 
 
@@ -73,9 +74,14 @@ def image_key(scene):
 def check_png(path, size=SIZE):
     with path.open("rb") as stream:
         header = stream.read(24)
-        if (header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR"
-                or struct.unpack(">II", header[16:24]) != (size, size)):
+        if len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
             raise ValueError("Invalid illustration")
+        width, height = struct.unpack(">II", header[16:24])
+        if size is None:
+            if not (256 <= width <= 4096 and 256 <= height <= 4096):
+                raise ValueError("Invalid illustration size")
+        elif (width, height) != (size, size):
+            raise ValueError("Unexpected illustration size")
         stream.seek(-8, 2)
         if stream.read() != b"IEND\xaeB\x60\x82":
             raise ValueError("Truncated illustration")
@@ -89,7 +95,7 @@ def render_imagegen(remote, body, key):
         IMAGEGEN_CACHE.mkdir(parents=True, exist_ok=True)
         try:
             target.write_bytes(remote.generate_image(body))
-            check_png(target, IMAGE_SIZE)
+            check_png(target, None if body.get("engine") == "codex-plan" else IMAGE_SIZE)
             target.replace(image_path(key, "imagegen"))
         finally:
             target.unlink(missing_ok=True)
@@ -150,13 +156,15 @@ class Renderer:
         self.lock = threading.Lock()
         self.stopping = threading.Event()
 
-    def submit(self, scene, remote=None):
+    def submit(self, scene, remote=None, *, image_model=None):
         scene = validate_request({"scene": scene})["scene"]
         if remote:
-            body = remote.image_request(STYLE + scene)
+            body = remote.image_request(STYLE + scene, image_model)
             key = hashlib.sha256(encode(body)).hexdigest()
             task = (render_imagegen, remote, body, key)
         else:
+            if image_model is not None:
+                raise ValueError("Only ImageGen accepts an image model ID.")
             if not KREA["enabled"]:
                 raise RuntimeError("Krea2 is disabled in the machine settings.")
             if not installed():

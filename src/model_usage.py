@@ -1,13 +1,10 @@
 """Rolling API requests and read-only Codex subscription limits."""
 from collections import deque
-import json
-import os
-import shutil
 import subprocess
 import threading
 import time
 
-from .planner import TMP, encode
+from .codex_client import RpcError, client
 
 
 class Activity:
@@ -50,50 +47,21 @@ def codex_windows(result, now):
     return sorted(windows, key=lambda item: item["minutes"])
 
 
-def _read_account(process):
-    def call(method, request_id=None, params=None):
-        message = {"method": method}
-        if params is not None:
-            message["params"] = params
-        if request_id is not None:
-            message["id"] = request_id
-        process.stdin.write(encode(message) + b"\n")
-        process.stdin.flush()
-        if request_id is None:
-            return
-        for line in process.stdout:
-            reply = json.loads(line)
-            if reply.get("id") == request_id and "method" not in reply:
-                return reply["result"]
-        raise OSError("Codex disconnected")
-
-    call("initialize", 1, {"clientInfo": {"name": "whitescroll", "version": "1.0"}})
-    call("initialized")
-    account = call("account/read", 2, {"refreshToken": False}).get("account")
-    if not account or account.get("type") not in ("chatgpt", "chatgptAuthTokens"):
+def _read_account(connection):
+    if not connection.signed_in():
         return {"state": "signed_out"}
-    limits = call("account/rateLimits/read", 3)
+    limits = connection.call("account/rateLimits/read")
     return {"state": "signed_in", "windows": codex_windows(limits, time.time())}
 
 
 def read_codex():
     """Use the installed CLI's managed login over stdio, without reading auth files."""
-    exe = shutil.which("codex.exe" if os.name == "nt" else "codex")
-    if not exe:
-        return {"state": "not_installed"}
     try:
-        with subprocess.Popen([exe, "app-server", "--listen", "stdio://"],
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              cwd=TMP, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
-            deadline = threading.Timer(15, process.kill)
-            deadline.start()
-            try:
-                return _read_account(process)
-            finally:
-                deadline.cancel()
-                if process.poll() is None:
-                    process.terminate()
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
+        with client(15) as connection:
+            return _read_account(connection)
+    except FileNotFoundError:
+        return {"state": "not_installed"}
+    except (RpcError, OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
         return {"state": "unavailable"}
 
 
@@ -103,6 +71,10 @@ class CodexUsage:
         self.lock = threading.Lock()
         self.expires = 0
         self.result = None
+
+    def invalidate(self):
+        with self.lock:
+            self.expires = 0
 
     def snapshot(self):
         with self.lock:

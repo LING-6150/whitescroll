@@ -1,5 +1,6 @@
 import {uid} from './scene.js';
-import {modelHeaders} from './classroom.js';
+import {modelHeaders} from './model-settings.js';
+import {stepPacer,stream} from './classroom.js';
 
 const examples={
   bar:{title:'Fruit count',points:[['Apples',8],['Pears',3],['Plums',6]]},
@@ -61,11 +62,17 @@ export function openGraphic({source,prompt,autoPreview,save}){
     $('graphicRoute').textContent=data.value.trim()?
       'Rendered locally. Try “purple line with values” or “vertical green diagram”.':
       provider==='local'?'Local Qwen can plan the graph from an instruction. Paste data to skip the model.':
+      provider==='codex-plan'?'With no graph data, the instruction goes to your Codex plan.':
       'With no graph data, the instruction goes to '+headers['X-Whitescroll-Model']+' via API.';
   }
   function busy(value){
     for(const el of form.elements)if(el!==apply&&el!==$('cancelGraphic'))el.disabled=value;
     $('previewGraphic').textContent=value?'Working…':'Preview';
+  }
+  function picture(svg,description){
+    image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+    image.alt=description;
+    image.hidden=false;preview.querySelector('span').hidden=true;
   }
   async function render(){
     reset();
@@ -77,25 +84,30 @@ export function openGraphic({source,prompt,autoPreview,save}){
       else if(!input)throw Error('Describe a chart or diagram, paste data or pick an example.');
       busy(true);
       status.textContent=raw?'Rendering locally…':'Planning the graph…';
-      const response=await fetch('/api/graphic',{method:'POST',signal:request.signal,
-        headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(payload)});
-      const answer=await response.json();
+      const pace=stepPacer(request.signal);
+      let steps=0;
+      const {result:answer}=await stream('graphic',payload,request.signal,async event=>{
+        if(event.event!=='preview')return;
+        // Cap the time spent showing a burst of up to 96 data points.
+        await pace(++steps<=8?210:steps<=16?85:18);
+        picture(event.svg,event.status);
+        status.textContent=event.status;
+      });
+      if(steps)await pace(170);
       if(request.signal.aborted)return;
-      if(!response.ok)throw Error(answer.error||'Could not render this graph.');
       if(!raw){
         data.value=sourceText(answer.graph);
         instruction.value='';
         reset();
       }
       result=answer;
-      image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(answer.svg);
-      image.alt=answer.graph.title;
-      image.hidden=false;preview.querySelector('span').hidden=true;
+      picture(answer.svg,answer.graph.title);
       status.textContent=!raw?'Check the generated data. Edit it here and preview again to make changes.':
         source?'Updating redraws the graph. Other drawings stay in place.':'Each part will be editable on the board.';
       apply.disabled=false;
     }catch(error){
       if(request.signal.aborted)return;
+      reset();
       status.className='error';
       status.textContent=error instanceof SyntaxError?'Check the graph JSON for missing quotes, commas or brackets.':error.message;
     }finally{

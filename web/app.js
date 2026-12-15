@@ -1,9 +1,12 @@
 import {icon} from './icons.js';
 import {library} from './library.js';
-import {generate as renderImage,embedImages,configureImages,engineName,chartRequest} from './krea.js';
-import {ink, uid, escape as esc, starter, diagram, draw, illustration, bounds, linkPath, followUp, resizeFollowUp, tutorSketch} from './scene.js';
+import {generate as renderImage,embedImages,configureImages,engineName,chartRequest,
+        imageSelection,resetImageSelection} from './krea.js';
+import {chooseModel,modelHeaders,imagePreference,openSettings,imageLoginLabel} from './model-settings.js';
+import {ink, uid, escape as esc, starter, diagram, draw, illustration, bounds, linkPath, followUp,
+        resizeFollowUp, tutorSketch, art, arrangements, ungroupVector} from './scene.js';
 
-import {book, shelf, saveBooks, classroom, stream, notesHTML, modelHeaders, chooseModel} from './classroom.js';
+import {book, shelf, saveBooks, classroom, stream, stepPacer, notesHTML, illustrationStatus, replayControls} from './classroom.js';
 const $ = id => document.getElementById(id);
 const menu=$('menu'),scrollArea=$('scroll');
 let board, world, activeView;
@@ -117,9 +120,11 @@ function duplicate(){
   const copies=[];
   for(const o of objects()){
     if(o.type==='link'){
-      if(ids.has(o.a)&&ids.has(o.b))copies.push({...o,id:uid(),a:ids.get(o.a),b:ids.get(o.b)});
+      if(ids.has(o.a)&&ids.has(o.b))copies.push({...o,id:uid(),a:ids.get(o.a),b:ids.get(o.b),
+        diagramId:ids.get(o.diagramId)});
     }else if(ids.has(o.id)){
       const copy={...o,id:ids.get(o.id),x:o.x+24,y:o.y+24};
+      if(o.diagramId)copy.diagramId=ids.get(o.diagramId);
       if(ids.has(o.sketch))copy.sketch=ids.get(o.sketch);
       copies.push(copy);
     }
@@ -150,7 +155,7 @@ function markup(list,live=false,interactive=true){
   const byId=new Map(list.map(o=>[o.id,o]));
   return list.map(o=>element(o,byId,live,interactive)).join('');
 }
-function drawAll(){world.innerHTML=markup(objects(),true);drawSelection();}
+function drawAll(){teacher.stopReading();world.innerHTML=markup(objects(),true);drawSelection();}
 function toggleCard(node){
   const id=node.dataset.id;
   if(revealed.has(id))revealed.delete(id);else revealed.add(id);
@@ -248,41 +253,55 @@ function activate(index){
   if(state.index===index||drag)return;
   state={...state,index};focusSurface(index);navigation();saveSoon();
 }
-const rendering=new WeakMap();
+const rendering=new WeakSet();
+// The server has a single image worker. Keep the backlog in the saved class
+// instead of filling the server's queue as text pages arrive.
+let illustrationTail=Promise.resolve();
 function rememberImage(id,name){
   shelf.imageNames??={};
   shelf.imageNames[id]=name;
   saveSoon();
 }
-function illustrate(view){
-  const artwork=view.page.objects.find(o=>o.krea?.scene);
+function illustrate(page,owner=book()){
+  const artwork=page.objects.find(o=>o.krea?.scene);
   if(!artwork)return;
   const task=artwork.krea;
-  if(!rendering.has(task))rendering.set(task,resumeIllustration(view,task));
-  return rendering.get(task);
+  if(rendering.has(task))return;
+  rendering.add(task);
+  illustrationTail=illustrationTail.then(()=>{
+    if(!shelf.books.includes(owner))return;
+    const pages=owner===book()?state.pages:owner.state.pages;
+    if(!pages.some(p=>p.id===page.id&&p.objects.some(o=>o.krea===task)))return;
+    return resumeIllustration(page,task,owner);
+  }).catch(()=>toast('Could not display the illustration.')).finally(()=>rendering.delete(task));
 }
-async function resumeIllustration(view,task){
+async function resumeIllustration(page,task,owner){
+  const status=()=>views.get(page.id)?.section.querySelector('.renderState');
   const show=text=>{
-    const label=views.get(view.page.id)?.section.querySelector('.renderState');
+    const label=status();
     if(label)label.textContent=text;
   };
   try{
-    const id=await renderImage(task.scene,show);
+    const id=await renderImage(task.scene,{progress:show,engine:owner.imageEngine,imageModel:owner.imageModel,
+      jobId:task.jobId,onSubmitted:jobId=>{task.jobId=jobId;persist();}});
     task.id=id;
-    delete task.scene;
-    rememberImage(id,view.page.name);
-    // Only replace the icon. User ink, zoom, scroll and the other nodes stay put.
+    rememberImage(id,page.name);
+  }catch(error){
+    task.error=error.message;
+  }
+  delete task.scene;
+  delete task.jobId;
+  persist();
+  // Only replace the icon and its status. Keep user ink, zoom and scroll.
+  if(task.id){
     for(const v of views.values())for(const obj of v.page.objects){
       if(obj.krea!==task)continue;
       const art=v.layer.querySelector('[data-id="'+obj.id+'"] > svg');
       if(art)art.outerHTML=draw(obj);
     }
-    show('Illustrated with Krea2');
-  }catch(error){
-    show(error.message+' The original diagram is still available.');
-  }finally{
-    rendering.delete(task);
   }
+  const label=status();
+  if(label)label.outerHTML=illustrationStatus(task);
 }
 function createView(p){
   const section=document.createElement('article');
@@ -311,16 +330,14 @@ function createView(p){
     if(e.shiftKey){camera.x-=e.deltaY||e.deltaX;autoFit=false;position();}
     else zoom(camera.z*Math.exp(-Math.max(-200,Math.min(200,e.deltaY))*.0018),e.clientX,e.clientY);
   },{passive:false});
-  if(p.lesson){
-    section.querySelector('.discuss').onclick=()=>{activateThis();teacher.showChat();};
-    section.querySelector('.storyBar').onclick=e=>{
-      const button=e.target.closest('button');
-      if(!button)return;
-      activateThis();
-      teacher.storyControl(button);
-      if(button.dataset.view&&view.autoFit)fitView(view);
-    };
-  }
+  if(p.lesson)section.addEventListener('click',e=>{
+    const button=e.target.closest('.storyBar button,.discuss');
+    if(!button)return;
+    activateThis();
+    if(button.matches('.discuss'))return teacher.showChat();
+    teacher.storyControl(button);
+    if(button.dataset.view&&view.autoFit)fitView(view);
+  });
   return view;
 }
 function syncSections(){
@@ -335,14 +352,20 @@ function syncSections(){
     if(scrollArea.children[i]!==v.section)scrollArea.insertBefore(v.section,scrollArea.children[i]||null);
     if(v.page.name!==p.name&&p.lesson)v.section.querySelector('h2').textContent=p.name;
     const changed=v.page.objects!==p.objects;
+    const picture=page=>page.objects.find(o=>o.type==='art'&&o.krea)?.krea;
+    if(p.lesson&&(v.page.lesson!==p.lesson||changed&&picture(v.page)!==picture(p))){
+      teacher.stopReading();
+      v.section.querySelector('.lesson').outerHTML=notesHTML(p,book().topic);
+    }
     v.page=p;
     if(changed){
+      if(p.lesson)v.section.querySelector('.replayBar').outerHTML=replayControls(p);
       if(v!==activeView)v.layer.innerHTML=markup(p.objects,true);
       layoutBoard(v);
     }
     v.svg.setAttribute('aria-label','Section '+(i+1)+' · '+p.name);
   });
-  for(const v of added){fitView(v);if(v.page.lesson)illustrate(v);}
+  for(const v of added){fitView(v);if(v.page.lesson)illustrate(v.page);}
   focusSurface(state.index);
 }
 function jump(offset=0){
@@ -470,6 +493,7 @@ function popup(anchor,content,onPick,cls=''){
 }
 function edit(heading,value,detail,done,limit=180,exchange=false){
   const dlg=$('dialog'),field=$('value'),extra=$('detail');
+  $('cardIcon').parentElement.hidden=true;
   dlg.querySelector('h2').textContent=heading;field.value=value;field.maxLength=limit;
   field.previousElementSibling.textContent=exchange?'Question':'Text';
   extra.previousElementSibling.textContent=exchange?'Answer':'Detail';
@@ -494,6 +518,33 @@ function renameSection(name){
   name=name.replace(/\s+/g,' ');
   change({name,objects:renamed(objects(),name)});
 }
+function editLesson(){
+  teacher.stopReading();
+  const lesson=current().lesson,fields=$('lessonFields');
+  fields.replaceChildren();
+  function field(label,text,optional=false){
+    const row=document.createElement('label'),input=document.createElement('textarea');
+    input.value=text||'';input.rows=3;input.required=!optional;
+    row.append(label,input);fields.append(row);
+    return input;
+  }
+  const cues=lesson.steps?.map((s,i)=>field('Step '+(i+1),s.text));
+  const story=cues?null:field('Narrative',lesson.narrative,!lesson.narrative);
+  const notes=field('Summary',lesson.notes),example=field('Worked example',lesson.example,true);
+  const question=field('Quick check',lesson.question),answer=field('Answer',lesson.answer);
+  $('cancelLessonEdit').onclick=()=>$('lessonEditor').close();
+  $('lessonForm').onsubmit=e=>{
+    e.preventDefault();
+    for(const el of fields.querySelectorAll('textarea:required'))if(!el.value.trim())return el.focus();
+    const steps=cues?.map((el,i)=>({...lesson.steps[i],text:el.value.trim()}));
+    const narrative=steps?steps.map(s=>s.text).join(' '):story.value.trim();
+    $('lessonEditor').close();
+    change({lesson:{...lesson,steps,narrative,notes:notes.value.trim(),example:example.value.trim(),
+      question:question.value.trim(),answer:answer.value.trim()}});
+  };
+  $('lessonEditor').showModal();
+  fields.scrollTop=0;
+}
 function editObject(o){
   if(o?.text===undefined)return;
   if(o===headingObject(objects()))return edit('Rename section',current().name,undefined,renameSection,110);
@@ -504,8 +555,18 @@ function editObject(o){
       (v.type==='followup'||v.sketch)&&v.y>=o.y+o.h?{...v,y:v.y+growth}:v));
   },600,true);
   edit('Edit '+(o.type==='card'?'card':'text'),o.text,o.detail,(text,detail)=>{
-    update(objects().map(v=>v===o?{...v,text,...(o.detail===undefined?{}:{detail})}:v));
+    const next={...o,text};
+    if(o.detail!==undefined)next.detail=detail;
+    if(o.type==='card')next.icon=$('cardIcon').value||undefined;
+    update(objects().map(v=>v===o?next:v));
   },o.type==='card'?80:o.type==='label'?40:o.type==='title'?80:200);
+  if(o.type==='card'){
+    const select=$('cardIcon');
+    select.replaceChildren(new Option('No icon',''));
+    for(const [id,item] of Object.entries(art))select.add(new Option(item.name,id));
+    select.value=o.icon||'';
+    select.parentElement.hidden=false;
+  }
 }
 function choose(value){
   tool=value;for(const v of views.values())v.svg.dataset.mode=tool;selected.clear();closeMenu();
@@ -708,8 +769,26 @@ function contextMenu(e){
   if(!selected.has(o.id))selected=new Set([o.id]);
   drawSelection();
   const heading=selected.size>1?'<h3>'+selected.size+' selected</h3>':o.text!==undefined?row('edit','Edit text','edit'):'';
-  popup({left:e.clientX,top:e.clientY,bottom:e.clientY},heading+
+  const card=activeView.section.querySelector('.replayBar [data-object="'+CSS.escape(o.id)+'"]');
+  const answer=o.type==='followup'?o:o.sketch&&find(o.sketch);
+  const replay=selected.size===1&&(card||answer)?row('replay',card?'Replay card':'Replay answer','replay'):'';
+  popup({left:e.clientX,top:e.clientY,bottom:e.clientY},replay+heading+
+    (selected.size===1&&o.type==='vector'?row('ungroup','Ungroup illustration','auto'):'')+
     row('copy','Duplicate','copy')+row('remove','Delete','trash'),id=>{
+      if(id==='ungroup'){
+        const parts=ungroupVector(o,current().lesson?.steps);
+        // Keep the outline as an editable link endpoint on mind maps.
+        if(objects().some(v=>v.a===o.id||v.b===o.id))
+          parts.unshift({id:o.id,type:'box',x:o.x,y:o.y,w:o.w,h:o.h,color:'#cee4dc'});
+        selected.clear();
+        return update(objects().flatMap(v=>v===o?parts:[v]));
+      }
+      if(id==='replay'){
+        selected.clear();drawSelection();
+        $('chat').hidden=true;
+        if(card)card.click();else teacher.replayAnswer(world,answer,objects());
+        return;
+      }
       if(id==='copy')duplicate();else if(id==='edit')editObject(o);else remove(selected);
     });
 };
@@ -720,12 +799,23 @@ $('add').onclick=()=>insert(page('Untitled '+(state.pages.length+1)));
 $('pages').onclick=()=>popup($('pages'),'<h3>'+esc(book().topic)+'</h3>'+
   state.pages.map((p,i)=>row(i,(i+1)+'. '+p.name,'file',i===state.index)).join('')+
   '<hr>'+row('add','Append blank section','plus'),id=>id==='add'?$('add').click():go(Number(id)));
-$('title').onclick=()=>popup($('title'),'<h3 class="full-title">'+esc(book().topic)+'</h3><p>'+esc(current().name)+'</p><hr>'+
+$('title').onclick=()=>{
+  const options=arrangements(objects(),layouts);
+  popup($('title'),'<h3 class="full-title">'+esc(book().topic)+'</h3><p>'+esc(current().name)+'</p><hr>'+
+  (options.length?row('arrange','Arrange diagram','auto'):'')+
+  (current().lesson?row('editLesson','Edit lesson text','edit'):'')+
   (current().graphic?row('editGraph','Edit graph data','edit'):'')+
   row('rename','Rename section','edit')+row('duplicate','Duplicate page','copy')+
   row('clear','Clear page','eraser')+(state.pages.length>1?row('delete','Delete page','trash'):'')+
   '<hr><p>Saved in this browser. Double-click text to edit. Right-click an object for more options.</p>',id=>{
   if(id==='editGraph')return graphicEditor(current().graphic);
+  if(id==='editLesson')return editLesson();
+  if(id==='arrange')return popup($('title'),'<h3>Arrange diagram</h3>'+
+    options.map(({layout,current})=>row(layout,layouts[layout].name,layout,current)).join('')+
+    '<hr><p>Select the current layout to reset positions. Ink and notes stay in place.</p>',layout=>{
+      selected.clear();
+      change({objects:options.find(o=>o.layout===layout).apply()},true);
+    });
   if(id==='rename')edit('Rename section',current().name,undefined,renameSection,110);
   if(id==='duplicate'){
     const name=current().name.slice(0,105)+' copy';
@@ -735,7 +825,8 @@ $('title').onclick=()=>popup($('title'),'<h3 class="full-title">'+esc(book().top
   if(id==='delete'){
     selected.clear();commit({pages:state.pages.filter(p=>p!==current()),index:Math.max(0,state.index-1)},true);
   }
-});
+  });
+};
 $('minus').onclick=()=>zoom(camera.z/1.2);$('plus').onclick=()=>zoom(camera.z*1.2);
 $('scale').onclick=()=>zoom(1);$('fit').onclick=fitPage;
 async function graphicEditor(previous,prompt='',autoPreview=false){
@@ -777,16 +868,18 @@ function imageEditor(prompt=''){
   if($('createImage').disabled)return toast('An illustration is already in progress.');
   const dialog=$('imageDialog'),field=$('imageScene'),origin=current(),owner=book();
   field.value=prompt;
+  resetImageSelection($('imageEngine'));
+  checkImageLogin();
   $('cancelImage').onclick=()=>dialog.close();
-  $('imageToGraph').onclick=()=>{
+  const toGraph=$('imageToGraph').onclick=()=>{
     dialog.close();
     graphicEditor(null,field.value.trim());
   };
   $('imageForm').onsubmit=async e=>{
     e.preventDefault();
-    const scene=field.value.trim(),engine=$('imageEngine').value;
+    const scene=field.value.trim(),{engine,imageModel}=imageSelection($('imageEngine'));
     if(!scene)return field.focus();
-    if(chartRequest(scene))return $('imageToGraph').click();
+    if(chartRequest(scene))return toGraph();
     if(!engine)return;
     dialog.close();
     $('chat').hidden=true;
@@ -794,11 +887,12 @@ function imageEditor(prompt=''){
     $('library').classList.add('rendering');
     toast(engineName(engine)+' is rendering. You can keep working.');
     try{
-      const key=await renderImage(scene,undefined,undefined,engine);
+      const key=await renderImage(scene,{engine,imageModel});
       rememberImage(key,scene.slice(0,70));
       if(prompt&&$('prompt').value.trim()===prompt)$('prompt').value='';
       if(book()===owner&&current().id===origin.id&&!drag&&!document.querySelector('dialog[open]')&&$('chat').hidden){
         pickResource('png-'+key);
+        toast('Illustration added to the board.');
       }else toast('Illustration saved in Library → Resources.');
     }catch(error){toast(error.message);}
     finally{$('createImage').disabled=false;$('library').classList.remove('rendering');}
@@ -843,7 +937,15 @@ function pickResource(id){
     }
     if(score<best){best=score;o.x=x;o.y=y;}
   }
-  choose('select');selected.add(o.id);update([...objects(),o]);
+  // An unobstructed grid position scores at most 50. Expand the drawing when a PNG
+  // would cover a label, a chart mark or an existing picture at every position.
+  const expand=o.type==='picture'&&best>50;
+  if(expand){
+    const area=bounds(objects());
+    o.x=area.x+area.w+32;
+    o.y=area.y+(area.h-o.h)/2;
+  }
+  choose('select');selected.add(o.id);change({objects:[...objects(),o]},expand);
 }
 
 function download(blob,ext){
@@ -881,7 +983,7 @@ document.addEventListener('keydown',e=>{
     return;
   }
   if(k===' '&&!e.target.matches('button')){e.preventDefault();space=true;board.dataset.mode='hand';}
-  if(k==='escape'){if(controller)controller.abort();else $('chat').hidden=true;choose('select');}
+  if(k==='escape'){teacher.stopReading();if(controller)controller.abort();else $('chat').hidden=true;choose('select');}
   if(k==='pagedown'||k==='pageup'){e.preventDefault();go(state.index+(k==='pagedown'?1:-1));}
   if(k==='f')fitPage();
   if((k==='backspace'||k==='delete')&&selected.size){e.preventDefault();remove(selected);}
@@ -907,12 +1009,32 @@ $('layout').onclick=()=>popup($('layout'),'<h3>Diagram layout</h3>'+
     layoutButton();$('hint').textContent=includeContext?'Using page text':'';
 });
 let checking=0;
-const apiProvider=()=>status.providers?.[status.provider];
+let imageCheck;
+function checkImageLogin(){
+  // The server asks the local Codex client about image access, independently of
+  // the instruction model. Do not wait for it before displaying local choices.
+  if(imageCheck)return imageCheck;
+  imageCheck=fetch('/api/status',{headers:{'X-Whitescroll-Image-Auth':'codex-plan'}})
+    .then(response=>response.ok?response.json():Promise.reject())
+    .then(result=>result.codex_plan||{state:'unavailable'})
+    .catch(()=>({state:'unavailable'}))
+    .then(plan=>{
+      if('codex_plan' in status){
+        status.codex_plan=plan;
+        configureImages(status);
+      }
+      return plan;
+    }).finally(()=>{imageCheck=null;});
+  return imageCheck;
+}
+const apiProvider=()=>status.provider==='codex-plan'?{name:'Codex',plan:true}:status.providers?.[status.provider];
 const askTitle=()=>'Ask '+(apiProvider()?.name||'Qwen');
 async function ping(){
   const request=++checking;
   let result;
-  try{result=await fetch('/api/status',{headers:modelHeaders()}).then(r=>r.json());}
+  const headers=modelHeaders();
+  if(imagePreference().engine==='codex-plan')headers['X-Whitescroll-Image-Auth']='codex-plan';
+  try{result=await fetch('/api/status',{headers}).then(r=>r.json());}
   catch{result={state:'failed'};}
   if(request!==checking)return;
   status=result;
@@ -921,13 +1043,13 @@ async function ping(){
   const name=api?.name||status.model?.replace(/-Q\d.*$/i,'').replace(/\.gguf$/i,'')||'Qwen';
   $('modelName').textContent=name;
   $('model').title='Model settings · '+(status.model||'Server unavailable');
-  $('classEngine').textContent=api?name+' API · '+status.model+' · Each slide sends class context to the provider.':
+  $('classEngine').textContent=api?name+(api.plan?' plan':' API')+' · '+status.model+' · Each slide sends class context to the provider.':
     name+(status.detailed?' · Detailed lessons with worked examples. Each section can take several minutes.':' · Fast drafting.');
   if(!controller&&mode==='chat')$('send').title=askTitle();
   configureImages(status);
   $('model').className=status.state;
-  $('model').querySelector('span').textContent=({ready:api?'API':'Local',loading:'Loading',failed:'Offline',off:'Off',
-    key_required:'Add key'})[status.state]||'Offline';
+  $('model').querySelector('span').textContent=({ready:api?.plan?'Plan':api?'API':'Local',loading:'Loading',failed:'Offline',off:'Off',
+    login_required:'Sign in',key_required:'Add key'})[status.state]||'Offline';
   if(status.state==='loading')setTimeout(ping,1200);
 }
 function cacheStatus(){
@@ -940,18 +1062,25 @@ function cacheStatus(){
     (cache.failures?'<br>Using live prefill after a cache miss':'');
 }
 $('model').onclick=()=>{
+  const login=checkImageLogin();
   ping().then(()=>{
     const line=$('ssdCache');
     if(line)line.innerHTML=cacheStatus();
   });
   const api=apiProvider();
-  let copy=row('settings','Model settings','settings')+'<hr><h3>'+(api?esc(api.name)+' API':'Local inference')+
+  let copy=row('settings','Model settings','settings')+'<hr><h3>'+(api?.plan?'Codex · ChatGPT plan':api?esc(api.name)+' API':'Local inference')+
     '</h3><p>'+esc(status.model||'Server unavailable')+'</p>';
-  if(api)copy+='<p>'+(api.key_source?'Key configured':'API key required')+' · Prompts and context go to the provider.</p>';
+  if(api?.plan)copy+='<p>'+(status.state==='ready'?'Signed in with ChatGPT':'Check your local Codex login')+'</p>';
+  else if(api)copy+='<p>'+(api.key_source?'Key configured':'API key required')+' · Prompts and context go to the provider.</p>';
   if(status.route)copy+='<p>GPU layers · '+esc(status.route.layers)+'<br>CPU threads · '+status.route.threads+
     '<br>Prompt cache · '+status.route.cache_mib+' MiB'+(status.route.draft_tokens?
       '<br>Speculative decoding · '+status.route.draft_tokens+' draft tokens':'')+'</p>';
-  copy+='<p>ImageGen · '+(status.imagegen?'OpenAI API configured':status.imagegen===false?'Codex key required':'Restart to enable')+
+  const image=imagePreference();
+  const useImageGen=image.engine==='imagegen'||(image.engine==='auto'&&status.imagegen);
+  copy+='<h3>Image model</h3><p>'+esc(image.engine==='codex-plan'?'ImageGen · ChatGPT login':useImageGen?image.model||status.image_model||'ImageGen':
+    status.krea||image.engine==='krea2'?'Krea2 Turbo':'Unavailable')+'</p>'+
+    '<p><span id="imageLoginSummary">'+esc(imageLoginLabel(status.codex_plan))+'</span>'+
+    '<br>ImageGen API · '+(status.imagegen?'Key configured':status.imagegen===false?'No key':'Restart to enable')+
     '<br>Krea2 Turbo · '+(status.krea?'Installed':'Unavailable')+
     (api?'':'<br>Startup KV · '+esc(status.kv_prefix||'unknown'))+'</p>';
   if(status.ssd_kv)copy+='<p id="ssdCache">'+cacheStatus()+'</p>';
@@ -962,14 +1091,36 @@ $('model').onclick=()=>{
     if(controller||teacher.generating())return toast('Finish your request or pause the class before switching models.');
     await ping();
     if(!status.providers)return toast('Restart Whitescroll to load model settings.');
-    const {openSettings}=await import('./model-settings.js');
-    openSettings(status,()=>{stats=null;return ping();});
+    openSettings(status,()=>{stats=null;return ping();},login);
   });
+  const summary=$('imageLoginSummary');
+  if(summary)login.then(plan=>{summary.textContent=imageLoginLabel(plan);});
 };
-function preview(plan){
-  const lines=plan.items.map(o=>o.label);
-  $('progress').innerHTML='<strong>'+esc(plan.title)+'</strong>'+
-    (lines.length?'<br>'+esc(lines.join(' · '))+'<br>'+esc(plan.items.at(-1).detail):'');
+function diagramPreview(plan,count=plan.items.length){
+  if(!plan.items.length||plan.layout==='recall')return '';
+  // Keep space for upcoming cards. A connector needs both endpoints to draw.
+  const items=plan.items.slice();
+  while(items.length<count)items.push({label:'',detail:''});
+  const frame=diagram({...plan,items},'',null,[],{preview:true}).filter(o=>o.type!=='title');
+  const {x,y,w,h}=bounds(frame);
+  const visible=frame.filter(o=>o.type!=='card'||o.index<plan.items.length);
+  return '<svg class="liveDiagram" aria-hidden="true" viewBox="'+[x-16,y-16,w+32,h+32].join(' ')+'">'+
+    markup(visible,false,false)+'</svg>';
+}
+function drawProgress(signal){
+  const pace=stepPacer(signal);
+  let count=0;
+  return async plan=>{
+    if(!plan.items.length)$('progress').textContent=plan.title;
+    while(count<plan.items.length){
+      await pace(240);
+      const items=plan.items.slice(0,++count);
+      const {label,detail}=items.at(-1);
+      $('progress').innerHTML='<strong>'+esc(plan.title)+'</strong>'+
+        diagramPreview({...plan,items},plan.items.length)+
+        '<b>'+count+'. '+esc(label)+'</b> · '+esc(detail);
+    }
+  };
 }
 let mode='chat';
 function promptHint(){
@@ -987,8 +1138,8 @@ function setMode(next){
   promptHint();
   if(!chat)$('chat').hidden=true;
 }
-const teacher=classroom({page:current,state:()=>state,save:persist,toast,open:openBook,beginFollowUp,
-  append:appendSection,prepare:page=>illustrate({page}),chatMode:()=>setMode('chat'),busy:()=>Boolean(controller)});
+const teacher=classroom({page:current,state:()=>state,save:persist,toast,open:openBook,beginFollowUp,checkImageLogin,diagramPreview,
+  append:appendSection,prepare:illustrate,chatMode:()=>setMode('chat'),busy:()=>Boolean(controller)});
 $('chatMode').onclick=()=>teacher.showChat();
 $('drawMode').onclick=()=>{if(!controller){setMode('draw');$('prompt').focus();}};
 $('ask').onsubmit=async e=>{
@@ -999,7 +1150,8 @@ $('ask').onsubmit=async e=>{
   const origin=current(),requestMode=mode;
   const command=prompt.replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,'');
   const automatic=requestMode==='draw'?layout==='auto':
-    /^(?:draw|make|create|generate|plot|show|illustrate|paint|render)\b|^(?:请)?(?:绘制|画|生成|制作)/i.test(command);
+    /^(?:draw|make|create|generate|plot|show|illustrate|paint|render)\b|^(?:请)?(?:绘制|画|生成|制作)/i.test(command)||
+    /^(?:(?:bar|column|line|scatter)[ -]?(?:chart|graph|plot)|chart|illustration|image|picture) (?:of|for|with|showing)\b/i.test(command);
   if(automatic&&chartRequest(prompt))return graphicEditor(null,prompt,true);
   if(automatic&&/^(?:illustrate|paint)\b|\b(?:image|picture|illustration|painting|photo) of\b|^(?:请)?(?:画|生成|绘制).*?(?:插图|图片|照片)/i.test(command))
     return imageEditor(prompt);
@@ -1014,8 +1166,11 @@ $('ask').onsubmit=async e=>{
       const context=includeContext?[origin.name,...origin.objects.map(o=>[o.text,o.detail].filter(Boolean).join(' '))].join(' ').slice(0,600):'';
       $('progress').hidden=false;$('progress').textContent='Planning your diagram…';
       await teacher.waitForLesson(controller.signal);
+      const preview=drawProgress(controller.signal);
       const answer=await stream('plan',{layout,context,prompt},controller.signal,
-        event=>{if(event.event==='preview')preview(event.plan);});
+        event=>event.event==='preview'?preview(event.plan):undefined);
+      await preview(answer.plan);
+      controller.signal.throwIfAborted();
       stats=answer.stats;
       const result=page(answer.plan.title,diagram(answer.plan));
       if(current()!==origin||drag||$('dialog').open){

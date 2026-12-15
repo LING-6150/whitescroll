@@ -9,6 +9,7 @@ if not defined WHITESCROLL_PYTHON (
 if not exist "%WHITESCROLL_PYTHON%" set "WHITESCROLL_PYTHON=python"
 if /i "%~1"=="mcp" goto mcp
 if /i "%~1"=="prepare" goto prepare
+if /i "%~1"=="kokoro" goto kokoro
 if /i "%~1"=="dependencies" goto dependencies
 "%WHITESCROLL_PYTHON%" -B -m src.server %*
 exit /b %errorlevel%
@@ -17,6 +18,14 @@ exit /b %errorlevel%
 exit /b %errorlevel%
 :prepare
 "%WHITESCROLL_PYTHON%" -B -m src.model_cache
+exit /b %errorlevel%
+:kokoro
+if not exist tmp mkdir tmp
+set "TEMP=%CD%\tmp"
+set "TMP=%TEMP%"
+"%WHITESCROLL_PYTHON%" -B -m pip install --disable-pip-version-check --only-binary=:all: --no-compile --upgrade --target .venv\whitescroll sherpa-onnx==1.13.8
+if not "%errorlevel%"=="0" exit /b %errorlevel%
+"%WHITESCROLL_PYTHON%" -B -m src.kokoro
 exit /b %errorlevel%
 :dependencies
 "%WHITESCROLL_PYTHON%" -B -m pip install --only-binary=:all: --no-compile --upgrade --target .venv\whitescroll -r requirements.txt

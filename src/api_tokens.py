@@ -9,13 +9,8 @@ import sys
 from tempfile import TemporaryDirectory
 import warnings
 
-from .planner import ROOT, TMP, encode
+from .planner import TMP, encode
 from .settings import DEFAULT_MODELS, valid_key
-
-# run.cmd uses a shared interpreter. Keep optional dependencies in this checkout.
-DEPENDENCIES = ROOT / ".venv" / "whitescroll"
-if DEPENDENCIES.is_dir():
-    sys.path.insert(0, str(DEPENDENCIES))
 
 try:
     from cryptography.exceptions import InvalidTag

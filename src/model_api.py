@@ -12,26 +12,30 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from .api_tokens import TokenStore
 from .model_usage import Activity
 from .planner import ART
-from .settings import API_TOKENS_FILE, MODEL_API, MODEL_CHOICES, model_id, valid_key
+from .settings import API_TOKENS_FILE, IMAGE_MODELS, MODEL_API, MODEL_CHOICES, model_id, valid_key
 
 
 @dataclass(frozen=True)
 class Provider:
     name: str
     env: str
-    endpoint: str
+    base_url: str
     alternate_env: str = ""
+    generation_path: str = "/chat/completions"
+
+    @property
+    def endpoint(self):
+        return self.base_url + self.generation_path
 
 
 PROVIDERS = {
-    "kimi": Provider("Kimi", "MOONSHOT_API_KEY", "https://api.moonshot.ai/v1/chat/completions", "KIMI_API_KEY"),
-    "minimax": Provider("MiniMax", "MINIMAX_API_KEY", "https://api.minimax.io/v1/chat/completions"),
-    "deepseek": Provider("DeepSeek", "DEEPSEEK_API_KEY", "https://api.deepseek.com/chat/completions"),
-    "claude": Provider("Claude", "ANTHROPIC_API_KEY", "https://api.anthropic.com/v1/messages", "CLAUDE_API_KEY"),
-    "codex": Provider("Codex", "OPENAI_API_KEY", "https://api.openai.com/v1/responses", "CODEX_API_KEY"),
-    "gemini": Provider("Gemini", "GEMINI_API_KEY",
-                       "https://generativelanguage.googleapis.com/v1beta/models/{}:streamGenerateContent?alt=sse",
-                       "GOOGLE_API_KEY"),
+    "kimi": Provider("Kimi", "MOONSHOT_API_KEY", "https://api.moonshot.ai/v1", "KIMI_API_KEY"),
+    "minimax": Provider("MiniMax", "MINIMAX_API_KEY", "https://api.minimax.io/v1"),
+    "deepseek": Provider("DeepSeek", "DEEPSEEK_API_KEY", "https://api.deepseek.com"),
+    "claude": Provider("Claude", "ANTHROPIC_API_KEY", "https://api.anthropic.com/v1", "CLAUDE_API_KEY", "/messages"),
+    "codex": Provider("Codex", "OPENAI_API_KEY", "https://api.openai.com/v1", "CODEX_API_KEY", "/responses"),
+    "gemini": Provider("Gemini", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta",
+                       "GOOGLE_API_KEY", "/models/{}:streamGenerateContent?alt=sse"),
 }
 
 
@@ -93,7 +97,7 @@ class Credentials:
     def catalog(self):
         return {p: {"name": spec.name, "env": spec.env, "key_source": self.lookup(p)[1],
                     "saved": bool(self.tokens and p in self.tokens.keys),
-                    "model": MODEL_API["models"][p], "choices": MODEL_CHOICES[p]}
+                    "model": MODEL_API["models"][p], "choices": MODEL_CHOICES[p], "discovery": True}
                 for p, spec in PROVIDERS.items()}
 
     def select(self, provider, model=None):
@@ -115,6 +119,40 @@ class NoRedirect(HTTPRedirectHandler):
 HTTP = build_opener(NoRedirect())
 IMAGE_SIZE = 1024
 MAX_IMAGE_RESPONSE = 16 * 1024 * 1024
+MAX_MODEL_LIST = 1024 * 1024
+
+
+def instruction_ids(provider, catalog):
+    """Only expose usable model IDs, never the upstream metadata or error text."""
+    rows = catalog["models" if provider == "gemini" else "data"]
+    if not isinstance(rows, list):
+        raise ValueError()
+    ids = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = row.get("id")
+        if provider == "gemini":
+            if "generateContent" not in (row.get("supportedGenerationMethods") or []):
+                continue
+            name = row.get("name")
+            if not isinstance(name, str) or not name.startswith("models/"):
+                continue
+            name = name.removeprefix("models/")
+        if not model_id(name):
+            continue
+        lower = name.lower()
+        if provider == "minimax" and not lower.startswith("minimax-m"):
+            continue
+        if provider == "codex" and not lower.startswith(("gpt-", "o1", "o3", "o4", "codex-")):
+            continue
+        if any(part in lower for part in ("embedding", "audio", "image", "tts", "realtime",
+                                          "transcribe", "moderation", "live-", "video", "music")):
+            continue
+        ids.append(name)
+    # Keep the configured default and familiar presets first only when listed.
+    preferred = (MODEL_API["models"][provider], *MODEL_CHOICES[provider])
+    return list(dict.fromkeys([name for name in preferred if name in ids] + ids))
 
 
 @dataclass(frozen=True)
@@ -128,53 +166,87 @@ class RemoteModel:
     def identity(self):
         return self.provider, self.model
 
+    def auth_headers(self):
+        if self.provider == "claude":
+            return {"x-api-key": self.key, "anthropic-version": "2023-06-01"}
+        if self.provider == "gemini":
+            return {"x-goog-api-key": self.key}
+        return {"Authorization": "Bearer " + self.key}
+
+    def list_models(self):
+        spec = PROVIDERS[self.provider]
+        url = spec.base_url + "/models" + ("?pageSize=1000" if self.provider == "gemini" else "")
+        request = Request(url, headers={"Accept": "application/json", **self.auth_headers()})
+        try:
+            with self._open(request, discovery=True) as response:
+                raw = response.read(MAX_MODEL_LIST + 1)
+            if len(raw) <= MAX_MODEL_LIST:
+                models = instruction_ids(self.provider, json.loads(raw))
+                if models and self.key not in models:
+                    return models
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            pass
+        raise ModelError(f"{spec.name} did not return an instruction model list.")
+
     def request(self, messages, *, json_object=False):
         spec = PROVIDERS[self.provider]
         endpoint = spec.endpoint.format(self.model)
         limit = MODEL_API["max_output_tokens"]
         system, turns = messages[0]["content"], messages[1:]
-        headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
+        headers = {"Content-Type": "application/json", "Accept": "text/event-stream", **self.auth_headers()}
         if self.provider == "claude":
-            headers.update({"x-api-key": self.key, "anthropic-version": "2023-06-01"})
             body = dict(model=self.model, system=system, messages=turns, max_tokens=limit, stream=True)
         elif self.provider == "gemini":
-            headers["x-goog-api-key"] = self.key
             contents = [{"role": "model" if t["role"] == "assistant" else "user",
                          "parts": [{"text": t["content"]}]} for t in turns]
             body = dict(systemInstruction={"parts": [{"text": system}]}, contents=contents,
                         generationConfig={"maxOutputTokens": limit})
+        elif self.provider == "codex":
+            body = dict(model=self.model, instructions=system, input=turns, stream=True, store=False,
+                        max_output_tokens=limit, reasoning={"effort": "low"})
         else:
-            headers["Authorization"] = "Bearer " + self.key
-            if self.provider == "codex":
-                body = dict(model=self.model, instructions=system, input=turns, stream=True, store=False,
-                            max_output_tokens=limit, reasoning={"effort": "low"})
-            else:
-                body = dict(model=self.model, messages=messages, max_tokens=limit, stream=True)
-                if self.provider == "deepseek":
-                    body["thinking"] = {"type": "disabled"}
-                    if json_object:
-                        body["response_format"] = {"type": "json_object"}
-                elif self.provider == "minimax":
-                    body.update(reasoning_split=True, reasoning_effort="low")
-                elif self.model.startswith("kimi-k3"):
-                    body["reasoning_effort"] = "low"
-                    if len(turns) > 1:
-                        # K3 expects complete prior assistant turns, including reasoning.
-                        # Saved classes only retain answers, possibly from another model.
-                        history = json.dumps(turns[:-1], ensure_ascii=False)
-                        prompt = "Prior exchanges for reference:\n" + history + "\n\n" + turns[-1]["content"]
-                        body["messages"] = [messages[0], {"role": "user", "content": prompt}]
+            body = dict(model=self.model, messages=messages, max_tokens=limit, stream=True)
+            if self.provider == "deepseek":
+                body["thinking"] = {"type": "disabled"}
+                if json_object:
+                    body["response_format"] = {"type": "json_object"}
+            elif self.provider == "minimax":
+                body.update(reasoning_split=True, reasoning_effort="low")
+                if json_object:
+                    # MiniMax's chat endpoint takes this as a prompt constraint.
+                    # Keep the JSON example as the last part of the system message.
+                    instruction = ("Return exactly one JSON object. Start with { and end with }. "
+                                   "Do not wrap it in an array or Markdown. Escape quotes and backslashes "
+                                   "inside strings. Follow the requested array lengths and value types.\n")
+                    body["messages"] = [dict(messages[0], content=instruction + system), *turns]
+            elif self.model.startswith("kimi-k3"):
+                body["reasoning_effort"] = "low"
+                if len(turns) > 1:
+                    # K3 expects complete prior assistant turns, including reasoning.
+                    # Saved classes only retain answers, possibly from another model.
+                    history = json.dumps(turns[:-1], ensure_ascii=False)
+                    prompt = "Prior exchanges for reference:\n" + history + "\n\n" + turns[-1]["content"]
+                    body["messages"] = [messages[0], {"role": "user", "content": prompt}]
         return Request(endpoint, json.dumps(body, ensure_ascii=False).encode(), headers)
 
     def slide_fields(self, raw, data):
         """Return slide fields and whether the worked example must be validated."""
-        if self.provider != "deepseek":
+        if self.provider == "minimax" and isinstance(raw, list) and len(raw) == 1:
+            # A single enclosing array is unambiguous. Never pick from multiple slides.
+            raw = raw[0]
+        if not isinstance(raw, dict):
+            return raw, True
+        if self.provider not in ("kimi", "minimax", "deepseek"):
             return raw, True
         # The app assigns the layout, saved heading and class length. Never forward
         # echoed prompt metadata or arbitrary model fields into a saved page.
         fields = {"items", "notes", "narrative", "question", "answer", "example"}
+        if data.get("guided"):
+            fields.add("steps")
         if data["illustrate"]:
             fields.add("scene")
+        if data.get("svg"):
+            fields.add("drawing")
         if data["slide_count"] == "auto":
             fields.add("slide_count")
         slide = {key: raw[key] for key in fields if key in raw}
@@ -184,27 +256,42 @@ class RemoteModel:
             slide.pop("example", None)
         # Icons are optional in the board schema. Use the same fallback as the
         # streaming preview, keeping the label and fact subject to validation.
+        steps = slide.get("steps")
+        if isinstance(steps, list):
+            for step in steps:
+                if isinstance(step, dict):
+                    if not isinstance(step.get("icon"), str) or step["icon"] not in ART:
+                        step["icon"] = "-"
         cards = slide.get("items")
         if isinstance(cards, list):
             for i, card in enumerate(cards):
+                if self.provider == "minimax" and isinstance(card, dict):
+                    # Accept the board's named fields as well as the requested tuples.
+                    keys = card.keys() - {"icon"}
+                    if keys in ({"label", "detail"}, {"label", "fact"}):
+                        card = [card["label"], card.get("detail", card.get("fact")), card.get("icon")]
                 if isinstance(card, list) and len(card) in (2, 3):
                     icon = card[2] if len(card) == 3 else None
                     cards[i] = [*card[:2], icon if isinstance(icon, str) and icon in ART else "-"]
         return slide, "example" in slide
 
     @contextmanager
-    def _open(self, upstream):
+    def _open(self, upstream, *, discovery=False):
         name = PROVIDERS[self.provider].name
         if not self.key:
             raise ModelError(f"Add a {name} API key in Model settings.")
         try:
-            with HTTP.open(upstream, timeout=MODEL_API["timeout_seconds"]) as response:
-                if self.activity:
+            timeout = MODEL_API["timeout_seconds"]
+            with HTTP.open(upstream, timeout=min(8, timeout) if discovery else timeout) as response:
+                if self.activity and not discovery:
                     self.activity.record()
                 yield response
         except HTTPError as exc:
             exc.close()
             if exc.code in (401, 403):
+                if self.provider == "kimi":
+                    raise ModelError("Kimi denied access. Check your Moonshot API key for api.moonshot.ai "
+                                     "and its model permissions.") from None
                 raise ModelError(f"{name} denied access. Check your key and model permissions.") from None
             if exc.code in (400, 404, 422):
                 raise ModelError(f"{name} rejected the request. Check the model ID and API settings.") from None
@@ -217,7 +304,7 @@ class RemoteModel:
     def complete(self, request):
         name = PROVIDERS[self.provider].name
         try:
-            structured = self.provider == "deepseek" and request.get("json_object", False)
+            structured = self.provider in ("deepseek", "minimax") and request.get("json_object", False)
             upstream = self.request(request["messages"], json_object=structured)
             with self._open(upstream) as response:
                 started = False
@@ -230,14 +317,16 @@ class RemoteModel:
                         started = True
                         yield token, {}
                 if structured and not started:
-                    raise ModelError("DeepSeek returned empty JSON. Please retry the slide.")
+                    raise ModelError(f"{name} returned empty JSON. Please retry.")
         except (ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError):
             raise ModelError(f"{name} returned an invalid stream. Check the model ID.") from None
 
-    def image_request(self, prompt):
+    def image_request(self, prompt, image_model=None):
         if self.provider != "codex" or not self.key:
             raise ModelError("Add a Codex API key in Model settings to use ImageGen.")
-        tool = dict(type="image_generation", model=MODEL_API["image_model"],
+        if image_model is not None and image_model not in IMAGE_MODELS:
+            raise ValueError("Choose an available ImageGen model in Model settings.")
+        tool = dict(type="image_generation", model=image_model or MODEL_API["image_model"],
                     size=f"{IMAGE_SIZE}x{IMAGE_SIZE}", quality="medium", output_format="png")
         return dict(model=self.model, input="Generate one image. " + prompt, store=False,
                     tools=[tool], tool_choice={"type": "image_generation"})
@@ -270,8 +359,8 @@ def tokens(provider, response):
             continue
         data = line[5:].strip()
         if data == b"[DONE]":
-            if provider == "deepseek" and not finished:
-                raise ModelError("DeepSeek ended the stream before completing the response. Please retry.")
+            if provider in ("deepseek", "minimax") and not finished:
+                raise ModelError(f"{PROVIDERS[provider].name} ended the stream before completing the response. Please retry.")
             if provider in ("kimi", "minimax", "deepseek"):
                 return
             break

@@ -11,13 +11,15 @@ API_TOKENS_FILE = CONFIG_FILE.with_name("api-tokens.json")
 # Older machine profiles predate remote text generation.
 MODEL_CHOICES = {
     "kimi": ("kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k3"),
-    "minimax": ("MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-M3"),
+    "minimax": ("MiniMax-M3.1-Flash", "MiniMax-M4", "MiniMax-M3"),
     "deepseek": ("deepseek-flash", "deepseek-v4-pro"),
     "claude": ("claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5", "claude-fable-5-2"),
     "codex": ("gpt-6.2-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.3-astra"),
     "gemini": ("gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"),
 }
 DEFAULT_MODELS = {p: choices[0] for p, choices in MODEL_CHOICES.items()}
+IMAGE_CHOICES = ("gpt-image-2.5-sunburst", "gpt-image-2.5-flare", "gpt-image-2")
+KOKORO_DEFAULTS = {"threads": 4, "english_voice": 3, "chinese_voice": 47}
 
 
 def model_id(value):
@@ -45,6 +47,7 @@ SCHEMA = {
     "paths": dict.fromkeys(("python", "browser_python", "llama_server", "qwen_q8", "krea_cli",
                             "cuda", "krea_root", "krea_diffusion", "krea_encoder", "krea_vae"), nonempty),
     "server": {"port": integer(1, 65535), "model_port": integer(1, 65535)},
+    "kokoro": {"threads": positive, "english_voice": integer(0, 27), "chinese_voice": integer(45, 52)},
     "model_api": {
         "provider": lambda v: v in ("local", *DEFAULT_MODELS),
         "models": dict.fromkeys(DEFAULT_MODELS, model_id),
@@ -93,10 +96,11 @@ def validate_fields(data, schema, prefix=""):
 def load(path):
     data = json.loads(path.read_text(encoding="utf-8-sig"))
     if isinstance(data, dict):
+        data.setdefault("kokoro", KOKORO_DEFAULTS.copy())
         api = data.setdefault("model_api", {})
         if isinstance(api, dict):
             api.setdefault("provider", "local")
-            api.setdefault("image_model", "gpt-image-2.5-sunburst")
+            api.setdefault("image_model", IMAGE_CHOICES[0])
             api.setdefault("timeout_seconds", 240)
             api.setdefault("max_output_tokens", 8192)
             models = api.setdefault("models", {})
@@ -134,7 +138,9 @@ except (OSError, ValueError) as exc:
 
 QWEN = CONFIG["qwen"]
 MODEL_API = CONFIG["model_api"]
+IMAGE_MODELS = tuple(dict.fromkeys((MODEL_API["image_model"], *IMAGE_CHOICES)))
 KREA = CONFIG["krea2"]
+KOKORO = CONFIG["kokoro"]
 SSD = CONFIG["ssd_kv"]
 
 

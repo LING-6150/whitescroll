@@ -93,7 +93,7 @@ function handwriting(o){
     rows(question,35,30,46,teal,700)+
     '<g transform="translate(0 '+start+')">'+
       path('M25 -5 Q23 25 51 21 M42 14 L52 21 43 30',teal,3)+'</g>'+
-    rows(answer.length?answer:['…'],start+28,25,39,o.color,400)+'</g>';
+    '<g class="answerLines">'+rows(answer.length?answer:['…'],start+28,25,39,o.color,400)+'</g></g>';
 }
 
 export function illustration(name,x,y,w=art[name].w){
@@ -151,7 +151,7 @@ function fittedArt(id,cx,cy,size){
 
 const sketchColors={ink,blue:'#246cba',green:'#087563',orange:'#d57a0b',red:'#c64a3d',purple:'#8051b3'};
 
-// Check the arrow's actual line inside its bounds, leaving space for the tip.
+// Keep labels clear of connector lines, including the arrowhead.
 function crossesLabel(a,x,y,w,h){
   if(x>a.x+a.w+8||x+w<a.x-8||y>a.y+a.h+8||y+h<a.y-8)return false;
   const dx=a.bx-a.ax,dy=a.by-a.ay;
@@ -163,6 +163,16 @@ function crossesLabel(a,x,y,w,h){
 // label per icon, otherwise use the position it requested.
 function placeSketchLabels(items,width,height){
   const icons=items.filter(o=>o.type==='art'),arrows=items.filter(o=>o.type==='arrow');
+  for(const line of items.filter(o=>o.type==='pen')){
+    const p=line.points;
+    for(let i=2;i<p.length;i+=2){
+      const [ax,ay,bx,by]=p.slice(i-2,i+2);
+      if(ax===bx&&ay===by)continue;
+      const left=Math.min(ax,bx),top=Math.min(ay,by);
+      arrows.push({x:line.x+left,y:line.y+top,w:Math.abs(bx-ax),h:Math.abs(by-ay),
+        ax:ax-left,ay:ay-top,bx:bx-left,by:by-top});
+    }
+  }
   const labels=items.filter(o=>o.type==='text');
   const occupied=[...icons];
   for(const [i,o] of labels.entries()){
@@ -193,6 +203,15 @@ function placeSketchLabels(items,width,height){
 export function tutorSketch(note,strokes){
   const scale=Math.min(1,note.w/900);
   const left=note.x+(note.w-900*scale)/2,top=note.y+note.h+22;
+  return sketchParts(strokes,900,scale).map(o=>({...o,x:left+o.x,y:top+o.y,sketch:note.id}));
+}
+
+export function previewDrawing(strokes){
+  return draw({type:'vector',description:'Slide illustration in progress',w:230,h:230,
+               parts:sketchParts(strokes,400,1)});
+}
+
+function sketchParts(strokes,width,scale){
   const objects=[];
   for(const stroke of strokes){
     const {type,color,name,text,points}=stroke;
@@ -202,12 +221,14 @@ export function tutorSketch(note,strokes){
     let o;
     if(type==='icon'&&Object.hasOwn(art,name)){
       const r=a/2;
-      o=fittedArt(name,Math.max(r,Math.min(900*scale-r,x)),Math.max(r,Math.min(400*scale-r,y)),a);
+      o=fittedArt(name,Math.max(r,Math.min(width*scale-r,x)),Math.max(r,Math.min(400*scale-r,y)),a);
     }else if(type==='text'){
-      measure.font='600 27px '+writingFont;
-      const w=Math.min(280,measure.measureText(text).width+16);
-      const h=w===280?68:44;
-      o=make('text',Math.max(0,Math.min(900*scale-w,x-w/2)),Math.max(0,Math.min(400*scale-h,y-h/2)),w,h,{text,color:tint});
+      const square=width===400,limit=square?172:280;
+      measure.font=square?'600 19px '+sans:'600 27px '+writingFont;
+      const w=Math.min(limit,measure.measureText(text).width+16);
+      const h=square?(w===limit?48:30):(w===limit?68:44);
+      o=make('text',Math.max(0,Math.min(width*scale-w,x-w/2)),Math.max(0,Math.min(400*scale-h,y-h/2)),w,h,{text,color:tint});
+      if(square)o.size=19;
     }else if(type==='circle'){
       o=make('circle',x-a,y-a,2*a,2*a,{color:tint});
     }else if(type==='box'){
@@ -221,93 +242,167 @@ export function tutorSketch(note,strokes){
     }else continue;
     objects.push(o);
   }
-  placeSketchLabels(objects,900*scale,400*scale);
-  return objects.map(o=>({...o,x:left+o.x,y:top+o.y,sketch:note.id}));
+  placeSketchLabels(objects,width*scale,400*scale);
+  return objects;
 }
 
-// Illustrations are square. Keep the text and connector geometry independent
-// of the dimensions of any matching library drawing.
-function illustratedLayout(layout,n){
-  if(layout==='compare'||layout==='map'){
-    return {image:[340,162,370],card:i=>{
-      const count=Math.floor((n+1-i%2)/2),gap=22;
-      const h=Math.min(354,(446-gap*(count-1))/count);
-      return [i%2?746:20,347+(Math.floor(i/2)-(count-1)/2)*(h+gap)-h/2,284,h];
-    }};
+// A slide still gets a vector illustration when a model omits its drawing.
+// Use the teacher's ordered concepts, symbols and labels without another request.
+function conceptArt(items,icons,layout){
+  const steps=['flow','timeline'].includes(layout);
+  const column=steps||items.length>3;
+  const pitch=Math.min(120,360/items.length),row=i=>200+(i-(items.length-1)/2)*pitch;
+  const size=column?Math.min(76,pitch-(steps?32:8)):102;
+  const parts=[],used=new Set();
+  const positions=items.length===2?[[104,165],[296,165]]:[[200,78],[104,246],[296,246]];
+  if(steps){
+    const length=pitch-size-10;
+    for(let i=1;i<items.length;i++)parts.push(make('arrow',82,row(i-1)+size/2+5,0,length,
+      {ax:0,ay:0,bx:0,by:length,color:sketchColors.green,step:i}));
+  }else if(items.length===3){
+    parts.push(make('pen',104,78,192,168,{points:[0,168,96,0,192,168],color:'#9ac9bb',step:2}));
   }
-  const timeline=layout==='timeline';
-  const gap=layout==='flow'?36:layout==='table'?6:14;
-  const h=(440-(n-1)*gap)/n;
-  return {image:timeline?[588,127,440]:[22,127,440],
-    card:i=>[timeline?84:496,127+i*(h+gap),timeline?470:532,h]};
+  items.forEach(({label,detail},i)=>{
+    const first=parts.length;
+    const [x,y]=column?[82,row(i)]:positions[i];
+    const name=icons?.[i]||matchArt([label,detail],used);
+    if(name&&Object.hasOwn(art,name)){
+      parts.push(fittedArt(name,x,y,size));
+      used.add(name);
+    }else{
+      const r=Math.min(30,size/2);
+      parts.push(make('circle',x-r,y-r,2*r,2*r,{color:palette[i][1]}),
+                 make('text',x-r,y-r,2*r,2*r,{text:String(i+1),color:palette[i][1],size:Math.min(27,r)}));
+    }
+    const height=column?Math.min(74,pitch-6):62;
+    parts.push(make('text',column?142:x-86,column?y-height/2:y+54,column?232:172,height,
+                    {text:label,color:ink,size:19}));
+    for(let j=first;j<parts.length;j++)parts[j].step=i;
+  });
+  return parts;
 }
 
-export function diagram(plan,topic='',imageId='',icons){
+// Lean supplies the slots and connector endpoints. Objects stay editable after
+// placement. The same operation can be requested again after manual changes.
+function frameFor(layout,n,picture,badge){
+  const key=layout+'/'+n+'/';
+  return frames[key+(picture?'image':badge&&frames[key+'badge']?'badge':'plain')];
+}
+const defaultArt={cycle:'repeat',map:'network',spotlight:'lens'};
+
+function place(frame,layout,heading,artwork,cards){
+  const at=(o,[x,y,w,h])=>({...o,x,y,w,h,diagramId:heading.id});
+  const nodes=[at(heading,frame.title)];
+  if(artwork&&frame.art){
+    const [x,y,w,h]=frame.art;
+    const scale=Math.min(w/artwork.w,h/artwork.h);
+    const width=artwork.w*scale,height=artwork.h*scale;
+    nodes.push(at(artwork,[x+(w-width)/2,y+(h-height)/2,width,height]));
+  }
+  cards.forEach((o,i)=>{
+    const card=at({...o,index:i,layout},frame.cards[i]);
+    if(o.index!==undefined&&o.index!==i)card.storyIndex=o.storyIndex??o.index;
+    if(layout==='timeline'&&(artwork?.krea||artwork?.type==='vector'))card.vertical=true;
+    else delete card.vertical;
+    nodes.push(card);
+  });
+  const edges=[];
+  for(const [a,b] of frame.links){
+    const hub=a===frame.cards.length;
+    const start=hub?artwork:cards[a],end=cards[b];
+    if(start&&end)edges.push({id:uid(),type:'link',a:start.id,b:end.id,arrow:!hub,
+      diagramId:heading.id,color:'#526d68'});
+  }
+  return [...edges,...nodes];
+}
+
+export function diagram(plan,topic='',imageId='',icons,{pendingImage,svg,drawing,preview=false}={}){
   const {layout,title:heading,items}=plan;
-  const nodes=[],edges=[],n=items.length;
   const subjectId=matchArt([heading,...items.map(i=>i.label),...items.map(i=>i.detail),topic]);
-  const illustrated=imageURL(imageId)&&illustratedLayout(layout,n);
-  const radial=layout==='map'||layout==='cycle';
-  const badge=!illustrated&&subjectId&&!radial&&!['spotlight','recall'].includes(layout)
-    &&!icons?.includes(subjectId);
-  nodes.push(title(heading,badge?135:80,0,890));
-  if(badge)nodes.push(fittedArt(subjectId,73,52,96));
-  const connect=(a,b,arrow=true)=>edges.push({id:uid(),type:'link',a:a.id,b:b.id,arrow,color:'#526d68'});
-  let center;
-  if(illustrated){
-    const [x,y,w]=illustrated.image;
-    center=make('art',x,y,w,w,{krea:{id:imageId},description:heading});
-    nodes.push(center);
-  }else if(radial){
-    center=fittedArt(subjectId||(layout==='cycle'?'repeat':'network'),525,380,152);
-    nodes.push(center);
-  }else if(layout==='spotlight')nodes.push(fittedArt(subjectId||'lens',224,355,385));
-  const used=new Set(icons?[]:nodes.map(o=>o.name));
+  const vector=svg&&layout!=='recall';
+  const picture=vector||pendingImage||imageURL(imageId);
+  const badge=!preview&&subjectId&&!icons?.includes(subjectId);
+  // A streaming prefix can contain fewer cards than the final validated plan.
+  const n=preview?Math.max(items.length,layout==='cycle'?3:2):items.length;
+  const frame=frameFor(layout,n,picture,badge);
+  if(!frame){
+    if(preview)return [];
+    throw Error('Unsupported diagram layout or card count.');
+  }
+  let artwork;
+  if(vector){
+    const parts=drawing?.length?sketchParts(drawing,400,1):conceptArt(items,icons,layout);
+    artwork=make('vector',0,0,1,1,{parts,description:heading});
+  }else if(picture){
+    artwork=make('art',0,0,1,1,{krea:pendingImage||{id:imageId},description:heading});
+    if(pendingImage)artwork.name=subjectId||'lens';
+  }else if(frame.art){
+    artwork=illustration(subjectId||defaultArt[layout],0,0);
+  }
+  const used=new Set(icons?[]:[artwork?.name]);
   const cards=items.map((item,i)=>{
-    let x,y,w=264,h=122;
-    if(illustrated){
-      [x,y,w,h]=illustrated.card(i);
-    }else if(layout==='compare'){
-      w=416;h=238;x=66+i*504;y=155;
-    }else if(layout==='flow'){
-      const cols=n>3?Math.ceil(n/2):n, row=Math.floor(i/cols);
-      const col=row?cols-1-i%cols:i;
-      w=270;h=145;x=525+(col-(cols-1)/2)*353-w/2;y=142+row*222;
-    }else if(layout==='table'||layout==='spotlight'){
-      const table=layout==='table', gap=table?5:12;
-      w=table?962:556;
-      h=Math.min(table?115:147,(468-(n-1)*gap)/n);
-      x=table?44:466;
-      y=355-(n*h+(n-1)*gap)/2+i*(h+gap);
-    }else if(layout==='timeline'){
-      const distance=Math.min(328,750/(n-1));
-      w=Math.min(302,distance*2-22);h=156;
-      x=525+(i-(n-1)/2)*distance-w/2;
-      y=i%2?394:146;
-    }else if(layout==='recall'){
-      const cols=n>3?Math.ceil(n/2):n,row=Math.floor(i/cols);
-      w=940/cols;h=n<=3?297:230;
-      x=525+(i%cols-(Math.min(cols,n-row*cols)-1)/2)*(w+28)-w/2;
-      y=142+row*(h+24);
-    }else{
-      const angle=2*Math.PI*i/n-Math.PI/2+(n===6?Math.PI/6:0);
-      x=525+383*Math.cos(angle)-w/2;
-      y=380+196*Math.sin(angle)-h/2;
-    }
     const icon=icons?icons[i]:matchArt([item.label,item.detail],used);
-    const card=make('card',x,y,w,h,{detail:item.detail,text:item.label,index:i,layout});
+    const card={type:'card',id:uid(),detail:item.detail,text:item.label};
+    if(preview)card.preview=true;
     if(icon&&Object.hasOwn(art,icon)&&!used.has(icon)){
       card.icon=icon;
       used.add(icon);
     }
-    if(illustrated&&layout==='timeline')card.vertical=true;
     return card;
   });
-  cards.forEach((card,i)=>{
-    if(layout==='map') connect(center,card,false);
-    if(layout==='cycle'||(['flow','timeline'].includes(layout)&&i<n-1))connect(card,cards[(i+1)%n]);
+  return place(frame,layout,title(heading,0,0),artwork,cards);
+}
+
+// Older diagrams used the order links, title, optional art, ordered cards.
+// Recognize only that sequence and only when the user requests a layout.
+function diagramGroup(objects,heading){
+  if(heading.diagramId)return objects.filter(o=>o.diagramId===heading.id);
+  let i=objects.indexOf(heading)+1;
+  const group=[heading];
+  if(['art','vector'].includes(objects[i]?.type))group.push(objects[i++]);
+  const layout=objects[i]?.layout;
+  for(let index=0;objects[i]?.type==='card'&&objects[i].index===index&&objects[i].layout===layout;index++){
+    group.push(objects[i++]);
+  }
+  const ids=new Set(group.map(o=>o.id));
+  return group.concat(objects.filter(o=>o.type==='link'&&ids.has(o.a)&&ids.has(o.b)));
+}
+
+// Loose drawings, copied cards and annotations retain their coordinates.
+export function arrangements(objects,layouts){
+  const heading=objects.find(o=>o.type==='title');
+  if(!heading||objects.some(o=>o.vectorSource===heading.id))return [];
+  const group=diagramGroup(objects,heading);
+  const cards=group.filter(o=>o.type==='card').sort((a,b)=>a.index-b.index);
+  if(!cards.length||!Object.hasOwn(layouts,cards[0].layout))return [];
+  const artwork=group.find(o=>o.type==='art'||o.type==='vector');
+  const picture=artwork?.krea||artwork?.type==='vector';
+  const result=[];
+  for(const layout of Object.keys(layouts)){
+    const frame=frameFor(layout,cards.length,picture,artwork);
+    if(!frame||(!frame.art&&artwork))continue;
+    result.push({layout,current:layout===cards[0].layout,apply(){
+      const art=artwork||(frame.art&&illustration(defaultArt[layout],0,0));
+      const next=place(frame,layout,heading,art,cards);
+      return [...next,...objects.filter(o=>!group.includes(o))];
+    }});
+  }
+  return result;
+}
+
+// Expand the illustration's -10 -10 420 420 viewBox into editable board
+// coordinates. Retain the reveal step even if a later edit removes a stroke.
+export function ungroupVector(vector,steps){
+  const scale=vector.w/420;
+  return vector.parts.map((part,i)=>{
+    const exact=steps?.findIndex(s=>i<s.strokes)??-1;
+    const step=exact>=0?exact:part.step??Math.round(i*((steps?.length||1)-1)/Math.max(1,vector.parts.length-1));
+    const o={...part,id:uid(),vectorSource:vector.diagramId||vector.id,vectorStep:step,
+      x:vector.x+(part.x+10)*scale,y:vector.y+(part.y+10)*scale,w:part.w*scale,h:part.h*scale};
+    if(part.points)o.points=part.points.map(p=>p*scale);
+    for(const key of ['ax','ay','bx','by','size','weight'])if(key in part)o[key]=part[key]*scale;
+    return o;
   });
-  return [...edges,...nodes,...cards];
 }
 
 // A routed graph edge moves with its endpoints. After an individual node
@@ -428,6 +523,11 @@ export function draw(o,byId){
       '" height="'+h+'" preserveAspectRatio="xMidYMid meet" href="'+imageURL(o.krea.id)+'"/>';
   }
   switch(o.type){
+    case 'vector':
+      return '<svg class="slideIllustration" role="img" aria-label="'+escape(o.description)+
+        '" width="'+w+'" height="'+h+'" viewBox="-10 -10 420 420">'+
+        '<rect x="-9" y="-9" width="418" height="418" rx="25" fill="#f3f9f6" stroke="#cee4dc" stroke-width="2"/>'+
+        o.parts.map(part=>'<g transform="translate('+part.x+' '+part.y+')">'+draw(part)+'</g>').join('')+'</svg>';
     case 'node':return '<rect width="'+w+'" height="'+h+'" rx="16" stroke="'+color+'" stroke-width="3" fill="white"/>'+
       block(text,w/2,h/2,w-24,h-12,23,color,sans,600);
     case 'bar':return '<rect width="'+w+'" height="'+h+'" fill="'+color+'"/>';
@@ -455,7 +555,7 @@ export function draw(o,byId){
       const [fill,tint]=palette[o.index%palette.length];
       const size=o.icon?Math.min(86,h*.62,w*.18):0;
       const inset=size?size+14:0;
-      if(o.layout==='table'){
+      if(o.layout==='table'&&!o.preview){
         const split=w*.40;
         return '<rect width="'+w+'" height="'+h+'" rx="10" fill="white" stroke="#c4d7d6" stroke-width="2"/>'+
           '<rect width="'+split+'" height="'+h+'" rx="10" fill="'+fill+'"/>'+
@@ -481,6 +581,7 @@ export function draw(o,byId){
           '<circle cx="'+x+'" cy="'+y+'" r="17" fill="'+fill+'" stroke="'+tint+'" stroke-width="3"/>'+
           line(String(o.index+1),x,y+7,20,tint,28,sans,700);
       }
+      if(o.preview)return marker+rect+block(text,w/2,h/2,w-26,h-20,36,tint,sans,600);
       const big=o.layout==='compare'||o.layout==='spotlight';
       if(o.icon&&h>=200){
         const top=Math.min(h*.35,115);
@@ -517,3 +618,94 @@ export function bounds(objs){
   }
   return isFinite(x)?{x,y,w:r-x,h:b-y}:{x:0,y:0,w:1050,h:600};
 }
+
+// Generated by src/BoardLayout.lean
+const frames = {
+  "flow/2/plain": {"title":[80,0,890,104],"links":[[0,1]],"cards":[[213.5,142,270,145],[566.5,142,270,145]],"art":null},
+  "flow/2/badge": {"title":[135,0,890,104],"links":[[0,1]],"cards":[[213.5,142,270,145],[566.5,142,270,145]],"art":[25,4,96,96]},
+  "flow/2/image": {"title":[80,0,890,104],"links":[[0,1]],"cards":[[496,127,532,202],[496,365,532,202]],"art":[22,127,440,440]},
+  "flow/3/plain": {"title":[80,0,890,104],"links":[[0,1],[1,2]],"cards":[[37,142,270,145],[390,142,270,145],[743,142,270,145]],"art":null},
+  "flow/3/badge": {"title":[135,0,890,104],"links":[[0,1],[1,2]],"cards":[[37,142,270,145],[390,142,270,145],[743,142,270,145]],"art":[25,4,96,96]},
+  "flow/3/image": {"title":[80,0,890,104],"links":[[0,1],[1,2]],"cards":[[496,127,532,122.5],[496,285.5,532,122.5],[496,444,532,123]],"art":[22,127,440,440]},
+  "flow/4/plain": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3]],"cards":[[213.5,142,270,145],[566.5,142,270,145],[566.5,364,270,145],[213.5,364,270,145]],"art":null},
+  "flow/4/badge": {"title":[135,0,890,104],"links":[[0,1],[1,2],[2,3]],"cards":[[213.5,142,270,145],[566.5,142,270,145],[566.5,364,270,145],[213.5,364,270,145]],"art":[25,4,96,96]},
+  "flow/4/image": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3]],"cards":[[496,127,532,83],[496,246,532,83],[496,365,532,83],[496,484,532,83]],"art":[22,127,440,440]},
+  "flow/5/plain": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3],[3,4]],"cards":[[37,142,270,145],[390,142,270,145],[743,142,270,145],[743,364,270,145],[390,364,270,145]],"art":null},
+  "flow/5/badge": {"title":[135,0,890,104],"links":[[0,1],[1,2],[2,3],[3,4]],"cards":[[37,142,270,145],[390,142,270,145],[743,142,270,145],[743,364,270,145],[390,364,270,145]],"art":[25,4,96,96]},
+  "flow/5/image": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3],[3,4]],"cards":[[496,127,532,59],[496,222,532,59],[496,317,532,59.5],[496,412.5,532,59],[496,507.5,532,59.5]],"art":[22,127,440,440]},
+  "flow/6/plain": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3],[3,4],[4,5]],"cards":[[37,142,270,145],[390,142,270,145],[743,142,270,145],[743,364,270,145],[390,364,270,145],[37,364,270,145]],"art":null},
+  "flow/6/badge": {"title":[135,0,890,104],"links":[[0,1],[1,2],[2,3],[3,4],[4,5]],"cards":[[37,142,270,145],[390,142,270,145],[743,142,270,145],[743,364,270,145],[390,364,270,145],[37,364,270,145]],"art":[25,4,96,96]},
+  "flow/6/image": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3],[3,4],[4,5]],"cards":[[496,127,532,43],[496,206,532,43.5],[496,285.5,532,43.5],[496,365,532,43],[496,444,532,43.5],[496,523.5,532,43.5]],"art":[22,127,440,440]},
+  "map/2/plain": {"title":[80,0,890,104],"links":[[2,0],[2,1]],"cards":[[393,123,264,122],[393,515,264,122]],"art":[449,304,152,152]},
+  "map/2/image": {"title":[80,0,890,104],"links":[[2,0],[2,1]],"cards":[[20,170,284,354],[746,170,284,354]],"art":[340,162,370,370]},
+  "map/3/plain": {"title":[80,0,890,104],"links":[[3,0],[3,1],[3,2]],"cards":[[393,123,264,122],[725,417,264,122],[61,417,264,122]],"art":[449,304,152,152]},
+  "map/3/image": {"title":[80,0,890,104],"links":[[3,0],[3,1],[3,2]],"cards":[[20,124,284,212],[746,170,284,354],[20,358,284,212]],"art":[340,162,370,370]},
+  "map/4/plain": {"title":[80,0,890,104],"links":[[4,0],[4,1],[4,2],[4,3]],"cards":[[393,123,264,122],[776,319,264,122],[393,515,264,122],[10,319,264,122]],"art":[449,304,152,152]},
+  "map/4/image": {"title":[80,0,890,104],"links":[[4,0],[4,1],[4,2],[4,3]],"cards":[[20,124,284,212],[746,124,284,212],[20,358,284,212],[746,358,284,212]],"art":[340,162,370,370]},
+  "map/5/plain": {"title":[80,0,890,104],"links":[[5,0],[5,1],[5,2],[5,3],[5,4]],"cards":[[393,123,264,122],[757,258,264,122],[618,478,264,122],[168,478,264,122],[29,258,264,122]],"art":[449,304,152,152]},
+  "map/5/image": {"title":[80,0,890,104],"links":[[5,0],[5,1],[5,2],[5,3],[5,4]],"cards":[[20,124,284,134],[746,124,284,212],[20,280,284,134],[746,358,284,212],[20,436,284,134]],"art":[340,162,370,370]},
+  "map/6/plain": {"title":[80,0,890,104],"links":[[6,0],[6,1],[6,2],[6,3],[6,4],[6,5]],"cards":[[585,149,264,122],[776,319,264,122],[585,489,264,122],[201,489,264,122],[10,319,264,122],[201,149,264,122]],"art":[449,304,152,152]},
+  "map/6/image": {"title":[80,0,890,104],"links":[[6,0],[6,1],[6,2],[6,3],[6,4],[6,5]],"cards":[[20,124,284,134],[746,124,284,134],[20,280,284,134],[746,280,284,134],[20,436,284,134],[746,436,284,134]],"art":[340,162,370,370]},
+  "cycle/3/plain": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,0]],"cards":[[393,123,264,122],[725,417,264,122],[61,417,264,122]],"art":[449,304,152,152]},
+  "cycle/3/image": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,0]],"cards":[[393,123,264,122],[725,417,264,122],[61,417,264,122]],"art":[449,304,152,152]},
+  "cycle/4/plain": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3],[3,0]],"cards":[[393,123,264,122],[776,319,264,122],[393,515,264,122],[10,319,264,122]],"art":[449,304,152,152]},
+  "cycle/4/image": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3],[3,0]],"cards":[[393,123,264,122],[776,319,264,122],[393,515,264,122],[10,319,264,122]],"art":[449,304,152,152]},
+  "cycle/5/plain": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3],[3,4],[4,0]],"cards":[[393,123,264,122],[757,258,264,122],[618,478,264,122],[168,478,264,122],[29,258,264,122]],"art":[449,304,152,152]},
+  "cycle/5/image": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3],[3,4],[4,0]],"cards":[[393,123,264,122],[757,258,264,122],[618,478,264,122],[168,478,264,122],[29,258,264,122]],"art":[449,304,152,152]},
+  "cycle/6/plain": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3],[3,4],[4,5],[5,0]],"cards":[[585,149,264,122],[776,319,264,122],[585,489,264,122],[201,489,264,122],[10,319,264,122],[201,149,264,122]],"art":[449,304,152,152]},
+  "cycle/6/image": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3],[3,4],[4,5],[5,0]],"cards":[[585,149,264,122],[776,319,264,122],[585,489,264,122],[201,489,264,122],[10,319,264,122],[201,149,264,122]],"art":[449,304,152,152]},
+  "compare/2/plain": {"title":[80,0,890,104],"links":[],"cards":[[66,155,416,238],[570,155,416,238]],"art":null},
+  "compare/2/badge": {"title":[135,0,890,104],"links":[],"cards":[[66,155,416,238],[570,155,416,238]],"art":[25,4,96,96]},
+  "compare/2/image": {"title":[80,0,890,104],"links":[],"cards":[[20,170,284,354],[746,170,284,354]],"art":[340,162,370,370]},
+  "spotlight/2/plain": {"title":[80,0,890,104],"links":[],"cards":[[466,202,556,147],[466,361,556,147]],"art":[31.5,162.5,385,385]},
+  "spotlight/2/image": {"title":[80,0,890,104],"links":[],"cards":[[496,127,532,213],[496,354,532,213]],"art":[22,127,440,440]},
+  "spotlight/3/plain": {"title":[80,0,890,104],"links":[],"cards":[[466,122.5,556,147],[466,281.5,556,147],[466,440.5,556,147]],"art":[31.5,162.5,385,385]},
+  "spotlight/3/image": {"title":[80,0,890,104],"links":[],"cards":[[496,127,532,137],[496,278,532,137.5],[496,429.5,532,137.5]],"art":[22,127,440,440]},
+  "spotlight/4/plain": {"title":[80,0,890,104],"links":[],"cards":[[466,121,556,108],[466,241,556,108],[466,361,556,108],[466,481,556,108]],"art":[31.5,162.5,385,385]},
+  "spotlight/4/image": {"title":[80,0,890,104],"links":[],"cards":[[496,127,532,99.5],[496,240.5,532,99.5],[496,354,532,99.5],[496,467.5,532,99.5]],"art":[22,127,440,440]},
+  "spotlight/5/plain": {"title":[80,0,890,104],"links":[],"cards":[[466,121,556,84],[466,217,556,84],[466,313,556,84],[466,409,556,84],[466,505,556,84]],"art":[31.5,162.5,385,385]},
+  "spotlight/5/image": {"title":[80,0,890,104],"links":[],"cards":[[496,127,532,76.5],[496,217.5,532,77],[496,308.5,532,76.5],[496,399,532,77],[496,490,532,77]],"art":[22,127,440,440]},
+  "spotlight/6/plain": {"title":[80,0,890,104],"links":[],"cards":[[466,121,556,68],[466,201,556,68],[466,281,556,68],[466,361,556,68],[466,441,556,68],[466,521,556,68]],"art":[31.5,162.5,385,385]},
+  "spotlight/6/image": {"title":[80,0,890,104],"links":[],"cards":[[496,127,532,61.5],[496,202.5,532,61.5],[496,278,532,62],[496,354,532,61.5],[496,429.5,532,61.5],[496,505,532,62]],"art":[22,127,440,440]},
+  "table/2/plain": {"title":[80,0,890,104],"links":[],"cards":[[44,237.5,962,115],[44,357.5,962,115]],"art":null},
+  "table/2/badge": {"title":[135,0,890,104],"links":[],"cards":[[44,237.5,962,115],[44,357.5,962,115]],"art":[25,4,96,96]},
+  "table/2/image": {"title":[80,0,890,104],"links":[],"cards":[[496,127,532,217],[496,350,532,217]],"art":[22,127,440,440]},
+  "table/3/plain": {"title":[80,0,890,104],"links":[],"cards":[[44,177.5,962,115],[44,297.5,962,115],[44,417.5,962,115]],"art":null},
+  "table/3/badge": {"title":[135,0,890,104],"links":[],"cards":[[44,177.5,962,115],[44,297.5,962,115],[44,417.5,962,115]],"art":[25,4,96,96]},
+  "table/3/image": {"title":[80,0,890,104],"links":[],"cards":[[496,127,532,142.5],[496,275.5,532,142.5],[496,424,532,143]],"art":[22,127,440,440]},
+  "table/4/plain": {"title":[80,0,890,104],"links":[],"cards":[[44,121,962,113],[44,239,962,113.5],[44,357.5,962,113],[44,475.5,962,113.5]],"art":null},
+  "table/4/badge": {"title":[135,0,890,104],"links":[],"cards":[[44,121,962,113],[44,239,962,113.5],[44,357.5,962,113],[44,475.5,962,113.5]],"art":[25,4,96,96]},
+  "table/4/image": {"title":[80,0,890,104],"links":[],"cards":[[496,127,532,105.5],[496,238.5,532,105.5],[496,350,532,105.5],[496,461.5,532,105.5]],"art":[22,127,440,440]},
+  "table/5/plain": {"title":[80,0,890,104],"links":[],"cards":[[44,121,962,89.5],[44,215.5,962,89.5],[44,310,962,89.5],[44,404.5,962,89.5],[44,499,962,90]],"art":null},
+  "table/5/badge": {"title":[135,0,890,104],"links":[],"cards":[[44,121,962,89.5],[44,215.5,962,89.5],[44,310,962,89.5],[44,404.5,962,89.5],[44,499,962,90]],"art":[25,4,96,96]},
+  "table/5/image": {"title":[80,0,890,104],"links":[],"cards":[[496,127,532,83],[496,216,532,83],[496,305,532,83.5],[496,394.5,532,83],[496,483.5,532,83.5]],"art":[22,127,440,440]},
+  "table/6/plain": {"title":[80,0,890,104],"links":[],"cards":[[44,121,962,73.5],[44,199.5,962,74],[44,278.5,962,74],[44,357.5,962,73.5],[44,436,962,74],[44,515,962,74]],"art":null},
+  "table/6/badge": {"title":[135,0,890,104],"links":[],"cards":[[44,121,962,73.5],[44,199.5,962,74],[44,278.5,962,74],[44,357.5,962,73.5],[44,436,962,74],[44,515,962,74]],"art":[25,4,96,96]},
+  "table/6/image": {"title":[80,0,890,104],"links":[],"cards":[[496,127,532,68],[496,201,532,68.5],[496,275.5,532,68.5],[496,350,532,68],[496,424,532,68.5],[496,498.5,532,68.5]],"art":[22,127,440,440]},
+  "timeline/2/plain": {"title":[80,0,890,104],"links":[[0,1]],"cards":[[210,146,302,156],[538,394,302,156]],"art":null},
+  "timeline/2/badge": {"title":[135,0,890,104],"links":[[0,1]],"cards":[[210,146,302,156],[538,394,302,156]],"art":[25,4,96,96]},
+  "timeline/2/image": {"title":[80,0,890,104],"links":[[0,1]],"cards":[[84,127,470,213],[84,354,470,213]],"art":[588,127,440,440]},
+  "timeline/3/plain": {"title":[80,0,890,104],"links":[[0,1],[1,2]],"cards":[[46,146,302,156],[374,394,302,156],[702,146,302,156]],"art":null},
+  "timeline/3/badge": {"title":[135,0,890,104],"links":[[0,1],[1,2]],"cards":[[46,146,302,156],[374,394,302,156],[702,146,302,156]],"art":[25,4,96,96]},
+  "timeline/3/image": {"title":[80,0,890,104],"links":[[0,1],[1,2]],"cards":[[84,127,470,137],[84,278,470,137.5],[84,429.5,470,137.5]],"art":[588,127,440,440]},
+  "timeline/4/plain": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3]],"cards":[[9.5,146,302,156],[252.5,394,302,156],[495.5,146,302,156],[738.5,394,302,156]],"art":null},
+  "timeline/4/badge": {"title":[135,0,890,104],"links":[[0,1],[1,2],[2,3]],"cards":[[9.5,146,302,156],[252.5,394,302,156],[495.5,146,302,156],[738.5,394,302,156]],"art":[25,4,96,96]},
+  "timeline/4/image": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3]],"cards":[[84,127,470,99.5],[84,240.5,470,99.5],[84,354,470,99.5],[84,467.5,470,99.5]],"art":[588,127,440,440]},
+  "timeline/5/plain": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3],[3,4]],"cards":[[9,146,302,156],[191.5,394,302,156],[374,146,302,156],[556.5,394,302,156],[739,146,302,156]],"art":null},
+  "timeline/5/badge": {"title":[135,0,890,104],"links":[[0,1],[1,2],[2,3],[3,4]],"cards":[[9,146,302,156],[191.5,394,302,156],[374,146,302,156],[556.5,394,302,156],[739,146,302,156]],"art":[25,4,96,96]},
+  "timeline/5/image": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3],[3,4]],"cards":[[84,127,470,76.5],[84,217.5,470,77],[84,308.5,470,76.5],[84,399,470,77],[84,490,470,77]],"art":[588,127,440,440]},
+  "timeline/6/plain": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3],[3,4],[4,5]],"cards":[[25,146,270,156],[171,394,270,156],[317,146,270,156],[463,394,270,156],[609,146,270,156],[755,394,270,156]],"art":null},
+  "timeline/6/badge": {"title":[135,0,890,104],"links":[[0,1],[1,2],[2,3],[3,4],[4,5]],"cards":[[25,146,270,156],[171,394,270,156],[317,146,270,156],[463,394,270,156],[609,146,270,156],[755,394,270,156]],"art":[25,4,96,96]},
+  "timeline/6/image": {"title":[80,0,890,104],"links":[[0,1],[1,2],[2,3],[3,4],[4,5]],"cards":[[84,127,470,61.5],[84,202.5,470,61.5],[84,278,470,62],[84,354,470,61.5],[84,429.5,470,61.5],[84,505,470,62]],"art":[588,127,440,440]},
+  "recall/2/plain": {"title":[80,0,890,104],"links":[],"cards":[[41,142,470,297],[539,142,470,297]],"art":null},
+  "recall/2/image": {"title":[80,0,890,104],"links":[],"cards":[[496,127,532,213],[496,354,532,213]],"art":[22,127,440,440]},
+  "recall/3/plain": {"title":[80,0,890,104],"links":[],"cards":[[27.5,142,313,297],[368.5,142,313,297],[709.5,142,313,297]],"art":null},
+  "recall/3/image": {"title":[80,0,890,104],"links":[],"cards":[[496,127,532,137],[496,278,532,137.5],[496,429.5,532,137.5]],"art":[22,127,440,440]},
+  "recall/4/plain": {"title":[80,0,890,104],"links":[],"cards":[[41,142,470,230],[539,142,470,230],[41,396,470,230],[539,396,470,230]],"art":null},
+  "recall/4/image": {"title":[80,0,890,104],"links":[],"cards":[[496,127,532,99.5],[496,240.5,532,99.5],[496,354,532,99.5],[496,467.5,532,99.5]],"art":[22,127,440,440]},
+  "recall/5/plain": {"title":[80,0,890,104],"links":[],"cards":[[27.5,142,313,230],[368.5,142,313,230],[709.5,142,313,230],[198,396,313,230],[539,396,313,230]],"art":null},
+  "recall/5/image": {"title":[80,0,890,104],"links":[],"cards":[[496,127,532,76.5],[496,217.5,532,77],[496,308.5,532,76.5],[496,399,532,77],[496,490,532,77]],"art":[22,127,440,440]},
+  "recall/6/plain": {"title":[80,0,890,104],"links":[],"cards":[[27.5,142,313,230],[368.5,142,313,230],[709.5,142,313,230],[27.5,396,313,230],[368.5,396,313,230],[709.5,396,313,230]],"art":null},
+  "recall/6/image": {"title":[80,0,890,104],"links":[],"cards":[[496,127,532,61.5],[496,202.5,532,61.5],[496,278,532,62],[496,354,532,61.5],[496,429.5,532,61.5],[496,505,532,62]],"art":[22,127,440,440]}
+};
+// End generated layouts

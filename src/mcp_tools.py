@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
 import json
 
-from .classroom import (COUNT, INKS, LEVELS, MAX_SLIDES, MIN_SLIDES, VECTOR_STAGES,
+from .classroom import (COUNT, INKS, LEVELS, MAX_SLIDES, MIN_SLIDES, SLIDE_STROKES, VECTOR_STAGES,
                         VECTORS_PER_STAGE, normalize_request, titles)
 from .illustrations import ENGINES, image_engine, image_path, validate_request as validate_illustration
 from .planner import INPUT, PORT, SCHEMA, STRING, clean, encode, normalize, obj, validate
@@ -32,6 +32,8 @@ LESSON = optional(
     slide_count={"anyOf": [SLIDES, {"type": "string", "enum": ["auto"]}], "default": COUNT,
                  "description": "Use auto only on the opening slide. Reuse the returned count thereafter."},
     images={"type": "string", "enum": ["none", "spotlight", "visual", "all"], "default": "visual"},
+    svg={"type": "boolean", "default": False,
+         "description": "Request SVG drawing commands. Omit images or set it to none."},
     opening=text(240, 0), previous=text(220, 0))
 TURN = obj(page=text(110), question=text(600), answer=text(2500))
 CHAT = optional(
@@ -39,15 +41,17 @@ CHAT = optional(
     context=text(1800, 0), outline=text(1100, 0),
     history={"type": "array", "maxItems": 4, "items": TURN},
     board={"type": "boolean", "description": "Allow a sketch and board layout suggestions."})
-PAGE = optional(
-    obj(plan=SCHEMA, notes=STRING, narrative=STRING, question=STRING, answer=STRING),
-    slide_count=SLIDES, example=STRING, scene=STRING,
-    icons={"type": "array", "items": {"type": ["string", "null"]}})
 STROKE = optional(
     obj(type={"type": "string", "enum": ["icon", "circle", "box", "line", "arrow", "text"]},
         points={"type": "array", "minItems": 2, "maxItems": 2 * MAX_LINE_POINTS,
                 "items": {"type": "integer", "minimum": 0, "maximum": 900}}),
     name=STRING, color={"type": "string", "enum": list(INKS)}, text=text(48))
+PAGE = optional(
+    obj(plan=SCHEMA, notes=STRING, narrative=STRING, question=STRING, answer=STRING),
+    slide_count=SLIDES, example=STRING, scene=STRING,
+    drawing={"type": "array", "maxItems": SLIDE_STROKES, "items": STROKE,
+             "description": "Validated vector strokes for a 400 by 400 SVG, origin at top left."},
+    icons={"type": "array", "items": {"type": ["string", "null"]}})
 REPLY = optional(obj(answer=STRING), expand={"type": "boolean"},
                  drawing={"type": "array", "maxItems": len(VECTOR_STAGES) * VECTORS_PER_STAGE, "items": STROKE})
 IMAGE_ID = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
@@ -185,7 +189,8 @@ TOOLS = {
                          SUBJECT, obj(outline={**HEADINGS, "minItems": COUNT, "maxItems": COUNT}), outline),
     "generate_lesson": Tool("Generate one slide with a diagram, narrative, notes and quiz. Start with "
                             "index 0 and outline []. Pass the returned plan.title in the next outline. "
-                            "An optional scene describes an image without rendering it." + PROVIDER,
+                            "An optional scene describes an image. Set svg to true for local vector drawing "
+                            "commands instead. No image generator is called." + PROVIDER,
                             LESSON, PAGE, lesson),
     "ask_tutor": Tool("Answer a question about a class page using the supplied context and history." + PROVIDER,
                       CHAT, REPLY, chat),

@@ -4,6 +4,7 @@ from contextlib import closing
 import hashlib
 import json
 import re
+import sys
 import threading
 import time
 from urllib.request import Request, build_opener, ProxyHandler
@@ -15,6 +16,11 @@ CACHES = ROOT / "caches"
 RESOURCES = CACHES / "resources"
 KV = CACHES / "kv"
 MODELS = CACHES / "models"
+# run.cmd uses a shared interpreter. Keep optional packages in this checkout.
+DEPENDENCIES = ROOT / ".venv" / "whitescroll"
+if DEPENDENCIES.is_dir():
+    sys.path.insert(0, str(DEPENDENCIES))
+
 PORT = CONFIG["server"]["port"]
 URL = f"http://127.0.0.1:{PORT}"
 MODEL_URL = f"http://127.0.0.1:{CONFIG['server']['model_port']}"
@@ -214,7 +220,7 @@ class Planner:
         self.lock = threading.Lock()
         self.cache = OrderedDict()
 
-    def plan_graphic(self, instruction, remote=None):
+    def plan_graphic(self, instruction, remote=None, *, preview=None):
         """Only instruction-only requests enter the model slot. Never send supplied graph data."""
         request = {"model": ALIAS, "stream": True, "temperature": 0, "max_tokens": 1024,
                    "id_slot": 0, "cache_prompt": True, "grammar": GRAPHIC_GRAMMAR,
@@ -228,7 +234,24 @@ class Planner:
             if remote:
                 request["json_object"] = True
             with closing(remote.complete(request) if remote else completion(request, self.key)) as stream:
-                return generated_json("".join(token for token, _ in stream))
+                text = ""
+                for token, _ in stream:
+                    text += token
+                    if preview and ("]" in token or "}" in token):
+                        # Try closing just the enclosing array and object after a point,
+                        # node or edge. JSON decoding handles quoted brackets and escapes.
+                        for end in re.finditer(r"[\]}]", token):
+                            prefix = text[:len(text)-len(token)+end.end()]
+                            prefix = re.sub(r"^\s*\x60{3}(?:json)?\s*", "", prefix, flags=re.I)
+                            try:
+                                draft = json.loads(prefix + "]}")
+                            except ValueError:
+                                continue
+                            if isinstance(draft, dict):
+                                if "nodes" in draft:
+                                    draft.setdefault("edges", [])
+                                preview(draft)
+                return generated_json(text)
         finally:
             self.slot.release()
 

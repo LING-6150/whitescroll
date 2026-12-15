@@ -20,11 +20,12 @@ from .classroom import Classroom, PlotError, SlideError, normalize_request, slid
 from .ssd_kv import PrefixBank, ERRORS
 from .model_cache import EXE, FAST_MODEL, LARGE_MODEL, COMPACT_MODEL, compact_ready
 from .runtime_limits import free_vram, text_route
-from .settings import API_TOKENS_FILE, CONFIG_FILE, KREA, QWEN, SSD, MODEL_API
+from .settings import API_TOKENS_FILE, CONFIG_FILE, IMAGE_MODELS, KREA, QWEN, SSD, MODEL_API
 from .api_tokens import TokenError, encrypt_legacy, prompt_password
 from .model_api import Credentials, ModelError, PROVIDERS
 from .model_usage import CodexUsage
-from . import graphics, illustrations
+from .coding_plans import CodexPlan, Plans
+from . import graphics, illustrations, kokoro
 
 TOKEN = TMP / f"stop-{PORT}.key"
 MODEL = None
@@ -33,6 +34,7 @@ ROUTE = None
 DEFAULT_PROVIDER = MODEL_API["provider"]
 CREDENTIALS = Credentials()
 CODEX_USAGE = CodexUsage()
+PLANS = Plans()
 STATIC = {"index.html": "text/html", "style.css": "text/css", "app.js": "text/javascript",
           "model-settings.js": "text/javascript",
           "graphics.js": "text/javascript",
@@ -77,13 +79,16 @@ def check_settings(no_model, use_ssd):
     free = None if no_model else free_vram()
     report = {"config": str(CONFIG_FILE), "python": sys.executable, "board": URL,
               "provider": DEFAULT_PROVIDER, "token_state": CREDENTIALS.token_state,
+              "imagegen": {"model": MODEL_API["image_model"],
+                           "key_configured": bool(CREDENTIALS.lookup("codex")[0])},
               "key_sources": {p: spec["key_source"] for p, spec in CREDENTIALS.catalog().items()
                               if spec["key_source"]},
               "llama": None if no_model else MODEL_URL, "model": None if no_model else str(MODEL),
               "free_vram_mib": free, "estimated_route": None if no_model else vars(selected_route(free)),
               "qwen": None if no_model else {k: v for k, v in QWEN.items()
                                              if k not in ("model", "gpu_layers") and not isinstance(v, dict)},
-              "ssd_kv": use_ssd, "krea2": KREA if KREA["enabled"] else False, "missing": missing}
+              "ssd_kv": use_ssd, "krea2": KREA if KREA["enabled"] else False,
+              "kokoro": kokoro.installed(), "missing": missing}
     remote = CREDENTIALS.select(DEFAULT_PROVIDER)
     if remote:
         report.update(model=remote.model, key_env=PROVIDERS[remote.provider].env,
@@ -220,8 +225,14 @@ def warm_prefix():
 class Handler(BaseHTTPRequestHandler):
     def selected_model(self):
         # A tab can choose a different model without changing other clients or MCP.
-        return CREDENTIALS.select(self.headers.get("X-Whitescroll-Provider", DEFAULT_PROVIDER),
-                                  self.headers.get("X-Whitescroll-Model"))
+        provider = self.headers.get("X-Whitescroll-Provider", DEFAULT_PROVIDER)
+        model_id = self.headers.get("X-Whitescroll-Model")
+        if provider == "codex-plan":
+            models = PLANS.snapshot().get("models", [])
+            if model_id is not None and model_id not in models and self.path != "/api/status":
+                raise ValueError("Check the local Codex login and select an available model.")
+            return CodexPlan(model_id or (models[0] if models else None))
+        return CREDENTIALS.select(provider, model_id)
 
     def allowed(self):
         if self.headers.get("Host") not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
@@ -231,7 +242,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def headers_for(self, mime, code=200, size=None):
         self.send_response(code)
-        self.send_header("Content-Type", mime if mime == "image/png" else mime + "; charset=utf-8")
+        self.send_header("Content-Type", mime if mime in ("image/png", "audio/wav") else mime + "; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -242,13 +253,31 @@ class Handler(BaseHTTPRequestHandler):
 
     def send(self, value, code=200, mime="application/json"):
         body = value if isinstance(value, bytes) else encode(value)
-        self.headers_for(mime, code, len(body))
-        self.wfile.write(body)
+        try:
+            self.headers_for(mime, code, len(body))
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # The browser cancels outstanding lookups on a provider switch or dialog close.
+            return
 
     def do_GET(self):
         if not self.allowed():
             return self.send({"error": "Local clients only"}, 403)
         path = urlsplit(self.path).path
+        if path == "/api/model-choices":
+            if self.headers.get("X-Whitescroll-Settings") != "1":
+                return self.send({"error": "Use Model settings to list models."}, 403)
+            provider = self.headers.get("X-Whitescroll-Provider")
+            if provider not in PROVIDERS:
+                return self.send({"error": "Choose an API provider."}, 400)
+            remote = CREDENTIALS.select(provider)
+            try:
+                choices = remote.list_models()
+            except ModelError as exc:
+                return self.send({"error": str(exc)}, 503)
+            if CREDENTIALS.select(provider).activity is not remote.activity:
+                return self.send({"error": "The key changed. Reopen Model settings."}, 409)
+            return self.send({"choices": choices})
         if path == "/api/model-usage":
             provider = self.headers.get("X-Whitescroll-Provider")
             if provider not in PROVIDERS:
@@ -261,9 +290,16 @@ class Handler(BaseHTTPRequestHandler):
                 remote = self.selected_model()
             except ValueError as exc:
                 return self.send({"error": str(exc)}, 400)
-            state = ("ready" if remote.key else "key_required") if remote else status()
+            plan = isinstance(remote, CodexPlan)
+            if self.headers.get("X-Whitescroll-Image-Auth") == "codex-plan":
+                PLANS.snapshot()
+            if plan:
+                state = "ready" if remote.model in PLANS.snapshot().get("models", []) else "login_required"
+            else:
+                state = ("ready" if remote.key else "key_required") if remote else status()
             return self.send({"model": remote.model if remote else (MODEL.name if MODEL else "Qwen"), "state": state,
-                              "provider": remote.provider if remote else "local",
+                              "provider": "codex-plan" if plan else remote.provider if remote else "local",
+                              "codex_plan": PLANS.account,
                               "providers": CREDENTIALS.catalog(), "token_state": CREDENTIALS.token_state,
                               "local_available": model is not None,
                               "busy": PLANNER.slot.locked(),
@@ -273,6 +309,7 @@ class Handler(BaseHTTPRequestHandler):
                               "kv_prefix": "disabled" if remote else PREFIX_STATE,
                               "detailed": CLASSROOM.detailed or remote is not None,
                               "krea": illustrations.installed(),
+                              "image_models": IMAGE_MODELS, "image_model": MODEL_API["image_model"],
                               "imagegen": bool(CREDENTIALS.lookup("codex")[0])})
         if path == "/api/illustrations":
             return self.send(illustrations.images())
@@ -300,6 +337,47 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"error": "Unknown resource"}, 404)
         self.send((ROOT / "web" / name).read_bytes(), mime=STATIC[name])
 
+    def graphic(self, data, remote=None):
+        # Only the browser requests previews. Keep the original JSON response
+        # for MCP and other clients, including the offline data-only path.
+        stream = self.headers.get("Accept") == "application/x-ndjson"
+        if stream:
+            self.headers_for("application/x-ndjson")
+
+        def send_event(**event):
+            self.wfile.write(encode(event) + b"\n")
+
+        def preview(svg, status):
+            send_event(event="preview", svg=svg, status=status)
+
+        def show_draft(graph):
+            try:
+                svg, status = graphics.draft_picture(graph, data["instruction"])
+            except ValueError:
+                return  # Check the full graph separately before allowing a save.
+            preview(svg, status)
+
+        try:
+            if "graph" in data:
+                result = graphics.render(**data, preview=preview if stream else None)
+            else:
+                graph = PLANNER.plan_graphic(data["instruction"], remote, preview=show_draft if stream else None)
+                result = graphics.render(graph, data["instruction"])
+            if stream:
+                return send_event(event="done", result=result)
+            return self.send(result)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
+        except (Busy, ModelError) as exc:
+            message = str(exc)
+        except (ValueError, RuntimeError, OSError, RecursionError) as exc:
+            message = (str(exc) if "graph" in data and type(exc) is ValueError else
+                       "The model couldn't produce a valid graph. Try listing the "
+                       "values or connections, or supply graph JSON.")
+        if stream:
+            return send_event(event="error", error=message)
+        return self.send({"error": message}, 400 if "graph" in data else 503)
+
     def do_POST(self):
         if not self.allowed() or self.headers.get_content_type() != "application/json":
             return self.send({"error": "Expected local JSON request"}, 403)
@@ -309,7 +387,8 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=self.server.shutdown).start()
             return
         if self.path not in ("/api/plan", "/api/validate", "/api/outline", "/api/lesson", "/api/chat",
-                             "/api/illustrate", "/api/graphic", "/api/model-settings"):
+                             "/api/illustrate", "/api/graphic", "/api/model-settings", "/api/coding-plans",
+                             "/api/speech"):
             return self.send({"error": "Unknown endpoint"}, 404)
         kind = self.path.split("/")[-1]
         try:
@@ -317,10 +396,28 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= (65536 if kind in ("chat", "graphic") else 16384):
                 raise ValueError("Invalid request size")
             payload = json.loads(self.rfile.read(size))
+            if kind == "speech":
+                try:
+                    return self.send(kokoro.synthesize(payload), mime="audio/wav")
+                except kokoro.SpeechError as exc:
+                    return self.send({"error": str(exc)}, 503)
+                except (RuntimeError, OSError) as exc:
+                    self.log_error("Kokoro error: %s", type(exc).__name__)
+                    return self.send({"error": "Kokoro could not read this passage."}, 503)
+            if kind == "coding-plans":
+                if self.headers.get("X-Whitescroll-Settings") != "1":
+                    return self.send({"error": "Use Model settings for account access."}, 403)
+                try:
+                    result = PLANS.settings(payload)
+                    if result.get("state") == "signed_in":
+                        CODEX_USAGE.invalidate()
+                    return self.send(result)
+                except ValueError as exc:
+                    return self.send({"error": str(exc)}, 400)
             if kind == "graphic":
                 data = graphics.validate_request(payload)
                 if "graph" in data:
-                    return self.send(graphics.render(**data))
+                    return self.graphic(data)
             elif kind == "model-settings":
                 CREDENTIALS.update(payload)
                 return self.send({"providers": CREDENTIALS.catalog(), "token_state": CREDENTIALS.token_state})
@@ -328,6 +425,20 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     data = illustrations.validate_request(payload)
                     engine = data.get("engine")
+                    image_model = self.headers.get("X-Whitescroll-Image-Model")
+                    access = self.headers.get("X-Whitescroll-Image-Auth")
+                    if access is not None:
+                        if access != "codex-plan" or engine != "imagegen" or image_model is not None:
+                            raise ValueError("Choose either the Codex plan or an ImageGen API model.")
+                        account = PLANS.snapshot()
+                        if not account.get("imagegen"):
+                            raise RuntimeError("Check your Codex login and image access in Model settings.")
+                        return self.send(RENDERER.submit(data["scene"], CodexPlan(None)))
+                    if image_model is not None:
+                        if engine != "imagegen" or image_model not in IMAGE_MODELS:
+                            raise ValueError("Choose an available ImageGen model in Model settings.")
+                        return self.send(RENDERER.submit(data["scene"], CREDENTIALS.select("codex"),
+                                                         image_model=image_model))
                     remote = None if engine == "krea2" else CREDENTIALS.select("codex")
                     if engine is None and not remote.key:
                         remote = None
@@ -343,6 +454,8 @@ class Handler(BaseHTTPRequestHandler):
         except TokenError as exc:
             return self.send({"error": str(exc)}, 400)
         except (ValueError, RecursionError) as exc:
+            if kind == "speech":
+                return self.send({"error": "Supply up to 600 characters of English or Chinese text."}, 400)
             if kind == "graphic":
                 message = str(exc) if type(exc) is ValueError else "Expected valid graph JSON."
                 return self.send({"error": message}, 400)
@@ -357,19 +470,15 @@ class Handler(BaseHTTPRequestHandler):
             remote = self.selected_model()
         except ValueError as exc:
             return self.send({"error": str(exc)}, 400)
-        if remote and not remote.key:
+        if isinstance(remote, CodexPlan):
+            if remote.model not in PLANS.snapshot().get("models", []):
+                return self.send({"error": "Sign in to Codex and select a plan model in Model settings."}, 503)
+        elif remote and not remote.key:
             return self.send({"error": f"Add a {PROVIDERS[remote.provider].name} API key in Model settings."}, 503)
         if not remote and status() != "ready":
             return self.send({"error": "Qwen is unavailable. Check tmp/llama.log or try again."}, 503)
         if kind == "graphic":
-            try:
-                graph = PLANNER.plan_graphic(data["instruction"], remote)
-                return self.send(graphics.render(graph, data["instruction"]))
-            except (Busy, ModelError) as exc:
-                return self.send({"error": str(exc)}, 503)
-            except (ValueError, RuntimeError, OSError, RecursionError):
-                return self.send({"error": "The model couldn't produce a valid graph. Try listing the "
-                                           "values or connections, or supply graph JSON."}, 503)
+            return self.graphic(data, remote)
         self.headers_for("application/x-ndjson")
         try:
             events = PLANNER.generate(data, remote) if kind == "plan" else CLASSROOM.generate(kind, data, remote)
@@ -440,6 +549,7 @@ def main():
         except KeyboardInterrupt:
             pass
         finally:
+            PLANS.close()
             RENDERER.close()
             if model and model.poll() is None:
                 model.terminate()

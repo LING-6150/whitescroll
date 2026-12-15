@@ -81,32 +81,95 @@
   <dialog id="modelDialog" aria-labelledby="modelHeading">
     <form id="modelForm" autocomplete="off">
       <h2 id="modelHeading">Model settings</h2>
-      <p>Choose a text model for Chat, Draw and classes in this tab.</p>
+      <p>New tabs remember your last applied models. Other open tabs keep their choices.</p>
       <div id="modelColumns">
         <div>
-          <label for="provider">Provider</label>
-          <select id="provider"></select>
-          <div id="apiFields" hidden>
-            <div class="settingRow">
-              <label for="apiModel">Model ID</label>
-              <output id="modelValue" for="apiModel"></output>
+          <section id="planPanel" aria-label="Coding plan sign-in">
+            <div class="planActions">
+              <button type="button" id="findPlans">Find local logins</button>
+              <button type="button" id="loginCodex">Sign in with ChatGPT</button>
+              <a id="authorizePlan" target="_blank" rel="noopener noreferrer" hidden>Continue to ChatGPT ↗</a>
+              <button type="button" id="cancelLogin" hidden>Cancel sign-in</button>
             </div>
-            <input type="range" id="apiModel" min="0" step="1" list="modelStops">
-            <datalist id="modelStops"></datalist>
-            <div class="settingRow" id="modelEnds">
-              <button type="button" id="resetModel">Use default</button>
-              <button type="button" id="useCustom">Custom ID</button>
+            <p id="planStatus" role="status" hidden></p>
+            <div id="usePlan" class="planActions" hidden>
+              <button type="button" id="planText">Use for instructions</button>
             </div>
-            <input id="customModel" aria-label="Custom model ID" placeholder="Enter a model ID"
-                   maxlength="128" spellcheck="false" autocapitalize="off" hidden disabled required>
-            <div class="settingRow">
-              <label for="apiKey">API key</label>
-              <button type="button" id="forgetKey" hidden>Forget session key</button>
-              <button type="button" id="removeKey" hidden>Remove saved key</button>
+            <p id="otherClients" hidden></p>
+            <details id="providerSites">
+              <summary>Sign in on a provider website</summary>
+              <p>Open an official account page to get an API key. Return here to enter the key. Website sessions stay in your browser.</p>
+              <div class="planActions">
+                <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">DeepSeek ↗</a>
+                <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI ↗</a>
+                <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude ↗</a>
+                <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini ↗</a>
+                <a href="https://platform.moonshot.ai/console/api-keys" target="_blank" rel="noopener noreferrer">Kimi ↗</a>
+                <a href="https://platform.minimax.io/console/keys" target="_blank" rel="noopener noreferrer">MiniMax ↗</a>
+              </div>
+            </details>
+          </section>
+          <div id="modelRoles">
+            <section>
+              <label for="provider">Instruction model</label>
+              <p>Chat, lessons and chart data</p>
+              <select id="provider"></select>
+              <div id="apiFields" hidden>
+                <div class="settingRow">
+                  <label for="apiModel">Model ID</label>
+                  <output id="modelValue" for="apiModel"></output>
+                </div>
+                <input type="range" id="apiModel" min="0" step="1" list="modelStops" aria-describedby="modelListStatus">
+                <datalist id="modelStops"></datalist>
+                <div class="settingRow" id="modelEnds">
+                  <button type="button" id="resetModel">Use default</button>
+                  <button type="button" id="useCustom">Custom ID</button>
+                </div>
+                <input id="customModel" aria-label="Custom model ID" placeholder="Enter a model ID"
+                       maxlength="128" spellcheck="false" autocapitalize="off" hidden disabled required>
+                <p id="modelListStatus" role="status" hidden></p>
+              </div>
+            </section>
+            <section>
+              <label for="imageProvider">Image model</label>
+              <p>Illustrations and slide pictures</p>
+              <select id="imageProvider">
+                <option value="auto">Automatic</option>
+                <option value="codex-plan" hidden>ImageGen · ChatGPT login</option>
+                <option value="imagegen">ImageGen · OpenAI API</option>
+                <option value="krea2">Krea2 · Local</option>
+              </select>
+              <div id="imageModelFields" hidden>
+                <label for="imageModel">Image model ID</label>
+                <select id="imageModel"></select>
+              </div>
+              <p id="imageHelp"></p>
+              <div id="imageLogin">
+                <p id="imageLoginStatus" role="status"></p>
+                <button type="button" id="planImages" hidden>Use ChatGPT login</button>
+                <button type="button" id="checkImageLogin">Check login</button>
+              </div>
+            </section>
+          </div>
+          <div id="keyFields">
+            <div id="instructionCredentials" hidden>
+              <div class="settingRow">
+                <label for="apiKey">API key</label>
+                <button type="button" id="forgetKey" hidden>Forget session key</button>
+                <button type="button" id="removeKey" hidden>Remove saved key</button>
+              </div>
+              <input id="apiKey" type="password" autocomplete="new-password" maxlength="4096" aria-describedby="keyHelp">
             </div>
-            <input id="apiKey" type="password" autocomplete="new-password" maxlength="4096" aria-describedby="keyHelp">
+            <div id="imageCredentials" hidden>
+              <div class="settingRow">
+                <label for="imageApiKey">OpenAI API key for ImageGen</label>
+                <button type="button" id="forgetImageKey" hidden>Forget session key</button>
+                <button type="button" id="removeImageKey" hidden>Remove saved key</button>
+              </div>
+              <input id="imageApiKey" type="password" autocomplete="new-password" maxlength="4096" aria-describedby="keyHelp">
+            </div>
             <div class="settingRow" id="tokenOptions" hidden>
-              <label for="rememberKey"><input type="checkbox" id="rememberKey">Remember API key</label>
+              <label for="rememberKey"><input type="checkbox" id="rememberKey">Remember entered keys</label>
               <button type="button" id="toggleLock" hidden></button>
             </div>
             <p id="keyHelp"></p>
@@ -167,7 +230,7 @@
       <footer>
         <button type="button" id="cancelImage">Cancel</button>
         <button type="button" id="imageToGraph">Chart or graph</button>
-        <button type="submit" id="renderImage" class="primary">Generate</button>
+        <button type="submit" id="renderImage" class="primary" disabled>Generate</button>
       </footer>
     </form>
   </dialog>
@@ -224,29 +287,41 @@
       <label>Level
         <select id="level"><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select>
       </label>
-      <label class="imageOption"><input id="autoArt" type="checkbox" checked disabled> Illustrate slides</label>
+      <label class="imageOption" for="svgOnly"><input id="svgOnly" type="checkbox" aria-describedby="svgHelp"> SVG only</label>
+      <small id="svgHelp">Use the teaching model to draw illustrations without ImageGen or Krea2.</small>
+      <label class="imageOption" for="autoArt"><input id="autoArt" type="checkbox" checked disabled> Illustrate slides</label>
       <div id="classArt">
-      <select id="classImageEngine" class="imageEngine" aria-label="Image model"></select>
-      <select id="artScope" aria-label="Slides to illustrate">
-        <option value="visual">Key slides</option>
-        <option value="spotlight">Spotlight slides</option>
-        <option value="all">Every slide</option>
-      </select>
-      <small id="classImageNotice"></small>
+        <select id="classImageEngine" class="imageEngine" aria-label="Image model"></select>
+        <select id="artScope" aria-label="Slides to illustrate">
+          <option value="visual">Key slides</option>
+          <option value="spotlight">Spotlight slides</option>
+          <option value="all">Every slide</option>
+        </select>
+        <small id="classImageNotice"></small>
       </div>
       <p id="classEngine"></p>
       </div>
       <p id="classStatus" role="status">Your current work will stay in Library.</p>
-      <section id="slidePreview" hidden>
+      <section id="slidePreview" aria-labelledby="previewHeading" hidden>
         <h3 id="previewHeading"></h3>
-        <img id="previewArt" alt="Illustration for this slide" hidden>
+        <div id="previewVisuals">
+          <div id="previewDiagram"></div>
+          <img id="previewArt" alt="Illustration for this slide" hidden>
+          <div id="previewDrawing"></div>
+        </div>
         <div id="previewRender" role="status"></div>
-        <p id="previewNotes"></p>
-        <ul id="previewPoints"></ul>
+        <ol id="previewPoints"></ol>
         <p id="previewNarrative"></p>
+        <p id="previewNotes"></p>
         <p id="previewExample"></p>
+        <p id="previewQuestion"></p>
       </section>
-      <footer><button type="button" id="cancelClass">Cancel</button><button type="button" id="hideClass" hidden>Keep working</button><button class="primary" id="createClass">Create class</button></footer>
+      <footer>
+        <button type="button" id="cancelClass">Cancel</button>
+        <button type="button" id="hideClass" hidden>Keep working</button>
+        <button type="button" id="editClass" hidden>Edit setup</button>
+        <button class="primary" id="createClass">Create class</button>
+      </footer>
     </form>
   </dialog>
   <dialog id="clarifyDialog" aria-labelledby="clarifyHeading" aria-describedby="clarifyHint">
@@ -269,7 +344,15 @@
       <h2>Edit</h2>
       <label><span>Text</span><textarea id="value" rows="2" maxlength="300" required></textarea></label>
       <label><span>Detail</span><textarea id="detail" rows="3" maxlength="210"></textarea></label>
+      <label hidden>Card icon<select id="cardIcon"></select></label>
       <footer><button type="button" id="cancel">Cancel</button><button class="primary" id="confirm">Apply</button></footer>
+    </form>
+  </dialog>
+  <dialog id="lessonEditor" aria-labelledby="lessonEditHeading">
+    <form method="dialog" id="lessonForm">
+      <h2 id="lessonEditHeading">Edit lesson text</h2>
+      <div id="lessonFields"></div>
+      <footer><button type="button" id="cancelLessonEdit">Cancel</button><button class="primary">Apply</button></footer>
     </form>
   </dialog>
   <script type="module" src="app.js"></script>
