@@ -23,6 +23,7 @@ function circleLabel(label,color){
 // first leg while drawing so the dash doesn't restart at the tip.
 function pen(arrow,label){
   const path=arrow.querySelector('path:not(.forceHit)');
+  const hit=arrow.querySelector('.forceHit');
   const original=path.getAttribute('d');
   const continuous='M'+original.slice(1).replace('M','L');
   const [cue,start,end]=timing[arrow.dataset.force];
@@ -37,11 +38,14 @@ function pen(arrow,label){
       // An invisible .forceHit still catches pointer-events:stroke.
       if(!amount)arrow.setAttribute('display','none');
       else arrow.removeAttribute('display');
+      // During a trace only the painted stroke should accept a question.
       if(amount>0&&amount<1){
+        hit.setAttribute('display','none');
         path.setAttribute('d',continuous);
         path.setAttribute('pathLength',1);
         path.setAttribute('stroke-dasharray',amount+' 1');
       }else{
+        hit.removeAttribute('display');
         path.setAttribute('d',original);
         path.removeAttribute('pathLength');
         path.removeAttribute('stroke-dasharray');
