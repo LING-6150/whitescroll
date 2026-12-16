@@ -43,6 +43,12 @@ body{background-color:#fcfdfc;background-image:radial-gradient(circle,#dde5e1 .9
 .replayBar [data-card]{border:1px solid #dce9e4;border-radius:50%;height:27px}
 .replayBar button.currentCard{color:white;background:var(--green);border-color:var(--green)}
 .replayBar .stopReplay{margin-left:auto}
+#prompt{min-width:0}
+#storyPlayback{display:flex;flex:none;align-items:center;border-radius:9px;background:#e4f6ed}
+#storyPlayback button{height:30px;gap:4px;font-size:13px;font-weight:600}
+#storyPlayback svg{width:16px;height:16px}
+#storyPlayback button:disabled{color:#536d64}
+#storyPlayback .discardStory{min-width:28px}
 .section .upcoming,.section.playingStory .check details,.section.playingStory .answer{visibility:hidden}
 .section.playingStory .selection{visibility:hidden}
 .layer>.currentCard{filter:drop-shadow(0 2px 5px #08796655)}

@@ -7,7 +7,7 @@ import {chooseModel,modelHeaders,imagePreference,openSettings,imageLoginLabel} f
 import {ink, uid, escape as esc, starter, diagram, draw, illustration, bounds, footprint, linkPath, followUp,
         resizeFollowUp, tutorSketch, art, arrangements, ungroupVector} from './scene.js';
 
-import {book, shelf, saveBooks, classroom, stream, stepPacer, notesHTML, illustrationStatus, replayControls} from './classroom.js';
+import {book, shelf, saveBooks, classroom, chatContext, stream, stepPacer, notesHTML, illustrationStatus, replayControls} from './classroom.js';
 const $ = id => document.getElementById(id);
 const menu=$('menu'),scrollArea=$('scroll');
 let board, world, activeView;
@@ -220,9 +220,11 @@ function toggleCard(node){
   node.setAttribute('aria-expanded',revealed.has(id));
 }
 function growing(view){
+  if(view.playingLesson)return false;
   return !!view.draft||view.page.objects.some(o=>o.type==='followup'||o.sketch);
 }
 function expanded(view){
+  if(view.playingLesson)return false;
   return view.draft?.expand===true||view.page.objects.some(o=>o.sketch||(o.type==='followup'&&o.expand===true));
 }
 function sizeBoard(view){
@@ -262,7 +264,7 @@ function fitView(view){
   view.section.classList.toggle('expanded',expanded(view));
   view.svg.style.minHeight='';
   view.baseHeight=view.svg.clientHeight;
-  const scene=view.page.objects;
+  const scene=view.playingLesson?view.page.objects.filter(o=>o.type!=='followup'&&!o.sketch):view.page.objects;
   const {w,h,x,y}=bounds(view.draft?[...scene,view.draft]:scene);
   const left=leftMargin();
   const width=view.svg.clientWidth-left-14,height=view.baseHeight-20;
@@ -274,6 +276,28 @@ function fitView(view){
   applyCamera(view);
 }
 function fitPage(){fitView(activeView);jump();}
+// The tutor's sketches can push the lesson several screens below its diagram.
+// Temporarily fit the original lesson while those replies are hidden by Replay.
+function frameLesson(){
+  const view=activeView;
+  if(!growing(view)||view.draft)return;
+  const previous=view.camera,manual=!view.autoFit;
+  view.playingLesson=true;
+  fitPage();
+  return ()=>{
+    view.playingLesson=false;
+    if(!view.section.isConnected)return;
+    const offset=scrollArea.scrollTop-activeView.section.offsetTop;
+    fitView(view);
+    if(manual){
+      view.camera=previous;
+      view.autoFit=false;
+      if(view===activeView){camera=previous;autoFit=false;}
+      applyCamera(view);
+    }
+    if(view!==activeView)jump(offset);
+  };
+}
 // Width follows the teacher's writing on this slide, including undo and redo.
 function layoutBoard(view){
   if(expanded(view)!==view.section.classList.contains('expanded'))fitView(view);
@@ -410,6 +434,7 @@ function syncSections(){
     if(scrollArea.children[i]!==v.section)scrollArea.insertBefore(v.section,scrollArea.children[i]||null);
     if(v.page.name!==p.name&&p.lesson)v.section.querySelector('h2').textContent=p.name;
     const changed=v.page.objects!==p.objects;
+    if(v.reply&&v.page!==p&&(v.page.name!==p.name||chatContext(v.page)!==chatContext(p)))v.reply.abort();
     const picture=page=>page.objects.find(o=>o.type==='art'&&o.krea)?.krea;
     if(p.lesson&&(v.page.lesson!==p.lesson||changed&&picture(v.page)!==picture(p))){
       teacher.stopReading();
@@ -418,7 +443,7 @@ function syncSections(){
     v.page=p;
     if(changed){
       if(p.lesson)v.section.querySelector('.replayBar').outerHTML=replayControls(p);
-      if(v!==activeView)v.layer.innerHTML=markup(p.objects,true);
+      if(i!==state.index)v.layer.innerHTML=markup(p.objects,true);
       layoutBoard(v);
     }
     v.svg.setAttribute('aria-label','Section '+(i+1)+' · '+p.name);
@@ -435,8 +460,8 @@ function jump(offset=0){
 // A live reply is a separate SVG layer. It never enters a save, export or
 // undo snapshot until the tutor has returned a complete answer.
 function beginFollowUp(id,question){
-  const view=views.get(id);
-  view.reply=controller;
+  const view=views.get(id),request=controller;
+  view.reply=request;
   const initial=scrollArea.scrollTop-view.section.offsetTop;
   let following=true,lastScroll=scrollArea.scrollTop,content,scale;
   function start(expand){
@@ -464,7 +489,8 @@ function beginFollowUp(id,question){
     if(view!==activeView)scrollArea.scrollTop=activeView.section.offsetTop+offset;
   }
   function write(answer,{done=false,expand=false,drawing=[]}={}){
-    if(views.get(id)!==view||view.reply?.signal.aborted)throw Error('The original section was cleared or removed.');
+    request.signal.throwIfAborted();
+    if(views.get(id)!==view||view.reply!==request)throw Error('The original section was cleared or removed.');
     // Wait for the teacher's first words before changing the slide layout.
     following=following&&view===activeView&&!drag&&Math.abs(lastScroll-scrollArea.scrollTop)<2;
     if(!view.preview)start(expand||drawing.length>0);
@@ -505,6 +531,7 @@ function beginFollowUp(id,question){
   return {
     write,
     cancel(){
+      if(view.reply!==request)return;
       view.reply=null;
       if(!view.preview)return;
       const restore=following&&view===activeView&&Math.abs(scrollArea.scrollTop-lastScroll)<2;
@@ -1251,7 +1278,7 @@ function setMode(next){
   promptHint();
   if(!chat)$('chat').hidden=true;
 }
-const teacher=classroom({page:current,state:()=>state,save:persist,toast,open:openBook,beginFollowUp,checkImageLogin,diagramPreview,
+const teacher=classroom({page:current,state:()=>state,frameLesson,save:persist,toast,open:openBook,beginFollowUp,checkImageLogin,diagramPreview,
   append:appendSection,prepare:illustrate,chatMode:()=>setMode('chat'),busy:()=>Boolean(controller)});
 $('chatMode').onclick=()=>teacher.showChat();
 $('drawMode').onclick=()=>{if(!controller){setMode('draw');$('prompt').focus();}};
@@ -1297,6 +1324,7 @@ $('ask').onsubmit=async e=>{
   const prompt=$('prompt').value.trim();
   if(!prompt){$('prompt').focus();return;}
   const origin=current(),requestMode=mode;
+  if(requestMode==='chat')teacher.pauseReading();
   const command=prompt.replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,'');
   const automatic=requestMode==='edit'?false:requestMode==='draw'?layout==='auto':
     /^(?:draw|make|create|generate|plot|show|illustrate|paint|render)\b|^(?:请)?(?:绘制|画|生成|制作)/i.test(command)||
@@ -1305,6 +1333,7 @@ $('ask').onsubmit=async e=>{
   if(automatic&&/^(?:illustrate|paint)\b|\b(?:image|picture|illustration|painting|photo) of\b|^(?:请)?(?:画|生成|绘制).*?(?:插图|图片|照片)/i.test(command))
     return imageEditor(prompt);
   controller=new AbortController();
+  teacher.updatePlayback();
   $('send').innerHTML=icon('stop');$('send').title='Cancel';
   $('drawMode').disabled=true;$('editMode').disabled=true;$('chatMode').disabled=requestMode!=='chat';
   try{
@@ -1338,7 +1367,7 @@ $('ask').onsubmit=async e=>{
   }finally{
     $('progress').hidden=true;$('send').innerHTML=icon('send');$('drawMode').disabled=false;$('chatMode').disabled=false;
     $('editMode').disabled=false;
-    $('send').title=mode==='edit'?'Preview board edit':mode==='chat'?askTitle():'Draw a diagram';controller=null;ping();
+    $('send').title=mode==='edit'?'Preview board edit':mode==='chat'?askTitle():'Draw a diagram';controller=null;teacher.updatePlayback();ping();
   }
 };
 $('prompt').oninput=promptHint;
