@@ -413,6 +413,8 @@ function fitView(view){
   // Measure the slide without the extra writing space. A growing board fits
   // across the screen and scrolls vertically, even after many questions.
   view.section.classList.toggle('expanded',expanded(view));
+  // Apply the lesson's sticky surface before measuring its visible height.
+  view.section.classList.toggle('growing',growing(view));
   view.svg.style.minHeight='';
   view.baseHeight=view.svg.clientHeight;
   const scene=view.playingLesson?view.page.objects.filter(o=>o.type!=='followup'&&!o.sketch):view.page.objects;
@@ -451,7 +453,9 @@ function frameLesson(){
 }
 // Width follows the teacher's writing on this slide, including undo and redo.
 function layoutBoard(view){
-  if(expanded(view)!==view.section.classList.contains('expanded'))fitView(view);
+  const classes=view.section.classList;
+  const restoreSquare=view.autoFit&&view.page.lesson?.completeSquare&&classes.contains('growing')&&!growing(view);
+  if(restoreSquare||expanded(view)!==classes.contains('expanded'))fitView(view);
   else sizeBoard(view);
 }
 function zoom(z,x,y){
