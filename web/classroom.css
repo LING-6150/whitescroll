@@ -253,3 +253,38 @@ body:has(#chat:not([hidden])) .lesson{visibility:hidden}
 }
 @media(max-width:400px){.options #model{font-size:0;padding:0 3px}.brand>svg,.brand i{display:none}.titles{max-width:calc(100vw - 228px)}}
 
+/* Reversing the ramp motion */
+.lesson .reverseRamp{background:#e4f6ed;color:#056658;border:1px solid #bde3d6;padding:0 12px;min-height:38px;font-size:14px;font-weight:600}
+.lesson .reverseRamp:before{content:'⇄' / '';font-size:20px}
+.lesson .reverseRamp:hover:not(:disabled){background:#d4f1e6;border-color:#7bc4af}
+.lesson .rampGuess{font-size:14px;color:#654092;border-left:3px dashed #7144ad;margin-top:10px;padding-left:10px}
+.playingStory .predictionArrow{display:none}
+
+#predictionDialog{width:min(490px,94vw);padding:clamp(15px,4vw,24px);line-height:1.5}
+#predictionDialog::backdrop{background:#edf4f1 radial-gradient(circle,#d5e2dd 1px,transparent 1.2px) 0 0/22px 22px}
+#predictionTitle{font-size:clamp(19px,4.8vw,22px);letter-spacing:-.4px;line-height:1.25;margin:0}
+#predictionContext{color:#405050;margin:7px 0 15px}
+#predictionContext strong{color:#1865ae}
+#predictionContext span{display:inline-block;overflow-wrap:anywhere;max-width:100%}
+#predictionRamp{display:block;width:100%;background:#fbfdfc;border:1px solid var(--line);border-radius:12px}
+#predictionDialog:has(#predictionFeedback[hidden]) #predictionRamp{touch-action:none;cursor:crosshair}
+#predictionHint{margin:13px 0 10px;color:#405050}
+.predictionChoices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.predictionChoices label{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:4px;border:1px solid #c5cfcd;border-radius:9px;cursor:pointer;text-align:center;line-height:1.2}
+.predictionChoices input{margin:0;accent-color:#7144ad;flex:none}
+.predictionChoices label:hover{background:#f4f5f7}
+.predictionChoices label:has(:checked){background:#f5efff;color:#63399c;border-color:#7144ad}
+.predictionChoices label:has(:focus-visible){outline:2px solid #7144ad;outline-offset:2px}
+.predictionKey{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:15px;font-size:13px;font-weight:600}
+.predictionKey span{display:flex;gap:7px;align-items:center}
+.predictionKey .hasArrow:before{content:'';width:25px;border-top:3px solid}
+#predictionChosen{color:#7144ad}
+#predictionChosen.hasArrow:before{border-top-style:dashed}
+#predictionActual{color:#b02d21}
+#predictionReason{margin:8px 0 0}
+#predictionDialog footer button{height:44px;font-weight:600}
+#checkPrediction:disabled{background:#edf2f0;color:#556762;border-color:var(--line)}
+@media(max-width:380px){
+  .predictionChoices{gap:5px}
+  .predictionChoices label{flex-direction:column;gap:4px;font-size:12px;min-height:51px}
+}
