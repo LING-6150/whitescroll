@@ -547,6 +547,8 @@ export async function stream(kind, data, signal, onEvent=()=>{}, {localOnly=fals
   if (!response.ok) throw Error((await response.json()).error);
   if(kind==='graphic'&&response.headers.get('Content-Type')?.startsWith('application/json'))
     return {result:await response.json()};
+  const header=kind==='chat'&&response.headers.get('X-Whitescroll-Source');
+  const source=header==='local'||header==='model'?header:undefined;
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = '';
   for (;;) {
@@ -559,13 +561,9 @@ export async function stream(kind, data, signal, onEvent=()=>{}, {localOnly=fals
       const message = JSON.parse(line);
       if (message.error) throw Error(message.error);
       if (backgroundId&&message.event==='interrupted')return message;
-      if (message.event === 'done') {
-        if(kind==='chat'){
-          const source=response.headers.get('X-Whitescroll-Source');
-          message.source=source==='local'||source==='model'?source:undefined;
-        }
-        return message;
-      }
+      // Keep the attribution line at the same height while a sketch is streaming.
+      if(kind==='chat')message.source=source;
+      if(message.event==='done')return message;
       await onEvent(message);
     }
   }
@@ -949,7 +947,7 @@ export function classroom(ui) {
       const drawing=[];
       const pace=stepPacer(signal);
       let curve;
-      async function addStroke(stroke){
+      async function addStroke(stroke,source){
         const {type,points}=stroke;
         if(curve&&stroke!==curve&&type==='line'){
           // Show the short tick marks with the axes.
@@ -960,17 +958,17 @@ export function classroom(ui) {
         if(type==='line'&&points.length>=10){
           const stride=2*Math.ceil(points.length/64);
           for(let end=4;end<points.length&&!document.hidden&&!reducedMotion.matches;end+=stride){
-            writing.write(text,{expand:true,drawing:[...drawing,{...stroke,points:points.slice(0,end)}]});
+            writing.write(text,{source,expand:true,drawing:[...drawing,{...stroke,points:points.slice(0,end)}]});
             await pace(24);
           }
         }
         drawing.push(stroke);
-        writing.write(text,{drawing,expand:true});
+        writing.write(text,{source,drawing,expand:true});
       }
       function onEvent(event){
         if(signal.aborted)return;
         if(event.event==='stroke'){
-          if(!event.curve)return addStroke(event.stroke);
+          if(!event.curve)return addStroke(event.stroke,event.source);
           curve=event.stroke;
           return;
         }
@@ -979,7 +977,7 @@ export function classroom(ui) {
         const follow = log.scrollHeight-log.scrollTop-log.clientHeight<64;
         text += event.text;
         target.textContent = text;
-        writing.write(text,{drawing,expand:event.expand});
+        writing.write(text,{source:event.source,drawing,expand:event.expand});
         if (follow) log.scrollTop = log.scrollHeight;
       }
       // Only the server knows which drawings can be calculated without a model.
@@ -1004,7 +1002,7 @@ export function classroom(ui) {
       if(!result.answer?.trim())throw Error('No answer returned. Try again.');
       target.textContent = result.answer;
       if(curve){
-        await addStroke(curve);
+        await addStroke(curve,source);
         signal.throwIfAborted();
       }
       writing.write(result.answer,{done:true,source,expand:result.expand,drawing:result.drawing??drawing});
