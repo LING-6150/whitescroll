@@ -855,7 +855,8 @@ export function classroom(ui) {
   }
 
   function resetRamp(first){
-    stopReading();
+    // An undo or redo can arrive while the new narration is playing.
+    pauseReading();
     // Even if a later cue has identical text, replay from the new premise.
     bookmark={owner:book().id,page:first.id,index:0,cues:[],aloud:bookmark?.aloud??false};
     lastChat=null;
