@@ -890,7 +890,11 @@ export function classroom(ui) {
                   history:owner.history.slice(-4).map(turn=>({...turn,question:Array.from(turn.question).slice(0,600).join(''),answer:turn.answer.slice(0,2500)}))};
     if(owner.incline){
       const {mass,gravity,mu,motion}=owner.incline;
-      data.topic='Friction on a '+mass+' kg wooden block sliding '+motion+' a 30° ramp, μₖ = '+mu+', g = '+gravity+' m/s².';
+      // The calculator accepts "2." while the tutor expects "2". Keep all
+      // significant digits instead of converting the values to floats.
+      const decimal=value=>String(value).replace(/\.$/,'');
+      data.topic='Friction on a '+decimal(mass)+' kg wooden block sliding '+motion+
+        ' a 30° ramp, μₖ = '+decimal(mu)+', g = '+decimal(gravity)+' m/s².';
     }
     if(selection)data.selection=selection;
     const heading=selection?selection.objects[0].label+' · '+question:question;
