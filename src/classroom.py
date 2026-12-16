@@ -360,23 +360,43 @@ def titles(values, expected=COUNT):
     return result
 
 
+SQUARE_STEPS = {
+    "step-1": {"line": "y = x² − 4x + 3", "linear": "− 4x"},
+    "step-2": {"line": "y = x² − 4x + 4 − 4 + 3", "add": "+ 4", "subtract": "− 4"},
+    "step-3": {"line": "y = (x − 2)² − 1", "square": "(x − 2)²", "constant": "− 1"},
+}
+
+
 def normalize_selection(value):
-    """Accept only a force arrow and its teaching card, never an arbitrary scene."""
+    """Accept a known algebra selection or a force arrow with its teaching card."""
     if not isinstance(value, dict) or value.keys() != {
             "pageId", "stepId", "selectedIds", "revision", "requestId", "objects"}:
         raise ValueError("Invalid board selection.")
     objects = value["objects"]
-    if not isinstance(objects, list) or len(objects) != 2:
-        raise ValueError("Select one arrow with its card.")
+    if (not isinstance(objects, list) or len(objects) not in (1, 2)
+            or not all(isinstance(obj, dict) for obj in objects)):
+        raise ValueError("Invalid selected objects.")
+    ids = (value["pageId"], value["revision"], value["requestId"], *(obj.get("id") for obj in objects))
+    if (not all(isinstance(i, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}", i) for i in ids)
+            or value["selectedIds"] != [objects[0]["id"]]):
+        raise ValueError("Invalid selection identifiers.")
+    if len(objects) == 1:
+        formula = objects[0]
+        step = value["stepId"]
+        if (formula.keys() != {"id", "type", "label", "expression", "part"} or formula["type"] != "formula"
+                or not isinstance(step, str) or step not in SQUARE_STEPS
+                or not isinstance(formula["part"], str) or formula["part"] not in SQUARE_STEPS[step]
+                or formula["expression"] != SQUARE_STEPS[step]["line"]
+                or formula["label"] != SQUARE_STEPS[step][formula["part"]]):
+            raise ValueError("Invalid formula selection.")
+        return value
     arrow, card = objects
-    if (not isinstance(arrow, dict) or arrow.keys() != {"id", "type", "label", "points"}
+    if (arrow.keys() != {"id", "type", "label", "points"}
             or arrow["type"] != "arrow" or arrow["label"] not in ("Weight", "Normal", "Friction")
-            or not isinstance(card, dict) or card.keys() != {"id", "type", "text", "detail"}
+            or card.keys() != {"id", "type", "text", "detail"}
             or card["type"] != "card"):
         raise ValueError("Invalid force arrow or card.")
-    ids = (value["pageId"], value["revision"], value["requestId"], arrow["id"], card["id"])
-    if (not all(isinstance(i, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}", i) for i in ids)
-            or value["selectedIds"] != [arrow["id"]] or arrow["id"] == card["id"]
+    if (arrow["id"] == card["id"]
             or value["stepId"] != ("step-3" if arrow["label"] == "Friction" else "step-2")):
         raise ValueError("Invalid selection identifiers.")
     points = arrow["points"]
@@ -476,6 +496,14 @@ def tutor_instructions(detailed):
 
 
 def selection_context(selection):
+    selected = selection["objects"][0]
+    if selected["type"] == "formula":
+        focus = {"selectedFormula": selected["expression"], "part": selected["part"], "label": selected["label"]}
+        previous = {"step-2": "step-1", "step-3": "step-2"}.get(selection["stepId"])
+        if previous:
+            focus["previousEquation"] = SQUARE_STEPS[previous]["line"]
+        return ("Resolve 'it' and 'this' to the selected line or term before earlier turns. "
+                "Explain the selected part in the context of completing the square.\n" + as_text(focus) + "\n")
     arrow, card = selection["objects"]
     x, y, u, v = arrow["points"]
     horizontal = "right" if u > x else "left" if u < x else ""
@@ -1196,6 +1224,62 @@ def generate_reply(stream, board, *, plot_question="", bindings=()):
     return {"answer": answer.strip(), **layout}
 
 
+SQUARE_EXPLANATIONS = {
+    "step-1": (
+        "Start with y = x² − 4x + 3. To complete the square, match x² − 4x to the first two terms "
+        "of (x + b)² = x² + 2bx + b². Since 2b = −4, b = −2.",
+        "从 y = x² − 4x + 3 开始配方。把 x² − 4x 和 (x + b)² = x² + 2bx + b² 的前两项对照，"
+        "得到 2b = −4，所以 b = −2。"),
+    "linear": (
+        "The linear term − 4x fixes the number inside the square. The middle term of (x + b)² "
+        "is 2bx, so matching −4x gives 2b = −4 and b = −2.",
+        "一次项 − 4x 决定括号里的数。(x + b)² 展开后的中间项是 2bx，对应 −4x，所以 2b = −4，b = −2。"),
+    "step-2": (
+        "Half of −4 is −2 and (−2)² = 4. Add 4 to make x² − 4x + 4 a perfect square. "
+        "Subtract 4 as well so that + 4 − 4 = 0 and y stays the same.",
+        "−4 的一半是 −2，(−2)² = 4。加 4 让 x² − 4x + 4 成为完全平方式，再减 4，"
+        "这样 + 4 − 4 = 0，y 的值保持不变。"),
+    "add": (
+        "Half of −4 is −2. Squaring it gives 4, so adding 4 completes the square. We get "
+        "x² − 4x + 4 = (x − 2)².",
+        "一次项系数 −4 的一半是 −2，平方得到 4。加 4 就能配成完全平方式，x² − 4x + 4 = (x − 2)²。"),
+    "subtract": (
+        "The − 4 cancels the 4 we added to complete the square. Since + 4 − 4 = 0, "
+        "the value of y is unchanged for every x.",
+        "减 4 是为了抵消配方时加的 4。因为 + 4 − 4 = 0，所以无论 x 取什么值，y 都和原来相同。"),
+    "step-3": (
+        "Group x² − 4x + 4 as (x − 2)². The remaining constants give −4 + 3 = −1, "
+        "so y = (x − 2)² − 1.",
+        "把前三项 x² − 4x + 4 写成 (x − 2)²，再合并剩下的常数，−4 + 3 = −1，所以 y = (x − 2)² − 1。"),
+    "square": (
+        "Expand (x − 2)² as (x − 2)(x − 2). The two −2x terms combine to give −4x, "
+        "and (−2)² = 4, recovering x² − 4x + 4.",
+        "把 (x − 2)² 写成 (x − 2)(x − 2)。展开后两个 −2x 合并成 −4x，(−2)² = 4，正好得到 x² − 4x + 4。"),
+    "constant": (
+        "The − 1 comes from −4 + 3 = −1. The added 4 is already inside (x − 2)², "
+        "so only −4 and the original 3 remain outside.",
+        "常数项 − 1 来自 −4 + 3 = −1。加上的 4 已经包含在 (x − 2)² 里，括号外只剩下 −4 和原来的 3。"),
+}
+
+
+def formula_explanation(data):
+    selection = data["selection"]
+    part = selection["objects"][0]["part"]
+    line = part == "line"
+    english, chinese = SQUARE_EXPLANATIONS[selection["stepId"] if line else part]
+    en = "Why this step" if line else "Why this term"
+    zh = (r"这一步为什么|为什么这样做|这一步怎么来的|这一步是什么意思" if line
+          else r"这一?项是什么意思|这一?项怎么来的|为什么这一项")
+    if part in ("add", "subtract"):
+        en += r"|Why (?:do we )?" + ("add" if part == "add" else "subtract") + " 4"
+        zh += r"|为什么要?" + ("加" if part == "add" else "减") + r" ?4"
+    if re.fullmatch(f"(?:{en})[?.]?", data["question"], re.I):
+        return english
+    if re.fullmatch(f"(?:{zh})[？?。]?", data["question"]):
+        return chinese
+    return None
+
+
 def force_explanation(data):
     """Answer only direction questions about the calculator's measured 30° ramp."""
     question = data["question"]
@@ -1258,7 +1342,9 @@ def local_chat(data):
     if not data.get("board"):
         return None
     if "selection" in data:
-        if answer := force_explanation(data):
+        selected = data["selection"]["objects"][0]
+        answer = formula_explanation(data) if selected["type"] == "formula" else force_explanation(data)
+        if answer:
             return [{"event": "delta", "text": answer, "expand": False},
                     done_event(data, {"answer": answer, "expand": False})]
         # A selected "draw this" must not redraw a subject from the last turn.
