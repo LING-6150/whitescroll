@@ -57,22 +57,27 @@ function block(value, x, y, w, h, size, color, font=sans, weight=500) {
 // aligned on zoom, reload and export. Add lines instead of shrinking the type.
 const writingFont="'Segoe Print','Chalkboard SE','Comic Sans MS','KaiTi','Kaiti SC',cursive";
 const writtenLayout=new WeakMap();
+export function tutorLabel(source){
+  return source==='local'?'Tutor · Local rule':source==='model'?'Tutor · Model':'Tutor';
+}
 function writtenLines(o){
   if(writtenLayout.has(o))return writtenLayout.get(o);
   const width=o.w/o.scale-76;
   const question=wrap(o.text,width,30,writingFont,700);
   const answer=wrap(o.detail,width,25,writingFont,400);
   const start=question.length*46+14;
-  const layout={width,question,answer,start,height:(start+Math.max(1,answer.length)*39+4)*o.scale};
+  const source=o.source?tutorLabel(o.source):'';
+  const bottom=start+Math.max(1,answer.length)*39+4;
+  const layout={width,question,answer,start,source,bottom,height:(bottom+(source?30:0))*o.scale};
   writtenLayout.set(o,layout);
   return layout;
 }
 
-export function followUp(objects,text,detail,scale){
+export function followUp(objects,text,detail,scale,source){
   const area=bounds(objects);
   const w=Math.min(960,Math.max(760,area.w));
   const x=area.x+(area.w-w)/2,y=objects.length?area.y+area.h+56:0;
-  return resizeFollowUp(make('followup',x,y,w,0,{text,detail,scale,color:'#244566'}));
+  return resizeFollowUp(make('followup',x,y,w,0,{text,detail,scale,source,color:'#244566'}));
 }
 
 export function resizeFollowUp(o){
@@ -82,7 +87,7 @@ export function resizeFollowUp(o){
 }
 
 function handwriting(o){
-  const {width,question,answer,start}=writtenLines(o);
+  const {width,question,answer,start,source,bottom}=writtenLines(o);
   const teal='#087563';
   const rows=(lines,y,size,step,color,weight)=>lines.map((s,i)=>
     line(s,66,y+i*step,size,color,width,writingFont,weight,'start')).join('');
@@ -93,7 +98,8 @@ function handwriting(o){
     rows(question,35,30,46,teal,700)+
     '<g transform="translate(0 '+start+')">'+
       path('M25 -5 Q23 25 51 21 M42 14 L52 21 43 30',teal,3)+'</g>'+
-    '<g class="answerLines">'+rows(answer.length?answer:['…'],start+28,25,39,o.color,400)+'</g></g>';
+    '<g class="answerLines">'+rows(answer.length?answer:['…'],start+28,25,39,o.color,400)+'</g>'+
+    (source?line(source,66,bottom+20,19,teal,width,sans,600,'start'):'')+'</g>';
 }
 
 export function illustration(name,x,y,w=art[name].w){

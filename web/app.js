@@ -628,7 +628,7 @@ function beginFollowUp(id,question){
     layoutBoard(view);
     if(view!==activeView)scrollArea.scrollTop=activeView.section.offsetTop+offset;
   }
-  function write(answer,{done=false,expand=false,drawing=[]}={}){
+  function write(answer,{done=false,source,expand=false,drawing=[]}={}){
     request.signal.throwIfAborted();
     if(views.get(id)!==view||view.reply!==request)throw Error('The original section was cleared or removed.');
     // Wait for the teacher's first words before changing the slide layout.
@@ -638,8 +638,8 @@ function beginFollowUp(id,question){
     const wide=expand===true||view.draft.expand||drawing.length>0;
     if(content!==view.page.objects){
       content=view.page.objects;
-      view.draft=followUp(content,question,answer,scale);
-    }else view.draft=resizeFollowUp({...view.draft,scale,detail:answer});
+      view.draft=followUp(content,question,answer,scale,source);
+    }else view.draft=resizeFollowUp({...view.draft,scale,detail:answer,source});
     const note=view.draft;
     note.expand=wide;
     const items=[note,...tutorSketch(note,drawing)];
@@ -779,7 +779,8 @@ function editObject(o){
   if(o?.text===undefined)return;
   if(o===headingObject(objects()))return edit('Rename section',current().name,undefined,renameSection,110);
   if(o.type==='followup')return edit('Edit follow-up',o.text,o.detail,(text,detail)=>{
-    const next=resizeFollowUp({...o,text,detail});
+    if(text===o.text&&detail===o.detail)return;
+    const next=resizeFollowUp({...o,text,detail,source:undefined});
     const growth=Math.max(0,next.h-o.h);
     update(objects().map(v=>v===o?next:
       (v.type==='followup'||v.sketch)&&v.y>=o.y+o.h?{...v,y:v.y+growth}:v));
@@ -1201,6 +1202,7 @@ function imageEditor(prompt=''){
 function pickResource(id){
   if(id==='graphic')return graphicEditor();
   if(id==='inclineLesson')return teacher.openIncline();
+  if(id==='inclineDemo')return teacher.openInclineDemo();
   if(id==='volcanicLesson')return teacher.openExample();
   if(id==='createImage')return imageEditor();
   if(/^book\d+$/.test(id))return teacher.switchBook(Number(id.slice(4)));
@@ -1334,7 +1336,7 @@ function checkImageLogin(){
   return imageCheck;
 }
 const apiProvider=()=>status.provider==='codex-plan'?{name:'Codex',plan:true}:status.providers?.[status.provider];
-const askTitle=()=>'Ask '+(apiProvider()?.name||'Qwen');
+const askTitle=()=>book().inclineDemo?'Ask using local rules':'Ask '+(apiProvider()?.name||'Qwen');
 async function ping(){
   const request=++checking;
   let result;
@@ -1441,7 +1443,8 @@ function setMode(next){
   $('drawMode').classList.toggle('active',mode==='draw');
   $('editMode').classList.toggle('active',mode==='edit');
   $('layout').hidden=mode!=='draw';
-  $('prompt').placeholder=mode==='edit'?'Describe an edit to this section…':chat?activeForce?'Ask about '+activeForce.label+'…':'Ask a question or request a sketch…':'Describe a diagram, chart or illustration…';
+  const chatHint=book().inclineDemo?'Ask about a force or switch direction…':'Ask a question or request a sketch…';
+  $('prompt').placeholder=mode==='edit'?'Describe an edit to this section…':chat?activeForce?'Ask about '+activeForce.label+'…':chatHint:'Describe a diagram, chart or illustration…';
   if(!controller)$('send').title=mode==='edit'?'Preview board edit':chat?askTitle():'Draw a diagram';
   promptHint();
   if(!chat)$('chat').hidden=true;
@@ -1539,6 +1542,7 @@ async function reverseRamp(requested,prompt){
   selected.clear();
   record({...state,pages,index},{incline,outline,history});
   refresh(true);
+  if(owner.inclineDemo)toast('Use Undo to restore the previous motion.');
   if(prompt&&$('prompt').value.trim()===prompt)$('prompt').value='';
   persist();
 }
@@ -1555,7 +1559,7 @@ $('ask').onsubmit=async e=>{
   }
   if(requestMode==='chat')teacher.pauseReading();
   const command=prompt.replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,'');
-  const automatic=(force||requestMode==='edit')?false:requestMode==='draw'?layout==='auto':
+  const automatic=(force||requestMode==='edit'||(requestMode==='chat'&&book().inclineDemo))?false:requestMode==='draw'?layout==='auto':
     /^(?:draw|make|create|generate|plot|show|illustrate|paint|render)\b|^(?:请)?(?:绘制|画|生成|制作)/i.test(command)||
     /^(?:(?:bar|column|line|scatter)[ -]?(?:chart|graph|plot)|chart|illustration|image|picture) (?:of|for|with|showing)\b/i.test(command);
   if(automatic&&chartRequest(prompt))return graphicEditor(null,prompt,true);

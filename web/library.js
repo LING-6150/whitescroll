@@ -1,6 +1,7 @@
 import {art, bounds, diagram, escape as esc, starter} from './scene.js';
 import {icon} from './icons.js';
 import {gallery,imageURL} from './krea.js';
+import {inclineDemoTitle} from './classroom.js';
 
 export function library({shelf,layouts,markup,onPick,onRemove}){
   const dialog=document.getElementById('resourceLibrary');
@@ -136,8 +137,10 @@ export function library({shelf,layouts,markup,onPick,onRemove}){
   dialog.oncancel=()=>list.replaceChildren();
   async function showResources(){
     setView('resources');
-    const samples=[tile('inclineLesson','Friction on a ramp',icon('arrow',18),
-      'Lean physics incline wooden block gravity acceleration 斜面 摩擦力 物理 木块')];
+    const samples=[tile('inclineDemo',inclineDemoTitle,icon('play',18),
+      'guided sample offline friction incline 斜面 摩擦力 物理 示例'),
+      tile('inclineLesson','Friction on a ramp',icon('arrow',18),
+      'Lean physics calculator incline wooden block gravity acceleration 斜面 摩擦力 物理 木块')];
     if(!shelf.books.some(b=>b.volcanic))
       samples.push(tile('volcanicLesson','How volcanoes build islands',icon('spark',18),'Krea2 Qwen'));
     const sample=group('Sample classes','samples',samples);

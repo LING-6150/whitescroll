@@ -131,7 +131,7 @@ function editText(o,{text,detail}){
     fail('This detail is unsupported or too long.');
   if(text===o.text&&(detail===undefined||detail===o.detail))return o;
   const next={...o,text,detail:detail??o.detail};
-  return o.type==='followup'?resizeFollowUp(next):next;
+  return o.type==='followup'?resizeFollowUp({...next,source:undefined}):next;
 }
 
 function relate(o,{relation:kind,other,enabled=true},lookup){
