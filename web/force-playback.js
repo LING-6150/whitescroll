@@ -1,11 +1,26 @@
-// Fractions of the recorded cue. In both scripts, the first sentence
-// describes weight and the second describes the ramp's normal force.
-const timing={
-  Weight:   [1,0,.34],
-  Normal:   [1,.40,.40],
-  Friction: [2,0,.55]
-};
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+
+// Kokoro returns one clip for weight and support, without word timestamps.
+// Look for a sentence break near the expected transition. Silent replay
+// and clips without a distinct pause use the original 40% estimate.
+function supportStart(buffer){
+  if(!buffer)return .40;
+  const samples=buffer.getChannelData(0),size=Math.round(buffer.sampleRate/100);
+  let quiet=0,longest=11,start=.40;
+  for(let i=Math.floor(samples.length*.2);i+size<samples.length*.5;i+=size){
+    let energy=0;
+    for(let j=i;j<i+size;j++)energy+=samples[j]*samples[j];
+    if(energy/size<.005**2)quiet++;
+    else{
+      if(quiet>longest&&i>=samples.length*.30){
+        start=i/samples.length;
+        longest=quiet;
+      }
+      quiet=0;
+    }
+  }
+  return start;
+}
 
 function circleLabel(label,color){
   const {x,y,width,height}=label.getBBox();
@@ -26,12 +41,13 @@ function pen(arrow,label){
   const hit=arrow.querySelector('.forceHit');
   const original=path.getAttribute('d');
   const continuous='M'+original.slice(1).replace('M','L');
-  const [cue,start,end]=timing[arrow.dataset.force];
+  const name=arrow.dataset.force,normal=name==='Normal';
+  const cue=name==='Friction'?2:1;
   let previous,ring;
-  return (i,t)=>{
+  return (i,t,support)=>{
     const active=i===cue;
-    const amount=i<cue||active&&t<start?0:
-      !active||t>=end?1:(t-start)/(end-start);
+    const duration=cue===2?.55:support*.85;
+    const amount=i<cue?0:!active?1:normal?Number(t>=support):Math.min(1,t/duration);
     if(previous!==amount){
       arrow.classList.toggle('upcoming',amount===0);
       label.classList.toggle('upcoming',amount<1);
@@ -52,9 +68,9 @@ function pen(arrow,label){
       }
       previous=amount;
     }
-    if(active&&arrow.dataset.force==='Normal'&&amount===1&&t<1){
+    if(active&&normal&&amount===1&&t<1){
       ring??=circleLabel(label,path.getAttribute('stroke'));
-      ring.setAttribute('stroke-dasharray',Math.min(1,(t-end)/(.70-end))+' 1');
+      ring.setAttribute('stroke-dasharray',Math.min(1,(t-support)/.30)+' 1');
     }else if(ring){
       ring.remove();
       ring=null;
@@ -73,19 +89,20 @@ export function createForcePlayback(section){
     owned.add(label);
   }
   if(!pens.length)return;
-  let frame,index=-1;
+  let frame,index=-1,support=.40;
   function paint(t){
-    for(const draw of pens)draw(index,t);
+    for(const draw of pens)draw(index,t,support);
   }
   paint(0);
-  function show(i,durationMs,elapsedMs){
+  function show(i,durationMs,elapsedMs,buffer){
     cancelAnimationFrame(frame);
     index=i;
-    if(reduced.matches)return paint(.70);
+    if(reduced.matches)return paint(.85);
+    if(i===1)support=supportStart(buffer);
     function tick(){
       const t=durationMs>0?Math.max(0,elapsedMs()/durationMs):1;
       paint(t);
-      if(i===1&&t<.70||i===2&&t<.55)frame=requestAnimationFrame(tick);
+      if(i===1&&t<support+.30||i===2&&t<.55)frame=requestAnimationFrame(tick);
     }
     tick();
   }
