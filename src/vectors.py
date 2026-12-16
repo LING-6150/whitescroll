@@ -257,6 +257,10 @@ def board_vectors(data):
         answer = f"Length {length} board units, pointing {bearing}."
         return dict(answer=answer, drawing=[arrow], expand=True)
 
+    # With an arrow selected, "uphill" may describe a force. Leave that
+    # reference to the tutor instead of guessing the block's motion.
+    if "selection" in data:
+        return None
     if not re.search(r"\b(draw|show|sketch|illustrate)\b|画|绘制", question):
         return None
     if not re.search(r"\b(forces?|friction|free[- ]body)\b|受力|摩擦", question):
