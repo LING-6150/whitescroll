@@ -254,6 +254,13 @@ body:has(#chat:not([hidden])) .lesson{visibility:hidden}
 @media(max-width:400px){.options #model{font-size:0;padding:0 3px}.brand>svg,.brand i{display:none}.titles{max-width:calc(100vw - 228px)}}
 
 /* Reversing the ramp motion */
+.lesson .rampGuide{margin:0 0 12px;font-size:14px}
+.lesson .rampGuide strong{color:#bf322b}
+body:has(.resumeStory[hidden]) .rampResume{display:none}
+@media(min-width:981px){
+  .section:has(.rampGuide)>.surface{height:var(--paper);align-self:start}
+  .section:has(.rampGuide):not(.growing)>.surface{position:sticky;top:0}
+}
 .lesson .reverseRamp{background:#e4f6ed;color:#056658;border:1px solid #bde3d6;padding:0 12px;min-height:38px;font-size:14px;font-weight:600}
 .lesson .reverseRamp:before{content:'⇄' / '';font-size:20px}
 .lesson .reverseRamp:hover:not(:disabled){background:#d4f1e6;border-color:#7bc4af}
