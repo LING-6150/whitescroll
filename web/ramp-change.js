@@ -27,6 +27,8 @@ function redraw(vector,steps,group,loose){
 
 function replaceSlide(page,result,index){
   const fresh=lessonPage(result,index,'Friction on a 30° ramp',{svg:true,drawing:result.drawing});
+  // The summary is independent of motion. Keep any edits to these notes.
+  fresh.lesson.notes=page.lesson.notes??fresh.lesson.notes;
   const name=index===0&&/^A block slides (up|down)hill$/.test(page.name)?fresh.name:page.name;
   const id=page.objects.find(o=>o.type==='card'&&o.diagramId)?.diagramId
     ??page.objects.find(o=>o.diagramId)?.diagramId??page.objects.find(o=>o.vectorSource)?.vectorSource;
