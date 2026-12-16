@@ -305,3 +305,23 @@ body:has(.resumeStory[hidden]) .rampResume{display:none}
   .predictionChoices{gap:5px}
   .predictionChoices label{flex-direction:column;gap:4px;font-size:12px;min-height:51px}
 }
+
+/* Keep the derivation in view when the saved graph makes the notes taller.
+   Follow-up sketches still need the full scrolling surface. */
+@media(min-width:981px){
+  .section:not(.growing):has(.formulaGuide)>.surface{position:sticky;top:0;align-self:start;height:var(--paper)}
+}
+.lesson .exploreSquare{margin-top:10px;height:37px;font-size:14px;padding:0 12px;font-weight:600;color:#056658;background:#e4f6ed;border:1px solid #bde3d6}
+.lesson .exploreSquare:hover{background:#d4f1e6}
+.savedSquare{margin:14px 0 0;padding:10px 12px;border:1px solid #dbe6e1;border-radius:12px;background:#f8fbf9}
+.savedSquare figcaption{font-size:13px;font-weight:600;color:#4e6261}
+.savedSquare strong{display:block;color:#1e3832;font:600 18px/1.6 Georgia,serif}
+.savedSquare svg{margin:4px auto 0}
+#squareLab{width:min(924px,96vw);max-width:96vw;max-height:96dvh;overscroll-behavior:contain}
+#squareLab h2:focus{outline:none}
+#squareEditor footer{align-items:center;flex-wrap:wrap}
+#squareEditor footer span{margin-right:auto;color:#536663;font-size:13px}
+@media(max-width:560px){
+  #squareLab{padding:14px;border-radius:14px}
+  #squareEditor footer span{width:100%;margin-bottom:5px}
+}

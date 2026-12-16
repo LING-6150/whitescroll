@@ -1,5 +1,6 @@
 import {icon} from './icons.js';
 import {changeRamp} from './ramp-change.js';
+import {exploreSquare, graphNotes} from './square-lab.js';
 import {predictFriction} from './ramp-prediction.js';
 import {dependents, propose, scene, shareSection, withoutObjects} from './board.js';
 import {library} from './library.js';
@@ -571,15 +572,26 @@ function createView(p){
     else zoom(camera.z*Math.exp(-Math.max(-200,Math.min(200,e.deltaY))*.0018),e.clientX,e.clientY);
   },{passive:false});
   if(p.lesson)section.addEventListener('click',e=>{
-    const button=e.target.closest('.storyBar button,.discuss,.reverseRamp');
+    const button=e.target.closest('.storyBar button,.discuss,.reverseRamp,.exploreSquare');
     if(!button)return;
     activateThis();
+    if(button.matches('.exploreSquare'))return openSquareGraph();
     if(button.matches('.discuss'))return teacher.showChat();
     if(button.matches('.reverseRamp'))return reverseRamp();
     teacher.storyControl(button);
     if(button.dataset.view&&view.autoFit)fitView(view);
   });
   return view;
+}
+async function openSquareGraph(){
+  const page=current();
+  if(!page.lesson?.completeSquare||drag)return;
+  if(controller)return toast('Finish or stop the current request first.');
+  teacher.pauseReading();
+  const squareGraph=await exploreSquare(page);
+  if(!squareGraph||current()!==page)return;
+  change({squareGraph});
+  activeView.section.querySelector('.savedSquare').scrollIntoView({block:'nearest'});
 }
 function syncSections(){
   const ids=new Set(state.pages.map(p=>p.id));
@@ -599,6 +611,8 @@ function syncSections(){
     if(p.lesson&&(v.page.lesson!==p.lesson||squareChanged||changed&&picture(v.page)!==picture(p))){
       teacher.stopReading();
       v.section.querySelector('.lesson').outerHTML=notesHTML(p,book().topic);
+    }else if(p.lesson?.completeSquare&&v.page.squareGraph!==p.squareGraph){
+      v.section.querySelector('.squarePreview').innerHTML=graphNotes(p);
     }
     v.page=p;
     if(changed){

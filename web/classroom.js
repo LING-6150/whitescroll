@@ -1,5 +1,6 @@
 import {bounds, cardIcon, diagram, escape as esc, previewDrawing, intactSquare, squareEquations, starter, title, tutorLabel, uid} from './scene.js';
 import {icon} from './icons.js';
+import {graphContext, graphNotes} from './square-lab.js';
 import {createForcePlayback} from './force-playback.js';
 import {generate, imageURL, imageSelection, resetImageSelection} from './krea.js';
 import {modelHeaders} from './model-settings.js';
@@ -517,6 +518,9 @@ export function notesHTML(p, topic) {
     (lesson.completeSquare?'<p class="formulaGuide">'+(intactSquare(p.objects)?
       'Tap a line or a colored term to pause and ask why.':
       'The narration follows the original example. Restore its three lines to ask about a term.')+'</p>':'')+
+    (lesson.completeSquare?'<button class="exploreSquare" aria-haspopup="dialog">'+
+      '<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true">'+
+      '<path d="M1 11h18M9 2v16"/><path d="M3 2Q11 31 18 2" stroke-width="2"/></svg>Explore graph</button>':'')+
     (motion&&book().inclineDemo?'<p class="rampGuide">'+(motion==='down'?
       'When the red <strong>Friction</strong> label appears, tap it and choose <b>Why this direction?</b>':
       '<span class="rampResume">Choose <b>Resume</b> to replay the slide. </span>Which force changed direction?')+'</p>':'')+
@@ -532,6 +536,7 @@ export function notesHTML(p, topic) {
     replayControls(p)+'</div>'+
     '<p class="narrative"'+(lesson.narrative?'':' hidden')+'>'+esc(lesson.narrative||'')+'</p>'+
     '<p class="summaryText"'+(lesson.narrative?' hidden':'')+'>'+esc(lesson.notes)+'</p>'+
+    (lesson.completeSquare?'<div class="squarePreview">'+graphNotes(p)+'</div>':'')+
     illustrationStatus(illustration)+
     (lesson.imageError?'<p class="renderState" role="status">'+esc(lesson.imageError)+' Using the diagram.</p>':'')+
     (lesson.example?'<div class="worked"><h3>Worked example</h3><p>'+esc(lesson.example)+'</p></div>':'')+
@@ -545,7 +550,7 @@ export function notesHTML(p, topic) {
 export function chatContext(page){
   const text=page.objects.filter(o=>o.type!=='followup').flatMap(o=>[o.text,o.detail]);
   const lesson=page.lesson;
-  return [lesson?.narrative,lesson?.notes,lesson?.example,...text,lesson?.question,lesson?.answer]
+  return [lesson?.narrative,lesson?.notes,lesson?.example,...text,lesson?.question,lesson?.answer,graphContext(page)]
     .filter(Boolean).join(' ');
 }
 
