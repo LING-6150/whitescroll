@@ -1,6 +1,6 @@
 import {bounds, cardIcon, diagram, escape as esc, previewDrawing, intactSquare, squareEquations, starter, title, tutorLabel, uid} from './scene.js';
 import {icon} from './icons.js';
-import {graphContext, graphNotes} from './square-lab.js';
+import {savedGraph, graphNotes} from './square-lab.js';
 import {createForcePlayback} from './force-playback.js';
 import {generate, imageURL, imageSelection, resetImageSelection} from './krea.js';
 import {modelHeaders} from './model-settings.js';
@@ -487,7 +487,8 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
       const from=(both?top:line.top)-viewport.top-8;
       const to=(both?bottom:line.bottom)-viewport.bottom+8;
       scroll.scrollTop+=Math.max(to,Math.min(0,from));
-    }else if(resume&&i===start&&(rect.top<viewport.top||rect.bottom>viewport.bottom))
+    }else if(((resume&&i===start)||(page.lesson.completeSquare&&frames[i].closest('.check,.worked')))&&
+             (rect.top<viewport.top||rect.bottom>viewport.bottom))
       scroll.scrollTop=Math.min(section.offsetTop+section.offsetHeight-scroll.clientHeight,
         scroll.scrollTop+rect.top-viewport.top-32);
     else if(rect.bottom>viewport.bottom&&rect.top<viewport.bottom+80)
@@ -550,7 +551,7 @@ export function notesHTML(p, topic) {
 export function chatContext(page){
   const text=page.objects.filter(o=>o.type!=='followup').flatMap(o=>[o.text,o.detail]);
   const lesson=page.lesson;
-  return [graphContext(page),lesson?.narrative,lesson?.notes,lesson?.example,...text,lesson?.question,lesson?.answer]
+  return [lesson?.narrative,lesson?.notes,lesson?.example,...text,lesson?.question,lesson?.answer]
     .filter(Boolean).join(' ');
 }
 
@@ -958,6 +959,8 @@ export function classroom(ui) {
         ' a 30° ramp, μₖ = '+decimal(mu)+', g = '+decimal(gravity)+' m/s².';
     }
     if(selection)data.selection=selection;
+    const graph=savedGraph(page);
+    if(graph)data.squareGraph={h:graph.h,k:graph.k};
     const heading=selection?selection.objects[0].label+' · '+question:question;
     showChat();
     message('student', heading, pageName);

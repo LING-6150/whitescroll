@@ -609,7 +609,8 @@ function syncSections(){
     if(scrollArea.children[i]!==v.section)scrollArea.insertBefore(v.section,scrollArea.children[i]||null);
     if(v.page.name!==p.name&&p.lesson)v.section.querySelector('h2').textContent=p.name;
     const changed=v.page.objects!==p.objects;
-    if(v.reply&&v.page!==p&&(v.page.name!==p.name||chatContext(v.page)!==chatContext(p)))v.reply.abort();
+    if(v.reply&&v.page!==p&&(v.page.name!==p.name||v.page.squareGraph!==p.squareGraph||
+      chatContext(v.page)!==chatContext(p)))v.reply.abort();
     const picture=page=>page.objects.find(o=>o.type==='art'&&o.krea)?.krea;
     const squareChanged=changed&&p.lesson?.completeSquare&&intactSquare(v.page.objects)!==intactSquare(p.objects);
     if(p.lesson&&(v.page.lesson!==p.lesson||squareChanged||changed&&picture(v.page)!==picture(p))){
