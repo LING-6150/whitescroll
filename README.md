@@ -4,6 +4,15 @@ Whitescroll is a single-user whiteboard with scrollable classes. The tutor uses 
 
 ![Whitescroll showing an editable photosynthesis diagram](preview.png)
 
+## Try the 30° ramp
+
+Open **Library → Resources** and choose a lesson. Each choice creates a separate class in this browser.
+
+- **Ramp demo · No model** works with `.\run.cmd --no-model`. Let the block slide downhill, click the red **Friction** label to interrupt, then choose **Why this direction?** The demo uses local rules for Chat. It explains how to open the regular lesson if a question needs a model.
+- **Friction on a ramp** lets you change the inputs. With a tutor connected, choose **Create lesson**, click **Friction** and type *Why does the red arrow point uphill while the block slides downhill? Answer in one short sentence.* Look for **Tutor · Model** in Chat and on the board. The **Why this direction?** shortcut still uses **Tutor · Local rule** even when a model is ready.
+
+In either class, type **改成上滑** in Chat or choose **Switch to uphill**. Try drawing the friction arrow uphill too. Choose **Check prediction** to compare your guess with the correction, then **Continue** and **Resume**. Choose **Undo** to bring back the downhill lesson and its original answer.
+
 ## Start and stop
 
 Open [the board](http://127.0.0.1:8787) if the server is already running. To start from this folder in PowerShell, run the following command.
