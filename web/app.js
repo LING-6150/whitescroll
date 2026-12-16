@@ -1515,13 +1515,25 @@ async function reverseRamp(requested,prompt){
   // The tutor receives the motion even on a student's added section.
   // Retire its old answers and associated sketches, keeping personal ink.
   const extra=pages.filter(p=>!p.lesson);
+  const retired=new Set();
   for(const page of extra){
-    const ids=new Set(page.objects.filter(o=>o.type==='followup'&&o.rampMotion).map(o=>o.id));
+    const ids=new Set();
+    for(const o of page.objects){
+      if(o.type!=='followup')continue;
+      // Old classes saved the same exchange on the board and in chat,
+      // without a page ID or a motion tag. Leave unmatched notes alone.
+      if(!o.rampMotion){
+        const turn=owner.history.find(t=>!retired.has(t)&&t.question===o.text&&t.answer===o.detail);
+        if(!turn)continue;
+        retired.add(turn);
+      }
+      ids.add(o.id);
+    }
     if(!ids.size)continue;
     for(const o of page.objects)if(ids.has(o.sketch))ids.add(o.id);
     pages[pages.indexOf(page)]={...page,objects:withoutObjects(page.objects,ids)};
   }
-  const history=owner.history.filter(turn=>!turn.rampMotion&&extra.some(p=>
+  const history=owner.history.filter(turn=>!turn.rampMotion&&!retired.has(turn)&&extra.some(p=>
     turn.pageId ? turn.pageId===p.id : turn.page===p.name.slice(0,110)));
   const outline=owner.outline.map((name,i)=>pages.find(p=>p.lesson?.index===i)?.name??name);
   selected.clear();
