@@ -42,6 +42,7 @@ STATIC = {"index.html": "text/html", "style.css": "text/css", "app.js": "text/ja
           "model-settings.js": "text/javascript",
           "graphics.js": "text/javascript", "board.js": "text/javascript", "repair.js": "text/javascript",
           "classroom.css": "text/css", "classroom.js": "text/javascript",
+          "force-playback.js": "text/javascript",
           "library.js": "text/javascript", "library.css": "text/css", "krea.js": "text/javascript",
           "scene.js": "text/javascript", "icons.js": "text/javascript"}
 PLANNER = Planner(secrets.token_hex(24))
