@@ -31,6 +31,12 @@ Choose **Explore graph** in the lesson notes. Drag the vertex or use the **h** a
 
 **Save graph** adds a preview to this class in your browser. Reopen it to adjust the parameters. **Undo** reverts the entire save. **Cancel** discards the draft. The three equations, narration and quiz keep the original example. If you interrupted playback, choose **Resume** to return to that step.
 
+### Write a parameter
+
+Choose **Write** next to **h** or **k**. Write a single integer from −5 to 5 on the pad. Leave a gap between the sign and digit. Choose **Lasso** and circle the whole number. Check the suggested value and sign. If the strokes are ambiguous, circle them again or choose a value from the list. **Confirm** updates the graph draft. **Cancel** returns to the graph without changing it.
+
+The browser compares strokes with digit templates, so the pad works with `--no-model`. It can misread unfamiliar handwriting. It supports one signed digit in the slider range. It does not transcribe equations or existing board ink. Only the saved parameters become part of the class.
+
 ## Start and stop
 
 Open [the board](http://127.0.0.1:8787) if the server is already running. To start from this folder in PowerShell, run the following command.

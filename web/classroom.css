@@ -325,3 +325,4 @@ body:has(.resumeStory[hidden]) .rampResume{display:none}
   #squareLab{padding:14px;border-radius:14px}
   #squareEditor footer span{width:100%;margin-bottom:5px}
 }
+#squareLab:has(#squarePad:not([hidden])){width:min(694px,96vw)}
