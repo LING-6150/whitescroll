@@ -29,17 +29,20 @@ export function exploreSquare(page){
   let draft=savedGraph(page)??{h:2,k:-1};
   mountGraph(plot,{...draft,onChange:next=>{draft=next;}});
   return new Promise(resolve=>{
-    let result;
-    $('cancelSquare').onclick=()=>dialog.close();
+    // The close event is queued. Finish synchronously so it cannot clear
+    // a second graph opened immediately after Escape or Save.
+    function finish(value){
+      dialog.oncancel=$('cancelSquare').onclick=$('applySquare').onclick=null;
+      dialog.close();
+      plot.replaceChildren();
+      resolve(value);
+    }
+    dialog.oncancel=e=>{e.preventDefault();finish();};
+    $('cancelSquare').onclick=()=>finish();
     $('applySquare').onclick=()=>{
       const {h,k}=draft;
-      if(h!==page.squareGraph?.h||k!==page.squareGraph?.k)result={h,k};
-      dialog.close();
-    };
-    dialog.onclose=()=>{
-      plot.replaceChildren();
-      $('applySquare').onclick=dialog.onclose=null;
-      resolve(result);
+      const changed=h!==page.squareGraph?.h||k!==page.squareGraph?.k;
+      finish(changed?{h,k}:null);
     };
     dialog.showModal();
   });

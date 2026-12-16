@@ -550,7 +550,7 @@ export function notesHTML(p, topic) {
 export function chatContext(page){
   const text=page.objects.filter(o=>o.type!=='followup').flatMap(o=>[o.text,o.detail]);
   const lesson=page.lesson;
-  return [lesson?.narrative,lesson?.notes,lesson?.example,...text,lesson?.question,lesson?.answer,graphContext(page)]
+  return [graphContext(page),lesson?.narrative,lesson?.notes,lesson?.example,...text,lesson?.question,lesson?.answer]
     .filter(Boolean).join(' ');
 }
 
