@@ -1184,14 +1184,20 @@ class Classroom:
                         return False
                     # Stop chat aborts fetch before the server sees the disconnect.
                     # Give its reader time to unwind before resuming the lesson.
-                    self.lock.wait_for(lambda: not self.active, timeout=2)
+                    foreground = self.active
+                    self.lock.wait_for(lambda: self.active is not foreground, timeout=2)
+                    if self.active is foreground and foreground.cancelled:
+                        # An SSD restore owns the slot until its model API call
+                        # returns. Do not fail the retry while it unwinds.
+                        self.lock.wait_for(lambda: self.active is not foreground)
                 elif (not job.background and self.active.background and not self.handoff
                       and self.active.identifier == job.identifier):
                     self.handoff = job
                     self.active.cancel()
-                    if self.lock.wait_for(lambda: self.active is job, timeout=2):
-                        return True
-                    self.handoff = None
+                    # The cancelled owner transfers the slot in finally, even
+                    # if it is still restoring a prefix before the first token.
+                    self.lock.wait_for(lambda: self.active is job)
+                    return True
             if not self.planner.slot.acquire(blocking=False):
                 raise Busy("The model is busy. Please try again in a moment.")
             self.active = job
@@ -1226,9 +1232,13 @@ class Classroom:
             return
         result = None
         try:
+            if job and job.cancelled:
+                raise InterruptedError
             if self.planner.prefixes and not remote:
                 profile = "slides" if data.get("sequential") else kind
                 self.planner.prefixes.activate(profile)
+                if job and job.cancelled:
+                    raise InterruptedError
             if job:
                 complete = lambda req: completion(req, self.planner.key, job)
             else:
