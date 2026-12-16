@@ -354,7 +354,7 @@ async function narrate(story,lang,listen,signal){
     // Start the pen on the audio clock after layout and decoding are done.
     const start=context.currentTime;
     source.start(start);
-    story.force?.show(i,buffer.duration*1000,()=>(context.currentTime-start)*1000);
+    story.force?.show(i,buffer.duration*1000,()=>(context.currentTime-start)*1000,buffer);
     // Prepare just the next cue. A failed prefetch should let this one finish.
     if(i+1<story.end)pending=load(i+1);
     await ended;
