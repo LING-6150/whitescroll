@@ -114,7 +114,7 @@ Local drawings work even while a lesson is generating or Qwen is off. Try **Plot
 
 Select **Summary** before listening to hear just the summary. During narration, **Replay** and the numbered buttons restart with the voice on. Right-click a handwritten reply or its sketch and choose **Replay answer** to see that answer again. Replays reuse the saved board without calling the tutor.
 
-Choose **Pause**, open **Chat** or ask a question during playback. Ask as many follow-ups as you like, then choose **Resume** beside the prompt to restart the interrupted sentence, with or without audio as before. Editing an earlier step or its card moves the starting point back to that step. If you change sections, return to the original section to resume. **Stop** clears your place. Whitescroll keeps one playback position in memory until you start another lesson playback, switch classes or reload.
+Choose **Pause**, open **Chat** or ask a question during playback. Ask as many follow-ups as you like, then choose **Resume** beside the prompt to restart the interrupted sentence, with or without audio as before. Editing an earlier step or its card text moves the starting point back to that step. If you change sections, return to the original section to resume. **Stop** clears your place. Whitescroll keeps one playback position in memory until you start another lesson playback, switch classes or reload.
 
 For a saved slide that predates narratives, select **Add narrative**. The tutor writes the passage from the existing lesson and card text. The original notes remain under **Summary**. This one-time request leaves your drawings and chat history alone. If you stop it, the previous notes stay visible. The bundled examples receive their narratives automatically.
 

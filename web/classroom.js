@@ -522,7 +522,10 @@ export async function stream(kind, data, signal, onEvent=()=>{}, {localOnly=fals
     'X-Whitescroll-Provider':'local',...modelHeaders()};
   if(localOnly)headers['X-Whitescroll-Local-Only']='1';
   if(backgroundId)headers['X-Whitescroll-Background']=backgroundId;
-  if(interruptId)headers['X-Whitescroll-Interrupt']=interruptId;
+  // A second question can arrive between slide attempts. A fresh ID lets
+  // the server release a cancelled chat without targeting another slide.
+  if(kind==='chat'&&!localOnly&&headers['X-Whitescroll-Provider']==='local')
+    headers['X-Whitescroll-Interrupt']=interruptId??uid();
   const response = await fetch('/api/'+kind, {method:'POST',headers,body:JSON.stringify(data),signal});
   if(localOnly&&response.status===204)return null;
   if (!response.ok) throw Error((await response.json()).error);
