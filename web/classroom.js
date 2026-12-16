@@ -1,4 +1,4 @@
-import {bounds, cardIcon, diagram, escape as esc, previewDrawing, squareEquations, starter, title, tutorLabel, uid} from './scene.js';
+import {bounds, cardIcon, diagram, escape as esc, previewDrawing, intactSquare, squareEquations, starter, title, tutorLabel, uid} from './scene.js';
 import {icon} from './icons.js';
 import {createForcePlayback} from './force-playback.js';
 import {generate, imageURL, imageSelection, resetImageSelection} from './krea.js';
@@ -476,7 +476,16 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
     // Keep a long worked example and the quick check above the phone toolbar.
     const scroll=$('scroll'),viewport=scroll.getBoundingClientRect();
     const rect=frames[i].getBoundingClientRect();
-    if(resume&&i===start&&(rect.top<viewport.top||rect.bottom>viewport.bottom))
+    // In a stacked layout Resume may start several screens below the math.
+    // Show the spoken text with its line if possible, prioritizing the line.
+    const row=page.lesson.completeSquare&&section.querySelector('.layer > .currentCard');
+    if(row&&matchMedia('(max-width:980px)').matches){
+      const line=row.getBoundingClientRect();
+      const first=section.getBoundingClientRect().top-viewport.top;
+      const last=line.top-viewport.top-8;
+      const both=rect.bottom-viewport.bottom+8;
+      scroll.scrollTop+=both<=last?Math.max(first,both):Math.max(first,line.bottom-viewport.bottom+8);
+    }else if(resume&&i===start&&(rect.top<viewport.top||rect.bottom>viewport.bottom))
       scroll.scrollTop=Math.min(section.offsetTop+section.offsetHeight-scroll.clientHeight,
         scroll.scrollTop+rect.top-viewport.top-32);
     else if(rect.bottom>viewport.bottom&&rect.top<viewport.bottom+80)
@@ -504,7 +513,9 @@ export function notesHTML(p, topic) {
   const illustration=p.objects.find(o=>o.type==='art'&&o.krea)?.krea;
   return '<aside class="lesson"><div class="eyebrow"><b>'+n+'</b><span>'+esc(topic)+'</span></div>'+
     '<h2>'+esc(p.name)+'</h2>'+
-    (lesson.completeSquare?'<p class="formulaGuide">Tap a line or a colored term to pause and ask why.</p>':'')+
+    (lesson.completeSquare?'<p class="formulaGuide">'+(intactSquare(p.objects)?
+      'Tap a line or a colored term to pause and ask why.':
+      'The narration follows the original example. Restore its three lines to ask about a term.')+'</p>':'')+
     (motion&&book().inclineDemo?'<p class="rampGuide">'+(motion==='down'?
       'When the red <strong>Friction</strong> label appears, tap it and choose <b>Why this direction?</b>':
       '<span class="rampResume">Choose <b>Resume</b> to replay the slide. </span>Which force changed direction?')+'</p>':'')+

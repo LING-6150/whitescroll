@@ -589,16 +589,22 @@ export function squareEquations(){
     {layout:'completeSquare',index,text:expression(pieces),color:ink}));
 }
 
-function squareEquation({w,h,text,index},live){
-  const [heading,pieces]=squareRows[index];
-  // A learner can edit a line. Never offer a preset answer for changed math.
-  const original=text===expression(pieces);
+// Preset answers refer to earlier lines. Keep edits, copies and reordering
+// on the board, but only attach targets to one intact derivation.
+export function intactSquare(objects){
+  const rows=objects.filter(o=>o.layout==='completeSquare');
+  return rows.length===squareRows.length&&rows.every((o,i)=>o.type==='equation'&&
+    o.index===i&&o.text===expression(squareRows[i][1])&&(!i||rows[i-1].y+rows[i-1].h<=o.y));
+}
+
+function squareEquation({w,h,text,index},live,original){
+  const [heading,pieces]=squareRows[index]||[];
   const ask=(part,label)=>live&&original?' data-formula-step="step-'+(index+1)+'" data-formula-part="'+part+
     '" role="button" tabindex="0" aria-label="Ask about step '+(index+1)+' · '+escape(label)+'"':'';
   const typeface="'Times New Roman',Georgia,serif";
   const result='<g'+ask('line',text)+'><rect width="'+w+'" height="'+h+'" rx="21" fill="#fff" stroke="#c9dfd7" stroke-width="2"/>'+
     '<circle cx="46" cy="43" r="25" fill="#e1f5ed"/>'+line(index+1,46,53,30,'#087563',48,sans,700)+
-    line(original?heading:'Edited equation',92,54,32,'#315951',w-106,sans,600,'start')+'</g>';
+    line(original?heading:'Equation',92,54,32,'#315951',w-106,sans,600,'start')+'</g>';
   if(!original)return result+block(text,w/2,117,w-50,82,48,ink,typeface);
   let x=84;
   return result+pieces.map(([label,width,part])=>{
@@ -642,7 +648,7 @@ export function draw(o,byId,live=false){
       return '<path transform="translate('+((w-span)/2)+' '+(h-82)+') scale('+(span/380)+' 1)" fill="#ffda58" d="M0 69Q163 60 381 68L373 76Q164 70 8 81L14 76Z"/>'+label;
     }
     case 'equation':
-      if(o.layout==='completeSquare')return squareEquation(o,live);
+      if(o.layout==='completeSquare')return squareEquation(o,live,byId&&intactSquare([...byId.values()]));
       return '<path d="M14 5 Q310 -1 578 4 Q593 4 592 18L593 55Q593 69 578 68Q289 72 16 68Q2 69 4 52L3 20Q2 6 14 5Z" stroke="#89baa1" fill="#edf8ed" stroke-width="2.2"/>'+
         line(text,w/2,46,25,color,w-42);
     case 'label':

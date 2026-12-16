@@ -6,7 +6,7 @@ import {library} from './library.js';
 import {generate as renderImage,embedImages,configureImages,engineName,chartRequest,
         imageSelection,resetImageSelection} from './krea.js';
 import {chooseModel,modelHeaders,imagePreference,openSettings,imageLoginLabel} from './model-settings.js';
-import {ink, uid, escape as esc, starter, diagram, draw, illustration, bounds, footprint, linkPath, followUp,
+import {ink, uid, intactSquare, escape as esc, starter, diagram, draw, illustration, bounds, footprint, linkPath, followUp,
         resizeFollowUp, tutorSketch, art, arrangements, ungroupVector, inclineForce} from './scene.js';
 
 import {book, shelf, saveBooks, classroom, chatContext, stream, stepPacer, notesHTML, illustrationStatus, replayControls} from './classroom.js';
@@ -325,6 +325,8 @@ function boardCall(name,args,deadline){
     pages[state.index]=page;
     // Render before committing so drawing errors leave the undo stack intact.
     const dirty=new Set([...changed,...affectedLinks]),byId=new Map(list.map(o=>[o.id,o]));
+    // Even a single edited premise can invalidate all later formula targets.
+    for(const o of list)if(o.layout==='completeSquare')dirty.add(o.id);
     // A single patched card, label or arrow can change the entire hit pair.
     for(const node of world.querySelectorAll('[data-force]'))dirty.add(node.closest('[data-id]').dataset.id);
     const patches=new Map();
@@ -593,7 +595,8 @@ function syncSections(){
     const changed=v.page.objects!==p.objects;
     if(v.reply&&v.page!==p&&(v.page.name!==p.name||chatContext(v.page)!==chatContext(p)))v.reply.abort();
     const picture=page=>page.objects.find(o=>o.type==='art'&&o.krea)?.krea;
-    if(p.lesson&&(v.page.lesson!==p.lesson||changed&&picture(v.page)!==picture(p))){
+    const squareChanged=changed&&p.lesson?.completeSquare&&intactSquare(v.page.objects)!==intactSquare(p.objects);
+    if(p.lesson&&(v.page.lesson!==p.lesson||squareChanged||changed&&picture(v.page)!==picture(p))){
       teacher.stopReading();
       v.section.querySelector('.lesson').outerHTML=notesHTML(p,book().topic);
     }
@@ -1068,7 +1071,8 @@ function contextMenu(e){
   const heading=selected.size>1?'<h3>'+selected.size+' selected</h3>':o.text!==undefined?row('edit','Edit text','edit'):'';
   const card=activeView.section.querySelector('.replayBar [data-object="'+CSS.escape(o.id)+'"]');
   const answer=o.type==='followup'?o:o.sketch&&find(o.sketch);
-  const replay=selected.size===1&&(card||answer)?row('replay',card?'Replay card':'Replay answer','replay'):'';
+  const unit=o.layout==='completeSquare'?'line':'card';
+  const replay=selected.size===1&&(card||answer)?row('replay',card?'Replay '+unit:'Replay answer','replay'):'';
   popup({left:e.clientX,top:e.clientY,bottom:e.clientY},replay+heading+
     (selected.size===1&&o.type==='vector'?row('ungroup','Ungroup illustration','auto'):'')+
     (selected.size===1?row('lock',o.locked?'Unlock object':'Lock position','check',!!o.locked):'')+
@@ -1314,7 +1318,7 @@ document.addEventListener('keydown',e=>{
   if(k==='pagedown'||k==='pageup'){e.preventDefault();go(state.index+(k==='pagedown'?1:-1));}
   if(k==='f')fitPage();
   if((k==='backspace'||k==='delete')&&selected.size){e.preventDefault();remove(selected);}
-  if(k==='enter'&&selected.size===1){e.preventDefault();editObject(find([...selected][0]));}
+  if(k==='enter'&&selected.size===1&&!e.target.closest('button')){e.preventDefault();editObject(find([...selected][0]));}
   if(k==='/'){e.preventDefault();$('prompt').focus();}
   const next=tools.find(t=>t&&t[2].toLowerCase()===k);if(next)choose(next[0]);
 });
