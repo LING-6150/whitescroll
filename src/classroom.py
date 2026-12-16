@@ -546,8 +546,8 @@ def tutor_messages(data, detailed=False, *, plot=False):
     if data.get("board"):
         if not plot and "selection" in data and data["selection"]["objects"][0]["type"] == "formula":
             # Keep the actual math and the learner's request after the lengthy drawing examples.
-            language = ("请用中文回答最后一个问题，遵守学生要求的篇幅。" if re.search(r"[\u4e00-\u9fff]", data["question"])
-                        and not re.search(r"[\u3040-\u30ff]", data["question"]) else "Answer in the student's language.")
+            language = ("优先使用学生明确要求的语言，否则用中文回答。遵守学生要求的篇幅。" if re.search(r"[\u4e00-\u9fff]", data["question"])
+                        and not re.search(r"[\u3040-\u30ff]", data["question"]) else "Use the requested language or match the question.")
             question = (BOARD_CHOICE + "\n\nFor this algebra question use [KEEP] for a short answer "
                         "or [EXPAND] for a derivation. Only draw when explicitly asked.\n" + question + "\n" + language)
         else:
