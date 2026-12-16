@@ -476,15 +476,16 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
     // Keep a long worked example and the quick check above the phone toolbar.
     const scroll=$('scroll'),viewport=scroll.getBoundingClientRect();
     const rect=frames[i].getBoundingClientRect();
-    // In a stacked layout Resume may start several screens below the math.
-    // Show the spoken text with its line if possible, prioritizing the line.
+    // The equation can be above or below the cue on a short screen.
+    // Scroll only as far as needed to show both, prioritizing the equation.
     const row=page.lesson.completeSquare&&section.querySelector('.layer > .currentCard');
-    if(row&&matchMedia('(max-width:980px)').matches){
+    if(row){
       const line=row.getBoundingClientRect();
-      const first=section.getBoundingClientRect().top-viewport.top;
-      const last=line.top-viewport.top-8;
-      const both=rect.bottom-viewport.bottom+8;
-      scroll.scrollTop+=both<=last?Math.max(first,both):Math.max(first,line.bottom-viewport.bottom+8);
+      const top=Math.min(rect.top,line.top),bottom=Math.max(rect.bottom,line.bottom);
+      const both=bottom-top+16<=viewport.height;
+      const from=(both?top:line.top)-viewport.top-8;
+      const to=(both?bottom:line.bottom)-viewport.bottom+8;
+      scroll.scrollTop+=Math.max(to,Math.min(0,from));
     }else if(resume&&i===start&&(rect.top<viewport.top||rect.bottom>viewport.bottom))
       scroll.scrollTop=Math.min(section.offsetTop+section.offsetHeight-scroll.clientHeight,
         scroll.scrollTop+rect.top-viewport.top-32);
