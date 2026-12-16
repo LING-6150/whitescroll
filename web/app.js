@@ -220,9 +220,11 @@ function toggleCard(node){
   node.setAttribute('aria-expanded',revealed.has(id));
 }
 function growing(view){
+  if(view.playingLesson)return false;
   return !!view.draft||view.page.objects.some(o=>o.type==='followup'||o.sketch);
 }
 function expanded(view){
+  if(view.playingLesson)return false;
   return view.draft?.expand===true||view.page.objects.some(o=>o.sketch||(o.type==='followup'&&o.expand===true));
 }
 function sizeBoard(view){
@@ -262,7 +264,7 @@ function fitView(view){
   view.section.classList.toggle('expanded',expanded(view));
   view.svg.style.minHeight='';
   view.baseHeight=view.svg.clientHeight;
-  const scene=view.page.objects;
+  const scene=view.playingLesson?view.page.objects.filter(o=>o.type!=='followup'&&!o.sketch):view.page.objects;
   const {w,h,x,y}=bounds(view.draft?[...scene,view.draft]:scene);
   const left=leftMargin();
   const width=view.svg.clientWidth-left-14,height=view.baseHeight-20;
@@ -274,6 +276,28 @@ function fitView(view){
   applyCamera(view);
 }
 function fitPage(){fitView(activeView);jump();}
+// The tutor's sketches can push the lesson several screens below its diagram.
+// Temporarily fit the original lesson while those replies are hidden by Replay.
+function frameLesson(){
+  const view=activeView;
+  if(!growing(view)||view.draft)return;
+  const previous=view.camera,manual=!view.autoFit;
+  view.playingLesson=true;
+  fitPage();
+  return ()=>{
+    view.playingLesson=false;
+    if(!view.section.isConnected)return;
+    const offset=scrollArea.scrollTop-activeView.section.offsetTop;
+    fitView(view);
+    if(manual){
+      view.camera=previous;
+      view.autoFit=false;
+      if(view===activeView){camera=previous;autoFit=false;}
+      applyCamera(view);
+    }
+    if(view!==activeView)jump(offset);
+  };
+}
 // Width follows the teacher's writing on this slide, including undo and redo.
 function layoutBoard(view){
   if(expanded(view)!==view.section.classList.contains('expanded'))fitView(view);
@@ -1251,7 +1275,7 @@ function setMode(next){
   promptHint();
   if(!chat)$('chat').hidden=true;
 }
-const teacher=classroom({page:current,state:()=>state,save:persist,toast,open:openBook,beginFollowUp,checkImageLogin,diagramPreview,
+const teacher=classroom({page:current,state:()=>state,frameLesson,save:persist,toast,open:openBook,beginFollowUp,checkImageLogin,diagramPreview,
   append:appendSection,prepare:illustrate,chatMode:()=>setMode('chat'),busy:()=>Boolean(controller)});
 $('chatMode').onclick=()=>teacher.showChat();
 $('drawMode').onclick=()=>{if(!controller){setMode('draw');$('prompt').focus();}};

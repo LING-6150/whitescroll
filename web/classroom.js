@@ -376,7 +376,7 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
     const mention=parts.findIndex(s=>s.toLocaleLowerCase(lang).includes(label));
     return mention<0?at(i,cards.length):mention;
   });
-  let start=cardAt[selected]??0;
+  const target=cardAt[selected]??0;
   const frames=[],paragraphs=[],staged=[],animations=[];
   function stage(node,when,card=false,delay=0){
     if(node)staged.push({node,when,card,delay});
@@ -399,7 +399,7 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
       [node.dataset.id||node.dataset.link,node]));
     const reveal=new Map();
     cards.forEach((o,i)=>{
-      const when=selected!==undefined&&cardAt[i]===start&&i!==selected?Infinity:cardAt[i];
+      const when=selected!==undefined&&cardAt[i]===target&&i!==selected?Infinity:cardAt[i];
       reveal.set(o.id,when);
       stage(byId.get(o.id),when,true);
       stage(lesson.querySelector('[data-card="'+i+'"]'),when,true);
@@ -411,7 +411,10 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
         stage(node,Math.max(reveal.get(o.a)??0,reveal.get(o.b)??0));
       if(o.type==='art'&&o.krea)stage(node,parts.length-1);
       if(o.vectorSource)stage(node,Math.min(o.vectorStep,parts.length-1));
-      if(o.type==='followup'||o.sketch)stage(node,Infinity);
+      if(o.type==='followup'||o.sketch){
+        node.classList.add('upcoming');
+        stage(node,Infinity);
+      }
       if(o.type==='vector'){
         const groups=node.querySelectorAll('.slideIllustration > g');
         let prior=-1,delay=0;
@@ -442,8 +445,9 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
   // tutor replies, camera changes and card positions.
   const cues=frames.map((frame,i)=>JSON.stringify([frame.textContent,steps?.[i]?.strokes,
     cards.filter((_,j)=>narrative&&cardAt[j]===i).map(o=>[o.id,o.text,o.detail])]));
-  if(resume&&selected===undefined){
-    start=Math.min(resume.index,frames.length-1);
+  let start=target;
+  if(resume){
+    start=Math.min(resume.index,selected===undefined?frames.length-1:target);
     const changed=cues.findIndex((cue,i)=>cue!==resume.cues[i]);
     if(changed>=0)start=Math.min(start,changed);
   }
@@ -463,7 +467,8 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
     const scroll=$('scroll'),viewport=scroll.getBoundingClientRect();
     const rect=frames[i].getBoundingClientRect();
     if(resume&&i===start&&(rect.top<viewport.top||rect.bottom>viewport.bottom))
-      scroll.scrollTop+=rect.top-viewport.top-32;
+      scroll.scrollTop=Math.min(section.offsetTop+section.offsetHeight-scroll.clientHeight,
+        scroll.scrollTop+rect.top-viewport.top-32);
     else if(rect.bottom>viewport.bottom&&rect.top<viewport.bottom+80)
       scroll.scrollTop+=rect.bottom-viewport.bottom+16;
   }
@@ -476,7 +481,7 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
       if(node.hasAttribute('data-card'))node.removeAttribute('aria-current');
     }
   }
-  return {frames,start,index:start,cues,clip:resume?.clip,end:selected===undefined?frames.length:start+1,show,restore};
+  return {frames,start,index:start,cues,clip:resume?.clip,end:selected===undefined?frames.length:target+1,show,restore};
 }
 
 export function notesHTML(p, topic) {
@@ -630,11 +635,12 @@ export function classroom(ui) {
   };
   function stopReading(){
     if(!reading)return;
-    const {lesson,voice,timer,story}=reading;
+    const {lesson,voice,timer,story,restoreView}=reading;
     reading=null;
     clearTimeout(timer);
     voice?.abort();
     story.restore();
+    restoreView?.();
     updatePlayback();
     if(lesson)lesson.querySelector('.stopReplay').hidden=true;
     if(voice){
@@ -772,7 +778,8 @@ export function classroom(ui) {
     const story=prepareStory(lesson,page,passage,lang,selected<0?undefined:selected,resume);
     const mark={owner:book().id,page:page.id,card,aloud,summary:passage.classList.contains('summaryText')};
     bookmark=null;
-    const session=reading={lesson,section:lesson.closest('.section'),story,voice,mark};
+    const restoreView=lesson.closest('.section').classList.contains('playingStory')?ui.frameLesson():undefined;
+    const session=reading={lesson,section:lesson.closest('.section'),story,voice,mark,restoreView};
     updatePlayback();
     if(aloud){
       listen.classList.add('playing');
