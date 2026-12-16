@@ -1,4 +1,4 @@
-import {bounds, cardIcon, diagram, escape as esc, previewDrawing, starter, title, tutorLabel, uid} from './scene.js';
+import {bounds, cardIcon, diagram, escape as esc, previewDrawing, intactSquare, squareEquations, starter, title, tutorLabel, uid} from './scene.js';
 import {icon} from './icons.js';
 import {createForcePlayback} from './force-playback.js';
 import {generate, imageURL, imageSelection, resetImageSelection} from './krea.js';
@@ -284,15 +284,16 @@ export function illustrationStatus(task){
 }
 
 function lessonCards(page){
-  return page.objects.filter(o=>o.type==='card').sort((a,b)=>a.index-b.index);
+  return page.objects.filter(o=>o.type==='card'||o.layout==='completeSquare').sort((a,b)=>a.index-b.index);
 }
 
 export function replayControls(p){
   const cards=lessonCards(p);
+  const unit=cards[0]?.layout==='completeSquare'?'Line':'Card';
   return '<div class="replayBar" role="group" aria-label="Replay lesson">'+
     '<button class="replay" title="Replay slide from the beginning">'+icon('replay',15)+' Replay</button>'+
-    (cards.length?'<span>Card</span>'+cards.map((o,i)=>{
-      const label=esc('Replay card '+(i+1)+' · '+o.text);
+    (cards.length?'<span>'+unit+'</span>'+cards.map((o,i)=>{
+      const label=esc('Replay '+unit.toLowerCase()+' '+(i+1)+' · '+o.text);
       return '<button data-card="'+i+'" data-object="'+esc(o.id)+'" aria-label="'+label+'" title="'+label+'">'+(i+1)+'</button>';
     }).join(''):'')+
     '<button class="stopReplay" hidden>'+icon('stop',12)+' Stop</button></div>';
@@ -408,6 +409,8 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
     cards.forEach((o,i)=>{
       const when=selected!==undefined&&cardAt[i]===target&&i!==selected?Infinity:cardAt[i];
       reveal.set(o.id,when);
+      // Keep the problem visible while the first audio clip loads.
+      if(o.layout==='completeSquare'&&when>0)byId.get(o.id)?.classList.add('upcoming');
       stage(byId.get(o.id),when,true);
       stage(lesson.querySelector('[data-card="'+i+'"]'),when,true);
     });
@@ -473,7 +476,17 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
     // Keep a long worked example and the quick check above the phone toolbar.
     const scroll=$('scroll'),viewport=scroll.getBoundingClientRect();
     const rect=frames[i].getBoundingClientRect();
-    if(resume&&i===start&&(rect.top<viewport.top||rect.bottom>viewport.bottom))
+    // The equation can be above or below the cue on a short screen.
+    // Scroll only as far as needed to show both, prioritizing the equation.
+    const row=page.lesson.completeSquare&&section.querySelector('.layer > .currentCard');
+    if(row){
+      const line=row.getBoundingClientRect();
+      const top=Math.min(rect.top,line.top),bottom=Math.max(rect.bottom,line.bottom);
+      const both=bottom-top+16<=viewport.height;
+      const from=(both?top:line.top)-viewport.top-8;
+      const to=(both?bottom:line.bottom)-viewport.bottom+8;
+      scroll.scrollTop+=Math.max(to,Math.min(0,from));
+    }else if(resume&&i===start&&(rect.top<viewport.top||rect.bottom>viewport.bottom))
       scroll.scrollTop=Math.min(section.offsetTop+section.offsetHeight-scroll.clientHeight,
         scroll.scrollTop+rect.top-viewport.top-32);
     else if(rect.bottom>viewport.bottom&&rect.top<viewport.bottom+80)
@@ -501,6 +514,9 @@ export function notesHTML(p, topic) {
   const illustration=p.objects.find(o=>o.type==='art'&&o.krea)?.krea;
   return '<aside class="lesson"><div class="eyebrow"><b>'+n+'</b><span>'+esc(topic)+'</span></div>'+
     '<h2>'+esc(p.name)+'</h2>'+
+    (lesson.completeSquare?'<p class="formulaGuide">'+(intactSquare(p.objects)?
+      'Tap a line or a colored term to pause and ask why.':
+      'The narration follows the original example. Restore its three lines to ask about a term.')+'</p>':'')+
     (motion&&book().inclineDemo?'<p class="rampGuide">'+(motion==='down'?
       'When the red <strong>Friction</strong> label appears, tap it and choose <b>Why this direction?</b>':
       '<span class="rampResume">Choose <b>Resume</b> to replay the slide. </span>Which force changed direction?')+'</p>':'')+
@@ -774,7 +790,7 @@ export function classroom(ui) {
     }
   }
   function storyControl(button,resume){
-    ui.clearForce();
+    ui.clearTarget();
     const lesson=button.closest('.lesson');
     const listen=lesson.querySelector('.listen');
     const speaking=reading?.voice&&reading.lesson===lesson;
@@ -998,7 +1014,7 @@ export function classroom(ui) {
       }
       const {result,requestId,source}=reply??await stream('chat',data,signal,onEvent,{interruptId});
       signal.throwIfAborted();
-      if(selection&&requestId!==selection.requestId)throw Error('Reply did not match this arrow. Ask again.');
+      if(selection&&requestId!==selection.requestId)throw Error('Reply did not match this selection. Ask again.');
       if(!result.answer?.trim())throw Error('No answer returned. Try again.');
       target.textContent = result.answer;
       if(curve){
@@ -1389,6 +1405,23 @@ export function classroom(ui) {
     }
     return true;
   }
+  function openSquare(){
+    if(ui.busy())return ui.toast('Finish or stop your current request first.');
+    const steps=[
+      'Look at the linear term. Its coefficient is negative four. Half of that is negative two.',
+      'Square negative two to get four. Add four to complete the square, then subtract four to keep the same value.',
+      'The first three terms make the square of x minus two. Negative four plus three leaves negative one.'
+    ].map(text=>({text}));
+    const page={id:uid(),name:'From a quadratic to a square',objects:squareEquations(),
+      lesson:{index:0,completeSquare:true,steps,narrative:steps.map(s=>s.text).join(' '),
+        notes:'Half of −4 is −2. Adding and subtracting (−2)² keeps the value of y unchanged.',
+        question:'Which value of x makes y as small as possible?',
+        answer:'At x = 2, the square is zero. The minimum value of y is −1.'}};
+    shelf.books.push({id:uid(),topic:'Complete the square',level:'Intermediate',history:[],completed:1,
+      state:{index:0,pages:[page]}});
+    switchBook(shelf.books.length-1);
+    if(!reducedMotion.matches&&!document.hidden)storyControl($('scroll').querySelector('.replay'));
+  }
   async function openExample(){
     if(ui.busy())return ui.toast('Finish or stop your current request first.');
     const existing=shelf.books.findIndex(b=>b.volcanic);
@@ -1538,6 +1571,6 @@ export function classroom(ui) {
   $('cancelClass').onclick = () => {job?.abort();dialog.close();};
   dialog.oncancel = () => job?.abort();
   showProgress();
-  return {chat,showChat,resetRamp,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,removeBook,openExample,openIncline,
+  return {chat,showChat,resetRamp,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,removeBook,openExample,openSquare,openIncline,
     openInclineDemo,generating:()=>Boolean(job||composing)};
 }
