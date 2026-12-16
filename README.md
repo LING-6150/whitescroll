@@ -92,6 +92,8 @@ For a worked physics lesson, open **Library → Resources → Friction on a ramp
 
 Try reversing the motion with the default 2 kg block, g = 9.8 m/s² and μₖ = 0.20. Friction flips from uphill to downhill. Acceleration remains downhill and increases from 3.20 to 6.60 m/s². Set μₖ to zero to remove the friction arrow. Each new lesson saves a separate copy. Free edits and ordinary model responses are outside these checks.
 
+On the first slide, choose **Listen** to watch the blue weight arrow grow, the green **Normal** label get circled and the red friction arrow appear as the teacher explains each force. The pen follows the audio playback clock. Weight and support share one audio clip. The player looks for a pause between the two sentences and falls back to 40% of the clip when it cannot find one. **Replay** uses the same sequence at a silent reading pace. Pausing clears the temporary marks and restores the diagram. The circle stays out of undo history and exports.
+
 On the first slide, select the red **Friction** arrow or its label and choose **Why this direction?** Then select the green **Normal** arrow and ask the same question. Friction opposes sliding. The normal force points perpendicular to the ramp, away from the surface. Try **Weight** for the third direction. You can also focus a label with Tab and press Enter or Space. These direction questions work locally in English and Chinese, even with `--no-model`.
 
 For other questions, the selected tutor receives the force name, arrow geometry and related card along with the usual lesson context. The saved reply names the force you asked about. Switching targets or leaving the slide cancels an unfinished targeted answer. Choose **Resume** to return to an interrupted explanation.
