@@ -409,8 +409,8 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
     cards.forEach((o,i)=>{
       const when=selected!==undefined&&cardAt[i]===target&&i!==selected?Infinity:cardAt[i];
       reveal.set(o.id,when);
-      // Listen may wait for its first audio clip before showing a cue.
-      if(o.layout==='completeSquare')byId.get(o.id)?.classList.add('upcoming');
+      // Keep the problem visible while the first audio clip loads.
+      if(o.layout==='completeSquare'&&when>0)byId.get(o.id)?.classList.add('upcoming');
       stage(byId.get(o.id),when,true);
       stage(lesson.querySelector('[data-card="'+i+'"]'),when,true);
     });
