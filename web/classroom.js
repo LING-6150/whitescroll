@@ -495,9 +495,14 @@ export function notesHTML(p, topic) {
   const lesson = p.lesson;
   if (!lesson) return '';
   const n = String(lesson.index+1).padStart(2,'0');
+  const motion=lesson.index===0&&book().incline?.motion;
+  const guess=lesson.prediction;
   const illustration=p.objects.find(o=>o.type==='art'&&o.krea)?.krea;
   return '<aside class="lesson"><div class="eyebrow"><b>'+n+'</b><span>'+esc(topic)+'</span></div>'+
     '<h2>'+esc(p.name)+'</h2>'+
+    (motion?'<button class="reverseRamp">Switch to '+(motion==='down'?'uphill':'downhill')+'</button>':'')+
+    (motion&&guess?'<p class="rampGuess">'+(guess==='none'?'You predicted no friction.':
+      'Your dashed arrow points '+(guess==='up'?'uphill':'downhill')+'.')+'</p>':'')+
     '<div class="storyBar">'+
     (lesson.narrative?'':'<button class="composeStory">'+icon('spark',15)+' Add narrative</button>')+
     '<div class="storyViews" role="group" aria-label="Slide text"'+(lesson.narrative?'':' hidden')+'>'+
@@ -849,6 +854,16 @@ export function classroom(ui) {
     $('chatFocus').replaceChildren(name, section);
   }
 
+  function resetRamp(first){
+    // An undo or redo can arrive while the new narration is playing.
+    pauseReading();
+    // Even if a later cue has identical text, replay from the new premise.
+    bookmark={owner:book().id,page:first.id,index:0,cues:[],aloud:bookmark?.aloud??false};
+    lastChat=null;
+    $('chat').hidden=true;
+    $('messages').replaceChildren();
+  }
+
   function showChat() {
     pauseReading();
     liveSlide.open=false;
@@ -897,7 +912,7 @@ export function classroom(ui) {
     const outline = titles.map((title,i)=>(i+1)+'. '+title).join(' | ').slice(0,1100);
     const context=chatContext(page).slice(0,1800);
     const data = {topic:owner.topic,level:owner.level,outline,page:pageName,context,question,board:true,
-                  history:owner.history.slice(-4).map(turn=>({...turn,question:Array.from(turn.question).slice(0,600).join(''),answer:turn.answer.slice(0,2500)}))};
+                  history:owner.history.slice(-4).map(turn=>({page:turn.page,question:Array.from(turn.question).slice(0,600).join(''),answer:turn.answer.slice(0,2500)}))};
     if(owner.incline){
       const {mass,gravity,mu,motion}=owner.incline;
       // The calculator accepts "2." while the tutor expects "2". Keep all
@@ -975,7 +990,8 @@ export function classroom(ui) {
       }
       writing.write(result.answer,{done:true,expand:result.expand,drawing:result.drawing??drawing});
       if(result.drawing?.length===0)ui.toast('The sketch could not be drawn. The explanation is on the board.');
-      owner.history.push({page:pageName,question:heading,answer:result.answer});
+      owner.history.push({pageId:page.id,page:pageName,question:heading,answer:result.answer,
+                          rampMotion:owner.incline?.motion});
       ui.save();
     } catch (error) {
       writing.cancel();
@@ -1497,6 +1513,6 @@ export function classroom(ui) {
   $('cancelClass').onclick = () => {job?.abort();dialog.close();};
   dialog.oncancel = () => job?.abort();
   showProgress();
-  return {chat,showChat,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,removeBook,openExample,openIncline,
+  return {chat,showChat,resetRamp,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,removeBook,openExample,openIncline,
     generating:()=>Boolean(job||composing)};
 }

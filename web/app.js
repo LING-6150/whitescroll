@@ -1,4 +1,6 @@
 import {icon} from './icons.js';
+import {changeRamp} from './ramp-change.js';
+import {predictFriction} from './ramp-prediction.js';
 import {dependents, propose, scene, shareSection, withoutObjects} from './board.js';
 import {library} from './library.js';
 import {generate as renderImage,embedImages,configureImages,engineName,chartRequest,
@@ -50,9 +52,26 @@ function saveSoon(){
 }
 window.addEventListener('pagehide',persist);
 
-function record(next){
-  undo.push(state);if(undo.length>75)undo.shift();
-  redo=[];state=next;
+// Motion changes also replace the class context used for narration and chat.
+// Keep it alongside just that undo entry, outside the saved page data.
+function snapshot(withRamp){
+  if(!withRamp)return {state};
+  const {incline,outline,history}=book();
+  return {state,ramp:{incline,outline,history}};
+}
+function restore({state:next,ramp}){
+  state=next;
+  if(!ramp)return;
+  // An answer can be stale even when the slide text is identical (μₖ = 0).
+  controller?.abort();
+  Object.assign(book(),ramp);
+  for(const p of state.pages)if(p.lesson?.index===2)
+    for(const o of p.objects)revealed.delete(o.id);
+  teacher.resetRamp(state.pages.find(p=>p.lesson?.index===0));
+}
+function record(next,ramp){
+  undo.push(snapshot(ramp));if(undo.length>75)undo.shift();
+  redo=[];restore({state:next,ramp});
   $('undo').disabled=false;$('redo').disabled=true;
 }
 function commit(next,fit=false){
@@ -70,7 +89,8 @@ function update(list){change({objects:list});}
 function history(from,to){
   if(!from.length)return;
   const offset=scrollArea.scrollTop-activeView.section.offsetTop;
-  const before=current();to.push(state);state=from.pop();selected.clear();
+  const before=current(),entry=from.pop();
+  to.push(snapshot(entry.ramp));restore(entry);selected.clear();
   refresh(false);
   jump(before.id===current().id?offset:0);
   saveSoon();
@@ -106,7 +126,8 @@ function insert(p,replaceEmpty=false){
 // change its camera, or drop the incoming lesson when a manual edit is undone.
 function appendSection(p){
   const append=s=>({...s,pages:[...s.pages,p]});
-  state=append(state);undo=undo.map(append);redo=redo.map(append);
+  const extend=entry=>({...entry,state:append(entry.state)});
+  state=append(state);undo=undo.map(extend);redo=redo.map(extend);
   syncSections();navigation();saveSoon();
 }
 function openBook(next){
@@ -199,6 +220,16 @@ function bindForces({page,layer}){
     if(!card)continue;
     const shaft=nodeFor(arrow),caption=nodeFor(label);
     const force={page,arrow,card,label:label.text,shaft,caption};
+    // Anchor the student's dashed guess at the block, even at zero friction.
+    // It is feedback, never a selectable force or a second measured vector.
+    const guess=page.lesson.prediction;
+    if(label.text==='Weight'&&(guess==='up'||guess==='down')){
+      const {ax,ay}=vector?vector.parts[parts.indexOf(arrow)]:arrow;
+      shaft.insertAdjacentHTML('beforeend','<g class="predictionArrow" pointer-events="none" aria-hidden="true" '+
+        'transform="translate('+ax+' '+ay+') rotate('+(guess==='up'?-150:30)+')" '+
+        'fill="none" stroke="#7144ad" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">'+
+        '<path d="M0 0H84" stroke-dasharray="7 9"/><path d="M72 -7L85 0L72 7"/></g>');
+    }
     // Widen the pointer target without thickening the printed stroke.
     const hit=shaft.querySelector('path').cloneNode();
     hit.classList.add('forceHit');
@@ -521,10 +552,11 @@ function createView(p){
     else zoom(camera.z*Math.exp(-Math.max(-200,Math.min(200,e.deltaY))*.0018),e.clientX,e.clientY);
   },{passive:false});
   if(p.lesson)section.addEventListener('click',e=>{
-    const button=e.target.closest('.storyBar button,.discuss');
+    const button=e.target.closest('.storyBar button,.discuss,.reverseRamp');
     if(!button)return;
     activateThis();
     if(button.matches('.discuss'))return teacher.showChat();
+    if(button.matches('.reverseRamp'))return reverseRamp();
     teacher.storyControl(button);
     if(button.dataset.view&&view.autoFit)fitView(view);
   });
@@ -615,6 +647,7 @@ function beginFollowUp(id,question){
     if(wide&&view===activeView&&!view.section.classList.contains('expanded'))$('chat').hidden=true;
     if(done){
       view.reply=null;
+      if(book().incline)note.rampMotion=book().incline.motion;
       const page={...view.page,objects:[...content,...items]};
       record({...state,pages:state.pages.map(p=>p.id===id?page:p)});
       view.page=page;
@@ -1453,12 +1486,73 @@ async function editBoard(prompt,signal){
   };
   dialog.showModal();
 }
+// Route explicit changes only. Questions about a hypothetical reversal
+// should still go to the tutor without changing the lesson.
+function motionRequest(text){
+  const phrase=text.trim().replace(/[.!。！]+$/,'');
+  const en=phrase.match(/^(?:please )?(?:switch|change)(?: (?:it|the (?:motion|block)))? to (?:sliding )?(up|down)hill$/i);
+  if(en)return en[1].toLowerCase();
+  const zh=phrase.match(/^(?:请)?(?:把(?:它|木块|物块))?(?:改成|改为|换成|切换到|切换为)(?:向)?([上下])滑(?:动)?$/);
+  if(zh)return zh[1]==='上'?'up':'down';
+}
+async function reverseRamp(requested,prompt){
+  const owner=book(),motion=owner.incline.motion==='down'?'up':'down';
+  if(requested&&requested!==motion)return toast('The block is already sliding '+requested+'hill.');
+  if(drag||owner.completed<3)return toast('Wait for all three ramp slides to finish.');
+  teacher.pauseReading();
+  const incline={...owner.incline,motion};
+  let pages;
+  try{pages=changeRamp(state.pages,incline);}
+  catch(error){return toast(error.message);}
+  if(!pages)return toast('Restore the three original ramp slides before switching direction.');
+  clearForce();
+  controller?.abort();
+  const original=state.pages;
+  const result=await predictFriction(incline);
+  if(!result||book()!==owner||state.pages!==original)return;
+  const index=pages.findIndex(p=>p.lesson?.index===0);
+  if(!result.correct)pages[index].lesson.prediction=result.guess;
+  // The tutor receives the motion even on a student's added section.
+  // Retire its old answers and associated sketches, keeping personal ink.
+  const extra=pages.filter(p=>!p.lesson);
+  const retired=new Set();
+  for(const page of extra){
+    const ids=new Set();
+    for(const o of page.objects){
+      if(o.type!=='followup')continue;
+      // Old classes saved the same exchange on the board and in chat,
+      // without a page ID or a motion tag. Leave unmatched notes alone.
+      if(!o.rampMotion){
+        const turn=owner.history.find(t=>!retired.has(t)&&t.question===o.text&&t.answer===o.detail);
+        if(!turn)continue;
+        retired.add(turn);
+      }
+      ids.add(o.id);
+    }
+    if(!ids.size)continue;
+    for(const o of page.objects)if(ids.has(o.sketch))ids.add(o.id);
+    pages[pages.indexOf(page)]={...page,objects:withoutObjects(page.objects,ids)};
+  }
+  const history=owner.history.filter(turn=>!turn.rampMotion&&!retired.has(turn)&&extra.some(p=>
+    turn.pageId ? turn.pageId===p.id : turn.page===p.name.slice(0,110)));
+  const outline=owner.outline.map((name,i)=>pages.find(p=>p.lesson?.index===i)?.name??name);
+  selected.clear();
+  record({...state,pages,index},{incline,outline,history});
+  refresh(true);
+  if(prompt&&$('prompt').value.trim()===prompt)$('prompt').value='';
+  persist();
+}
+
 $('ask').onsubmit=async e=>{
   e.preventDefault();closeMenu();
   if(controller){controller.abort();return;}
   const prompt=$('prompt').value.trim();
   if(!prompt){$('prompt').focus();return;}
   const origin=current(),requestMode=mode,force=activeForce;
+  if(requestMode==='chat'&&book().incline){
+    const motion=motionRequest(prompt);
+    if(motion)return reverseRamp(motion,prompt);
+  }
   if(requestMode==='chat')teacher.pauseReading();
   const command=prompt.replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,'');
   const automatic=(force||requestMode==='edit')?false:requestMode==='draw'?layout==='auto':

@@ -298,6 +298,50 @@
       </footer>
     </form>
   </dialog>
+  <dialog id="predictionDialog" aria-labelledby="predictionTitle" aria-describedby="predictionContext predictionHint">
+    <h2 id="predictionTitle" tabindex="-1" autofocus>Which way does friction act?</h2>
+    <p id="predictionContext">The block now slides <strong id="predictionMotion"></strong> on the 30° ramp. <span>μₖ = <b id="predictionMu"></b></span></p>
+    <svg id="predictionRamp" viewBox="0 0 400 216" aria-hidden="true">
+      <path d="M40 36.49L333 205.65H40Z" fill="#e6efeb" stroke="#405653" stroke-width="2.5" stroke-linejoin="round"/>
+      <path d="M275.84 172.65A66 66 0 0 0 267 205.65" fill="none" stroke="#62736f" stroke-width="1.5"/>
+      <text x="221" y="187" fill="#405653" font-size="17">30°</text>
+      <g transform="translate(200 100) rotate(30)">
+        <rect x="-43" y="-25" width="86" height="50" rx="5" fill="#ffe1b8" stroke="#b86c21" stroke-width="2.5"/>
+        <path d="M-35 -16h24m9 0h13M-6 16h15m7 0h19" fill="none" stroke="#e3ad6a" stroke-width="2" stroke-linecap="round"/>
+        <g transform="translate(0 -47)">
+          <path id="motionArrow" d="M-40 0H40M29 -7L40 0 29 7" fill="none" stroke="#1865ae" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+      </g>
+      <text x="276" y="55" fill="#1865ae" font-size="16" font-weight="600">Motion</text>
+      <g transform="translate(200 100)" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+        <g id="predictionGuess" stroke="#7144ad" display="none">
+          <path d="M0 0H124"/><path d="M110 -10L124 0 110 10" stroke-dasharray="none"/>
+        </g>
+        <path id="predictionAnswer" stroke="#c53528" d="M0 0H124M110 -10L124 0 110 10" display="none"/>
+        <circle r="5" fill="#202a31" stroke="#fff" stroke-width="2"/>
+      </g>
+    </svg>
+    <form id="predictionForm">
+      <p id="predictionHint" role="status"></p>
+      <div class="predictionChoices" role="radiogroup" aria-label="Your prediction">
+        <label><input type="radio" name="prediction" value="up">Uphill</label>
+        <label><input type="radio" name="prediction" value="down">Downhill</label>
+        <label><input type="radio" name="prediction" value="none">No friction</label>
+      </div>
+      <div id="predictionFeedback" hidden>
+        <div class="predictionKey">
+          <span id="predictionChosen"></span>
+          <span id="predictionActual"></span>
+        </div>
+        <p id="predictionReason" tabindex="-1"></p>
+      </div>
+      <footer>
+        <button type="button" id="cancelPrediction">Cancel</button>
+        <button class="primary" id="checkPrediction" disabled>Check prediction</button>
+        <button type="button" class="primary" id="continuePrediction" hidden>Continue</button>
+      </footer>
+    </form>
+  </dialog>
   <dialog id="inclineDialog" aria-labelledby="inclineTitle">
     <form id="inclineForm">
       <h2 id="inclineTitle">Friction on a 30° ramp</h2>
