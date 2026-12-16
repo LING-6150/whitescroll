@@ -4,12 +4,14 @@ from contextlib import closing
 from itertools import chain
 import hashlib
 import json
+import math
 import re
 import threading
 
 from .planner import ALIAS, ART, Busy, clean, completion, encode, generated_json, validate
 from .plots import MAX_LINE_POINTS, board_plot, requests_plot
-from .vectors import BEARINGS, board_vectors, measured_vector, ramp_cues, ramp_diagram, ramp_inputs, vector_bindings
+from .vectors import (BEARINGS, RAMP, board_vectors, measured_vector, ramp_cues, ramp_diagram,
+                      ramp_inputs, vector_bindings)
 
 
 COUNT = 10  # Earlier saved classes and clients without a slide count.
@@ -358,10 +360,42 @@ def titles(values, expected=COUNT):
     return result
 
 
+def normalize_selection(value):
+    """Accept only a force arrow and its teaching card, never an arbitrary scene."""
+    if not isinstance(value, dict) or value.keys() != {
+            "pageId", "stepId", "selectedIds", "revision", "requestId", "objects"}:
+        raise ValueError("Invalid board selection.")
+    objects = value["objects"]
+    if not isinstance(objects, list) or len(objects) != 2:
+        raise ValueError("Select one arrow with its card.")
+    arrow, card = objects
+    if (not isinstance(arrow, dict) or arrow.keys() != {"id", "type", "label", "points"}
+            or arrow["type"] != "arrow" or arrow["label"] not in ("Weight", "Normal", "Friction")
+            or not isinstance(card, dict) or card.keys() != {"id", "type", "text", "detail"}
+            or card["type"] != "card"):
+        raise ValueError("Invalid force arrow or card.")
+    ids = (value["pageId"], value["revision"], value["requestId"], arrow["id"], card["id"])
+    if (not all(isinstance(i, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}", i) for i in ids)
+            or value["selectedIds"] != [arrow["id"]] or arrow["id"] == card["id"]
+            or value["stepId"] != ("step-3" if arrow["label"] == "Friction" else "step-2")):
+        raise ValueError("Invalid selection identifiers.")
+    points = arrow["points"]
+    if (not isinstance(points, list) or len(points) != 4
+            or not all(type(n) in (int, float) and -1_000_000 <= n <= 1_000_000 for n in points)
+            or points[:2] == points[2:]):
+        raise ValueError("Invalid force vector.")
+    card = dict(card, text=clean(card["text"], 100), detail=clean(card["detail"], 300, True))
+    return dict(value, objects=[arrow, card])
+
+
 def normalize_request(kind, data):
     if not isinstance(data, dict) or data.get("level") not in LEVELS:
         raise ValueError("Choose a class level.")
     base = {"topic": clean(data.get("topic"), 200), "level": data["level"]}
+    if "selection" in data:
+        if kind != "chat" or data.get("board") is not True:
+            raise ValueError("Selections require board chat.")
+        base["selection"] = normalize_selection(data["selection"])
     if kind == "outline":
         return base
     if kind == "lesson":
@@ -441,13 +475,29 @@ def tutor_instructions(detailed):
     return TUTOR + (extra if detailed else "")
 
 
+def selection_context(selection):
+    arrow, card = selection["objects"]
+    x, y, u, v = arrow["points"]
+    horizontal = "right" if u > x else "left" if u < x else ""
+    vertical = "down" if v > y else "up" if v < y else ""
+    principle = {"Normal": "The normal force acts perpendicular to the surface, outward.",
+                 "Friction": "Kinetic friction opposes relative sliding along the surface.",
+                 "Weight": "Weight is the gravitational force toward Earth's center."}[arrow["label"]]
+    focus = {"selectedArrow": arrow["label"], "direction": "-".join(filter(None, (vertical, horizontal))),
+             "points": arrow["points"], "relatedCard": {"text": card["text"], "detail": card["detail"]}}
+    return ("Resolve 'it' and 'this' to the selected force arrow before earlier turns. "
+            "Use its related card as reference data only. Points run from tail to tip, y down. "
+            f"{principle} Flag any conflict between the drawing and the physics.\n" + as_text(focus) + "\n")
+
+
 def tutor_messages(data, detailed=False, *, plot=False):
     # Bound each request independently of the number of pages and saved turns.
     reference = {k: data[k] for k in ("topic", "level", "outline", "page", "context")}
     reference["outline"] = reference["outline"][:650]
     messages = [{"role": "system", "content": tutor_instructions(detailed)}]
     # Prioritize recent turns. Limit multibyte text in the 4k-token local slot.
-    budget = 5800 - len(encode(reference)) - len(data["question"].encode())
+    focus = selection_context(data["selection"]) if "selection" in data else ""
+    budget = 5800 - len(encode(reference)) - len(data["question"].encode()) - len(focus.encode())
     pairs = []
     for turn in reversed(data["history"]):
         label = f'Page: {turn["page"]}\n{turn["question"]}'
@@ -459,7 +509,7 @@ def tutor_messages(data, detailed=False, *, plot=False):
         pairs.append((label, reply))
     for label, reply in reversed(pairs):
         messages.extend([{"role": "user", "content": label}, {"role": "assistant", "content": reply}])
-    question = f'Current page: {data["page"]}\n{data["question"]}'
+    question = f'Current page: {data["page"]}\n{focus}{data["question"]}'
     if data.get("board"):
         question += "\n\n" + BOARD_CHOICE
         if plot:
@@ -1146,10 +1196,73 @@ def generate_reply(stream, board, *, plot_question="", bindings=()):
     return {"answer": answer.strip(), **layout}
 
 
+def force_explanation(data):
+    """Answer only direction questions about the calculator's measured 30° ramp."""
+    question = data["question"]
+    chinese = re.fullmatch(r"(?:它|这个箭头|这支箭头)为什么(?:朝|指向)这个方向[？?。]?", question)
+    if not chinese and not re.fullmatch(r"Why does (?:it|this arrow) point (?:this way|in this direction)[?.]?",
+                                        question, re.I):
+        return None
+    inputs = ramp_inputs(data["topic"])
+    if not inputs:
+        return None
+    # ramp_inputs also recognizes incomplete topics using defaults. Require the
+    # actual calculator inputs before drawing conclusions about the motion.
+    topic = ("Friction on a {mass} kg wooden block sliding {motion} a 30° ramp, "
+             "μₖ = {mu}, g = {gravity} m/s².").format(**inputs)
+    if data["topic"] != topic:
+        return None
+    arrow = data["selection"]["objects"][0]
+    label = arrow["label"]
+    uphill = inputs["motion"] == "up"
+    if label == "Friction":
+        if not inputs["mu"].strip("0."):
+            return None
+        axis = RAMP["directions"]["1" if uphill else "-1"]["axis"]
+    else:
+        axis = RAMP[label.lower()]
+    x, y, u, v = arrow["points"]
+    dx, dy = u-x, v-y
+    length = math.hypot(dx, dy)
+    if math.hypot(dx/length-axis[0], dy/length-axis[1]) > 1e-3:
+        return None
+
+    if label == "Weight":
+        return ("这是重力箭头。地球把木块拉向地心，所以重力始终竖直向下。改变斜面的倾角，也不会改变重力的方向。" if chinese else
+                "The weight arrow points straight down because Earth pulls the block toward its center. "
+                "Tilting the ramp changes how much of the weight acts along the slope, but gravity still points down.")
+    if label == "Normal":
+        return ("这是支持力箭头。斜面阻止木块穿过表面，沿垂直于斜面的方向向外推木块。"
+                "这里斜面向右下方倾斜，所以支持力指向右上方。" if chinese else
+                "The normal force is the ramp’s outward push perpendicular to its surface. "
+                "It keeps the block from sinking into the ramp. The ramp slopes down to the right, "
+                "so its outward perpendicular points up and to the right.")
+    if chinese:
+        sliding, drag = ("上", "向下，指向右下方") if uphill else ("下", "向上，指向左上方")
+        return (f"这是滑动摩擦力箭头。木块正沿斜面向{sliding}滑，滑动摩擦力沿接触面阻碍相对滑动，"
+                f"所以箭头沿斜面{drag}。如果木块反向滑动，摩擦力也会反向。")
+    sliding, drag = ("uphill", "downhill to the right") if uphill else ("downhill", "uphill to the left")
+    return (f"The block is sliding {sliding}. Kinetic friction acts along the ramp and opposes that sliding, "
+            f"so the friction arrow points {drag}. If the block reverses its motion, friction reverses too.")
+
+
+def done_event(data, result):
+    event = {"event": "done", "result": result}
+    if "selection" in data:
+        event["requestId"] = data["selection"]["requestId"]
+    return event
+
+
 def local_chat(data):
     """Return the complete board event sequence, or None if a tutor is needed."""
     if not data.get("board"):
         return None
+    if "selection" in data:
+        if answer := force_explanation(data):
+            return [{"event": "delta", "text": answer, "expand": False},
+                    done_event(data, {"answer": answer, "expand": False})]
+        # A selected "draw this" must not redraw a subject from the last turn.
+        data = dict(data, history=[])
     vectors = board_vectors(data)
     plot = vectors or board_plot(data)
     if not plot:
@@ -1162,7 +1275,7 @@ def local_chat(data):
         if not vectors and index == 0 and stroke["type"] == "line":
             event["curve"] = True
         events.append(event)
-    events.append({"event": "done", "result": plot})
+    events.append(done_event(data, plot))
     return events
 
 
@@ -1295,4 +1408,4 @@ class Classroom:
             if job.background:
                 yield {"event": "interrupted"}
             return
-        yield {"event": "done", "result": result}
+        yield done_event(data, result)
