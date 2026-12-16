@@ -245,7 +245,7 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         return origin is None or origin == "http://" + self.headers["Host"]
 
-    def headers_for(self, mime, code=200, size=None):
+    def headers_for(self, mime, code=200, size=None, *, chat_source=None):
         self.send_response(code)
         self.send_header("Content-Type", mime if mime in ("image/png", "audio/wav") else mime + "; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
@@ -254,6 +254,8 @@ class Handler(BaseHTTPRequestHandler):
                          "img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'")
         if size is not None:
             self.send_header("Content-Length", str(size))
+        if chat_source:
+            self.send_header("X-Whitescroll-Source", chat_source)
         self.end_headers()
 
     def send(self, value, code=200, mime="application/json"):
@@ -471,7 +473,7 @@ class Handler(BaseHTTPRequestHandler):
                 data = normalize(payload) if kind == "plan" else normalize_request(kind, payload)
             if kind == "chat":
                 if events := local_chat(data):
-                    return self.stream_events(events, data)
+                    return self.stream_events(events, data, chat_source="local")
                 # During a lesson the browser can try a sketch without queuing inference.
                 if self.headers.get("X-Whitescroll-Local-Only") == "1":
                     return self.headers_for("application/x-ndjson", 204)
@@ -521,12 +523,13 @@ class Handler(BaseHTTPRequestHandler):
                 job = LocalGeneration(identifier, background=kind == "lesson")
         events = (PLANNER.generate(data, remote) if kind == "plan"
                   else CLASSROOM.generate_with_model(kind, data, remote, job=job))
+        chat_source = "model" if kind == "chat" else None
         if not job:
-            return self.stream_events(events, data, remote)
+            return self.stream_events(events, data, remote, chat_source=chat_source)
         finished = threading.Event()
         threading.Thread(target=self.watch_disconnect, args=(job, finished), daemon=True).start()
         try:
-            return self.stream_events(events, data)
+            return self.stream_events(events, data, chat_source=chat_source)
         finally:
             finished.set()
             events.close()
@@ -546,8 +549,8 @@ class Handler(BaseHTTPRequestHandler):
                 job.cancel()
             return
 
-    def stream_events(self, events, data, remote=None):
-        self.headers_for("application/x-ndjson")
+    def stream_events(self, events, data, remote=None, *, chat_source=None):
+        self.headers_for("application/x-ndjson", chat_source=chat_source)
         try:
             for event in events:
                 self.wfile.write(encode(event) + b"\n")
