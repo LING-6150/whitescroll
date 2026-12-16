@@ -503,7 +503,10 @@ def selection_context(selection):
         if previous:
             focus["previousEquation"] = SQUARE_STEPS[previous]["line"]
         return ("Resolve 'it' and 'this' to the selected line or term before earlier turns. "
-                "Explain the selected part in the context of completing the square.\n" + as_text(focus) + "\n")
+                "Explain the selected part in the context of completing the square. "
+                "For a changed expression compare new y minus original y at the same x. "
+                "A positive constant difference shifts the graph up, a negative one down. "
+                "Adding and subtracting the same number leaves y unchanged.\n" + as_text(focus) + "\n")
     arrow, card = selection["objects"]
     x, y, u, v = arrow["points"]
     horizontal = "right" if u > x else "left" if u < x else ""
@@ -539,7 +542,12 @@ def tutor_messages(data, detailed=False, *, plot=False):
         messages.extend([{"role": "user", "content": label}, {"role": "assistant", "content": reply}])
     question = f'Current page: {data["page"]}\n{focus}{data["question"]}'
     if data.get("board"):
-        question += "\n\n" + BOARD_CHOICE
+        if not plot and "selection" in data and data["selection"]["objects"][0]["type"] == "formula":
+            # Keep the actual math and the learner's request after the lengthy drawing examples.
+            question = (BOARD_CHOICE + "\n\nFor this algebra question use [KEEP] for a short answer "
+                        "or [EXPAND] for a derivation. Only draw when explicitly asked.\n" + question)
+        else:
+            question += "\n\n" + BOARD_CHOICE
         if plot:
             question += PLOT_INSTRUCTIONS
     messages.append({"role": "user", "content": question})
