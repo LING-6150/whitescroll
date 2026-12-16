@@ -44,6 +44,31 @@ body{background-color:#fcfdfc;background-image:radial-gradient(circle,#dde5e1 .9
 .replayBar button.currentCard{color:white;background:var(--green);border-color:var(--green)}
 .replayBar .stopReplay{margin-left:auto}
 #prompt{min-width:0}
+#askHere{display:flex;align-items:center;flex-wrap:wrap;gap:4px;padding:3px 4px 3px 10px;border-radius:11px;background:#eef8f4;font-size:13px;color:#29574e}
+#askHere span{margin-right:auto}
+#askHere button{height:30px;font-size:12px}
+#askDirection{color:var(--green);background:white;border:1px solid #badfd5;padding:0 10px}
+#askDirection:hover{border-color:var(--green)}
+#clearForce svg{width:16px;height:16px}
+@media(max-width:800px){
+  body:has(#askHere:not([hidden])) :is(#history,#zoom){bottom:146px}
+}
+@media(max-width:540px){
+  body:has(#askHere:not([hidden])) #tools{bottom:192px}
+  body:has(#askHere:not([hidden])) #chat{bottom:143px}
+  #askHere{font-size:12px;padding-left:6px;gap:2px}
+  #askDirection{padding:0 5px}
+}
+@media(max-width:330px){
+  #askHere span{font-size:0}
+  #forceName{font-size:12px}
+}
+.surface[data-mode=select] .layer [data-force]:hover{cursor:pointer}
+.forceHit{stroke:transparent;stroke-width:16;vector-effect:non-scaling-stroke;fill:none}
+.surface[data-mode=select] [data-force]:hover .forceHit{stroke:#398c7933}
+.surface .forceTarget .forceHit,.surface[data-mode=select] .forceTarget:hover .forceHit{stroke:#ffca4580}
+.surface .forceTarget>rect{fill:#ffe596;rx:8px}
+.surface [data-force]:focus-visible{outline:2px solid var(--green);outline-offset:3px}
 #storyPlayback{display:flex;flex:none;align-items:center;border-radius:9px;background:#e4f6ed}
 #storyPlayback button{height:30px;gap:4px;font-size:13px;font-weight:600}
 #storyPlayback svg{width:16px;height:16px}

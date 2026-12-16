@@ -754,6 +754,7 @@ export function classroom(ui) {
     }
   }
   function storyControl(button,resume){
+    ui.clearForce();
     const lesson=button.closest('.lesson');
     const listen=lesson.querySelector('.listen');
     const speaking=reading?.voice&&reading.lesson===lesson;
@@ -878,7 +879,7 @@ export function classroom(ui) {
     }
   };
 
-  async function chat(question, signal) {
+  async function chat(question, signal, selection) {
     const owner = book(), page = ui.page();
     const pageName = page.name.slice(0,110);
     const titles = ui.state().pages.map(p=>p.name);
@@ -886,15 +887,17 @@ export function classroom(ui) {
     const outline = titles.map((title,i)=>(i+1)+'. '+title).join(' | ').slice(0,1100);
     const context=chatContext(page).slice(0,1800);
     const data = {topic:owner.topic,level:owner.level,outline,page:pageName,context,question,board:true,
-                  history:owner.history.slice(-4).map(turn=>({...turn,answer:turn.answer.slice(0,2500)}))};
+                  history:owner.history.slice(-4).map(turn=>({...turn,question:turn.question.slice(0,600),answer:turn.answer.slice(0,2500)}))};
     if(owner.incline){
       const {mass,gravity,mu,motion}=owner.incline;
       data.topic='Friction on a '+mass+' kg wooden block sliding '+motion+' a 30° ramp, μₖ = '+mu+', g = '+gravity+' m/s².';
     }
+    if(selection)data.selection=selection;
+    const heading=selection?selection.objects[0].label+' · '+question:question;
     showChat();
-    message('student', question, pageName);
+    message('student', heading, pageName);
     const target = message('tutor','Thinking…');
-    const writing=ui.beginFollowUp(page.id,question);
+    const writing=ui.beginFollowUp(page.id,heading);
     try {
       let text = '';
       const drawing=[];
@@ -947,8 +950,9 @@ export function classroom(ui) {
           target.textContent='Thinking…';
         }
       }
-      const {result}=reply??await stream('chat',data,signal,onEvent,{interruptId});
+      const {result,requestId}=reply??await stream('chat',data,signal,onEvent,{interruptId});
       signal.throwIfAborted();
+      if(selection&&requestId!==selection.requestId)throw Error('Reply did not match this arrow. Ask again.');
       if(!result.answer?.trim())throw Error('No answer returned. Try again.');
       target.textContent = result.answer;
       if(curve){
@@ -957,7 +961,7 @@ export function classroom(ui) {
       }
       writing.write(result.answer,{done:true,expand:result.expand,drawing:result.drawing??drawing});
       if(result.drawing?.length===0)ui.toast('The sketch could not be drawn. The explanation is on the board.');
-      owner.history.push({page:pageName,question,answer:result.answer});
+      owner.history.push({page:pageName,question:heading,answer:result.answer});
       ui.save();
     } catch (error) {
       writing.cancel();

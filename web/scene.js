@@ -151,6 +151,14 @@ function fittedArt(id,cx,cy,size){
 
 const sketchColors={ink,blue:'#246cba',green:'#087563',orange:'#d57a0b',red:'#c64a3d',purple:'#8051b3'};
 
+// The built-in ramp gives each force a distinct tint. Verify both the cue
+// and tint before pairing an arrow with a possibly edited text label.
+export function inclineForce({color,vectorStep}){
+  if(vectorStep===2&&color===sketchColors.red)return 'Friction';
+  if(vectorStep===1&&color===sketchColors.blue)return 'Weight';
+  if(vectorStep===1&&color===sketchColors.green)return 'Normal';
+}
+
 // Keep labels clear of connector lines, including the arrowhead.
 function crossesLabel(a,x,y,w,h){
   if(x>a.x+a.w+8||x+w<a.x-8||y>a.y+a.h+8||y+h<a.y-8)return false;
@@ -421,12 +429,12 @@ export function arrangements(objects,layouts){
 
 // Expand the illustration's -10 -10 420 420 viewBox into editable board
 // coordinates. Retain the reveal step even if a later edit removes a stroke.
-export function ungroupVector(vector,steps){
+export function ungroupVector(vector,steps,keepIds=false){
   const scale=vector.w/420;
   return vector.parts.map((part,i)=>{
     const exact=steps?.findIndex(s=>i<s.strokes)??-1;
     const step=exact>=0?exact:part.step??Math.round(i*((steps?.length||1)-1)/Math.max(1,vector.parts.length-1));
-    const o={...part,id:uid(),vectorSource:vector.diagramId||vector.id,vectorStep:step,
+    const o={...part,id:keepIds?part.id:uid(),vectorSource:vector.diagramId||vector.id,vectorStep:step,
       x:vector.x+(part.x+10)*scale,y:vector.y+(part.y+10)*scale,w:part.w*scale,h:part.h*scale};
     if(part.points)o.points=part.points.map(p=>p*scale);
     for(const key of ['ax','ay','bx','by','size','weight'])if(key in part)o[key]=part[key]*scale;
