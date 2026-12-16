@@ -7,7 +7,7 @@ import {chooseModel,modelHeaders,imagePreference,openSettings,imageLoginLabel} f
 import {ink, uid, escape as esc, starter, diagram, draw, illustration, bounds, footprint, linkPath, followUp,
         resizeFollowUp, tutorSketch, art, arrangements, ungroupVector} from './scene.js';
 
-import {book, shelf, saveBooks, classroom, stream, stepPacer, notesHTML, illustrationStatus, replayControls} from './classroom.js';
+import {book, shelf, saveBooks, classroom, chatContext, stream, stepPacer, notesHTML, illustrationStatus, replayControls} from './classroom.js';
 const $ = id => document.getElementById(id);
 const menu=$('menu'),scrollArea=$('scroll');
 let board, world, activeView;
@@ -434,6 +434,7 @@ function syncSections(){
     if(scrollArea.children[i]!==v.section)scrollArea.insertBefore(v.section,scrollArea.children[i]||null);
     if(v.page.name!==p.name&&p.lesson)v.section.querySelector('h2').textContent=p.name;
     const changed=v.page.objects!==p.objects;
+    if(v.reply&&v.page!==p&&(v.page.name!==p.name||chatContext(v.page)!==chatContext(p)))v.reply.abort();
     const picture=page=>page.objects.find(o=>o.type==='art'&&o.krea)?.krea;
     if(p.lesson&&(v.page.lesson!==p.lesson||changed&&picture(v.page)!==picture(p))){
       teacher.stopReading();
@@ -442,7 +443,7 @@ function syncSections(){
     v.page=p;
     if(changed){
       if(p.lesson)v.section.querySelector('.replayBar').outerHTML=replayControls(p);
-      if(v!==activeView)v.layer.innerHTML=markup(p.objects,true);
+      if(i!==state.index)v.layer.innerHTML=markup(p.objects,true);
       layoutBoard(v);
     }
     v.svg.setAttribute('aria-label','Section '+(i+1)+' · '+p.name);
@@ -459,8 +460,8 @@ function jump(offset=0){
 // A live reply is a separate SVG layer. It never enters a save, export or
 // undo snapshot until the tutor has returned a complete answer.
 function beginFollowUp(id,question){
-  const view=views.get(id);
-  view.reply=controller;
+  const view=views.get(id),request=controller;
+  view.reply=request;
   const initial=scrollArea.scrollTop-view.section.offsetTop;
   let following=true,lastScroll=scrollArea.scrollTop,content,scale;
   function start(expand){
@@ -488,7 +489,8 @@ function beginFollowUp(id,question){
     if(view!==activeView)scrollArea.scrollTop=activeView.section.offsetTop+offset;
   }
   function write(answer,{done=false,expand=false,drawing=[]}={}){
-    if(views.get(id)!==view||view.reply?.signal.aborted)throw Error('The original section was cleared or removed.');
+    request.signal.throwIfAborted();
+    if(views.get(id)!==view||view.reply!==request)throw Error('The original section was cleared or removed.');
     // Wait for the teacher's first words before changing the slide layout.
     following=following&&view===activeView&&!drag&&Math.abs(lastScroll-scrollArea.scrollTop)<2;
     if(!view.preview)start(expand||drawing.length>0);
@@ -529,6 +531,7 @@ function beginFollowUp(id,question){
   return {
     write,
     cancel(){
+      if(view.reply!==request)return;
       view.reply=null;
       if(!view.preview)return;
       const restore=following&&view===activeView&&Math.abs(scrollArea.scrollTop-lastScroll)<2;
