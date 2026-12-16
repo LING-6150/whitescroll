@@ -412,6 +412,12 @@ def normalize_request(kind, data):
     if not isinstance(data, dict) or data.get("level") not in LEVELS:
         raise ValueError("Choose a class level.")
     base = {"topic": clean(data.get("topic"), 200), "level": data["level"]}
+    if "squareGraph" in data:
+        graph = data["squareGraph"]
+        if (kind != "chat" or data.get("board") is not True or not isinstance(graph, dict)
+                or set(graph) != {"h", "k"} or any(type(n) is not int or abs(n) > 5 for n in graph.values())):
+            raise ValueError("Use integer graph parameters from -5 to 5 in board chat.")
+        base["squareGraph"] = graph
     if "selection" in data:
         if kind != "chat" or data.get("board") is not True:
             raise ValueError("Selections require board chat.")
@@ -530,6 +536,12 @@ def tutor_messages(data, detailed=False, *, plot=False):
     messages = [{"role": "system", "content": tutor_instructions(detailed)}]
     # Prioritize recent turns. Limit multibyte text in the 4k-token local slot.
     focus = selection_context(data["selection"]) if "selection" in data else ""
+    if graph := data.get("squareGraph"):
+        # A saved experiment can differ from the three original equations.
+        # Keep it beside the current question even with long notes or history.
+        h, k = graph["h"], graph["k"]
+        focus += (f"Saved graph experiment: y = (x - h)² + k, h = {h}, k = {k}, vertex ({h}, {k}). "
+                  "Original lesson: vertex (2, -1). Keep the two graphs distinct.\n")
     budget = 5800 - len(encode(reference)) - len(data["question"].encode()) - len(focus.encode())
     pairs = []
     for turn in reversed(data["history"]):
@@ -544,7 +556,8 @@ def tutor_messages(data, detailed=False, *, plot=False):
         messages.extend([{"role": "user", "content": label}, {"role": "assistant", "content": reply}])
     question = f'Current page: {data["page"]}\n{focus}{data["question"]}'
     if data.get("board"):
-        if not plot and "selection" in data and data["selection"]["objects"][0]["type"] == "formula":
+        formula = "selection" in data and data["selection"]["objects"][0]["type"] == "formula"
+        if not plot and (formula or "squareGraph" in data):
             # Keep the actual math and the learner's request after the lengthy drawing examples.
             language = ("优先使用学生明确要求的语言，否则用中文回答。遵守学生要求的篇幅。" if re.search(r"[\u4e00-\u9fff]", data["question"])
                         and not re.search(r"[\u3040-\u30ff]", data["question"]) else "Use the requested language or match the question.")
