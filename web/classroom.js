@@ -911,7 +911,7 @@ export function classroom(ui) {
     const outline = titles.map((title,i)=>(i+1)+'. '+title).join(' | ').slice(0,1100);
     const context=chatContext(page).slice(0,1800);
     const data = {topic:owner.topic,level:owner.level,outline,page:pageName,context,question,board:true,
-                  history:owner.history.slice(-4).map(turn=>({...turn,question:Array.from(turn.question).slice(0,600).join(''),answer:turn.answer.slice(0,2500)}))};
+                  history:owner.history.slice(-4).map(turn=>({page:turn.page,question:Array.from(turn.question).slice(0,600).join(''),answer:turn.answer.slice(0,2500)}))};
     if(owner.incline){
       const {mass,gravity,mu,motion}=owner.incline;
       // The calculator accepts "2." while the tutor expects "2". Keep all
@@ -989,7 +989,7 @@ export function classroom(ui) {
       }
       writing.write(result.answer,{done:true,expand:result.expand,drawing:result.drawing??drawing});
       if(result.drawing?.length===0)ui.toast('The sketch could not be drawn. The explanation is on the board.');
-      owner.history.push({page:pageName,question:heading,answer:result.answer});
+      owner.history.push({pageId:page.id,page:pageName,question:heading,answer:result.answer});
       ui.save();
     } catch (error) {
       writing.cancel();

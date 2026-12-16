@@ -1496,12 +1496,12 @@ async function reverseRamp(requested,prompt){
   const owner=book(),motion=owner.incline.motion==='down'?'up':'down';
   if(requested&&requested!==motion)return toast('The block is already sliding '+requested+'hill.');
   if(drag||owner.completed<3)return toast('Wait for all three ramp slides to finish.');
+  teacher.pauseReading();
   const incline={...owner.incline,motion};
   let pages;
   try{pages=changeRamp(state.pages,incline);}
   catch(error){return toast(error.message);}
   if(!pages)return toast('Restore the three original ramp slides before switching direction.');
-  teacher.pauseReading();
   clearForce();
   controller?.abort();
   const original=state.pages;
@@ -1509,8 +1509,11 @@ async function reverseRamp(requested,prompt){
   if(!result||book()!==owner||state.pages!==original)return;
   const index=pages.findIndex(p=>p.lesson?.index===0);
   if(!result.correct)pages[index].lesson.prediction=result.guess;
-  const titles=new Set(original.filter(p=>p.lesson).map(p=>p.name));
-  const history=owner.history.filter(turn=>!titles.has(turn.page));
+  // A lesson may have been renamed after a question. For older saves
+  // without IDs only carry over turns tied to an unrelated section.
+  const extra=original.filter(p=>!p.lesson);
+  const history=owner.history.filter(turn=>extra.some(p=>
+    turn.pageId ? turn.pageId===p.id : turn.page===p.name.slice(0,110)));
   const outline=owner.outline.map((name,i)=>pages.find(p=>p.lesson?.index===i)?.name??name);
   selected.clear();
   record({...state,pages,index},{incline,outline,history});
