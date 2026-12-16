@@ -1,5 +1,6 @@
 import {bounds, cardIcon, diagram, escape as esc, previewDrawing, starter, title, uid} from './scene.js';
 import {icon} from './icons.js';
+import {createForcePlayback} from './force-playback.js';
 import {generate, imageURL, imageSelection, resetImageSelection} from './krea.js';
 import {modelHeaders} from './model-settings.js';
 
@@ -350,12 +351,16 @@ async function narrate(story,lang,listen,signal){
     source.connect(context.destination);
     const ended=new Promise(resolve=>source.onended=resolve);
     story.show(i);
-    source.start();
+    // Start the pen on the audio clock after layout and decoding are done.
+    const start=context.currentTime;
+    source.start(start);
+    story.force?.show(i,buffer.duration*1000,()=>(context.currentTime-start)*1000,buffer);
     // Prepare just the next cue. A failed prefetch should let this one finish.
     if(i+1<story.end)pending=load(i+1);
     await ended;
     source=null;
     signal.throwIfAborted();
+    story.force?.finish();
   }
 }
 
@@ -378,8 +383,9 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
   });
   const target=cardAt[selected]??0;
   const frames=[],paragraphs=[],staged=[],animations=[];
+  const force=steps?.length?createForcePlayback(section):undefined;
   function stage(node,when,card=false,delay=0){
-    if(node)staged.push({node,when,card,delay});
+    if(node&&!force?.owns(node))staged.push({node,when,card,delay});
   }
   function paragraph(node,pieces){
     paragraphs.push([node,node.textContent]);
@@ -473,6 +479,7 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
       scroll.scrollTop+=rect.bottom-viewport.bottom+16;
   }
   function restore(){
+    force?.dispose();
     section.classList.remove('playingStory');
     for(const animation of animations)animation.cancel();
     for(const [node,text] of paragraphs)node.textContent=text;
@@ -481,7 +488,7 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
       if(node.hasAttribute('data-card'))node.removeAttribute('aria-current');
     }
   }
-  return {frames,start,index:start,cues,clip:resume?.clip,end:selected===undefined?frames.length:target+1,show,restore};
+  return {frames,force,start,index:start,cues,clip:resume?.clip,end:selected===undefined?frames.length:target+1,show,restore};
 }
 
 export function notesHTML(p, topic) {
@@ -810,11 +817,14 @@ export function classroom(ui) {
     lesson.querySelector('.stopReplay').hidden=false;
     function play(i){
       if(session!==reading)return;
+      if(i>story.start)story.force?.finish();
       if(i===story.end)return stopReading();
       story.index=i;
       story.show(i);
-      const sentence=story.frames[i].textContent;
-      session.timer=setTimeout(()=>play(i+1),readingTime(sentence,lang));
+      const duration=readingTime(story.frames[i].textContent,lang);
+      const start=performance.now();
+      story.force?.show(i,duration,()=>performance.now()-start);
+      session.timer=setTimeout(()=>play(i+1),duration);
     }
     play(story.start);
   }
