@@ -16,7 +16,8 @@ from urllib.request import Request
 
 from .planner import (ROOT, TMP, KV, RESOURCES, PORT, URL, MODEL_URL, LOCAL, LAYOUTS, ART, ALIAS, Planner,
                       Busy, normalize, encode, model_request, validate)
-from .classroom import Classroom, PlotError, SlideError, normalize_request, slide_instructions, tutor_instructions
+from .classroom import (Classroom, PlotError, SlideError, local_chat, normalize_request,
+                        slide_instructions, tutor_instructions)
 from .ssd_kv import PrefixBank, ERRORS
 from .model_cache import EXE, FAST_MODEL, LARGE_MODEL, COMPACT_MODEL, compact_ready
 from .runtime_limits import free_vram, text_route
@@ -465,6 +466,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(validate(payload))
             else:
                 data = normalize(payload) if kind == "plan" else normalize_request(kind, payload)
+            if kind == "chat":
+                if events := local_chat(data):
+                    return self.stream_events(events, data)
+                # During a lesson the browser can try a sketch without queuing inference.
+                if self.headers.get("X-Whitescroll-Local-Only") == "1":
+                    return self.headers_for("application/x-ndjson", 204)
         except TokenError as exc:
             return self.send({"error": str(exc)}, 400)
         except (ValueError, RecursionError) as exc:
@@ -503,9 +510,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({"error": message}, 400)
         if kind == "graphic":
             return self.graphic(data, remote)
+        events = (PLANNER.generate(data, remote) if kind == "plan"
+                  else CLASSROOM.generate_with_model(kind, data, remote))
+        return self.stream_events(events, data, remote)
+
+    def stream_events(self, events, data, remote=None):
         self.headers_for("application/x-ndjson")
         try:
-            events = PLANNER.generate(data, remote) if kind == "plan" else CLASSROOM.generate(kind, data, remote)
             for event in events:
                 self.wfile.write(encode(event) + b"\n")
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
