@@ -60,15 +60,24 @@ body{background-color:#fcfdfc;background-image:radial-gradient(circle,#dde5e1 .9
   #askDirection{padding:0 5px}
 }
 @media(max-width:330px){
-  #askHere span{font-size:0}
-  #forceName{font-size:12px}
+  #askHere #askDirection{padding:0 3px}
 }
 .surface[data-mode=select] .layer [data-force]:hover{cursor:pointer}
 .forceHit{stroke:transparent;stroke-width:16;vector-effect:non-scaling-stroke;fill:none;pointer-events:none}
 .surface[data-mode=select] .forceHit{pointer-events:stroke}
 .surface .forceTarget .forceHit,.surface[data-mode=select] .forceTarget:hover .forceHit{stroke:#ffca4580}
-.surface .forceTarget>rect{fill:#ffe596;rx:8px}
-.surface [data-force]:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+.surface .forceTarget>rect{fill:#ffe596;fill-opacity:1;rx:8px}
+.surface[data-mode=select] [data-formula-part]:hover{cursor:pointer}
+.surface[data-mode=select] [data-formula-part]:hover>rect{stroke:#128875;stroke-width:2}
+.surface .currentCard [data-formula-part=line]>rect{stroke:#128875;stroke-width:3;fill:#f5fffa}
+.lesson .formulaGuide{font-size:14px;color:var(--green)}
+@media(max-width:400px){
+  #askHere{flex-wrap:nowrap}
+  #askHere span{font-size:0}
+  #forceName{font-size:12px;display:block;line-height:1.15}
+  #askHere #clearForce{padding:0;min-width:26px}
+}
+.surface :is([data-force],[data-formula-part]):focus-visible{outline:2px solid var(--green);outline-offset:3px}
 #storyPlayback{display:flex;flex:none;align-items:center;border-radius:9px;background:#e4f6ed}
 #storyPlayback button{height:30px;gap:4px;font-size:13px;font-weight:600}
 #storyPlayback svg{width:16px;height:16px}
@@ -242,6 +251,7 @@ body:has(#chat:not([hidden])) .lesson{visibility:hidden}
   .actions button:not(#newClass){width:35px;height:39px}
   #newClass{width:auto;font-size:12px;gap:5px;padding:0 8px}
   .section.taught .surface{height:60vw;min-height:210px}
+  .section:has(.formulaGuide)>.surface{height:71vw}
   .lesson{margin:0 15px 16px;padding:17px;font-size:14px}
   #building{right:10px;top:63px;gap:4px;padding:1px 2px 1px 7px;max-width:calc(100vw - 206px);font-size:11px}
   #building button{font-size:11px}

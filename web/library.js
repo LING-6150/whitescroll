@@ -139,6 +139,8 @@ export function library({shelf,layouts,markup,onPick,onRemove}){
     setView('resources');
     const samples=[tile('inclineDemo',inclineDemoTitle,icon('play',18),
       'guided sample offline friction incline 斜面 摩擦力 物理 示例'),
+      tile('completeSquare','Complete the square',icon('play',18),
+      'algebra quadratic equation derivation offline 配方法 二次函数 公式 推导'),
       tile('inclineLesson','Friction on a ramp',icon('arrow',18),
       'Lean physics calculator incline wooden block gravity acceleration 斜面 摩擦力 物理 木块')];
     if(!shelf.books.some(b=>b.volcanic))

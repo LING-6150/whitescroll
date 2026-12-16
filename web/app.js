@@ -179,23 +179,39 @@ function element(o,byId,live,interactive=true){
     ?'<rect width="'+o.w+'" height="'+o.h+'" fill="transparent"/>':'';
   const attrs=interactive&&o.layout==='recall'?' role="button" tabindex="0" aria-expanded="'+revealed.has(o.id)+'"':'';
   return '<g data-id="'+o.id+'" data-type="'+o.type+'"'+attrs+' transform="translate('+o.x+' '+o.y+')"'+(o.type==='marker'?' opacity=".36"':'')+'>'+
-    hit+draw(o,byId)+'</g>';
+    hit+draw(o,byId,live)+'</g>';
 }
 function markup(list,live=false,interactive=true){
   const byId=new Map(list.map(o=>[o.id,o]));
   return list.map(o=>element(o,byId,live,interactive)).join('');
 }
 function drawAll(){
-  clearForce();teacher.stopReading();
+  clearTarget();teacher.stopReading();
   world.innerHTML=markup(objects(),true);
-  bindForces(activeView);
+  bindTargets(activeView);
   promptHint();drawSelection();
+}
+
+// Hit targets live on the displayed SVG only. Both lessons share the
+// selection, pause, cancellation and board revision lifecycle.
+const questionHits=new WeakMap();
+let activeTarget=null,highlightTimer;
+function bindTargets(view){
+  const {page,layer}=view;
+  for(const node of layer.querySelectorAll('[data-formula-part]')){
+    const {formulaStep:stepId,formulaPart:part}=node.dataset;
+    const lineId=node.closest('[data-id]').dataset.id;
+    const expression=page.objects.find(o=>o.id===lineId).text;
+    const whole=part==='line',label=whole?expression:node.textContent;
+    const id=whole?lineId:lineId+':'+part;
+    questionHits.set(node,{page,stepId,nodes:[node],label,color:whole?ink:node.querySelector('text').getAttribute('fill'),
+      shortcut:whole?'Why this step?':'Why this term?',objects:[{id,type:'formula',label,expression,part}]});
+  }
+  bindForces(view);
 }
 
 // Only the first incline slide has the three physical forces. Resolve its
 // labelled strokes in board coordinates, including previously saved lessons.
-const forceHits=new WeakMap();
-let activeForce=null,highlightTimer;
 // Only the diagram that owns the lesson cards keeps its part IDs when
 // ungrouped. Older copies can share the original vector's nested IDs.
 function forceDiagram(page){
@@ -219,7 +235,11 @@ function bindForces({page,layer}){
     const card=page.objects.find(o=>o.type==='card'&&o.diagramId===arrow.vectorSource&&(o.storyIndex??o.index)===step);
     if(!card)continue;
     const shaft=nodeFor(arrow),caption=nodeFor(label);
-    const force={page,arrow,card,label:label.text,shaft,caption};
+    const {id,x,y,ax,ay,bx,by}=arrow;
+    const force={page,stepId:'step-'+(step+1),nodes:[shaft,caption],label:label.text,color:arrow.color,
+      objects:[{id,type:'arrow',label:label.text,points:[x+ax,y+ay,x+bx,y+by]},
+        {id:card.id,type:'card',text:Array.from(card.text).slice(0,100).join(''),
+         detail:Array.from(card.detail).slice(0,300).join('')}]};
     // Anchor the student's dashed guess at the block, even at zero friction.
     // It is feedback, never a selectable force or a second measured vector.
     const guess=page.lesson.prediction;
@@ -240,7 +260,7 @@ function bindForces({page,layer}){
       groups[0].parentElement.setAttribute('role','group');
     }
     for(const node of [shaft,caption]){
-      forceHits.set(node,force);
+      questionHits.set(node,force);
       node.dataset.force=label.text;
       node.dataset.forcePart=node===shaft?'arrow':'label';
     }
@@ -249,42 +269,39 @@ function bindForces({page,layer}){
     caption.setAttribute('aria-label','Ask here about '+label.text);
   }
 }
-function removeForceHighlight(){
+function removeTargetHighlight(){
   clearTimeout(highlightTimer);highlightTimer=null;
   for(const node of world.querySelectorAll('.forceTarget'))node.classList.remove('forceTarget');
 }
-function clearForce(answered=false){
-  if(!activeForce&&!highlightTimer)return;
-  if(answered)highlightTimer=setTimeout(removeForceHighlight,1500);
-  else removeForceHighlight();
-  if(!activeForce)return;
-  if(!answered)activeForce.request?.abort();
-  activeForce=null;
+function clearTarget(answered=false){
+  if(!activeTarget&&!highlightTimer)return;
+  if(answered)highlightTimer=setTimeout(removeTargetHighlight,1500);
+  else removeTargetHighlight();
+  if(!activeTarget)return;
+  if(!answered)activeTarget.request?.abort();
+  activeTarget=null;
   $('askHere').hidden=true;
   setMode('chat');
 }
-function askHere(force){
-  if(controller&&!controller.signal.aborted&&!activeForce?.request)return;
-  if(activeForce!==force)clearForce();
+function askHere(target){
+  if(controller&&!controller.signal.aborted&&!activeTarget?.request)return;
+  if(activeTarget!==target)clearTarget();
   teacher.pauseReading();
-  activeForce=force;
-  force.shaft.classList.add('forceTarget');
-  force.caption.classList.add('forceTarget');
-  $('forceName').textContent=force.label;
-  $('forceName').style.color=force.arrow.color;
+  activeTarget=target;
+  for(const node of target.nodes)node.classList.add('forceTarget');
+  $('forceName').textContent=target.label;
+  $('forceName').style.color=target.color;
+  $('askDirection').textContent=target.shortcut||'Why this direction?';
+  $('askDirection').setAttribute('aria-label',target.shortcut||'Why does it point this way?');
   $('askHere').hidden=false;
   setMode('chat');
 }
-function forceSelection({page,arrow,label,card}){
-  const {id,x,y,ax,ay,bx,by,vectorStep}=arrow;
-  return {pageId:page.id,stepId:'step-'+(vectorStep+1),selectedIds:[id],revision:boardRevision(),requestId:uid(),
-    objects:[{id,type:'arrow',label,points:[x+ax,y+ay,x+bx,y+by]},
-      {id:card.id,type:'card',text:Array.from(card.text).slice(0,100).join(''),
-       detail:Array.from(card.detail).slice(0,300).join('')}]};
+function questionSelection({page,stepId,objects}){
+  return {pageId:page.id,stepId,selectedIds:[objects[0].id],revision:boardRevision(),requestId:uid(),objects};
 }
-$('clearForce').onclick=()=>clearForce();
+$('clearForce').onclick=()=>clearTarget();
 $('askDirection').onclick=()=>{
-  if(!activeForce||controller)return;
+  if(!activeTarget||controller)return;
   const draft=$('prompt').value;
   $('prompt').value=$('askDirection').getAttribute('aria-label');
   $('ask').requestSubmit();
@@ -313,7 +330,7 @@ function boardCall(name,args,deadline){
     const patches=new Map();
     for(const id of dirty)patches.set(id,byId.has(id)?element(byId.get(id),byId,true):null);
     if(deadline&&Date.now()>deadline)throw Error('Edit expired. Read the scene again.');
-    clearForce();teacher.stopReading();
+    clearTarget();teacher.stopReading();
     record({...state,pages});
     syncSections();navigation();
     // Keep unrelated SVG nodes alive, including any decoded image and local UI state.
@@ -323,7 +340,7 @@ function boardCall(name,args,deadline){
       if(html===null){node?.remove();selected.delete(id);continue;}
       if(node)node.outerHTML=html;else world.insertAdjacentHTML('afterbegin',html);
     }
-    bindForces(activeView);promptHint();drawSelection();saveSoon();
+    bindTargets(activeView);promptHint();drawSelection();saveSoon();
   }
   return {page:current().id,revision:boardRevision(),changed,affectedLinks,movement};
 }
@@ -453,7 +470,7 @@ function point(x,y){
 function focusSurface(index){
   const view=views.get(state.pages[index].id);
   if(view===activeView)return;
-  clearForce();
+  clearTarget();
   if(activeView){
     selected.clear();activeView.selection.replaceChildren();
     board.removeAttribute('id');world.removeAttribute('id');
@@ -528,17 +545,17 @@ function createView(p){
   const activateThis=()=>activate(state.pages.findIndex(v=>v.id===p.id));
   svg.dataset.mode=tool;
   layer.innerHTML=markup(p.objects,true);
-  bindForces(view);
+  bindTargets(view);
   svg.onpointerdown=e=>{activateThis();if(svg===board)startGesture(e);};
   svg.onpointermove=move;
   svg.onpointerup=svg.onpointercancel=end;
   svg.oncontextmenu=e=>{activateThis();contextMenu(e);};
   svg.onkeydown=e=>{
     if(!['Enter',' '].includes(e.key))return;
-    const force=forceHits.get(e.target);
-    if(force){
+    const question=questionHits.get(e.target);
+    if(question){
       e.preventDefault();e.stopPropagation();
-      activateThis();askHere(force);$('prompt').focus();return;
+      activateThis();askHere(question);$('prompt').focus();return;
     }
     if(!e.target.hasAttribute('aria-expanded'))return;
     e.preventDefault();e.stopPropagation();
@@ -583,7 +600,7 @@ function syncSections(){
     v.page=p;
     if(changed){
       if(p.lesson)v.section.querySelector('.replayBar').outerHTML=replayControls(p);
-      if(i!==state.index){v.layer.innerHTML=markup(p.objects,true);bindForces(v);}
+      if(i!==state.index){v.layer.innerHTML=markup(p.objects,true);bindTargets(v);}
       layoutBoard(v);
     }
     v.svg.setAttribute('aria-label','Section '+(i+1)+' · '+p.name);
@@ -894,8 +911,8 @@ function startGesture(e){
   }
   if(tool==='select'){
     const target=pointerTarget(e);
-    const force=!e.shiftKey&&forceHits.get(target.closest('[data-force]'));
-    if(force!==activeForce)clearForce();
+    const question=!e.shiftKey&&questionHits.get(target.closest('[data-force],[data-formula-part]'));
+    if(question!==activeTarget)clearTarget();
     const o=hit(target,p);
     if(o?.type==='link'){
       e.stopPropagation(); // Keep the document's outside-click handler from closing this menu.
@@ -913,16 +930,17 @@ function startGesture(e){
       if(!selected.delete(o.id))selected.add(o.id);
       drawSelection();return;
     }
-    const twice=o.text!==undefined&&o.id===lastTap?.id&&e.timeStamp-lastTap.time<430&&
+    // A quick second tap can choose a different term on the same line.
+    const twice=!target.closest('[data-formula-part]')&&o.text!==undefined&&o.id===lastTap?.id&&e.timeStamp-lastTap.time<430&&
       Math.hypot(x-lastTap.x,y-lastTap.y)<6;
     lastTap={id:o.id,time:e.timeStamp,x,y};
     if(twice){lastTap=null;editObject(o);return;}
-    if(force&&o.locked){
+    if(question&&o.locked){
       selected=new Set([o.id]);drawSelection();
-      askHere(force);return;
+      askHere(question);return;
     }
     startMove(p,o);
-    if(force&&drag)drag.force=force;
+    if(question&&drag)drag.question=question;
     return;
   }
   if(tool==='eraser'){
@@ -981,10 +999,10 @@ function move(e){
   else {
     const p=point(x,y);
     if(d.kind==='draw'&&Math.hypot(p.x-d.last.x,p.y-d.last.y)>1)d.points.push(p.x,p.y);
-    if(d.force&&!d.moved&&Math.hypot(p.x-d.p.x,p.y-d.p.y)*camera.z<3)return;
+    if(d.question&&!d.moved&&Math.hypot(p.x-d.p.x,p.y-d.p.y)*camera.z<3)return;
     if(d.kind==='move'&&(p.x!==d.p.x||p.y!==d.p.y)){
       d.moved=true;
-      clearForce();
+      clearTarget();
     }
     d.last=p;
   }
@@ -1004,9 +1022,9 @@ function end(e){
     update([...objects(),o]);
   }else if(d.kind==='move'){
     const p=point(e.clientX,e.clientY),dx=p.x-d.p.x,dy=p.y-d.p.y;
-    if(d.force&&!d.moved&&Math.hypot(dx,dy)*camera.z<3){
+    if(d.question&&!d.moved&&Math.hypot(dx,dy)*camera.z<3){
       selected=new Set([d.o.id]);drawSelection();
-      askHere(d.force);
+      askHere(d.question);
     }else if(dx||dy){
       lastTap=null;
       try{
@@ -1035,7 +1053,7 @@ function warnHiddenLinks(layer){
 function contextMenu(e){
   e.preventDefault();if(drag)return;
   const o=hit(pointerTarget(e),point(e.clientX,e.clientY));if(!o)return;
-  clearForce();
+  clearTarget();
   if(o.type==='link'){
     selected.clear();drawSelection();
     const note=find(o.sketch);
@@ -1201,6 +1219,7 @@ function imageEditor(prompt=''){
 }
 function pickResource(id){
   if(id==='graphic')return graphicEditor();
+  if(id==='completeSquare')return teacher.openSquare();
   if(id==='inclineLesson')return teacher.openIncline();
   if(id==='inclineDemo')return teacher.openInclineDemo();
   if(id==='volcanicLesson')return teacher.openExample();
@@ -1282,7 +1301,7 @@ $('export').onclick=()=>{
 
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&cancelSelectionDrag())return;
-  if(e.key==='Escape'&&activeForce&&!document.querySelector('dialog[open]'))return clearForce();
+  if(e.key==='Escape'&&activeTarget&&!document.querySelector('dialog[open]'))return clearTarget();
   if(e.target.matches('input,textarea,select')||document.querySelector('dialog[open]')||drag)return;
   const k=e.key.toLowerCase();
   if(e.metaKey||e.ctrlKey){
@@ -1433,10 +1452,11 @@ function drawProgress(signal){
 let mode='chat';
 function promptHint(){
   $('hint').textContent=mode==='edit'?'Uses section data':mode==='draw'?(includeContext?'Using section text':''):
-    ($('prompt').value||activeForce?'':world?.querySelector('[data-force]')?'Click a force to ask':state.index===0&&state.pages.length>1?'Scroll down for more':'');
+    ($('prompt').value||activeTarget?'':world?.querySelector('[data-formula-part]')?'Tap a line or term to ask':
+      world?.querySelector('[data-force]')?'Click a force to ask':state.index===0&&state.pages.length>1?'Scroll down for more':'');
 }
 function setMode(next){
-  if(next!=='chat')clearForce();
+  if(next!=='chat')clearTarget();
   mode=next;
   const chat=mode==='chat';
   $('chatMode').classList.toggle('active',chat);
@@ -1444,12 +1464,12 @@ function setMode(next){
   $('editMode').classList.toggle('active',mode==='edit');
   $('layout').hidden=mode!=='draw';
   const chatHint=book().inclineDemo?'Ask about a force or switch direction…':'Ask a question or request a sketch…';
-  $('prompt').placeholder=mode==='edit'?'Describe an edit to this section…':chat?activeForce?'Ask about '+activeForce.label+'…':chatHint:'Describe a diagram, chart or illustration…';
+  $('prompt').placeholder=mode==='edit'?'Describe an edit to this section…':chat?activeTarget?'Ask about '+activeTarget.label+'…':chatHint:'Describe a diagram, chart or illustration…';
   if(!controller)$('send').title=mode==='edit'?'Preview board edit':chat?askTitle():'Draw a diagram';
   promptHint();
   if(!chat)$('chat').hidden=true;
 }
-const teacher=classroom({clearForce,page:current,state:()=>state,frameLesson,save:persist,toast,open:openBook,beginFollowUp,checkImageLogin,diagramPreview,
+const teacher=classroom({clearTarget,page:current,state:()=>state,frameLesson,save:persist,toast,open:openBook,beginFollowUp,checkImageLogin,diagramPreview,
   append:appendSection,prepare:illustrate,chatMode:()=>setMode('chat'),busy:()=>Boolean(controller)});
 $('chatMode').onclick=()=>teacher.showChat();
 $('drawMode').onclick=()=>{if(!controller){setMode('draw');$('prompt').focus();}};
@@ -1508,7 +1528,7 @@ async function reverseRamp(requested,prompt){
   try{pages=changeRamp(state.pages,incline);}
   catch(error){return toast(error.message);}
   if(!pages)return toast('Restore the three original ramp slides before switching direction.');
-  clearForce();
+  clearTarget();
   controller?.abort();
   const original=state.pages;
   const result=await predictFriction(incline);
@@ -1552,14 +1572,14 @@ $('ask').onsubmit=async e=>{
   if(controller){controller.abort();return;}
   const prompt=$('prompt').value.trim();
   if(!prompt){$('prompt').focus();return;}
-  const origin=current(),requestMode=mode,force=activeForce;
+  const origin=current(),requestMode=mode,target=activeTarget;
   if(requestMode==='chat'&&book().incline){
     const motion=motionRequest(prompt);
     if(motion)return reverseRamp(motion,prompt);
   }
   if(requestMode==='chat')teacher.pauseReading();
   const command=prompt.replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,'');
-  const automatic=(force||requestMode==='edit'||(requestMode==='chat'&&book().inclineDemo))?false:requestMode==='draw'?layout==='auto':
+  const automatic=(target||requestMode==='edit'||(requestMode==='chat'&&book().inclineDemo))?false:requestMode==='draw'?layout==='auto':
     /^(?:draw|make|create|generate|plot|show|illustrate|paint|render)\b|^(?:请)?(?:绘制|画|生成|制作)/i.test(command)||
     /^(?:(?:bar|column|line|scatter)[ -]?(?:chart|graph|plot)|chart|illustration|image|picture) (?:of|for|with|showing)\b/i.test(command);
   if(automatic&&chartRequest(prompt))return graphicEditor(null,prompt,true);
@@ -1574,12 +1594,12 @@ $('ask').onsubmit=async e=>{
       await editBoard(prompt,controller.signal);
     }else if(requestMode==='chat'){
       $('prompt').value='';
-      if(force){
-        force.request=controller;
+      if(target){
+        target.request=controller;
         $('askDirection').disabled=true;
       }
-      await teacher.chat(prompt,controller.signal,force?forceSelection(force):undefined);
-      if(force&&force===activeForce)clearForce(true);
+      await teacher.chat(prompt,controller.signal,target?questionSelection(target):undefined);
+      if(target&&target===activeTarget)clearTarget(true);
     }else{
       const context=includeContext?[origin.name,...origin.objects.map(o=>[o.text,o.detail].filter(Boolean).join(' '))].join(' ').slice(0,600):'';
       $('progress').hidden=false;$('progress').textContent='Planning your diagram…';
@@ -1600,12 +1620,12 @@ $('ask').onsubmit=async e=>{
       if($('prompt').value.trim()===prompt)$('prompt').value='';
     }
   }catch(err){
-    if(force&&force!==activeForce)return;
+    if(target&&target!==activeTarget)return;
     if(requestMode==='chat'&&!$('prompt').value)$('prompt').value=prompt;
     toast(err.name==='AbortError'?'Request cancelled':err.message);
   }finally{
-    if(force){
-      force.request=null;
+    if(target){
+      target.request=null;
       $('askDirection').disabled=false;
     }
     $('progress').hidden=true;$('send').innerHTML=icon('send');$('drawMode').disabled=false;$('chatMode').disabled=false;

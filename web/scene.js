@@ -576,7 +576,43 @@ function frameContents(box,byId){
   return panel('Query and key rotations',vector(9,90,sketchColors.blue)+vector(114,30,sketchColors.green));
 }
 
-export function draw(o,byId){
+// Keep the printed expression and the tutor's term boundaries together.
+// Columns are in board units so the signs stay with their numbers at any zoom.
+const squareRows=[
+  ['Find the linear term', [['y = x²',162],['− 4x',132,'linear'],['+ 3',102]]],
+  ['Add and subtract four', [['y = x²',162],['− 4x',132],['+ 4',108,'add'],['− 4',108,'subtract'],['+ 3',102]]],
+  ['Factor and simplify', [['y =',96],['(x − 2)²',214,'square'],['− 1',108,'constant']]]
+];
+const expression=pieces=>pieces.map(([text])=>text).join(' ');
+export function squareEquations(){
+  return squareRows.map(([,pieces],index)=>make('equation',145,32+index*188,760,166,
+    {layout:'completeSquare',index,text:expression(pieces),color:ink}));
+}
+
+function squareEquation({w,h,text,index},live){
+  const [heading,pieces]=squareRows[index];
+  // A learner can edit a line. Never offer a preset answer for changed math.
+  const original=text===expression(pieces);
+  const ask=(part,label)=>live&&original?' data-formula-step="step-'+(index+1)+'" data-formula-part="'+part+
+    '" role="button" tabindex="0" aria-label="Ask about step '+(index+1)+' · '+escape(label)+'"':'';
+  const typeface="'Times New Roman',Georgia,serif";
+  const result='<g'+ask('line',text)+'><rect width="'+w+'" height="'+h+'" rx="21" fill="#fff" stroke="#c9dfd7" stroke-width="2"/>'+
+    '<circle cx="46" cy="43" r="25" fill="#e1f5ed"/>'+line(index+1,46,53,30,'#087563',48,sans,700)+
+    line(original?heading:'Edited equation',92,54,32,'#315951',w-106,sans,600,'start')+'</g>';
+  if(!original)return result+block(text,w/2,117,w-50,82,48,ink,typeface);
+  let x=84;
+  return result+pieces.map(([label,width,part])=>{
+    const tint=part==='subtract'||part==='constant'?'#884eb3':'#007464';
+    const segment=line(label,x+width/2,139,56,part?tint:ink,width-10,typeface,500);
+    const html=part?'<g'+ask(part,label)+'><rect x="'+(x+1)+'" y="86" width="'+(width-2)+
+      '" height="74" rx="13" fill="'+tint+'" fill-opacity=".09"/>'+segment+'</g>':
+      '<g pointer-events="none">'+segment+'</g>';
+    x+=width;
+    return html;
+  }).join(' ');
+}
+
+export function draw(o,byId,live=false){
   const {w,h,text,color}=o;
   if(o.krea?.id&&imageURL(o.krea.id)){
     return '<image role="img" aria-label="'+escape(o.description||'Illustration')+'" width="'+w+
@@ -606,6 +642,7 @@ export function draw(o,byId){
       return '<path transform="translate('+((w-span)/2)+' '+(h-82)+') scale('+(span/380)+' 1)" fill="#ffda58" d="M0 69Q163 60 381 68L373 76Q164 70 8 81L14 76Z"/>'+label;
     }
     case 'equation':
+      if(o.layout==='completeSquare')return squareEquation(o,live);
       return '<path d="M14 5 Q310 -1 578 4 Q593 4 592 18L593 55Q593 69 578 68Q289 72 16 68Q2 69 4 52L3 20Q2 6 14 5Z" stroke="#89baa1" fill="#edf8ed" stroke-width="2.2"/>'+
         line(text,w/2,46,25,color,w-42);
     case 'label':
