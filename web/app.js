@@ -62,6 +62,8 @@ function snapshot(withRamp){
 function restore({state:next,ramp}){
   state=next;
   if(!ramp)return;
+  // An answer can be stale even when the slide text is identical (μₖ = 0).
+  controller?.abort();
   Object.assign(book(),ramp);
   for(const p of state.pages)if(p.lesson?.index===2)
     for(const o of p.objects)revealed.delete(o.id);
