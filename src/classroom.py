@@ -502,11 +502,13 @@ def selection_context(selection):
         previous = {"step-2": "step-1", "step-3": "step-2"}.get(selection["stepId"])
         if previous:
             focus["previousEquation"] = SQUARE_STEPS[previous]["line"]
+        if selected["part"] in ("add", "subtract"):
+            # A constant's new value and the change in y are different quantities.
+            focus["verticalChange"] = ("At fixed x, both +4 and -4 together change y by 0. "
+                                       "With only +4 the constant becomes 7, so Δy = 7 - 3 = +4 (up). "
+                                       "With only -4 it becomes -1, so Δy = -1 - 3 = -4 (down).")
         return ("Resolve 'it' and 'this' to the selected line or term before earlier turns. "
-                "Explain the selected part in the context of completing the square. "
-                "For a changed expression compare new y minus original y at the same x. "
-                "A positive constant difference shifts the graph up, a negative one down. "
-                "Adding and subtracting the same number leaves y unchanged.\n" + as_text(focus) + "\n")
+                "Explain the selected part in the context of completing the square.\n" + as_text(focus) + "\n")
     arrow, card = selection["objects"]
     x, y, u, v = arrow["points"]
     horizontal = "right" if u > x else "left" if u < x else ""
@@ -544,8 +546,10 @@ def tutor_messages(data, detailed=False, *, plot=False):
     if data.get("board"):
         if not plot and "selection" in data and data["selection"]["objects"][0]["type"] == "formula":
             # Keep the actual math and the learner's request after the lengthy drawing examples.
+            language = ("请用中文回答最后一个问题，遵守学生要求的篇幅。" if re.search(r"[\u4e00-\u9fff]", data["question"])
+                        and not re.search(r"[\u3040-\u30ff]", data["question"]) else "Answer in the student's language.")
             question = (BOARD_CHOICE + "\n\nFor this algebra question use [KEEP] for a short answer "
-                        "or [EXPAND] for a derivation. Only draw when explicitly asked.\n" + question)
+                        "or [EXPAND] for a derivation. Only draw when explicitly asked.\n" + question + "\n" + language)
         else:
             question += "\n\n" + BOARD_CHOICE
         if plot:
