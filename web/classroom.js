@@ -483,10 +483,12 @@ export function notesHTML(p, topic) {
     '<button class="discuss">'+icon('chat',17)+' Ask about this</button></aside>';
 }
 
-export async function stream(kind, data, signal, onEvent=()=>{}) {
-  const response = await fetch('/api/'+kind, {method:'POST',headers:{'Content-Type':'application/json',
-                                            Accept:'application/x-ndjson','X-Whitescroll-Provider':'local',...modelHeaders()},
-                                            body:JSON.stringify(data),signal});
+export async function stream(kind, data, signal, onEvent=()=>{}, {localOnly=false}={}) {
+  const headers={'Content-Type':'application/json',Accept:'application/x-ndjson',
+    'X-Whitescroll-Provider':'local',...modelHeaders()};
+  if(localOnly)headers['X-Whitescroll-Local-Only']='1';
+  const response = await fetch('/api/'+kind, {method:'POST',headers,body:JSON.stringify(data),signal});
+  if(localOnly&&response.status===204)return null;
   if (!response.ok) throw Error((await response.json()).error);
   if(kind==='graphic'&&response.headers.get('Content-Type')?.startsWith('application/json'))
     return {result:await response.json()};
@@ -812,11 +814,9 @@ export function classroom(ui) {
     }
     showChat();
     message('student', question, pageName);
-    const target = message('tutor',background||composing ? 'Finishing the current section…' : 'Thinking…');
+    const target = message('tutor','Thinking…');
     const writing=ui.beginFollowUp(page.id,question);
     try {
-      await waitForLesson(signal);
-      target.textContent = 'Thinking…';
       let text = '';
       const drawing=[];
       const pace=stepPacer(signal);
@@ -839,7 +839,7 @@ export function classroom(ui) {
         drawing.push(stroke);
         writing.write(text,{drawing,expand:true});
       }
-      const {result} = await stream('chat',data,signal,event=>{
+      function onEvent(event){
         if(signal.aborted)return;
         if(event.event==='stroke'){
           if(!event.curve)return addStroke(event.stroke);
@@ -853,7 +853,19 @@ export function classroom(ui) {
         target.textContent = text;
         writing.write(text,{drawing,expand:event.expand});
         if (follow) log.scrollTop = log.scrollHeight;
-      });
+      }
+      // Only the server knows which drawings can be calculated without a model.
+      // A miss leaves the model untouched until the current lesson releases it.
+      let reply;
+      if(background||composing){
+        reply=await stream('chat',data,signal,onEvent,{localOnly:true});
+        if(!reply){
+          target.textContent='Finishing the current section…';
+          await waitForLesson(signal);
+          target.textContent='Thinking…';
+        }
+      }
+      const {result}=reply??await stream('chat',data,signal,onEvent);
       signal.throwIfAborted();
       if(!result.answer?.trim())throw Error('No answer returned. Try again.');
       target.textContent = result.answer;
@@ -874,13 +886,25 @@ export function classroom(ui) {
 
   // One shared model slot. Hand it to the learner between sections.
   async function waitForLesson(signal) {
-    if (background) await background.catch(()=>{});
-    if (composing) await composing.done;
     signal.throwIfAborted();
+    if(!background&&!composing)return;
+    // Cancel a queued question without cancelling the lesson it is waiting for.
+    let abort;
+    const cancelled=new Promise((_,reject)=>{
+      abort=()=>reject(signal.reason);
+      signal.addEventListener('abort',abort,{once:true});
+    });
+    try{
+      if(background)await Promise.race([background.catch(()=>{}),cancelled]);
+      if(composing)await Promise.race([composing.done,cancelled]);
+      signal.throwIfAborted();
+    }finally{
+      signal.removeEventListener('abort',abort);
+    }
   }
   const preview=$('slidePreview'), liveSlide=$('liveSlide');
-  let autoPreview=true;
-  // A reader can collapse the preview for the rest of this build.
+  // Only reopen later previews if the reader explicitly expanded one.
+  let autoPreview=false;
   $('buildLabel').onclick=()=>{
     if(liveSlide.contains(preview)&&!preview.hidden)autoPreview=!liveSlide.open;
   };
@@ -909,7 +933,7 @@ export function classroom(ui) {
     preview.scrollTop=0;
   }
 
-  async function makeSlide(owner, signal){
+  async function makeSlide(owner, signal, previewSignal){
     const index=owner.completed;
     const images=!owner.svgOnly&&owner.autoArt?(owner.artScope||'spotlight'):'none';
     const request={topic:owner.topic,level:owner.level,outline:owner.outline,index,sequential:true,guided:true,
@@ -924,7 +948,7 @@ export function classroom(ui) {
     step('Heading');
     let art=null, imageError='';
     const points=$('previewPoints'), review=index===owner.slideCount-1;
-    const plan={items:[]}, pace=stepPacer(signal);
+    const plan={items:[]}, pace=stepPacer(previewSignal);
     let drawn=0, readyForImage=false;
     function showImage(){
       if(readyForImage&&$('previewArt').hasAttribute('src'))$('previewArt').hidden=false;
@@ -965,23 +989,44 @@ export function classroom(ui) {
     // MiniMax can send a complete scene before returning an unusable slide.
     // Wait for its validated result before starting a potentially paid image.
     const backgroundArt=modelHeaders()['X-Whitescroll-Provider']==='minimax';
-    // Release the text slot before waiting on art, so chat can still run.
-    async function updatePreview(event){
-      if(signal.aborted)return;
+    // Keep model and image scheduling independent of the optional preview.
+    // Drafts replace the same field, so only queue their most recent text.
+    const pending=[];
+    let painting=false;
+    function receive(event){
+      if(previewSignal.aborted)return;
       if(index&&!preview.dataset.started&&autoPreview&&!reading&&owner===book()&&!ui.busy()&&$('chat').hidden)
         liveSlide.open=true;
       preview.dataset.started='true';
+      if(event.event==='slide_count'){
+        if(!index&&validCount(event.count)){owner.slideCount=event.count;step('Heading');}
+        return;
+      }
+      if(event.event==='scene'){
+        if(!backgroundArt)launch(event.text);
+        return;
+      }
+      const last=pending.at(-1);
+      if(last&&last.event===event.event&&last.index===event.index&&event.event!=='card')pending.pop();
+      pending.push(event);
+      if(!painting)paintPreview();
+    }
+    async function paintPreview(){
+      painting=true;
+      try{
+        while(pending.length&&!previewSignal.aborted)await updatePreview(pending.shift());
+      }catch(error){
+        if(!previewSignal.aborted)console.warn('Slide preview unavailable',error);
+      }finally{painting=false;}
+    }
+    async function updatePreview(event){
       // Follow the text within the preview only, until the reader scrolls back.
       const follow=preview.scrollHeight-preview.scrollTop-preview.clientHeight<32;
       switch(event.event){
-        case 'slide_count':
-          if(!index&&validCount(event.count)){owner.slideCount=event.count;step('Heading');}
-          break;
         case 'title':
           plan.title=event.text;
           plan.layout=event.layout;
           $('previewHeading').textContent=event.text;step('Diagram');break;
-        case 'scene': if(!backgroundArt)launch(event.text);break;
         case 'step': {
           preview.classList.add('guided');
           const passage=$('previewNarrative');
@@ -1029,12 +1074,12 @@ export function classroom(ui) {
       }
       if(follow)preview.scrollTop=preview.scrollHeight;
     }
-    let result;
+    let result,cached;
     if(owner.incline){
       result=inclineLesson(owner.incline)[index];
     }else{
-      background=stream('lesson',request,signal,updatePreview);
-      try{({result}=await background);}
+      background=stream('lesson',request,signal,receive);
+      try{({result,cached}=await background);}
       finally{background=null;}
     }
     signal.throwIfAborted();
@@ -1043,31 +1088,18 @@ export function classroom(ui) {
       owner.slideCount=result.slide_count??owner.slideCount??legacyCount;
       if(!validCount(owner.slideCount))throw Error('Invalid class length. Please try again.');
     }
-    // Cached and local lessons have no token stream. Use their sentence and stroke
-    // boundaries to show the same sequence without asking the model again.
-    if(!preview.dataset.started&&result.steps?.length){
-      const {title,layout,items}=result.plan;
-      await updatePreview({event:'title',text:title,layout});
-      if(!backgroundArt)launch(result.scene);
-      for(const [index,part] of result.steps.entries()){
-        await updatePreview({event:'step',index,text:part.text});
-        await updatePreview({event:'card',index,...items[index],icon:result.icons?.[index]});
-        if(part.strokes)await updatePreview({event:'drawing',index,drawing:result.drawing.slice(0,part.strokes)});
-      }
-      for(const event of ['notes','example','question'])
-        if(result[event])await updatePreview({event,text:result[event]});
-    }
-    // Let a quick check paint even if the provider sent the whole reply at once.
-    if(preview.clientHeight&&preview.classList.contains('guided'))await pace(600);
+    // The server only sends done after validation. Cached and local results
+    // already have all their steps, so play them on the committed board.
+    const autoplay=!index&&(owner.incline||cached===true)&&result.steps?.length>0;
     readyForImage=true;
     showImage();
     if(owner.svgOnly||result.drawing?.length){
-      return lessonPage(result,index,owner.topic,{svg:true,drawing:result.drawing});
+      return {page:lessonPage(result,index,owner.topic,{svg:true,drawing:result.drawing}),autoplay};
     }
     if(!art&&images!=='none'&&(result.scene||images==='all'||result.plan.layout==='spotlight')){
       const scene=result.scene||[owner.topic,result.plan.title,result.notes].join('. ').slice(0,600);
       // The validated text can be read and used as context while the image renders.
-      if(backgroundArt)return lessonPage(result,index,owner.topic,{pendingImage:{scene}});
+      if(backgroundArt)return {page:lessonPage(result,index,owner.topic,{pendingImage:{scene}}),autoplay};
       if(!preview.dataset.started){
         $('previewHeading').textContent=result.plan.title;
         $('previewNotes').textContent=result.notes;
@@ -1087,7 +1119,7 @@ export function classroom(ui) {
       shelf.imageNames[imageId]=page.name;
     }
     if(imageError)page.lesson.imageError=imageError;
-    return page;
+    return {page,autoplay};
   }
 
   async function build(owner,controller){
@@ -1102,7 +1134,12 @@ export function classroom(ui) {
         signal.throwIfAborted();
         while((ui.busy()||composing)&&!paused){await pause(120);signal.throwIfAborted();}
         if(paused)break;
-        const page=await makeSlide(owner,signal);
+        // Retire the previous preview before reusing its DOM for another page.
+        const previewController=new AbortController();
+        let page,autoplay;
+        const previewSignal=AbortSignal.any([signal,previewController.signal]);
+        try{({page,autoplay}=await makeSlide(owner,signal,previewSignal));}
+        finally{previewController.abort();}
         signal.throwIfAborted();
         liveSlide.open=false;
         preview.hidden=true;
@@ -1116,6 +1153,8 @@ export function classroom(ui) {
           if(dialog.open){
             dialog.close();
             switchBook(shelf.books.length-1,true);
+            if(autoplay&&!reducedMotion.matches&&!document.hidden)
+              storyControl($('scroll').querySelector('.replay'));
           }
         }else if(owner===book())ui.append(page);
         else owner.state.pages.push(page);
@@ -1162,7 +1201,7 @@ export function classroom(ui) {
       $('editClass').hidden=true;
       $('classSetup').hidden=true;
     }
-    autoPreview=true;
+    autoPreview=false;
     liveSlide.open=false;
     $('createClass').disabled = true;
     showProgress();

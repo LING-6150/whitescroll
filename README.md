@@ -104,7 +104,9 @@ Try **Plot a low frequency sine wave** in Chat. Whitescroll calculates the curve
 
 For [rotary position embeddings](https://arxiv.org/abs/2104.09864), try **query rotation key**. The board shows the original and rotated query and key vectors for one coordinate pair. This example uses 30° per position. The board also fills recognizable empty RoPE and wave frames in older tutor sketches when displaying or exporting them. Your saved objects stay unchanged.
 
-The tutor writes each step on the board as the answer arrives. Once complete, the question and answer form one text object. Drag it or double-click to edit it. A single **Undo** removes the new reply and its sketch together. **Chat** keeps the original conversation even if you change the board. Cancelling a reply removes the unfinished writing and drawing. The tutor sees the class topic, level, outline, current section text and up to four recent exchanges within a context budget. New questions take priority between sections.
+The tutor writes each step on the board as the answer arrives. Once complete, the question and answer form one text object. Drag it or double-click to edit it. A single **Undo** removes the new reply and its sketch together. **Chat** keeps the original conversation even if you change the board. Cancelling a reply removes the unfinished writing and drawing. The tutor sees the class topic, level, outline, current section text and up to four recent exchanges within a context budget.
+
+Local drawings work even while a lesson is generating or Qwen is off. Try **Plot y = x²**, **画正弦波** or **Draw an arrow of length 87.5 at 30 degrees** in Chat. Other questions wait for the current section to finish. Cancelling a queued question leaves the lesson running.
 
 **Replay** starts the slide from the beginning without audio. Each sentence reveals its card, connecting arrows and drawing strokes. The worked example and quick check follow the story. Use the numbered **Card** buttons to replay a single step, or right-click a diagram card and choose **Replay card**. A saved lesson from an earlier version uses label mentions and sentence order to match cards to the story.
 
@@ -116,9 +118,11 @@ For a saved slide that predates narratives, select **Add narrative**. The tutor 
 
 For new classes, the tutor writes the narrative alongside each diagram in a single request. The opening scene and previous takeaway help connect the slides. API models and the local 27B teacher also add a worked example to each new section.
 
-Watch the tutor write a sentence, add its numbered point and draw that part of the diagram before starting the next sentence. The summary, worked example and quick check come next. Answers stay hidden until you reveal them on the completed slide. **Keep working** hides the first preview while you edit the previous board. Use **Show** to return to the progress dialog or **Open** when the first section is ready.
+For a new lesson, the first preview shows the sentences, numbered points and drawing as they arrive. Answers stay hidden until you reveal them on the completed slide. **Keep working** hides the first preview while you edit the previous board. Use **Show** to return to the progress dialog or **Open** when the first section is ready.
 
-For later slides in the active class, the live preview opens automatically unless you are reading along with playback or using chat. Click the slide progress label to collapse it for the rest of the build or click again to reopen it. Scroll back inside the preview to read at your own pace. Cached lessons use their saved steps to build the same preview. A generated image appears as a whole once the steps and the image are ready.
+The friction calculator and cached lessons open on the board without waiting for a preview animation. When the first slide has saved steps, it plays silently on opening unless you prefer reduced motion. Use **Stop** to see the complete board or **Replay** to watch again.
+
+Later slides build in the background. Click the progress label to open or close the live preview. Scroll back inside the preview to read at your own pace.
 
 Turn on **New class → SVG only** to have the teaching model design a vector illustration in the same request as each lesson. Whitescroll draws the shapes, labels, arrows and library symbols in your browser. This mode skips ImageGen and Krea2 entirely. If the model omits a usable drawing, Whitescroll arranges its labels and symbols locally. The review keeps its answers hidden. The browser remembers this choice for new classes and each saved class keeps its original mode.
 
