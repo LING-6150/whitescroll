@@ -203,11 +203,13 @@ For HTTP previews, send `Accept: application/x-ndjson`. Each `preview` event con
 - **Draw** creates a separate diagram using an automatic or chosen layout. For example, try **Explain how rain forms in three steps**. Enable **Use current page text** for a diagram based on the current section. Chat uses section context automatically.
 - With **Select** (V), drag from empty space to select objects whose bounds touch the box. **Shift-click** an object to add or remove it, or **Shift-drag** from empty space to add more. Click empty space to clear the selection.
 - Drag any selected object to move the whole selection. Right-click a selected object to duplicate or delete the selection. **Undo** reverses the whole edit in one step. Double-click text to edit it.
+- In **Chat**, try “Draw three icons for roots, a plant and a leaf. Connect them with arrows and label each one.” When the tutor supplies icon references, dragging an icon moves its labels and redraws its connections. Drag a label on its own to change its offset. Click a connection to replay the answer or remove the connection. Deleting an icon leaves its labels as editable text. Older coordinate sketches and free arrows keep their original behavior.
+- Clearing or deleting a section cancels a pending Chat reply there. Navigating to another section lets the reply finish on its original page.
 - Open the section title and choose **Arrange diagram** to change the layout or select the current one to reset positions. The menu shows compatible layouts for the current card count and artwork. Ink, notes and loose copies stay where you put them. Saved diagrams retain their positions until you explicitly rearrange them.
 - Double-click a card to change its label, detail or icon. Use **Edit lesson text** in the section menu to correct the spoken steps, summary, example and quiz. Card text and spoken steps can differ.
 - Right-click a generated SVG and choose **Ungroup illustration** to edit individual labels, arrows and shapes. The pieces keep their reveal steps. Arrange the diagram before ungrouping or undo the ungroup to restore the illustration as a single object.
 - **+** adds a blank section. **Library → Resources** contains individual templates, illustrations and diagram JSON import.
-- **Export** saves the active whiteboard as a PNG or SVG, including handwritten follow-ups and tutor sketches. The lesson panel and separate chat history stay out of the export.
+- **Export** saves the active whiteboard as a PNG or SVG, including handwritten follow-ups and tutor sketches. On pages with flashcards, choose **Omit flashcard answers** or **Include flashcard answers** regardless of which cards are open. Omitting answers removes the cards' answer text and icons from the file. Any answers written separately on the board remain visible. The lesson panel and separate chat history stay out of the export.
 - Click the model name for **Model settings**, model status and timings for the last standalone diagram.
 
 Classes, drawing changes and chat history are stored in this browser's local storage on this origin. Use one editing tab. Clearing browser storage removes saved classes. Undo and redo cover up to 75 edits in the active class and reset when switching classes. The server keeps generated plans in memory only.
@@ -316,6 +318,7 @@ Use `tools/list` to discover the [tools and their schemas](https://modelcontextp
 | `wb_delete` | Delete `target`, remove its incident links and detach surviving dependents. |
 | `wb_relate` | Set `relation` on `target` relative to `other`. Omit `other` for `locked`. Set `enabled` to false to remove the relation. |
 | `wb_repair_layout` | Pass 1–24 IDs in `movable`, optional disjoint `locked` IDs, `canvas` and `constraints`. Unlisted objects stay put. Links follow their endpoints. Listing a link in `locked` preserves its path during this repair. |
+| `wb_place_relative` | Place one `target` on a given `side` of an `anchor`. Choose `above`, `below`, `left` or `right`. Optional arguments are `align`, `gap`, `canvas` and `revision`. |
 
 The [resource catalog](https://modelcontextprotocol.io/specification/2026-07-28/server/resources) works when the web server is stopped.
 
@@ -363,6 +366,7 @@ Modern client example
 {"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_get_scene","arguments":{}}}
 {"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_relate","arguments":{"target":"velocity","relation":"attached_to","other":"car-01","revision":"v1"}}}
 {"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_move_group","arguments":{"target":"car-01","dx":120,"dy":0,"preserveRelations":true,"revision":"v2"}}}
+{"jsonrpc":"2.0","id":27,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_place_relative","arguments":{"target":"annotation","anchor":"last-row","side":"below","gap":16,"align":"center","revision":"v3"}}}
 ```
 
 Earlier clients after initialization
@@ -371,11 +375,16 @@ Earlier clients after initialization
 {"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"wb_get_scene","arguments":{}}}
 {"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"wb_move_group","arguments":{"target":"car-01","members":["speed-label"],"dx":120,"dy":0,"preserveRelations":true,"revision":"v3"}}}
 {"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"wb_repair_layout","arguments":{"movable":["label-1","label-2"],"locked":["cell","nucleus"],"constraints":{"preserveContent":true,"avoidOverlap":true,"stayInsideCanvas":true,"minimizeMovement":true,"gap":4,"minFontSize":14},"revision":"v4"}}}
+{"jsonrpc":"2.0","id":27,"method":"tools/call","params":{"name":"wb_place_relative","arguments":{"target":"annotation","anchor":"last-row","side":"below","gap":16,"align":"center","revision":"v5"}}}
 ```
 
 Use `attached_to` and `moves_with` to preserve relative positions. For a nested group, attach the wheels and velocity arrow to the car, then attach its label to the arrow. A `points_to` arrow aims at a rectangular target's boundary. The `inside`, `below` and `aligned_with` checks enforce containment, vertical order and equal center y respectively. A contained child follows its container on group moves. Links update from endpoint IDs. For old drawings without explicit relationships, supply `members` or set the relationships first. Template rearrangement is unavailable when locks or explicit relations involve the diagram.
 
-Repair works in an explicit `{x,y,w,h}` canvas, defaulting to 1050 × 640 at the origin. It tests each movable object's bounding rectangle against the other objects, excluding links and explicit containment pairs. Existing overlaps between fixed objects are left alone. The four boolean safeguards in the example are always on. A positive `gap` adds clearance. Optional `minFontSize` allows a movable card to grow in height using Chrome's SVG measurements. The bounded search tries translations at conflicting edges, preferring smaller total Manhattan displacement. It can fail to find a feasible solution and gives no global optimality guarantee. Failed validation leaves the page unchanged.
+To move an annotation below a table, use its last row as the anchor. `wb_place_relative` starts at the requested minimum gap (default 0) and scans away from the anchor to the first clear position. It holds the perpendicular alignment fixed. For above and below, `start`, `center` (default) and `end` align the left edges, centers and right edges respectively. For left and right they align the top edges, centers and bottom edges. The operation preserves text and sizes and creates no lasting relation. A placement that violates a relation or hides a link is rejected.
+
+Placement and repair accept a `{x,y,w,h}` canvas, defaulting to 1050 × 640 at the origin. Their clearance checks include timeline circles and stems, plus horizontal or vertical timeline connections with two fixed endpoints. Other links and explicit containment pairs are excluded from rectangle checks. Existing overlaps between fixed objects are left alone. The four boolean safeguards in the repair example are always on. A positive repair `gap` adds clearance around movable objects. Optional `minFontSize` allows a movable card to grow in height using Chrome's SVG measurements. The bounded repair search tries translations at conflicting edges, preferring smaller total Manhattan displacement. It can fail to find a feasible solution and gives no global optimality guarantee.
+
+Failed validation leaves the page unchanged. For placement failures with `isError: true`, inspect `details.code` when present. A `blocked` result includes `blockers` with the IDs in the way. An `out_of_bounds` result reports the canvas `edge` and `overflow` in board units. `locked` identifies the object to unlock or exclude. A `search_limit` means repair stopped with candidates left to check. Try fewer movable objects. A `no_placement` means repair exhausted its candidates.
 
 ## Development and checks
 
@@ -402,6 +411,7 @@ Use the browser Python for `python -B -m tests.lean_layout_browser` with Lean on
 - The response streams the title, optional scene, cards, notes and practice content. Each `card_preview` replaces the current unfinished point. A `card` event completes it with a library `icon` ID or null. Each `question` event contains the question so far. For SVG slides, `drawing` events contain the validated strokes so far. The final result keeps `icons` parallel to `plan.items`, preserving the shared diagram schema. A cache hit can go straight to the final validated result. `POST /api/outline` remains available to clients that want to plan all ten titles up front.
 - `POST /api/chat` streams plain text by default. For handwritten follow-ups, the browser sends `board: true`. The teacher chooses the layout in the same model response. Each text delta and the final result include an `expand` boolean. An unmarked reply keeps the current width.
 - A tutor sketch starts with a caption. The local grammar orders the vectors into `[SHAPES]` (icons, circles, boxes and lines), `[ARROWS]`, then `[LABELS]`. Each stage allows up to eight commands. Direct plot requests require a shape. The server streams only validated `stroke` events, holding early arrows and labels until their stage. Stage headers stay out of the chat. The final `drawing` array matches the stream order. A `line` contains 2–97 coordinate pairs in a flat `points` array, with x from 0 to 900 and y from 0 to 400.
+- In `ask_tutor` results an icon may carry a short `id`, unique within the reply. A `link` stroke has `color`, `from` and `to` referencing two icons. A text stroke can specify an icon as `owner`. The browser resolves these to board IDs. In `wb_get_scene`, links reference `a` and `b`, and attached text references `labelFor`. Use `wb_move_group` to move an icon with its labels.
 - In tutor and slide drawings the model can express an arrow as `vector blue 200 200 87.5 up` or use an angle in degrees. The shared parser returns an ordinary editable `arrow` with numeric coordinates, which may be fractional. A vector that would leave the canvas is rejected. Run `python -B -m unittest tests.test_vectors` for local and MiniMax stream tests. Use the browser Python for `python -B -m tests.native_vectors_browser` to check the ordinary New class path with simulated providers.
 - The classroom player sends one cue at a time to the loopback server with `POST /api/speech`. It sends `text` (up to 600 characters) and `lang` (`en` or `zh`) and receives mono WAV audio. The player prepares the next cue during playback. The server keeps speech in memory and never sends it to the selected instruction provider.
 - `GET /api/status` reports readiness. `POST /api/plan` takes the same arguments as the tool and streams newline-delimited JSON previews followed by a validated plan and timings. `POST /api/validate` validates an existing plan without inference.
@@ -428,6 +438,9 @@ $browser = $paths.browser_python
 & $browser -B -m tests.classroom_browser
 & $browser -B -m tests.clarification_browser
 & $browser -B -m tests.followup_browser
+& $browser -B -m tests.sketch_browser
+& $browser -B -m tests.placement_browser
+& $browser -B -m tests.board_browser
 & $browser -B -m tests.plot_browser
 & $browser -B -m tests.graphics_browser
 & $browser -B -m tests.streaming_browser

@@ -5,6 +5,12 @@ from threading import Condition
 from time import monotonic, time
 
 
+class PlacementError(ValueError):
+    def __init__(self, message, details):
+        super().__init__(message)
+        self.details = details
+
+
 def check(schema, value, path="arguments"):
     """Validate the closed schema subset used by the board tools on both transports."""
     kind = schema["type"]
@@ -64,6 +70,8 @@ class BoardChannel:
                     raise ValueError("No acknowledgement. Read the scene before retrying.")
                 reply = task["reply"]
                 if "error" in reply:
+                    if isinstance(reply.get("details"), dict):
+                        raise PlacementError(reply["error"], reply["details"])
                     raise ValueError(reply["error"])
                 return reply["result"]
             finally:

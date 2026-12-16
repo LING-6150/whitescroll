@@ -404,7 +404,10 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get("Origin") or not isinstance(payload, dict) or payload.keys() != {"name", "arguments"}:
                     raise ValueError("Expected a local MCP board request.")
                 params = mcp_tools.board_arguments(payload["name"], payload["arguments"])
-                return self.send(BOARD.call(params["name"], params["arguments"]))
+                try:
+                    return self.send(BOARD.call(params["name"], params["arguments"]))
+                except board.PlacementError as exc:
+                    return self.send({"error": str(exc), "details": exc.details}, 400)
             if kind == "speech":
                 try:
                     return self.send(kokoro.synthesize(payload), mime="audio/wav")

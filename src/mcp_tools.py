@@ -52,8 +52,13 @@ PAGE = optional(
     drawing={"type": "array", "maxItems": SLIDE_STROKES, "items": STROKE,
              "description": "Validated vector strokes for a 400 by 400 SVG, origin at top left."},
     icons={"type": "array", "items": {"type": ["string", "null"]}})
+SKETCH_ID = {**text(8), "pattern": "^[a-z][a-z0-9]{0,7}$"}
+SKETCH_LINK = obj(type={"const": "link"}, color=STROKE["properties"]["color"],
+                  **{"from": SKETCH_ID, "to": SKETCH_ID})
 REPLY = optional(obj(answer=STRING), expand={"type": "boolean"},
-                 drawing={"type": "array", "maxItems": len(VECTOR_STAGES) * VECTORS_PER_STAGE, "items": STROKE})
+                 drawing={"type": "array", "maxItems": len(VECTOR_STAGES) * VECTORS_PER_STAGE,
+                          "items": {"oneOf": [optional(STROKE, id=SKETCH_ID, owner=SKETCH_ID), SKETCH_LINK]},
+                          "description": "Reply-local icon IDs connect links (from, to) and text (owner)."})
 IMAGE_ID = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
 JOB = optional(obj(id=IMAGE_ID, state={"type": "string", "enum": ["queued", "rendering", "ready"]}),
                uri=STRING, cached={"type": "boolean"})
@@ -73,6 +78,8 @@ def request(path, data=None, *, stream=False):
                 if response.status in (400, 503):
                     failure = json.load(response)
                     if isinstance(failure, dict) and isinstance(failure.get("error"), str):
+                        if path == "board/call" and isinstance(failure.get("details"), dict):
+                            raise board.PlacementError(failure["error"], failure["details"])
                         raise ValueError(failure["error"])
                 raise ValueError(f"Whitescroll returned HTTP {response.status}.")
             if not stream:
@@ -231,7 +238,7 @@ RECT = obj(x=NUM, y=NUM, w=NUM, h=NUM)
 METRICS = obj(bounds=RECT, minFontSize=NUM, overflow=BOOL)
 OBJECT = optional(obj(id=STRING, type=STRING), **RECT["properties"], text=STRING, detail=STRING,
                   name=STRING, icon=STRING, layout=STRING, a=STRING, b=STRING, arrow=BOOL,
-                  ax=NUM, ay=NUM, bx=NUM, by=NUM, diagramId=STRING, sketch=STRING, vectorSource=STRING,
+                  ax=NUM, ay=NUM, bx=NUM, by=NUM, diagramId=STRING, sketch=STRING, vectorSource=STRING, labelFor=STRING,
                   locked=BOOL, render=METRICS, selected=BOOL,
                   relations={"type": "array", "items": obj(kind=STRING, other=STRING)})
 SCENE = obj(page=STRING, revision=STRING, name=STRING, canvas=RECT, objects={"type": "array", "items": OBJECT})
@@ -250,6 +257,8 @@ def board_arguments(name, args):
         raise ValueError("An object cannot be both movable and locked.")
     if name == "wb_move_group" and args["target"] in args.get("members", []):
         raise ValueError("Omit the target from members.")
+    if name == "wb_place_relative" and args["target"] == args["anchor"]:
+        raise ValueError("Choose a different anchor.")
     return {"name": name, "arguments": args}
 
 
@@ -288,6 +297,12 @@ register_board("wb_repair_layout", "Repair only movable objects on a bounded can
                "to grow unreadable cards. Failure leaves the board unchanged.",
                optional(obj(movable={**IDS, "minItems": 1, "maxItems": 24}), locked=IDS,
                         constraints=CONSTRAINTS, canvas=CANVAS))
+register_board("wb_place_relative", "Move only target to the nearest free position on one side of anchor. "
+               "Align start, center (default) or end across that side. Minimum gap from anchor defaults to 0. "
+               "Other objects stay fixed. Failure leaves the board unchanged.",
+               optional(obj(target=ID, anchor=ID, side={**text(5), "enum": ["above", "below", "left", "right"]}),
+                        gap={**SIZE, "minimum": 0, "default": 0},
+                        align={**text(6), "enum": ["start", "center", "end"], "default": "center"}, canvas=CANVAS))
 TOOLS.update(BOARD_TOOLS)
 
 
@@ -312,6 +327,8 @@ Never rewrite text or delete anything unless explicitly requested. Use selected 
 Positive y is down. Move groups follow explicit dependents. Include extra related IDs as members if
 the user asks to move them together. Links follow endpoints automatically. Resize uses absolute sizes.
 For repairs movable and locked are arrays of IDs. Optional constraints include gap and minFontSize.
+Use wb_place_relative for a requested side (above, below, left, right) of an anchor. Align start,
+center or end. For below a table use its bottom row. wb_relate only checks existing positions.
 Relations: """ + ", ".join(RELATIONS) + """. Only locked omits other. If ambiguous return {}.
 Available tools (? means optional):
 """ + "\n".join(signatures)

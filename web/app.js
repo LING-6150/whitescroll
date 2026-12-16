@@ -4,7 +4,7 @@ import {library} from './library.js';
 import {generate as renderImage,embedImages,configureImages,engineName,chartRequest,
         imageSelection,resetImageSelection} from './krea.js';
 import {chooseModel,modelHeaders,imagePreference,openSettings,imageLoginLabel} from './model-settings.js';
-import {ink, uid, escape as esc, starter, diagram, draw, illustration, bounds, linkPath, followUp,
+import {ink, uid, escape as esc, starter, diagram, draw, illustration, bounds, footprint, linkPath, followUp,
         resizeFollowUp, tutorSketch, art, arrangements, ungroupVector} from './scene.js';
 
 import {book, shelf, saveBooks, classroom, stream, stepPacer, notesHTML, illustrationStatus, replayControls} from './classroom.js';
@@ -124,11 +124,12 @@ function duplicate(){
   for(const o of objects()){
     if(o.type==='link'){
       if(ids.has(o.a)&&ids.has(o.b))copies.push({...o,id:uid(),a:ids.get(o.a),b:ids.get(o.b),
-        diagramId:ids.get(o.diagramId)});
+        diagramId:ids.get(o.diagramId),sketch:ids.get(o.sketch)});
     }else if(ids.has(o.id)){
       const copy={...o,id:ids.get(o.id),x:o.x+24,y:o.y+24};
       if(o.diagramId)copy.diagramId=ids.get(o.diagramId);
-      if(ids.has(o.sketch))copy.sketch=ids.get(o.sketch);
+      if(o.sketch)copy.sketch=ids.get(o.sketch);
+      if(o.labelFor)copy.labelFor=ids.get(o.labelFor);
       if(o.relations)copy.relations=o.relations.filter(r=>ids.has(r.other)).map(r=>({...r,other:ids.get(r.other)}));
       copies.push(copy);
     }
@@ -141,14 +142,14 @@ function drawSelection(ids=selected,area=null){
   const rect=({x,y,w,h},gap,cls)=>'<rect class="'+cls+'" x="'+(x-gap)+'" y="'+(y-gap)+
     '" width="'+(w+gap*2)+'" height="'+(h+gap*2)+'" rx="4"/>';
   let html=area?rect(area,0,'marquee'):'';
-  if(ids.size)for(const o of objects())if(ids.has(o.id))html+=rect(o,5/camera.z,'outline');
+  if(ids.size)for(const o of objects())if(ids.has(o.id))html+=rect(bounds([o]),5/camera.z,'outline');
   activeView.selection.innerHTML=html;
   activeView.selectionZoom=camera.z;
 }
 
 const revealed=new Set();
 function element(o,byId,live,interactive=true){
-  if(o.type==='link')return '<g data-link="'+o.id+'" pointer-events="none">'+linkPath(o,byId)+'</g>';
+  if(o.type==='link')return '<g data-link="'+o.id+'" pointer-events="'+(live&&o.editable?'stroke':'none')+'">'+linkPath(o,byId)+'</g>';
   const hit=(live||interactive&&o.type==='followup')&&!['pen','marker','curve','arrow','box','circle'].includes(o.type)
     ?'<rect width="'+o.w+'" height="'+o.h+'" fill="transparent"/>':'';
   const attrs=interactive&&o.layout==='recall'?' role="button" tabindex="0" aria-expanded="'+revealed.has(o.id)+'"':'';
@@ -400,7 +401,7 @@ function createView(p){
 function syncSections(){
   const ids=new Set(state.pages.map(p=>p.id));
   for(const [id,view] of views){
-    if(!ids.has(id)){view.section.remove();views.delete(id);}
+    if(!ids.has(id)){view.reply?.abort();view.section.remove();views.delete(id);}
   }
   const added=[];
   state.pages.forEach((p,i)=>{
@@ -435,6 +436,7 @@ function jump(offset=0){
 // undo snapshot until the tutor has returned a complete answer.
 function beginFollowUp(id,question){
   const view=views.get(id);
+  view.reply=controller;
   const initial=scrollArea.scrollTop-view.section.offsetTop;
   let following=true,lastScroll=scrollArea.scrollTop,content,scale;
   function start(expand){
@@ -462,7 +464,7 @@ function beginFollowUp(id,question){
     if(view!==activeView)scrollArea.scrollTop=activeView.section.offsetTop+offset;
   }
   function write(answer,{done=false,expand=false,drawing=[]}={}){
-    if(views.get(id)!==view)return;
+    if(views.get(id)!==view||view.reply?.signal.aborted)throw Error('The original section was cleared or removed.');
     // Wait for the teacher's first words before changing the slide layout.
     following=following&&view===activeView&&!drag&&Math.abs(lastScroll-scrollArea.scrollTop)<2;
     if(!view.preview)start(expand||drawing.length>0);
@@ -475,14 +477,16 @@ function beginFollowUp(id,question){
     const note=view.draft;
     note.expand=wide;
     const items=[note,...tutorSketch(note,drawing)];
-    const bottomY=Math.max(...items.map(o=>o.y+o.h));
+    const bottomY=Math.max(...items.filter(o=>o.type!=='link').map(o=>o.y+o.h));
     if(wide&&view===activeView&&!view.section.classList.contains('expanded'))$('chat').hidden=true;
     if(done){
+      view.reply=null;
       const page={...view.page,objects:[...content,...items]};
       record({...state,pages:state.pages.map(p=>p.id===id?page:p)});
       view.page=page;
       clearDraft();
       view.layer.insertAdjacentHTML('beforeend',markup(items,true));
+      warnHiddenLinks(view.layer);
     }else{
       view.sketchBottom=bottomY;
       view.preview.innerHTML=markup(items);
@@ -501,6 +505,7 @@ function beginFollowUp(id,question){
   return {
     write,
     cancel(){
+      view.reply=null;
       if(!view.preview)return;
       const restore=following&&view===activeView&&Math.abs(scrollArea.scrollTop-lastScroll)<2;
       clearDraft();resize();
@@ -656,10 +661,11 @@ function addText(type,p){
   });
 }
 function intersects(o,{x,y,w,h}){
-  return o.x<=x+w&&o.x+o.w>=x&&o.y<=y+h&&o.y+o.h>=y;
+  return footprint(o).some(b=>b.x<=x+w&&b.x+b.w>=x&&b.y<=y+h&&b.y+b.h>=y);
 }
 function hit(e,p){
-  const id=e.target.closest('[data-id]')?.dataset.id;
+  const node=e.target.closest('[data-id],[data-link]');
+  const id=node?.dataset.id||node?.dataset.link;
   if(id)return find(id);
   // Grab thin strokes and hollow shapes anywhere inside their selection outline.
   if(tool!=='select'||!selected.size)return;
@@ -689,13 +695,15 @@ function marquee(d,done=false){
 }
 function startMove(p,o){
   if(!selected.has(o.id))selected=new Set([o.id]);
-  selected=dependents(objects(),selected);
-  drawSelection();
-  if(objects().some(v=>selected.has(v.id)&&v.locked))return toast('This selection includes a locked object.');
+  const moving=dependents(objects(),selected);
+  drawSelection(moving);
+  if(objects().some(v=>moving.has(v.id)&&v.locked)){
+    drawSelection();return toast('This selection includes a locked object.');
+  }
   const nodes=new Map([...world.children].map(node=>[node.dataset.id||node.dataset.link,node]));
   const byId=new Map(objects().map(item=>[item.id,item]));
-  const items=objects().filter(item=>selected.has(item.id));
-  const links=objects().filter(item=>item.type==='link'&&(selected.has(item.a)||selected.has(item.b)));
+  const items=objects().filter(item=>moving.has(item.id));
+  const links=objects().filter(item=>item.type==='link'&&(moving.has(item.a)||moving.has(item.b)));
   drag={kind:'move',p,last:p,o,nodes,byId,items,links};
 }
 function startGesture(e){
@@ -710,6 +718,10 @@ function startGesture(e){
   }
   if(tool==='select'){
     const o=hit(e,p);
+    if(o?.type==='link'){
+      e.stopPropagation(); // Keep the document's outside-click handler from closing this menu.
+      return contextMenu(e);
+    }
     if(!o){
       lastTap=null;
       if(e.pointerType==='mouse'&&e.button===0){
@@ -738,8 +750,8 @@ function startGesture(e){
   world.append(drag.node);paint();
 }
 function eraseAt(e){
-  const node=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-id]');
-  if(node&&world.contains(node)){drag.ids.add(node.dataset.id);node.style.visibility='hidden';}
+  const node=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-id],[data-link]');
+  if(node&&world.contains(node)){drag.ids.add(node.dataset.id||node.dataset.link);node.style.visibility='hidden';}
 }
 function drawn(d){
   let {x,y,w,h}=dragRect(d);
@@ -809,11 +821,12 @@ function end(e){
       try{
         const [target,...members]=selected;
         update(propose(objects(),'wb_move_group',{target,members,dx,dy}).objects);
+        if(d.links.length)warnHiddenLinks(world);
       }catch(error){drawAll();toast(error.message);}
     }else if(d.moved){
       lastTap=null;drawAll();
     }else{
-      if(selected.size>1){selected=new Set([d.o.id]);drawSelection();}
+      selected=new Set([d.o.id]);drawSelection();
       if(d.o.layout==='recall')toggleCard(d.nodes.get(d.o.id));
     }
   }else if(d.kind==='erase')remove(d.ids);
@@ -825,9 +838,21 @@ function cancelSelectionDrag(){
   position();drawAll();
   return true;
 }
+function warnHiddenLinks(layer){
+  if(layer.querySelector('[data-link]:empty'))toast('A connection is hidden. Move its endpoints farther apart.');
+}
 function contextMenu(e){
   e.preventDefault();if(drag)return;
   const o=hit(e,point(e.clientX,e.clientY));if(!o)return;
+  if(o.type==='link'){
+    selected.clear();drawSelection();
+    const note=find(o.sketch);
+    return popup({left:e.clientX,top:e.clientY,bottom:e.clientY},
+      (note?row('replay','Replay answer','replay'):'')+row('remove','Delete connection','trash'),id=>{
+        if(id==='remove')remove(new Set([o.id]));
+        else teacher.replayAnswer(world,note,objects());
+      });
+  }
   if(!selected.has(o.id))selected=new Set([o.id]);
   drawSelection();
   const heading=selected.size>1?'<h3>'+selected.size+' selected</h3>':o.text!==undefined?row('edit','Edit text','edit'):'';
@@ -901,7 +926,7 @@ $('title').onclick=()=>{
     const name=current().name.slice(0,105)+' copy';
     insert(page(name,renamed(objects(),name)));
   }
-  if(id==='clear'){selected.clear();change({objects:[],graphic:undefined},true);}
+  if(id==='clear'){activeView.reply?.abort();selected.clear();change({objects:[],graphic:undefined},true);}
   if(id==='delete'){
     selected.clear();commit({pages:state.pages.filter(p=>p!==current()),index:Math.max(0,state.index-1)},true);
   }
@@ -1034,14 +1059,15 @@ function download(blob,ext){
   a.download=current().name.replace(/[^\p{L}\d _-]/gu,'').trim()+'.'+ext;
   a.href=URL.createObjectURL(blob);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-async function exportPage(format){
-  const {x,y,w,h}=bounds(objects()),width=w+80,height=h+80;
+async function exportPage(format,questionsOnly=false){
+  const list=questionsOnly?objects().map(o=>o.layout==='recall'?{...o,questionsOnly:true}:o):objects();
+  const {x,y,w,h}=bounds(list),width=w+80,height=h+80;
   const scale=Math.min(2,4096/Math.max(width,height));
   const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+Math.ceil(width*scale)+'" height="'+Math.ceil(height*scale)+
     '" viewBox="'+(x-40)+' '+(y-40)+' '+width+' '+height+'"><rect x="'+(x-40)+'" y="'+(y-40)+
-    '" width="'+width+'" height="'+height+'" fill="white"/>'+markup(objects(),false,false)+'</svg>';
+    '" width="'+width+'" height="'+height+'" fill="white"/>'+markup(list,false,false)+'</svg>';
   let embedded;
-  try{embedded=await embedImages(svg,objects());}catch(error){return toast(error.message);}
+  try{embedded=await embedImages(svg,list);}catch(error){return toast(error.message);}
   const blob=new Blob([embedded],{type:'image/svg+xml;charset=utf-8'});
   if(format==='svg')return download(blob,'svg');
   const img=new Image();img.src=URL.createObjectURL(blob);
@@ -1051,8 +1077,13 @@ async function exportPage(format){
     c.toBlob(data=>data?download(data,'png'):toast('Could not render image.'));
   }catch{toast('Could not render image. Try SVG.');}finally{URL.revokeObjectURL(img.src);}
 }
-$('export').onclick=()=>popup($('export'),'<h3>Export current page</h3>'+row('png','PNG image','export')+
-  row('svg','SVG vector','export'),exportPage);
+$('export').onclick=()=>{
+  const recall=objects().some(o=>o.layout==='recall');
+  const choices=suffix=>row('png'+suffix,'PNG image','export')+row('svg'+suffix,'SVG vector','export');
+  popup($('export'),recall?'<h3>Omit flashcard answers</h3>'+choices('-questions')+
+    '<hr><h3>Include flashcard answers</h3>'+choices(''):'<h3>Export current page</h3>'+choices(''),
+    id=>exportPage(id.split('-')[0],id.endsWith('-questions')));
+};
 
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&cancelSelectionDrag())return;

@@ -215,39 +215,42 @@ Colors: {' '.join(INKS)}. Draw every requested part and every input and output n
 Draw the subjects in the student's sequence. For a process put inputs on the left, action in the middle,
 outputs on the right. Stack parallel inputs vertically. Leave space for labels and arrows.
 Show the actual subject inside any frame. An empty box cannot represent a curve or a vector.
-icon name centerX centerY size
+icon name centerX centerY size id
+Give each icon a different short lowercase ID such as a, b, c. Reuse those IDs below.
 circle color centerX centerY radius
 box color left top width height
 line color x1 y1 x2 y2 ... (2-12 points in stroke order)
 Icon names: {' '.join(ART)}
 [ARROWS]
-Connect each source to its destination in the same sequence. Stop just outside the shapes.
-Use distinct paths. Avoid crossing other objects or retracing another arrow.
-arrow color startX startY endX endY (connections only)
+For an arrow between icons use their IDs, never coordinates. Use a free arrow for other shapes.
+link color sourceID destinationID
+arrow color startX startY endX endY
 {VECTOR_RULE}
 [LABELS]
 Label the subjects in their original order. Center each short label below its subject, clear of arrows.
-text color centerX centerY short label
+label color iconID centerX centerY short label
+text color centerX centerY free text
 
 Example format:
 [DRAW]
 The battery supplies energy to the light bulb.
 [SHAPES]
-icon battery 180 170 150
-icon bulb 720 170 160
+icon battery 180 170 150 a
+icon bulb 720 170 160 b
 [ARROWS]
-arrow orange 270 170 625 170
+link orange a b
 [LABELS]
-text blue 180 290 Battery
-text green 720 290 Light bulb"""
+label blue a 180 290 Battery
+label green b 720 290 Light bulb"""
 
 # Constrain board replies alone. Ordinary answers can still use paragraphs.
 SKETCH_GRAMMAR = r'''sketch ::= "[DRAW]\n" printable{1,220} "\n[SHAPES]" ("\n" shape){MIN,LIMIT} "\n[ARROWS]" ("\n" arrow){0,LIMIT} "\n[LABELS]" ("\n" label){0,LIMIT} "\n"?
-shape ::= "icon " icon " " point " " number | "circle " color " " point " " number | "box " color " " point " " point | "line " color " " point (" " point){1,11}
-arrow ::= "arrow " color " " point " " point | "vector " color " " decimal " " decimal " " decimal " " bearing
+shape ::= "icon " icon " " point " " number (" " ref)? | "circle " color " " point " " number | "box " color " " point " " point | "line " color " " point (" " point){1,11}
+ref ::= [a-z] [a-z0-9]{0,7}
+arrow ::= "link " color " " ref " " ref | "arrow " color " " point " " point | "vector " color " " decimal " " decimal " " decimal " " bearing
 decimal ::= [0-9]{1,3} ("." [0-9]{1,6})?
 bearing ::= "-"? decimal | DIRECTIONS
-label ::= "text " color " " point " " printable{1,48}
+label ::= ("label " color " " ref | "text " color) " " point " " printable{1,48}
 point ::= ([0-9]{1,2} | [1-8][0-9][0-9] | "900") " " ([0-9]{1,2} | [1-3][0-9][0-9] | "400")
 number ::= [0-9]{1,3}
 printable ::= [^\x00-\x1f]
@@ -981,14 +984,30 @@ def slide_drawing(value, *, has_shapes=False):
     return shapes if has_shapes or any(s["type"] != "text" for s in shapes) else None
 
 
+SKETCH_REF = re.compile(r"[a-z][a-z0-9]{0,7}")
+
+
 def sketch_stroke(line, *, width=900):
     """Accept only bounded primitives. Never send model markup to the renderer."""
     if len(line) > 12 + 8 * MAX_LINE_POINTS:
         return None
     fields = line.split()
+    if width == 900 and len(fields) == 4 and fields[0].lower() == "link":
+        _, color, a, b = fields
+        if color in INKS and SKETCH_REF.fullmatch(a) and SKETCH_REF.fullmatch(b) and a != b:
+            return {"type": "link", "color": color, "from": a, "to": b}
+        return None
     if len(fields) < 5:
         return None
     kind, style = fields[0].lower(), fields[1].lower()
+    ref = None
+    if width == 900 and kind == "icon" and len(fields) == 6:
+        ref = fields.pop()
+    elif width == 900 and kind == "label" and len(fields) >= 6:
+        ref = fields.pop(2)
+        kind = "text"
+    if ref is not None and not SKETCH_REF.fullmatch(ref):
+        return None
     if kind == "vector" and style in INKS:
         return measured_vector(style, fields[2:], width)
     values = fields[2:4] if kind == "text" else fields[2:]
@@ -1001,7 +1020,7 @@ def sketch_stroke(line, *, width=900):
     if kind == "icon":
         if style not in ART or len(points) != 3 or not 16 <= points[2] <= 400:
             return None
-        return {"type":kind, "name":style, "points":points}
+        return {"type":kind, "name":style, "points":points, **({"id": ref} if ref else {})}
     if style not in INKS:
         return None
     stroke = {"type":kind, "color":style, "points":points}
@@ -1010,6 +1029,8 @@ def sketch_stroke(line, *, width=900):
         if not label or len(label) > 48 or not label.isprintable():
             return None
         stroke["text"] = label
+        if ref:
+            stroke["owner"] = ref
     elif kind == "circle":
         if len(points) != 3 or not 2 <= points[2] <= min(x, 900-x, y, 400-y):
             return None
@@ -1046,6 +1067,7 @@ def generate_sketch(stream, first, *, plot_question="", bindings=()):
     layers = [[] for _ in VECTOR_STAGES]
     layers[1] = [sketch_stroke(command) for command in bindings]
     phase = 0
+    subjects = set()
     # The final marker also flushes early arrows and labels from older,
     # unsectioned responses. Never paint back over an already completed layer.
     for line in chain(sketch_lines(stream, first), [VECTOR_STAGES[-1]]):
@@ -1065,7 +1087,7 @@ def generate_sketch(stream, first, *, plot_question="", bindings=()):
                 if plot_question and line.lower().startswith("line "):
                     raise PlotError("A plotted line was invalid. Try a smaller range or fewer points.")
                 continue
-            layer = {"arrow": 1, "text": 2}.get(stroke["type"], 0)
+            layer = {"arrow": 1, "link": 1, "text": 2}.get(stroke["type"], 0)
             if bindings and layer == 1:
                 continue
             if layer < phase or len(layers[layer]) >= VECTORS_PER_STAGE:
@@ -1073,6 +1095,12 @@ def generate_sketch(stream, first, *, plot_question="", bindings=()):
             layers[layer].append(stroke)
             ready = [stroke] if layer == phase else []
         for stroke in ready:
+            if "id" in stroke:
+                if stroke["id"] in subjects:
+                    raise ValueError("Duplicate icon ID in the sketch.")
+                subjects.add(stroke["id"])
+            if any(stroke[key] not in subjects for key in ("from", "to", "owner") if key in stroke):
+                raise ValueError("Sketch refers to an unknown icon.")
             drawing.append(stroke)
             yield {"event": "stroke", "stroke": stroke}
     # Frames alone are not plotted data. Bars are an intentional exception.

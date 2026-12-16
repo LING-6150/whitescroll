@@ -1,21 +1,24 @@
 // The browser owns object identity, history and the actual SVG text metrics.
 import {draw, linkPath, resizeFollowUp, uid} from './scene.js';
-import {repair} from './repair.js';
+import {placeRelative, repair} from './repair.js';
 
 export const canvas={x:0,y:0,w:1050,h:640};
 const rigid=new Set(['moves_with','attached_to']);
 const keys=['id','type','x','y','w','h','text','detail','icon','name','layout','diagramId','vectorSource',
-  'sketch','a','b','arrow','ax','ay','bx','by','relations','locked'];
+  'sketch','labelFor','a','b','arrow','ax','ay','bx','by','relations','locked'];
 const fail=message=>{throw Error(message);};
 const same=(a,b)=>Math.abs(a-b)<1e-7;
 const index=list=>new Map(list.map(o=>[o.id,o]));
 
 export function dependents(objects,roots){
   const ids=new Set(roots),children=new Map();
-  for(const o of objects)for(const {kind,other} of o.relations||[]){
-    if(!rigid.has(kind)&&kind!=='inside')continue;
+  function attach(id,other){
     if(!children.has(other))children.set(other,[]);
-    children.get(other).push(o.id);
+    children.get(other).push(id);
+  }
+  for(const o of objects){
+    if(o.labelFor)attach(o.id,o.labelFor);
+    for(const {kind,other} of o.relations||[])if(rigid.has(kind)||kind==='inside')attach(o.id,other);
   }
   // Set iteration includes later insertions and terminates even for a cycle.
   for(const id of ids)for(const child of children.get(id)||[])ids.add(child);
@@ -24,6 +27,8 @@ export function dependents(objects,roots){
 
 export function withoutObjects(objects,ids){
   return objects.filter(o=>!ids.has(o.id)&&!ids.has(o.a)&&!ids.has(o.b)).map(o=>{
+    if(ids.has(o.labelFor))o={...o,labelFor:undefined};
+    if(ids.has(o.sketch))o={...o,sketch:undefined};
     if(!o.relations?.some(r=>ids.has(r.other)))return o;
     return {...o,relations:o.relations.filter(r=>!ids.has(r.other))};
   });
@@ -81,12 +86,12 @@ function readable(o,size){
 function grow(o,size,area){
   if(!size||o.type!=='card'||readable(o,size))return o;
   let lo=0,hi=Math.floor(area.h-o.h);
-  if(hi<=0||!readable({...o,h:o.h+hi},size))fail('Cannot fit readable card '+o.id+' inside the canvas.');
+  if(hi<=0||!readable(resize(o,o.w,o.h+hi),size))fail('Cannot fit readable card '+o.id+' inside the canvas.');
   while(lo+1<hi){
     const mid=Math.floor((lo+hi)/2);
-    if(readable({...o,h:o.h+mid},size))hi=mid;else lo=mid;
+    if(readable(resize(o,o.w,o.h+mid),size))hi=mid;else lo=mid;
   }
-  return {...o,h:o.h+hi};
+  return resize(o,o.w,o.h+hi);
 }
 
 export function scene(page,revision,world,selected){
@@ -143,6 +148,13 @@ function relate(o,{relation:kind,other,enabled=true},lookup){
 function checkRelations(before,next){
   const after=index(next);
   for(const o of next){
+    // A label can change its own offset. Moving its subject must carry it.
+    if(o.labelFor){
+      const a=after.get(o.labelFor),base=before.get(o.labelFor),old=before.get(o.id);
+      if(!a)fail('Missing label subject.');
+      if((a.x!==base.x||a.y!==base.y)&&(!same(o.x-a.x,old.x-base.x)||!same(o.y-a.y,old.y-base.y)))
+        fail('Move the icon and its label together with wb_move_group.');
+    }
     for(const r of o.relations||[]){
       const a=after.get(r.other);
       if(!a)fail('Missing relation endpoint.');
@@ -197,6 +209,10 @@ export function propose(objects,name,args){
     }
     case 'wb_delete':next=withoutObjects(objects,new Set([target.id]));break;
     case 'wb_relate':next=replace(relate(target,args,lookup));break;
+    case 'wb_place_relative':
+      allowed=new Set([target.id]);
+      next=placeRelative(objects,target,lookup(args.anchor),args,args.canvas||canvas);
+      break;
     case 'wb_repair_layout':{
       allowed=new Set(args.movable);
       for(const id of allowed)lookup(id);
@@ -205,8 +221,8 @@ export function propose(objects,name,args){
       const area=args.canvas||canvas;
       const size=args.constraints?.minFontSize;
       const fitted=objects.map(o=>{
-        if(!allowed.has(o.id)||!size||o.text==null)return o;
-        const result=o.locked?o:grow(o,size,area);
+        if(!allowed.has(o.id)||!size||o.text==null||o.locked)return o;
+        const result=grow(o,size,area);
         if(!readable(result,size))fail('Cannot satisfy minFontSize on '+o.id+'.');
         return result;
       });
@@ -269,7 +285,7 @@ export function shareSection(run,stop){
       try{
         if(Date.now()>message.deadline)fail('Expired board operation.');
         reply={result:run(message.name,message.arguments,message.deadline)};
-      }catch(error){reply={error:error.message};}
+      }catch(error){reply={error:error.message,details:error.details};}
       await send('reply',{id:message.id,...reply});
     }
   }

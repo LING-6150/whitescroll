@@ -47,7 +47,7 @@ function block(value, x, y, w, h, size, color, font=sans, weight=500) {
   let lines;
   for (; size >= 8; size--) {
     lines=wrap(value,w,size,font,weight);
-    if(lines.length*size*1.32<=h) break;
+    if(size===8||lines.length*size*1.32<=h) break;
   }
   const step=Math.min(size*1.32,h/lines.length);
   return lines.map((s,i)=>line(s,x,y+(i-(lines.length-1)/2)*step+size*.33,size,color,w,font,weight)).join('');
@@ -159,10 +159,16 @@ function crossesLabel(a,x,y,w,h){
   return Math.abs(dx*cy-dy*cx)<=Math.abs(dx)*(h/2+8)+Math.abs(dy)*(w/2+8);
 }
 
-// Labels arrive last. Match each to its subject when the tutor gives one
-// label per icon, otherwise use the position it requested.
+// Only explicit owners persist. Older sketches use these hints for initial placement.
 function placeSketchLabels(items,width,height){
   const icons=items.filter(o=>o.type==='art'),arrows=items.filter(o=>o.type==='arrow');
+  const byId=new Map(icons.map(o=>[o.id,o]));
+  for(const edge of items.filter(o=>o.type==='link')){
+    const a=byId.get(edge.a),b=byId.get(edge.b);
+    const x=a.x+a.w/2,y=a.y+a.h/2,u=b.x+b.w/2,v=b.y+b.h/2;
+    const left=Math.min(x,u),top=Math.min(y,v);
+    arrows.push({x:left,y:top,w:Math.abs(u-x),h:Math.abs(v-y),ax:x-left,ay:y-top,bx:u-left,by:v-top});
+  }
   for(const line of items.filter(o=>o.type==='pen')){
     const p=line.points;
     for(let i=2;i<p.length;i+=2){
@@ -178,7 +184,7 @@ function placeSketchLabels(items,width,height){
   for(const [i,o] of labels.entries()){
     const overlaps=(b,x,y)=>x<b.x+b.w+4&&b.x<x+o.w+4&&y<b.y+b.h&&b.y<y+o.h;
     const options=[[o.x,o.y]];
-    const icon=labels.length===icons.length?icons[i]:icons.find(b=>overlaps(b,o.x,o.y));
+    const icon=byId.get(o.labelFor)??(labels.length===icons.length?icons[i]:icons.find(b=>overlaps(b,o.x,o.y)));
     if(icon){
       const cx=icon.x+(icon.w-o.w)/2,cy=icon.y+(icon.h-o.h)/2;
       options.push([cx,icon.y+icon.h+6],[cx,icon.y-o.h-6]);
@@ -203,7 +209,8 @@ function placeSketchLabels(items,width,height){
 export function tutorSketch(note,strokes){
   const scale=Math.min(1,note.w/900);
   const left=note.x+(note.w-900*scale)/2,top=note.y+note.h+22;
-  return sketchParts(strokes,900,scale).map(o=>({...o,x:left+o.x,y:top+o.y,sketch:note.id}));
+  return sketchParts(strokes,900,scale).map(o=>o.type==='link'?{...o,sketch:note.id}:
+    {...o,x:left+o.x,y:top+o.y,sketch:note.id});
 }
 
 export function previewDrawing(strokes){
@@ -212,16 +219,26 @@ export function previewDrawing(strokes){
 }
 
 function sketchParts(strokes,width,scale){
-  const objects=[];
+  const objects=[],subjects=new Map();
   for(const stroke of strokes){
     const {type,color,name,text,points}=stroke;
+    const tint=Object.hasOwn(sketchColors,color)?sketchColors[color]:ink;
+    if(type==='link'){
+      const a=subjects.get(stroke.from),b=subjects.get(stroke.to);
+      if(!a||!b||a===b)throw Error('Invalid sketch connection.');
+      objects.push({id:uid(),type,a,b,arrow:true,color:tint,editable:true});
+      continue;
+    }
     const p=points.map(n=>n*scale);
     const [x,y,a,b]=p;
-    const tint=Object.hasOwn(sketchColors,color)?sketchColors[color]:ink;
     let o;
     if(type==='icon'&&Object.hasOwn(art,name)){
       const r=a/2;
       o=fittedArt(name,Math.max(r,Math.min(width*scale-r,x)),Math.max(r,Math.min(400*scale-r,y)),a);
+      if(stroke.id){
+        if(subjects.has(stroke.id))throw Error('Duplicate sketch icon.');
+        subjects.set(stroke.id,o.id);
+      }
     }else if(type==='text'){
       const square=width===400,limit=square?172:280;
       measure.font=square?'600 19px '+sans:'600 27px '+writingFont;
@@ -229,6 +246,10 @@ function sketchParts(strokes,width,scale){
       const h=square?(w===limit?48:30):(w===limit?68:44);
       o=make('text',Math.max(0,Math.min(width*scale-w,x-w/2)),Math.max(0,Math.min(400*scale-h,y-h/2)),w,h,{text,color:tint});
       if(square)o.size=19;
+      if(stroke.owner){
+        o.labelFor=subjects.get(stroke.owner);
+        if(!o.labelFor)throw Error('Invalid sketch label.');
+      }
     }else if(type==='circle'){
       o=make('circle',x-a,y-a,2*a,2*a,{color:tint});
     }else if(type==='box'){
@@ -420,11 +441,21 @@ function waypoints(edge,a,b){
   return edge.via.map((v,i)=>v+(i%2?a.y:a.x));
 }
 
-function port(o){
+export function port(o){
   if(o.port)return o.port;
   // Saved timelines from before Lean provided the marker positions.
   if(o.layout==='timeline')return o.vertical?[-38,o.h/2]:[o.w/2,o.index%2?-46:o.h+46];
   return [o.w/2,o.h/2];
+}
+
+// Include the numbered circle, its stroke and stem. Keep the marker separate
+// so the alternating cards of a horizontal timeline can still interleave.
+const markerRadius=17,markerStroke=3;
+export function footprint(o){
+  if(o.layout!=='timeline')return [o];
+  const [u,v]=port(o),r=markerRadius+markerStroke/2;
+  const x=Math.min(u-r,o.w),y=Math.min(v-r,o.h);
+  return [o,{x:o.x+x,y:o.y+y,w:Math.max(u+r,0)-x,h:Math.max(v+r,0)-y}];
 }
 
 export function linkPath(edge,byId){
@@ -582,10 +613,11 @@ export function draw(o,byId){
       if(o.layout==='recall'){
         const compact=h<190;
         const answerSize=Math.min(size,h*.32);
-        return rect+line(String(o.index+1).padStart(2,'0'),compact?27:w/2,compact?h*.29+6:32,17,tint,w,sans)+
+        const question=rect+line(String(o.index+1).padStart(2,'0'),compact?27:w/2,compact?h*.29+6:32,17,tint,w,sans)+
           block(text,compact?w/2+18:w/2,h*(compact ? .285 : .35),w-(compact?76:32),h*(compact ? .49 : .37),24,ink,hand,700)+
-          path('M24 '+h*.57+'H'+(w-24),tint,1.6)+
-          '<g class="answer">'+cardIcon(o.icon,14,h*.78-answerSize/2,answerSize)+
+          path('M24 '+h*.57+'H'+(w-24),tint,1.6);
+        if(o.questionsOnly)return question;
+        return question+'<g class="answer">'+cardIcon(o.icon,14,h*.78-answerSize/2,answerSize)+
           block(o.detail,(w+answerSize)/2,h*.78,w-34-answerSize,h*.36,21,ink)+'</g>'+
           '<g class="reveal" display="none">'+line('Show answer',w/2,h*.78+7,19,tint,w-30,sans)+'</g>';
       }
@@ -593,7 +625,7 @@ export function draw(o,byId){
       if(o.layout==='timeline'){
         const [x,y]=port(o);
         marker=path(o.vertical?'M0 '+y+'H'+x:'M'+x+' '+(o.index%2?0:h)+'V'+y,tint,3)+
-          '<circle cx="'+x+'" cy="'+y+'" r="17" fill="'+fill+'" stroke="'+tint+'" stroke-width="3"/>'+
+          '<circle cx="'+x+'" cy="'+y+'" r="'+markerRadius+'" fill="'+fill+'" stroke="'+tint+'" stroke-width="'+markerStroke+'"/>'+
           line(String(o.index+1),x,y+7,20,tint,28,sans,700);
       }
       if(o.preview)return marker+rect+block(text,w/2,h/2,w-26,h-20,36,tint,sans,600);
@@ -621,7 +653,9 @@ export function bounds(objs){
   let x=Infinity,y=Infinity,r=-Infinity,b=-Infinity;
   let byId;
   for(const o of objs)if(o.type!=='link'){
-    x=Math.min(x,o.x-(o.vertical?58:0));y=Math.min(y,o.y);r=Math.max(r,o.x+o.w);b=Math.max(b,o.y+o.h);
+    for(const part of footprint(o)){
+      x=Math.min(x,part.x);y=Math.min(y,part.y);r=Math.max(r,part.x+part.w);b=Math.max(b,part.y+part.h);
+    }
   }else if(o.via?.length){
     byId??=new Map(objs.map(item=>[item.id,item]));
     const start=byId.get(o.a),end=byId.get(o.b);

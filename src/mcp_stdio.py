@@ -5,6 +5,7 @@ import json
 import sys
 from threading import Event, Lock
 
+from .board import PlacementError
 from .illustrations import ENGINES, image_engine, images, image_path
 from .graphics import INPUT as GRAPHIC_INPUT
 from .mcp_tools import CANCELLED, SCENE, TOOLS
@@ -123,6 +124,11 @@ def handle(msg, version=LEGACY[0]):
             result = {"content": [{"type": "text", "text": encode(value).decode()}]}
             if structured:
                 result["structuredContent"] = value
+        except PlacementError as exc:
+            failure = {"error": str(exc), "details": exc.details}
+            result = {"isError": True, "content": [{"type": "text", "text": encode(failure).decode()}]}
+            if structured:
+                result["structuredContent"] = failure
         except ValueError as exc:
             result = {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
     else:

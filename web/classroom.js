@@ -597,7 +597,7 @@ export function classroom(ui) {
   function replayAnswer(layer,note,objects){
     stopReading();
     liveSlide.open=false;
-    const nodes=new Map(Array.from(layer.children,node=>[node.dataset.id,node]));
+    const nodes=new Map(Array.from(layer.children,node=>[node.dataset.id||node.dataset.link,node]));
     const lines=nodes.get(note.id).querySelectorAll('.answerLines > text');
     const strokes=objects.filter(o=>o.sketch===note.id);
     // Plot curves are stored behind the axes. Reveal them after their axes.
