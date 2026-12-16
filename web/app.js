@@ -647,6 +647,7 @@ function beginFollowUp(id,question){
     if(wide&&view===activeView&&!view.section.classList.contains('expanded'))$('chat').hidden=true;
     if(done){
       view.reply=null;
+      if(book().incline)note.rampMotion=book().incline.motion;
       const page={...view.page,objects:[...content,...items]};
       record({...state,pages:state.pages.map(p=>p.id===id?page:p)});
       view.page=page;
@@ -1511,10 +1512,16 @@ async function reverseRamp(requested,prompt){
   if(!result||book()!==owner||state.pages!==original)return;
   const index=pages.findIndex(p=>p.lesson?.index===0);
   if(!result.correct)pages[index].lesson.prediction=result.guess;
-  // A lesson may have been renamed after a question. For older saves
-  // without IDs only carry over turns tied to an unrelated section.
-  const extra=original.filter(p=>!p.lesson);
-  const history=owner.history.filter(turn=>extra.some(p=>
+  // The tutor receives the motion even on a student's added section.
+  // Retire its old answers and associated sketches, keeping personal ink.
+  const extra=pages.filter(p=>!p.lesson);
+  for(const page of extra){
+    const ids=new Set(page.objects.filter(o=>o.type==='followup'&&o.rampMotion).map(o=>o.id));
+    if(!ids.size)continue;
+    for(const o of page.objects)if(ids.has(o.sketch))ids.add(o.id);
+    pages[pages.indexOf(page)]={...page,objects:withoutObjects(page.objects,ids)};
+  }
+  const history=owner.history.filter(turn=>!turn.rampMotion&&extra.some(p=>
     turn.pageId ? turn.pageId===p.id : turn.page===p.name.slice(0,110)));
   const outline=owner.outline.map((name,i)=>pages.find(p=>p.lesson?.index===i)?.name??name);
   selected.clear();

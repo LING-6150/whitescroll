@@ -990,7 +990,8 @@ export function classroom(ui) {
       }
       writing.write(result.answer,{done:true,expand:result.expand,drawing:result.drawing??drawing});
       if(result.drawing?.length===0)ui.toast('The sketch could not be drawn. The explanation is on the board.');
-      owner.history.push({pageId:page.id,page:pageName,question:heading,answer:result.answer});
+      owner.history.push({pageId:page.id,page:pageName,question:heading,answer:result.answer,
+                          rampMotion:owner.incline?.motion});
       ui.save();
     } catch (error) {
       writing.cancel();
