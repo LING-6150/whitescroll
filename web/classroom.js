@@ -483,10 +483,12 @@ export function notesHTML(p, topic) {
     '<button class="discuss">'+icon('chat',17)+' Ask about this</button></aside>';
 }
 
-export async function stream(kind, data, signal, onEvent=()=>{}) {
-  const response = await fetch('/api/'+kind, {method:'POST',headers:{'Content-Type':'application/json',
-                                            Accept:'application/x-ndjson','X-Whitescroll-Provider':'local',...modelHeaders()},
-                                            body:JSON.stringify(data),signal});
+export async function stream(kind, data, signal, onEvent=()=>{}, {localOnly=false}={}) {
+  const headers={'Content-Type':'application/json',Accept:'application/x-ndjson',
+    'X-Whitescroll-Provider':'local',...modelHeaders()};
+  if(localOnly)headers['X-Whitescroll-Local-Only']='1';
+  const response = await fetch('/api/'+kind, {method:'POST',headers,body:JSON.stringify(data),signal});
+  if(localOnly&&response.status===204)return null;
   if (!response.ok) throw Error((await response.json()).error);
   if(kind==='graphic'&&response.headers.get('Content-Type')?.startsWith('application/json'))
     return {result:await response.json()};
@@ -812,11 +814,9 @@ export function classroom(ui) {
     }
     showChat();
     message('student', question, pageName);
-    const target = message('tutor',background||composing ? 'Finishing the current section…' : 'Thinking…');
+    const target = message('tutor','Thinking…');
     const writing=ui.beginFollowUp(page.id,question);
     try {
-      await waitForLesson(signal);
-      target.textContent = 'Thinking…';
       let text = '';
       const drawing=[];
       const pace=stepPacer(signal);
@@ -839,7 +839,7 @@ export function classroom(ui) {
         drawing.push(stroke);
         writing.write(text,{drawing,expand:true});
       }
-      const {result} = await stream('chat',data,signal,event=>{
+      function onEvent(event){
         if(signal.aborted)return;
         if(event.event==='stroke'){
           if(!event.curve)return addStroke(event.stroke);
@@ -853,7 +853,19 @@ export function classroom(ui) {
         target.textContent = text;
         writing.write(text,{drawing,expand:event.expand});
         if (follow) log.scrollTop = log.scrollHeight;
-      });
+      }
+      // Only the server knows which drawings can be calculated without a model.
+      // A miss leaves the model untouched until the current lesson releases it.
+      let reply;
+      if(background||composing){
+        reply=await stream('chat',data,signal,onEvent,{localOnly:true});
+        if(!reply){
+          target.textContent='Finishing the current section…';
+          await waitForLesson(signal);
+          target.textContent='Thinking…';
+        }
+      }
+      const {result}=reply??await stream('chat',data,signal,onEvent);
       signal.throwIfAborted();
       if(!result.answer?.trim())throw Error('No answer returned. Try again.');
       target.textContent = result.answer;
@@ -874,9 +886,21 @@ export function classroom(ui) {
 
   // One shared model slot. Hand it to the learner between sections.
   async function waitForLesson(signal) {
-    if (background) await background.catch(()=>{});
-    if (composing) await composing.done;
     signal.throwIfAborted();
+    if(!background&&!composing)return;
+    // Cancel a queued question without cancelling the lesson it is waiting for.
+    let abort;
+    const cancelled=new Promise((_,reject)=>{
+      abort=()=>reject(signal.reason);
+      signal.addEventListener('abort',abort,{once:true});
+    });
+    try{
+      if(background)await Promise.race([background.catch(()=>{}),cancelled]);
+      if(composing)await Promise.race([composing.done,cancelled]);
+      signal.throwIfAborted();
+    }finally{
+      signal.removeEventListener('abort',abort);
+    }
   }
   const preview=$('slidePreview'), liveSlide=$('liveSlide');
   let autoPreview=true;
