@@ -128,6 +128,8 @@ function duplicate(){
     }else if(ids.has(o.id)){
       const copy={...o,id:ids.get(o.id),x:o.x+24,y:o.y+24};
       if(o.diagramId)copy.diagramId=ids.get(o.diagramId);
+      if(o.type==='vector'&&o.diagramId&&o.diagramId===forceDiagram(current()))
+        copy.parts=o.parts.map(part=>({...part,id:uid()}));
       // A duplicated stroke no longer belongs to the original force diagram.
       if(o.vectorSource&&book().incline&&current().lesson?.index===0)copy.vectorSource=ids.get(o.vectorSource)??copy.id;
       if(o.sketch)copy.sketch=ids.get(o.sketch);
@@ -173,15 +175,22 @@ function drawAll(){
 // labelled strokes in board coordinates, including previously saved lessons.
 const forceHits=new WeakMap();
 let activeForce=null,highlightTimer;
+// Only the diagram that owns the lesson cards keeps its part IDs when
+// ungrouped. Older copies can share the original vector's nested IDs.
+function forceDiagram(page){
+  if(book().incline&&page.lesson?.index===0)
+    return page.objects.find(o=>o.type==='card'&&o.diagramId)?.diagramId;
+}
 function bindForces({page,layer}){
-  if(!book().incline||page.lesson?.index!==0)return;
+  const diagramId=forceDiagram(page);
+  if(!diagramId)return;
   const nodes=new Map([...layer.children].map(node=>[node.dataset.id,node]));
-  const vector=page.objects.find(o=>o.type==='vector'&&o.diagramId);
+  const vector=page.objects.find(o=>o.type==='vector'&&o.diagramId===diagramId);
   const parts=vector?ungroupVector(vector,page.lesson.steps,true):page.objects;
   const groups=vector&&nodes.get(vector.id).querySelectorAll('.slideIllustration > g');
   const nodeFor=o=>groups?groups[parts.indexOf(o)]:nodes.get(o.id);
   for(const arrow of parts){
-    if(arrow.type!=='arrow'||!arrow.vectorSource)continue;
+    if(arrow.type!=='arrow'||arrow.vectorSource!==diagramId)continue;
     const step=arrow.vectorStep;
     const label=parts.find(o=>o.type==='text'&&o.vectorSource===arrow.vectorSource&&
       o.vectorStep===step&&o.color===arrow.color);
@@ -789,8 +798,15 @@ function addText(type,p){
 function intersects(o,{x,y,w,h}){
   return footprint(o).some(b=>b.x<=x+w&&b.x+b.w>=x&&b.y<=y+h&&b.y+b.h>=y);
 }
-function hit(e,p){
-  const node=e.target.closest('[data-id],[data-link]');
+function pointerTarget(e){
+  if(!e.target.classList.contains('forceHit'))return e.target;
+  // The arrows share an origin. A wider touch target must never cover
+  // another arrow's visible stroke, even when zoomed far out.
+  return document.elementsFromPoint(e.clientX,e.clientY).find(node=>
+    world.contains(node)&&node.matches('[data-force-part="arrow"] > path:not(.forceHit)'))??e.target;
+}
+function hit(target,p){
+  const node=target.closest('[data-id],[data-link]');
   const id=node?.dataset.id||node?.dataset.link;
   if(id)return find(id);
   // Grab thin strokes and hollow shapes anywhere inside their selection outline.
@@ -843,9 +859,10 @@ function startGesture(e){
     drag={kind:'pan',x,y,base:{...camera}};return;
   }
   if(tool==='select'){
-    const force=!e.shiftKey&&forceHits.get(e.target.closest('[data-force]'));
+    const target=pointerTarget(e);
+    const force=!e.shiftKey&&forceHits.get(target.closest('[data-force]'));
     if(force!==activeForce)clearForce();
-    const o=hit(e,p);
+    const o=hit(target,p);
     if(o?.type==='link'){
       e.stopPropagation(); // Keep the document's outside-click handler from closing this menu.
       return contextMenu(e);
@@ -983,7 +1000,7 @@ function warnHiddenLinks(layer){
 }
 function contextMenu(e){
   e.preventDefault();if(drag)return;
-  const o=hit(e,point(e.clientX,e.clientY));if(!o)return;
+  const o=hit(pointerTarget(e),point(e.clientX,e.clientY));if(!o)return;
   clearForce();
   if(o.type==='link'){
     selected.clear();drawSelection();
@@ -1019,7 +1036,9 @@ function contextMenu(e){
       if(id==='ungroup'){
         if(o.locked||o.relations?.length||objects().some(v=>v.relations?.some(r=>r.other===o.id)))
           return toast('Remove the lock or object relations before ungrouping.');
-        const parts=ungroupVector(o,current().lesson?.steps,book().incline&&current().lesson?.index===0&&!!o.diagramId);
+        const keepIds=!!o.diagramId&&o.diagramId===forceDiagram(current())&&
+          !o.parts.some(part=>find(part.id));
+        const parts=ungroupVector(o,current().lesson?.steps,keepIds);
         // Keep the outline as an editable link endpoint on mind maps.
         if(objects().some(v=>v.a===o.id||v.b===o.id))
           parts.unshift({id:o.id,type:'box',x:o.x,y:o.y,w:o.w,h:o.h,color:'#cee4dc'});

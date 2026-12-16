@@ -64,8 +64,8 @@ body{background-color:#fcfdfc;background-image:radial-gradient(circle,#dde5e1 .9
   #forceName{font-size:12px}
 }
 .surface[data-mode=select] .layer [data-force]:hover{cursor:pointer}
-.forceHit{stroke:transparent;stroke-width:16;vector-effect:non-scaling-stroke;fill:none}
-.surface[data-mode=select] [data-force]:hover .forceHit{stroke:#398c7933}
+.forceHit{stroke:transparent;stroke-width:16;vector-effect:non-scaling-stroke;fill:none;pointer-events:none}
+.surface[data-mode=select] .forceHit{pointer-events:stroke}
 .surface .forceTarget .forceHit,.surface[data-mode=select] .forceTarget:hover .forceHit{stroke:#ffca4580}
 .surface .forceTarget>rect{fill:#ffe596;rx:8px}
 .surface [data-force]:focus-visible{outline:2px solid var(--green);outline-offset:3px}
