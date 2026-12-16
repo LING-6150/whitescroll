@@ -1146,6 +1146,26 @@ def generate_reply(stream, board, *, plot_question="", bindings=()):
     return {"answer": answer.strip(), **layout}
 
 
+def local_chat(data):
+    """Return the complete board event sequence, or None if a tutor is needed."""
+    if not data.get("board"):
+        return None
+    vectors = board_vectors(data)
+    plot = vectors or board_plot(data)
+    if not plot:
+        return None
+    events = [{"event": "delta", "text": plot["answer"], "expand": True}]
+    for index, stroke in enumerate(plot["drawing"]):
+        event = {"event": "stroke", "stroke": stroke}
+        # Function plots store the curve behind ticks and axes. The live
+        # board can trace it last without changing the saved layer order.
+        if not vectors and index == 0 and stroke["type"] == "line":
+            event["curve"] = True
+        events.append(event)
+    events.append({"event": "done", "result": plot})
+    return events
+
+
 class Classroom:
     def __init__(self, planner, detailed=False):
         self.planner = planner
@@ -1154,19 +1174,12 @@ class Classroom:
         self.lock = threading.Lock()
 
     def generate(self, kind, data, remote=None):
-        board = kind == "chat" and data.get("board")
-        vectors = board_vectors(data) if board else None
-        if board and (plot := vectors or board_plot(data)):
-            yield {"event": "delta", "text": plot["answer"], "expand": True}
-            for index, stroke in enumerate(plot["drawing"]):
-                event = {"event": "stroke", "stroke": stroke}
-                # Function plots store the curve behind ticks and axes. The live
-                # board can trace it last without changing the saved layer order.
-                if not vectors and index == 0 and stroke["type"] == "line":
-                    event["curve"] = True
-                yield event
-            yield {"event": "done", "result": plot}
+        if kind == "chat" and (events := local_chat(data)):
+            yield from events
             return
+        yield from self.generate_with_model(kind, data, remote)
+
+    def generate_with_model(self, kind, data, remote=None):
         detailed = self.detailed or remote is not None
         request = request_for(kind, data, detailed)
         if remote:
