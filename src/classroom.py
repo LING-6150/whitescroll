@@ -1171,7 +1171,37 @@ class Classroom:
         self.planner = planner
         self.detailed = detailed
         self.cache = OrderedDict()
-        self.lock = threading.Lock()
+        self.lock = threading.Condition()
+        self.active = self.handoff = None
+
+    def _claim(self, job):
+        with self.lock:
+            if job and self.active:
+                if job.background and not self.active.background:
+                    if self.active.identifier == job.identifier:
+                        # The browser dispatched both requests but the matching
+                        # chat reached the slot first. Defer this exact attempt.
+                        return False
+                    # Stop chat aborts fetch before the server sees the disconnect.
+                    # Give its reader time to unwind before resuming the lesson.
+                    foreground = self.active
+                    self.lock.wait_for(lambda: self.active is not foreground, timeout=2)
+                    if self.active is foreground and foreground.cancelled:
+                        # An SSD restore owns the slot until its model API call
+                        # returns. Do not fail the retry while it unwinds.
+                        self.lock.wait_for(lambda: self.active is not foreground)
+                elif (not job.background and self.active.background and not self.handoff
+                      and self.active.identifier == job.identifier):
+                    self.handoff = job
+                    self.active.cancel()
+                    # The cancelled owner transfers the slot in finally, even
+                    # if it is still restoring a prefix before the first token.
+                    self.lock.wait_for(lambda: self.active is job)
+                    return True
+            if not self.planner.slot.acquire(blocking=False):
+                raise Busy("The model is busy. Please try again in a moment.")
+            self.active = job
+            return True
 
     def generate(self, kind, data, remote=None):
         if kind == "chat" and (events := local_chat(data)):
@@ -1179,7 +1209,7 @@ class Classroom:
             return
         yield from self.generate_with_model(kind, data, remote)
 
-    def generate_with_model(self, kind, data, remote=None):
+    def generate_with_model(self, kind, data, remote=None, *, job=None):
         detailed = self.detailed or remote is not None
         request = request_for(kind, data, detailed)
         if remote:
@@ -1195,13 +1225,24 @@ class Classroom:
             if hit:
                 yield {"event": "done", "result": hit, "cached": True}
                 return
-        if not self.planner.slot.acquire(blocking=False):
-            raise Busy("The model is busy. Please try again in a moment.")
+        if job and job.cancelled:
+            return
+        if not self._claim(job):
+            yield {"event": "interrupted"}
+            return
+        result = None
         try:
+            if job and job.cancelled:
+                raise InterruptedError
             if self.planner.prefixes and not remote:
                 profile = "slides" if data.get("sequential") else kind
                 self.planner.prefixes.activate(profile)
-            complete = remote.complete if remote else lambda req: completion(req, self.planner.key)
+                if job and job.cancelled:
+                    raise InterruptedError
+            if job:
+                complete = lambda req: completion(req, self.planner.key, job)
+            else:
+                complete = remote.complete if remote else lambda req: completion(req, self.planner.key)
             if kind == "outline":
                 result = yield from generate_outline(request, complete)
             elif kind == "lesson" and data.get("sequential"):
@@ -1234,11 +1275,24 @@ class Classroom:
                 if not isinstance(raw, dict) or raw.get("layout") != data["layout"]:
                     raise ValueError("Unexpected lesson layout.")
                 result = parse_page(raw, data["focus"], detailed)
-            if kind != "chat":
-                with self.lock:
+        except (OSError, RuntimeError, ValueError):
+            if not (job and job.cancelled):
+                raise
+        finally:
+            with self.lock:
+                cancelled = job and job.cancelled
+                if not cancelled and kind != "chat" and result is not None:
                     self.cache[key] = result
                     if len(self.cache) > 64:
                         self.cache.popitem(last=False)
-        finally:
-            self.planner.slot.release()
+                # Keep the physical slot locked across a handoff so a racing
+                # Draw or MCP request cannot slip ahead of the waiting tutor.
+                self.active, self.handoff = self.handoff, None
+                if not self.active:
+                    self.planner.slot.release()
+                self.lock.notify_all()
+        if cancelled:
+            if job.background:
+                yield {"event": "interrupted"}
+            return
         yield {"event": "done", "result": result}

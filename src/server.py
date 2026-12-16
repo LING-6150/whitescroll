@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import select
 import socket
 import subprocess
 import sys
@@ -15,7 +16,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request
 
 from .planner import (ROOT, TMP, KV, RESOURCES, PORT, URL, MODEL_URL, LOCAL, LAYOUTS, ART, ALIAS, Planner,
-                      Busy, normalize, encode, model_request, validate)
+                      Busy, LocalGeneration, normalize, encode, model_request, validate)
 from .classroom import (Classroom, PlotError, SlideError, local_chat, normalize_request,
                         slide_instructions, tutor_instructions)
 from .ssd_kv import PrefixBank, ERRORS
@@ -510,9 +511,38 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({"error": message}, 400)
         if kind == "graphic":
             return self.graphic(data, remote)
+        job = None
+        if not remote and (kind == "chat" or kind == "lesson" and data.get("sequential")):
+            header = "X-Whitescroll-Interrupt" if kind == "chat" else "X-Whitescroll-Background"
+            identifier = self.headers.get(header)
+            if identifier and len(identifier) <= 128:
+                job = LocalGeneration(identifier, background=kind == "lesson")
         events = (PLANNER.generate(data, remote) if kind == "plan"
-                  else CLASSROOM.generate_with_model(kind, data, remote))
-        return self.stream_events(events, data, remote)
+                  else CLASSROOM.generate_with_model(kind, data, remote, job=job))
+        if not job:
+            return self.stream_events(events, data, remote)
+        finished = threading.Event()
+        threading.Thread(target=self.watch_disconnect, args=(job, finished), daemon=True).start()
+        try:
+            return self.stream_events(events, data)
+        finally:
+            finished.set()
+            events.close()
+
+    def watch_disconnect(self, job, finished):
+        # Fetch can be aborted while llama.cpp is still processing the prompt.
+        # At that point no write to the browser would reveal a disconnect.
+        while not finished.is_set():
+            try:
+                if not select.select([self.connection], [], [], .1)[0]:
+                    continue
+                if self.connection.recv(1, socket.MSG_PEEK):
+                    return
+            except (OSError, ValueError):
+                pass
+            if not finished.is_set():
+                job.cancel()
+            return
 
     def stream_events(self, events, data, remote=None):
         self.headers_for("application/x-ndjson")

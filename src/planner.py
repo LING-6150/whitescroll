@@ -1,9 +1,11 @@
 """Small, typed board plans shared by local and API models."""
 from collections import OrderedDict
-from contextlib import closing
+from contextlib import closing, contextmanager, suppress
+from http.client import HTTPConnection, HTTPException
 import hashlib
 import json
 import re
+import socket
 import sys
 import threading
 import time
@@ -139,11 +141,50 @@ def chunks(data, key):
     yield from completion(model_request(data), key)
 
 
-def completion(request, key):
+class LocalGeneration:
+    """An opt-in local request. Close only its llama.cpp connection on cancellation."""
+
+    def __init__(self, identifier, background):
+        self.identifier = identifier
+        self.background = background
+        self.cancelled = False
+        self.socket = None
+
+    def cancel(self):
+        self.cancelled = True
+        sock = self.socket
+        if sock is not None:
+            # Closing a buffered HTTP reader from another thread can block
+            # behind its read. Shutdown wakes both header and body reads.
+            with suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
+
+    @contextmanager
+    def open(self, request):
+        with closing(HTTPConnection(request.host, timeout=240)) as connection:
+            try:
+                connection.connect()
+                self.socket = connection.sock
+                if self.cancelled:
+                    raise InterruptedError
+                connection.request("POST", request.selector, request.data, request.headers)
+                with connection.getresponse() as response:
+                    if response.status != 200:
+                        raise RuntimeError("Qwen could not complete the request.")
+                    yield response
+            except HTTPException as exc:
+                raise OSError("Qwen stream closed.") from exc
+            finally:
+                self.socket = None
+
+
+def completion(request, key, job=None):
     req = Request(MODEL_URL + "/v1/chat/completions", encode(request),
                   {"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
-    with LOCAL.open(req, timeout=240) as stream:
+    with (job.open(req) if job else LOCAL.open(req, timeout=240)) as stream:
         for line in stream:
+            if job and job.cancelled:
+                raise InterruptedError
             if not line.startswith(b"data:"):
                 continue
             if line[5:].strip() == b"[DONE]":
