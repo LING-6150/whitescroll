@@ -6,15 +6,18 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 function supportStart(buffer){
   if(!buffer)return .40;
   const samples=buffer.getChannelData(0),size=Math.round(buffer.sampleRate/100);
-  let quiet=0,longest=11,start=.40;
-  for(let i=Math.floor(samples.length*.2);i+size<samples.length*.5;i+=size){
+  // Use 10 ms windows. Prefer the break closest to the expected split
+  // when a slower delivery includes more than one pause of at least 120 ms.
+  let quiet=0,nearest=Infinity,start=.40;
+  for(let i=Math.floor(samples.length*.2);i+size<samples.length*.65;i+=size){
     let energy=0;
     for(let j=i;j<i+size;j++)energy+=samples[j]*samples[j];
     if(energy/size<.005**2)quiet++;
     else{
-      if(quiet>longest&&i>=samples.length*.30){
-        start=i/samples.length;
-        longest=quiet;
+      const at=i/samples.length,distance=Math.abs(at-.40);
+      if(quiet>=12&&at>=.30&&distance<nearest){
+        start=at;
+        nearest=distance;
       }
       quiet=0;
     }
@@ -46,7 +49,7 @@ function pen(arrow,label){
   let previous,ring;
   return (i,t,support)=>{
     const active=i===cue;
-    const duration=cue===2?.55:support*.85;
+    const duration=cue===2 ? .55 : support*.85;
     const amount=i<cue?0:!active?1:normal?Number(t>=support):Math.min(1,t/duration);
     if(previous!==amount){
       arrow.classList.toggle('upcoming',amount===0);
