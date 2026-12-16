@@ -128,6 +128,8 @@ function duplicate(){
     }else if(ids.has(o.id)){
       const copy={...o,id:ids.get(o.id),x:o.x+24,y:o.y+24};
       if(o.diagramId)copy.diagramId=ids.get(o.diagramId);
+      // A duplicated stroke no longer belongs to the original force diagram.
+      if(o.vectorSource&&book().incline&&current().lesson?.index===0)copy.vectorSource=ids.get(o.vectorSource)??copy.id;
       if(o.sketch)copy.sketch=ids.get(o.sketch);
       if(o.labelFor)copy.labelFor=ids.get(o.labelFor);
       if(o.relations)copy.relations=o.relations.filter(r=>ids.has(r.other)).map(r=>({...r,other:ids.get(r.other)}));
@@ -237,7 +239,8 @@ function forceSelection({page,arrow,label,card}){
   const {id,x,y,ax,ay,bx,by,vectorStep}=arrow;
   return {pageId:page.id,stepId:'step-'+(vectorStep+1),selectedIds:[id],revision:boardRevision(),requestId:uid(),
     objects:[{id,type:'arrow',label,points:[x+ax,y+ay,x+bx,y+by]},
-      {id:card.id,type:'card',text:card.text.slice(0,100),detail:card.detail.slice(0,300)}]};
+      {id:card.id,type:'card',text:Array.from(card.text).slice(0,100).join(''),
+       detail:Array.from(card.detail).slice(0,300).join('')}]};
 }
 $('clearForce').onclick=()=>clearForce();
 $('askDirection').onclick=()=>{
@@ -863,6 +866,10 @@ function startGesture(e){
       Math.hypot(x-lastTap.x,y-lastTap.y)<6;
     lastTap={id:o.id,time:e.timeStamp,x,y};
     if(twice){lastTap=null;editObject(o);return;}
+    if(force&&o.locked){
+      selected=new Set([o.id]);drawSelection();
+      askHere(force);return;
+    }
     startMove(p,o);
     if(force&&drag)drag.force=force;
     return;
