@@ -36,6 +36,8 @@ const paths = {
   recall:'M3 6h15v15H3zM7 3h14v14M8 11a2.5 2.5 0 1 1 3 2.5V15m0 2.4v.1',
   auto:'M3 3h7v7H3Zm11 0h7v7h-7zM3 14h7v7H3Zm14 0v7m-3-3.5h7',
   file:'M5 3h9l5 5v13H5zm8 0v6h6M9 13h6m-6 4h4',
+  pause:'M8 5v14M16 5v14',
+  play:'M6 4l13 8-13 8Z',
   stop:'M6 6h12v12H6Z',
 };
 export function icon(name, size=20) {

@@ -314,15 +314,21 @@ const listenTitle='Read aloud with Kokoro on this computer';
 async function narrate(story,lang,listen,signal){
   // Open audio during the click, before waiting for local inference.
   const context=new AudioContext();
-  signal.addEventListener('abort',()=>context.close(),{once:true});
+  let source;
+  signal.addEventListener('abort',()=>{
+    source?.stop();
+    context.close();
+  },{once:true});
   async function load(i){
     try{
       const text=story.frames[i].textContent.trim();
+      // Keep only the interrupted cue in memory. A changed cue needs new audio.
+      if(story.clip?.text===text&&story.clip.lang===lang)return story.clip;
       const response=await fetch('/api/speech',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({text,lang}),signal});
       if(response.status===404)return {error:'Restart Whitescroll to enable Kokoro narration.'};
       if(!response.ok)return {error:(await response.json()).error};
-      return {buffer:await context.decodeAudioData(await response.arrayBuffer())};
+      return {text,lang,buffer:await context.decodeAudioData(await response.arrayBuffer())};
     }catch{
       return {error:'Could not play Kokoro audio. Check that Whitescroll is running.'};
     }
@@ -331,12 +337,15 @@ async function narrate(story,lang,listen,signal){
   signal.throwIfAborted();
   let pending=load(story.start);
   for(let i=story.start;i<story.end;i++){
+    story.index=i;
     listen.setAttribute('aria-busy','true');
-    const {buffer,error}=await pending;
+    const clip=await pending;
+    const {buffer,error}=clip;
     signal.throwIfAborted();
     if(error)throw Error(error);
     listen.removeAttribute('aria-busy');
-    const source=context.createBufferSource();
+    story.clip=clip;
+    source=context.createBufferSource();
     source.buffer=buffer;
     source.connect(context.destination);
     const ended=new Promise(resolve=>source.onended=resolve);
@@ -345,13 +354,14 @@ async function narrate(story,lang,listen,signal){
     // Prepare just the next cue. A failed prefetch should let this one finish.
     if(i+1<story.end)pending=load(i+1);
     await ended;
+    source=null;
     signal.throwIfAborted();
   }
 }
 
 // Work only on the displayed section. A replay must never change saved art,
 // the undo stack, or the result of exporting the board.
-function prepareStory(lesson,page,passage,lang,selected){
+function prepareStory(lesson,page,passage,lang,selected,resume){
   const section=lesson.closest('.section');
   const narrative=passage.classList.contains('narrative')||!page.lesson.narrative;
   const steps=narrative&&page.lesson.steps;
@@ -366,7 +376,7 @@ function prepareStory(lesson,page,passage,lang,selected){
     const mention=parts.findIndex(s=>s.toLocaleLowerCase(lang).includes(label));
     return mention<0?at(i,cards.length):mention;
   });
-  const start=cardAt[selected]??0;
+  let start=cardAt[selected]??0;
   const frames=[],paragraphs=[],staged=[],animations=[];
   function stage(node,when,card=false,delay=0){
     if(node)staged.push({node,when,card,delay});
@@ -428,6 +438,15 @@ function prepareStory(lesson,page,passage,lang,selected){
       paragraph(p,sentenceParts(p.textContent,lang));
     }
   }
+  // Compare the saved teaching cues with the current lesson, ignoring new ink,
+  // tutor replies, camera changes and card positions.
+  const cues=frames.map((frame,i)=>JSON.stringify([frame.textContent,steps?.[i]?.strokes,
+    cards.filter((_,j)=>narrative&&cardAt[j]===i).map(o=>[o.id,o.text,o.detail])]));
+  if(resume&&selected===undefined){
+    start=Math.min(resume.index,frames.length-1);
+    const changed=cues.findIndex((cue,i)=>cue!==resume.cues[i]);
+    if(changed>=0)start=Math.min(start,changed);
+  }
   function show(i){
     for(const {node,when,card,delay} of staged){
       if(node.hasAttribute('data-card')){
@@ -443,7 +462,9 @@ function prepareStory(lesson,page,passage,lang,selected){
     // Keep a long worked example and the quick check above the phone toolbar.
     const scroll=$('scroll'),viewport=scroll.getBoundingClientRect();
     const rect=frames[i].getBoundingClientRect();
-    if(rect.bottom>viewport.bottom&&rect.top<viewport.bottom+80)
+    if(resume&&i===start&&(rect.top<viewport.top||rect.bottom>viewport.bottom))
+      scroll.scrollTop+=rect.top-viewport.top-32;
+    else if(rect.bottom>viewport.bottom&&rect.top<viewport.bottom+80)
       scroll.scrollTop+=rect.bottom-viewport.bottom+16;
   }
   function restore(){
@@ -455,7 +476,7 @@ function prepareStory(lesson,page,passage,lang,selected){
       if(node.hasAttribute('data-card'))node.removeAttribute('aria-current');
     }
   }
-  return {frames,start,end:selected===undefined?frames.length:start+1,show,restore};
+  return {frames,start,index:start,cues,clip:resume?.clip,end:selected===undefined?frames.length:start+1,show,restore};
 }
 
 export function notesHTML(p, topic) {
@@ -575,16 +596,48 @@ export function classroom(ui) {
     if(!svgOnly.checked)ui.checkImageLogin();
   };
   let job = null, buildingOwner = null, background = null, lastChat = null, paused = false;
-  let reading=null, composing=null;
+  let reading=null, composing=null, bookmark=null;
+  const playback=$('storyPlayback');
+  const pauseButton=playback.querySelector('.pauseStory');
+  const resumeButton=playback.querySelector('.resumeStory');
+  function onCurrentPage(mark){
+    return mark?.owner===book().id&&mark.page===ui.page().id;
+  }
+  function updatePlayback(){
+    const playing=!!reading?.lesson;
+    pauseButton.hidden=!playing;
+    resumeButton.hidden=playing||!onCurrentPage(bookmark);
+    resumeButton.disabled=ui.busy();
+    playback.hidden=pauseButton.hidden&&resumeButton.hidden;
+  }
+  function pauseReading(){
+    if(reading?.lesson){
+      const {story,mark}=reading;
+      bookmark={...mark,index:story.index,cues:story.cues,clip:story.clip};
+    }
+    stopReading();
+  }
+  pauseButton.onclick=pauseReading;
+  resumeButton.onclick=()=>{
+    if(!onCurrentPage(bookmark)||ui.busy())return;
+    const lesson=$('board').closest('.section').querySelector('.lesson');
+    if(lesson)storyControl(lesson.querySelector('.replay'),bookmark);
+  };
+  playback.querySelector('.discardStory').onclick=()=>{
+    bookmark=null;
+    stopReading();
+    updatePlayback();
+  };
   function stopReading(){
     if(!reading)return;
     const {lesson,voice,timer,story}=reading;
     reading=null;
     clearTimeout(timer);
+    voice?.abort();
     story.restore();
+    updatePlayback();
     if(lesson)lesson.querySelector('.stopReplay').hidden=true;
     if(voice){
-      voice.abort();
       const button=lesson.querySelector('.listen');
       button.removeAttribute('aria-busy');
       button.classList.remove('playing');
@@ -680,12 +733,12 @@ export function classroom(ui) {
       panel.querySelector('.replayBar').hidden=false;
     }
   }
-  function storyControl(button){
+  function storyControl(button,resume){
     const lesson=button.closest('.lesson');
     const listen=lesson.querySelector('.listen');
     const speaking=reading?.voice&&reading.lesson===lesson;
     const stop=button.classList.contains('stopReplay')||button===listen&&speaking;
-    const aloud=button===listen||speaking&&button.closest('.replayBar');
+    const aloud=resume?resume.aloud:button===listen||!!(speaking&&button.closest('.replayBar'));
     stopReading();
     if(stop)return;
     if(button.classList.contains('composeStory')){
@@ -699,7 +752,7 @@ export function classroom(ui) {
     }
     if(listen.disabled)return;
     if(button!==listen){
-      const summary=button.dataset.view==='summary'||!ui.page().lesson.narrative;
+      const summary=(resume?resume.summary:button.dataset.view==='summary')||!ui.page().lesson.narrative;
       for(const option of lesson.querySelectorAll('[data-view]'))
         option.setAttribute('aria-pressed',String(option.dataset.view===(summary?'summary':'narrative')));
       lesson.querySelector('.narrative').hidden=summary;
@@ -713,15 +766,20 @@ export function classroom(ui) {
     if(aloud&&!['en','zh'].includes(lang))return ui.toast('Kokoro narration supports English and Mandarin.');
     const voice=aloud?new AbortController():null;
     liveSlide.open=false;
-    const selected=button.hasAttribute('data-card')?Number(button.dataset.card):undefined;
-    const story=prepareStory(lesson,ui.page(),passage,lang,selected);
-    const session=reading={lesson,section:lesson.closest('.section'),story,voice};
+    $('chat').hidden=true;
+    const page=ui.page(),card=resume?.card??button.dataset.object;
+    const selected=card?lessonCards(page).findIndex(o=>o.id===card):-1;
+    const story=prepareStory(lesson,page,passage,lang,selected<0?undefined:selected,resume);
+    const mark={owner:book().id,page:page.id,card,aloud,summary:passage.classList.contains('summaryText')};
+    bookmark=null;
+    const session=reading={lesson,section:lesson.closest('.section'),story,voice,mark};
+    updatePlayback();
     if(aloud){
       listen.classList.add('playing');
       listen.title='Stop reading';
       listen.innerHTML=icon('stop',14)+' Stop';
       narrate(story,lang,listen,voice.signal).catch(error=>{
-        if(session===reading)ui.toast(error.message);
+        if(session===reading){pauseReading();ui.toast(error.message);}
       }).finally(()=>{
         if(session===reading)stopReading();
       });
@@ -731,6 +789,7 @@ export function classroom(ui) {
     function play(i){
       if(session!==reading)return;
       if(i===story.end)return stopReading();
+      story.index=i;
       story.show(i);
       const sentence=story.frames[i].textContent;
       session.timer=setTimeout(()=>play(i+1),readingTime(sentence,lang));
@@ -747,7 +806,9 @@ export function classroom(ui) {
 
   function focusLabel() {
     const page = ui.page();
-    if(reading && !reading.section.querySelector('#board'))stopReading();
+    if(reading && !reading.section.querySelector('#board'))pauseReading();
+    if(bookmark&&(bookmark.owner!==book().id||!ui.state().pages.some(p=>p.id===bookmark.page&&p.lesson)))bookmark=null;
+    updatePlayback();
     if(composing&&!composing.button.isConnected)composing.controller.abort();
     const name = document.createElement('strong');
     name.textContent = book().topic;
@@ -757,7 +818,7 @@ export function classroom(ui) {
   }
 
   function showChat() {
-    stopReading();
+    pauseReading();
     liveSlide.open=false;
     ui.chatMode();
     $('chat').hidden = false;
@@ -1377,6 +1438,6 @@ export function classroom(ui) {
   $('cancelClass').onclick = () => {job?.abort();dialog.close();};
   dialog.oncancel = () => job?.abort();
   showProgress();
-  return {chat,showChat,focusLabel,storyControl,stopReading,replayAnswer,waitForLesson,switchBook,removeBook,openExample,openIncline,
+  return {chat,showChat,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,removeBook,openExample,openIncline,
     generating:()=>Boolean(job||composing)};
 }

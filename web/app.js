@@ -1297,6 +1297,7 @@ $('ask').onsubmit=async e=>{
   const prompt=$('prompt').value.trim();
   if(!prompt){$('prompt').focus();return;}
   const origin=current(),requestMode=mode;
+  if(requestMode==='chat')teacher.pauseReading();
   const command=prompt.replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,'');
   const automatic=requestMode==='edit'?false:requestMode==='draw'?layout==='auto':
     /^(?:draw|make|create|generate|plot|show|illustrate|paint|render)\b|^(?:请)?(?:绘制|画|生成|制作)/i.test(command)||
@@ -1305,6 +1306,7 @@ $('ask').onsubmit=async e=>{
   if(automatic&&/^(?:illustrate|paint)\b|\b(?:image|picture|illustration|painting|photo) of\b|^(?:请)?(?:画|生成|绘制).*?(?:插图|图片|照片)/i.test(command))
     return imageEditor(prompt);
   controller=new AbortController();
+  teacher.updatePlayback();
   $('send').innerHTML=icon('stop');$('send').title='Cancel';
   $('drawMode').disabled=true;$('editMode').disabled=true;$('chatMode').disabled=requestMode!=='chat';
   try{
@@ -1338,7 +1340,7 @@ $('ask').onsubmit=async e=>{
   }finally{
     $('progress').hidden=true;$('send').innerHTML=icon('send');$('drawMode').disabled=false;$('chatMode').disabled=false;
     $('editMode').disabled=false;
-    $('send').title=mode==='edit'?'Preview board edit':mode==='chat'?askTitle():'Draw a diagram';controller=null;ping();
+    $('send').title=mode==='edit'?'Preview board edit':mode==='chat'?askTitle():'Draw a diagram';controller=null;teacher.updatePlayback();ping();
   }
 };
 $('prompt').oninput=promptHint;

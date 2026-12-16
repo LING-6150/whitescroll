@@ -65,6 +65,11 @@
     <div class="entry">
       <span data-icon="spark"></span>
       <input id="prompt" type="text" autocomplete="off" maxlength="600" placeholder="Ask a question or request a sketch…" aria-label="Ask the tutor">
+      <div id="storyPlayback" role="group" aria-label="Lesson playback" hidden>
+        <button type="button" class="pauseStory" data-icon="pause">Pause</button>
+        <button type="button" class="resumeStory" data-icon="play">Resume</button>
+        <button type="button" class="discardStory" data-icon="stop" title="Stop lesson playback" aria-label="Stop lesson playback"></button>
+      </div>
     </div>
     <div class="options">
       <button id="model" type="button" title="Model settings and status" aria-haspopup="true"><b></b><strong id="modelName">Qwen3</strong> <span>Local</span></button>
