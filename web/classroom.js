@@ -495,9 +495,14 @@ export function notesHTML(p, topic) {
   const lesson = p.lesson;
   if (!lesson) return '';
   const n = String(lesson.index+1).padStart(2,'0');
+  const motion=lesson.index===0&&book().incline?.motion;
+  const guess=lesson.prediction;
   const illustration=p.objects.find(o=>o.type==='art'&&o.krea)?.krea;
   return '<aside class="lesson"><div class="eyebrow"><b>'+n+'</b><span>'+esc(topic)+'</span></div>'+
     '<h2>'+esc(p.name)+'</h2>'+
+    (motion?'<button class="reverseRamp">Switch to '+(motion==='down'?'uphill':'downhill')+'</button>':'')+
+    (motion&&guess?'<p class="rampGuess">'+(guess==='none'?'You predicted no friction.':
+      'Your dashed arrow points '+(guess==='up'?'uphill':'downhill')+'.')+'</p>':'')+
     '<div class="storyBar">'+
     (lesson.narrative?'':'<button class="composeStory">'+icon('spark',15)+' Add narrative</button>')+
     '<div class="storyViews" role="group" aria-label="Slide text"'+(lesson.narrative?'':' hidden')+'>'+
@@ -847,6 +852,15 @@ export function classroom(ui) {
     const section = document.createElement('div');
     section.textContent = 'Section '+(ui.state().index+1)+'  ·  '+page.name;
     $('chatFocus').replaceChildren(name, section);
+  }
+
+  function resetRamp(first){
+    stopReading();
+    // Even if a later cue has identical text, replay from the new premise.
+    bookmark={owner:book().id,page:first.id,index:0,cues:[],aloud:bookmark?.aloud??false};
+    lastChat=null;
+    $('chat').hidden=true;
+    $('messages').replaceChildren();
   }
 
   function showChat() {
@@ -1497,6 +1511,6 @@ export function classroom(ui) {
   $('cancelClass').onclick = () => {job?.abort();dialog.close();};
   dialog.oncancel = () => job?.abort();
   showProgress();
-  return {chat,showChat,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,removeBook,openExample,openIncline,
+  return {chat,showChat,resetRamp,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,removeBook,openExample,openIncline,
     generating:()=>Boolean(job||composing)};
 }
