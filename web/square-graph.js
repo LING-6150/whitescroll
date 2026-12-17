@@ -33,16 +33,12 @@ function plot(h,k,preview=false){
   return `<svg viewBox="${-width} -256 ${width*2} 480" xmlns="http://www.w3.org/2000/svg"
     ${preview?'width="224" height="154" style="max-width:100%;height:auto" role="img" aria-label="'+vertexForm(h,k)+', vertex '+coordinate(h,k)+'"':'class="squarePlot" aria-hidden="true"'}>
     ${preview?axes:`<path d="${grid}" stroke="#dfebe8"/>${axes}
-      <path d="${ticks}" stroke="#79918d" stroke-width="1.5"/>
-      <g fill="#506761" text-anchor="middle">
-        <g class="squareTicks"></g>
-        <text x="241" y="-12" font-style="italic">x</text><text x="15" y="-232" font-style="italic">y</text>
-      </g>`}
+      <path d="${ticks}" stroke="#79918d" stroke-width="1.5"/>`}
     <g fill="none">
       <path class="squareOriginal" d="${curve(original.h,original.k)}" stroke="#96aaa6"
         stroke-width="${preview?6:2.5}" stroke-dasharray="${preview?'14 11':'7 6'}"/>
       <path class="squareCurve" d="${curve(h,k)}" stroke="#087966" stroke-width="${preview?9:4}"/>
-    </g>
+    </g>${preview?'':'<g class="squareTicks" fill="#506761" text-anchor="middle" dominant-baseline="central"></g>'}
     ${preview?`<circle cx="${32*h}" cy="${-32*k}" r="19" fill="#087966" stroke="white" stroke-width="5"/>
       <text x="${32*h}" y="${48-32*k}" font-size="34" text-anchor="middle" fill="#075947" stroke="white"
         stroke-width="9" paint-order="stroke">${coordinate(h,k)}</text>`:''}
@@ -53,16 +49,50 @@ export function graphPreview(h,k){
   return plot(h,k,true);
 }
 
-// Put each tick label on the side of the axis away from the curve.
+// In SVG units, reserve space for the vertex and its badge even at phone
+// widths. Try either side of an axis, keeping the tick if its number won't fit.
 function tickLabels(h,k){
   let labels='';
-  for(const n of [-6,-4,-2,2,4,6]){
-    const y=(n-h)**2+k<=0?-10:21;
-    const x=(n-h*h-k)*h>0?20:-20;
-    labels+='<text x="'+n*32+'" y="'+y+'">'+number(n)+'</text>'+
-      '<text x="'+x+'" y="'+(5-n*32)+'">'+number(n)+'</text>';
+  function label(value,positions){
+    // Half extents at the largest tick font, allowing for a minus sign.
+    const halfWidth=value<0?16:8,halfHeight=13;
+    const badgeHalfWidth=60,badgeBottom=72,vertexRadius=28;
+    function fits([x,y]){
+      const dx=Math.abs(x-32*h),dy=y+32*k;
+      const gapX=Math.max(0,dx-halfWidth),gapY=Math.max(0,Math.abs(dy)-halfHeight);
+      if(Math.hypot(gapX,gapY)<vertexRadius)return false;
+      return gapX>badgeHalfWidth||dy<0||dy>badgeBottom+halfHeight;
+    }
+    // A label crosses a parabola if its y range overlaps the range of
+    // quadratic values between the label's left and right edges.
+    function clear([x,y],a,b){
+      const d=Math.abs(x-32*a),radius=halfWidth+2;
+      const min=Math.max(0,d-radius)**2/32+32*b,max=(d+radius)**2/32+32*b;
+      return min>halfHeight-y||max<-halfHeight-y;
+    }
+    const free=positions.filter(p=>fits(p)&&clear(p,h,k));
+    const point=free.find(p=>clear(p,original.h,original.k))||free[0];
+    if(point){
+      const axis=typeof value==='string';
+      labels+=`<text x="${point[0]}" y="${point[1]}"${axis?' font-style="italic"':''}>${axis?value:number(value)}</text>`;
+    }
   }
+  for(const n of [-6,-4,-2,2,4,6]){
+    label(n,[[32*n,19],[32*n,-19]]);
+    label(n,[[-22,-32*n],[22,-32*n]]);
+  }
+  label('x',[[242,-19],[242,19]]);
+  label('y',[[17,-234],[-17,-234]]);
   return labels;
+}
+
+function comparison(h,k){
+  const dx=h-original.h,dy=k-original.k;
+  const horizontal=dx?'<b>'+Math.abs(dx)+(dx<0?' left':' right')+'</b>':'';
+  const vertical=dy?'<b class="squareVertical">'+Math.abs(dy)+(dy<0?' down':' up')+'</b>':'';
+  const start=coordinate(original.h,original.k);
+  if(!dx&&!dy)return '<span class="squarePrompt">Drag the </span>original vertex '+start;
+  return 'From '+start+' · '+[horizontal,vertical].filter(Boolean).join(' · ');
 }
 
 function parameter(name,label,write){
@@ -84,6 +114,7 @@ export function mountGraph(host,{h,k,onChange,onWrite}){
         <div class="squareVertex" role="group" tabindex="0" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"></div>
         <span class="squareCoordinates" aria-hidden="true"></span>
       </div>
+      <div class="squareComparison"></div>
       <div class="squareHint">Drag the vertex or use the arrow keys.</div>
     </div>
     <div class="squareControls">
@@ -110,8 +141,7 @@ export function mountGraph(host,{h,k,onChange,onWrite}){
     find('.squareCurve').setAttribute('d',curve(h,k));
     find('.squareTicks').innerHTML=tickLabels(h,k);
     find('.squareCoordinates').textContent=coordinate(h,k);
-    canvas.classList.toggle('bottomVertex',k===-5);
-    canvas.style.setProperty('--label-offset',h<0?'18px':'calc(-100% - 18px)');
+    find('.squareComparison').innerHTML=comparison(h,k);
     canvas.style.setProperty('--vx',(8+h)*100/16+'%');
     canvas.style.setProperty('--vy',(8-k)*100/15+'%');
     vertex.setAttribute('aria-label','Vertex '+coordinate(h,k)+'. Use arrow keys to move.');
