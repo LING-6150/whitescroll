@@ -1,0 +1,7 @@
+/* Only controls backed by the standalone classroom are available. */
+#drawMode,#editMode,#resourceActions,.listen,.composeStory,
+[data-choice="shareBoard"],[data-choice="shareBoard"]+p,[data-choice="editGraph"],
+[data-choice="volcanicLesson"],[data-choice="inclineLesson"],
+#model::after,#model span,#suggestions button:not(:only-child){display:none!important}
+#ask #model{opacity:1;color:var(--green);cursor:default}
+#ask #model b{background:#20b27c}

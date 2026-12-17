@@ -1,8 +1,28 @@
 # Whitescroll
 
+[中文使用指南](README.zh-CN.md) · [Offline demo](#offline-demo) · [Share an editable class](#share-an-editable-class)
+
 Whitescroll is a single-user whiteboard with scrollable classes. The tutor uses local Qwen by default. You can also [choose a model API](#model-settings). The drawing tools and built-in ten-section photosynthesis class work while Qwen loads. The [GitHub review and measurements](RESEARCH.md) cover the OpenMAIC design and local model caching.
 
 ![Whitescroll showing an editable photosynthesis diagram](preview.png)
+
+## Offline demo
+
+Open **whitescroll-trial.html** in Chrome or Edge. The single file runs locally without a server, model, account or API key. To build it from a checkout, run `python -B -m src.trial` from the project root with Python 3.11 or newer. The output is `tmp/whitescroll-trial.html`. The build contains the browser code, bundled lesson resources and local explanations. It reads no saved classes or account tokens.
+
+The first visit starts **Ramp demo · No model**. Choose **Try ramp** for another attempt. Use **Replay**, interrupt by selecting **Friction**, choose **Why this direction?**, then **Switch to uphill** and draw your prediction. **Library → Resources → Complete the square** opens the second lesson. Select the colored +4 and −4 terms to compare their explanations. Choose **Explore graph** to adjust the vertex with sliders or a handwritten digit. The offline file supports guided questions, silent playback and the parabola editor. Use the local server for Kokoro narration, open-ended tutoring and new charts.
+
+## Share an editable class
+
+1. Open a class and choose **Export → Editable class**. This downloads one `.whitescroll.json` file for all its sections. Check the visible board, ink, pictures, notes and quiz answers before sharing. These are included along with the narrative, cards, chart data and ramp settings.
+2. Send the class file to a student who has Whitescroll or the offline demo. Keep this private repository and its browser code within the intended audience.
+3. Choose **Library → Import class** and select the file. Whitescroll opens an editable copy at the first section. The original stays in the library. The student can edit a note, replay a step, try the ramp prediction again and undo their own changes.
+
+Chat history, on-board tutor replies and sketches, prediction attempts, undo history, account settings and machine configuration stay out of the file. Review any ink detached from replies in older versions, which can look like ordinary pen strokes. Imported classes receive new IDs. A class file is limited to 4 MiB, 100 sections and 5,000 drawing objects including grouped parts. PNGs are included in the file and use browser storage when imported. If storage is full the current class stays open. Export a copy before removing an old class to free space.
+
+### Choosing a runtime
+
+The offline demo needs only a browser. The local server also supports `.\run.cmd --no-model` for the board and built-in lessons. With the configured weights available, use `.\run.cmd start --fast` for the 4B model or `.\run.cmd start` for the configured default. Stop the running server before switching. Run `.\run.cmd check` first. The 4B model responded faster in the [Windows ramp test](RESEARCH.md#interrupting-a-lesson-on-windows) on an 8 GiB RTX 3070. Check numerical explanations, especially when introducing a new equation. Display memory and image generation can change the number of layers that fit.
 
 ## Try the 30° ramp
 
@@ -505,6 +525,12 @@ $browser = $paths.browser_python
 & $browser -B -m tests.slide_browser
 & $browser -B -m tests.narrative_browser
 & $browser -B -m tests.kokoro_browser
+& $browser -B -m tests.friction_browser
+& $browser -B -m tests.ramp_sketch_browser
+& $browser -B -m tests.ramp_session_browser
+& $browser -B -m tests.lesson_file_browser http://127.0.0.1:8787 --graph
+& $python -B -m src.trial
+& $browser -B -m tests.trial_browser --graph
 & $browser -B -m tests.guided_browser
 & $browser -B -m tests.illustrated_browser
 ```

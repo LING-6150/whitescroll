@@ -620,9 +620,9 @@ function squareEquation({w,h,text,index},live,original){
 
 export function draw(o,byId,live=false){
   const {w,h,text,color}=o;
-  if(o.krea?.id&&imageURL(o.krea.id)){
+  if(o.krea?.png||o.krea?.id&&imageURL(o.krea.id)){
     return '<image role="img" aria-label="'+escape(o.description||'Illustration')+'" width="'+w+
-      '" height="'+h+'" preserveAspectRatio="xMidYMid meet" href="'+imageURL(o.krea.id)+'"/>';
+      '" height="'+h+'" preserveAspectRatio="xMidYMid meet" href="'+escape(o.krea.png||imageURL(o.krea.id))+'"/>';
   }
   switch(o.type){
     case 'vector':

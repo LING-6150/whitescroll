@@ -61,6 +61,11 @@
 #confirmRemove:hover{background:#952d25}
 @media(max-width:540px){
   .libraryHead h2{font-size:17px}
+  .libraryHead:has(#importClass:not([hidden])){display:grid;grid-template-columns:1fr 1fr auto}
+  .libraryHead:has(#importClass:not([hidden])) h2{grid-column:1/3}
+  .libraryHead:has(#importClass:not([hidden])) button:last-child{grid-area:1/3}
+  .libraryHead #importClass{grid-column:1/2}
+  .libraryHead #resources{grid-column:2/4}
   .libraryHead button{padding:0 4px}
   #resources{padding:0 8px;gap:5px}
   #resourceActions{order:1;width:100%;justify-content:space-between}

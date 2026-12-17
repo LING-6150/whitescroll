@@ -279,7 +279,7 @@ function storyContext(owner,index){
 }
 
 export function illustrationStatus(task){
-  if(!task)return '';
+  if(!task||task.png)return '';
   if(task.id)return '<button class="renderState viewPicture" data-picture="'+esc(task.id)+'">View illustration '+icon('fit',14)+'</button>';
   return '<p class="renderState" role="status">'+(task.error?esc(task.error)+' Using the diagram.':'Preparing illustration…')+'</p>';
 }

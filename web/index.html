@@ -36,7 +36,7 @@
     </div>
     <div class="actions">
       <button class="dock" id="library" title="Class library" data-icon="library" aria-haspopup="dialog">Library</button>
-      <button class="dock" id="export" title="Export this section" data-icon="export">Export</button>
+      <button class="dock" id="export" title="Export this section or the whole class" data-icon="export">Export</button>
       <button class="dock primary" id="newClass" title="Create a class" data-icon="cap">New class</button>
     </div>
   </header>
@@ -223,10 +223,12 @@
     <button id="closePicture" data-icon="close" aria-label="Close illustration"></button>
     <img id="pictureView" alt="Full slide illustration">
   </dialog>
+  <input type="file" id="classFile" accept=".json,application/json" hidden>
   <dialog id="resourceLibrary" aria-labelledby="libraryName">
     <div class="libraryHead">
       <button id="backToClasses" data-icon="left" aria-label="Back to classes" title="Back to classes" hidden></button>
       <h2 id="libraryName">Class library</h2>
+      <button id="importClass" data-choice="importClass" title="Open an editable Whitescroll class file">Import class</button>
       <button class="dock" id="resources" data-icon="auto">Resources</button>
       <div id="resourceActions" hidden>
         <button data-choice="graphic">+ Graph</button>
