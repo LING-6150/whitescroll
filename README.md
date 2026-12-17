@@ -37,6 +37,19 @@ Choose **Write** next to **h** or **k**. Write a single integer from −5 to 5 o
 
 The browser compares strokes with digit templates, so the pad works with `--no-model`. It can misread unfamiliar handwriting. It supports one signed digit in the slider range. It does not transcribe equations or existing board ink. Only the saved parameters become part of the class.
 
+## Try the static demo
+
+Build once with Python 3.11 or newer from the project root. Serve only the generated folder.
+
+```sh
+python -B -m src.demo
+python -B -m http.server --bind 127.0.0.1 --directory tmp/demo
+```
+
+Open [the demo](http://127.0.0.1:8000/) or host that folder on a static HTTPS site. Visitors need only a browser. Tap **Friction**, ask why, then reverse the motion and draw a prediction. Choose **Try algebra**, tap **+4**, and explore the parabola. After the first load these interactions work offline in the open tab.
+
+The demo uses bundled English and Chinese explanations and a separate browser library. You can import and export editable classes. Open-ended chat, model generation, voice playback and MCP sharing require the full app.
+
 ## Share an editable class
 
 Choose **Export → Save editable class** to download a single `.whitescroll.json` file. In another browser, choose **Library → Import class**, check the title and section count, then choose **Import copy**. The original stays in the library. You can change the ramp direction and try a fresh prediction, or reopen a saved parabola and move the vertex.

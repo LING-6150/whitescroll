@@ -1,3 +1,4 @@
+import {apiFetch, demo} from './runtime.js';
 import {icon} from './icons.js';
 import {changeRamp} from './ramp-change.js';
 import {exploreSquare, graphNotes} from './square-lab.js';
@@ -11,11 +12,11 @@ import {chooseModel,modelHeaders,imagePreference,openSettings,imageLoginLabel} f
 import {ink, uid, intactSquare, escape as esc, starter, diagram, draw, illustration, bounds, footprint, linkPath, followUp,
         resizeFollowUp, tutorSketch, art, arrangements, ungroupVector, inclineForce} from './scene.js';
 
-import {book, shelf, saveBooks, classroom, chatContext, stream, stepPacer, notesHTML, illustrationStatus, replayControls} from './classroom.js';
+import {book, shelf, firstDemoVisit, saveBooks, classroom, chatContext, stream, stepPacer, notesHTML, illustrationStatus, replayControls} from './classroom.js';
 const $ = id => document.getElementById(id);
 const menu=$('menu'),scrollArea=$('scroll');
 let board, world, activeView;
-const layouts=await fetch('/api/resources').then(r=>r.json());
+const layouts=await apiFetch('/api/resources').then(r=>r.json());
 const tools=[
   ['select','Select','V'],['hand','Pan','H'],null,['pen','Pen','P'],['marker','Highlighter','M'],
   ['eraser','Eraser','E'],null,['text','Text','T'],['box','Rectangle','R'],['arrow','Arrow','A'],['note','Sticky note','N']
@@ -38,6 +39,10 @@ function toast(text){
 function persist(){
   clearTimeout(saveTimer);
   try{
+    if(demo){
+      if(book().inclineDemo)shelf.lastRamp=book().id;
+      if(isAlgebra(book()))shelf.lastAlgebra=book().id;
+    }
     saveBooks(state,activeView?scrollArea.scrollTop-activeView.section.offsetTop:0);
     $('saved').innerHTML=icon('cloud',18);
     $('saved').title='Saved in this browser';
@@ -97,7 +102,15 @@ function history(from,to){
   jump(before.id===current().id?offset:0);
   saveSoon();
 }
+function isAlgebra(owner){
+  return owner.state.pages.some(page=>page.lesson?.completeSquare);
+}
 function navigation(){
+  if(demo){
+    const algebra=isAlgebra(book());
+    $('demoSwitch').textContent=algebra?'Try ramp':'Try algebra';
+    $('demoSwitch').title=algebra?'Explore friction on a ramp':'Complete the square';
+  }
   if(shared&&shared.page!==current().id)stopSharing('Section changed. MCP sharing stopped.');
   $('classTitle').textContent=book().topic;
   $('classTitle').hidden=book().topic===current().name;
@@ -1140,11 +1153,11 @@ $('pages').onclick=()=>popup($('pages'),'<h3>'+esc(book().topic)+'</h3>'+
 $('title').onclick=()=>{
   const options=arrangements(objects(),layouts);
   popup($('title'),'<h3 class="full-title">'+esc(book().topic)+'</h3><p>'+esc(current().name)+'</p><hr>'+
-  row('shareBoard',shared?'Stop MCP sharing':'Allow MCP edits','spark',!!shared)+
-  '<p>Local MCP clients can read and edit this section while sharing is on.</p>'+
+  (demo?'':row('shareBoard',shared?'Stop MCP sharing':'Allow MCP edits','spark',!!shared)+
+  '<p>Local MCP clients can read and edit this section while sharing is on.</p>')+
   (options.length?row('arrange','Arrange diagram','auto'):'')+
   (current().lesson?row('editLesson','Edit lesson text','edit'):'')+
-  (current().graphic?row('editGraph','Edit graph data','edit'):'')+
+  (!demo&&current().graphic?row('editGraph','Edit graph data','edit'):'')+
   row('rename','Rename section','edit')+row('duplicate','Duplicate page','copy')+
   row('clear','Clear page','eraser')+(state.pages.length>1?row('delete','Delete page','trash'):'')+
   '<hr><p>Saved in this browser. Double-click text to edit. Right-click an object for more options.</p>',id=>{
@@ -1190,7 +1203,7 @@ async function graphicEditor(previous,prompt='',autoPreview=false){
 function importPlan(){
   edit('Paste diagram JSON','',undefined,async value=>{
     try{
-      const res=await fetch('/api/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:value});
+      const res=await apiFetch('/api/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:value});
       const plan=await res.json();
       if(!res.ok)return toast(plan.error);
       insert(page(plan.title,diagram(plan)),true);
@@ -1370,7 +1383,7 @@ function checkImageLogin(){
   // The server asks the local Codex client about image access, independently of
   // the instruction model. Do not wait for it before displaying local choices.
   if(imageCheck)return imageCheck;
-  imageCheck=fetch('/api/status',{headers:{'X-Whitescroll-Image-Auth':'codex-plan'}})
+  imageCheck=apiFetch('/api/status',{headers:{'X-Whitescroll-Image-Auth':'codex-plan'}})
     .then(response=>response.ok?response.json():Promise.reject())
     .then(result=>result.codex_plan||{state:'unavailable'})
     .catch(()=>({state:'unavailable'}))
@@ -1384,13 +1397,14 @@ function checkImageLogin(){
   return imageCheck;
 }
 const apiProvider=()=>status.provider==='codex-plan'?{name:'Codex',plan:true}:status.providers?.[status.provider];
-const askTitle=()=>book().inclineDemo?'Ask using local rules':'Ask '+(apiProvider()?.name||'Qwen');
+const askTitle=()=>demo||book().inclineDemo?'Ask using local rules':'Ask '+(apiProvider()?.name||'Qwen');
 async function ping(){
+  if(demo)return;
   const request=++checking;
   let result;
   const headers=modelHeaders();
   if(imagePreference().engine==='codex-plan')headers['X-Whitescroll-Image-Auth']='codex-plan';
-  try{result=await fetch('/api/status',{headers}).then(r=>r.json());}
+  try{result=await apiFetch('/api/status',{headers}).then(r=>r.json());}
   catch{result={state:'failed'};}
   if(request!==checking)return;
   status=result;
@@ -1492,7 +1506,7 @@ function setMode(next){
   $('drawMode').classList.toggle('active',mode==='draw');
   $('editMode').classList.toggle('active',mode==='edit');
   $('layout').hidden=mode!=='draw';
-  const chatHint=book().inclineDemo?'Ask about a force or switch direction…':'Ask a question or request a sketch…';
+  const chatHint=demo?'Tap a label to ask why…':book().inclineDemo?'Ask about a force or switch direction…':'Ask a question or request a sketch…';
   $('prompt').placeholder=mode==='edit'?'Describe an edit to this section…':chat?activeTarget?'Ask about '+activeTarget.label+'…':chatHint:'Describe a diagram, chart or illustration…';
   if(!controller)$('send').title=mode==='edit'?'Preview board edit':chat?askTitle():'Draw a diagram';
   promptHint();
@@ -1514,7 +1528,7 @@ async function editBoard(prompt,signal){
   const snapshot=boardCall('wb_get_scene',{});
   $('progress').hidden=false;$('progress').textContent='Preparing an edit with '+(apiProvider()?.name||'Qwen')+'…';
   const items=snapshot.objects.map(({render,diagramId,sketch,vectorSource,...o})=>o);
-  const response=await fetch('/api/board/edit',{method:'POST',signal,
+  const response=await apiFetch('/api/board/edit',{method:'POST',signal,
     headers:{'Content-Type':'application/json',...modelHeaders()},body:JSON.stringify({prompt,objects:items})});
   const call=await response.json();
   if(!response.ok)throw Error(call.error);
@@ -1615,7 +1629,7 @@ $('ask').onsubmit=async e=>{
   }
   if(requestMode==='chat')teacher.pauseReading();
   const command=prompt.replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,'');
-  const automatic=(target||requestMode==='edit'||(requestMode==='chat'&&book().inclineDemo))?false:requestMode==='draw'?layout==='auto':
+  const automatic=(demo||target||requestMode==='edit'||(requestMode==='chat'&&book().inclineDemo))?false:requestMode==='draw'?layout==='auto':
     /^(?:draw|make|create|generate|plot|show|illustrate|paint|render)\b|^(?:请)?(?:绘制|画|生成|制作)/i.test(command)||
     /^(?:(?:bar|column|line|scatter)[ -]?(?:chart|graph|plot)|chart|illustration|image|picture) (?:of|for|with|showing)\b/i.test(command);
   if(automatic&&chartRequest(prompt))return graphicEditor(null,prompt,true);
@@ -1674,4 +1688,22 @@ document.querySelectorAll('[data-icon]').forEach(b=>{
   b.insertAdjacentHTML('afterbegin',icon(b.dataset.icon,b.id==='saved'?18:20));
 });
 layoutButton();openBook(state);ping();
+if(demo){
+  $('demoSwitch').hidden=false;
+  $('demoSwitch').onclick=()=>{
+    const ramp=isAlgebra(book());
+    const last=ramp?shelf.lastRamp:shelf.lastAlgebra;
+    const matches=owner=>ramp?owner.inclineDemo:isAlgebra(owner);
+    let index=shelf.books.findIndex(owner=>owner.id===last&&matches(owner));
+    if(index===-1)index=shelf.books.findIndex(matches);
+    if(index!==-1)return teacher.switchBook(index);
+    if(ramp)teacher.openInclineDemo();
+    else teacher.openSquare();
+  };
+  if(firstDemoVisit){
+    persist();
+    if(!document.hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      teacher.storyControl($('scroll').querySelector('.replay'));
+  }
+}
 

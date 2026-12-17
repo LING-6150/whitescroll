@@ -37,6 +37,7 @@
     <div class="actions">
       <button class="dock" id="library" title="Class library" data-icon="library" aria-haspopup="dialog">Library</button>
       <button class="dock" id="export" title="Export class or section" data-icon="export">Export</button>
+      <button class="dock primary" id="demoSwitch" hidden>Try algebra</button>
       <button class="dock primary" id="newClass" title="Create a class" data-icon="cap">New class</button>
     </div>
   </header>
@@ -79,6 +80,7 @@
       </div>
     </div>
     <div class="options">
+      <span id="demoLabel">Guided demo · No model</span>
       <button id="model" type="button" title="Model settings and status" aria-haspopup="true"><b></b><strong id="modelName">Qwen3</strong> <span>Local</span></button>
       <i></i>
       <button type="button" id="chatMode" data-icon="chat">Chat</button>
