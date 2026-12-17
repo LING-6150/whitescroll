@@ -92,6 +92,24 @@
     </div>
     <div id="progress" aria-live="polite" hidden></div>
   </form>
+  <aside id="storageIssues" aria-label="Class storage">
+    <details class="dock" id="saveIssue" hidden>
+      <summary><strong id="saveHeading">Not saved</strong> <span id="saveReason" role="alert"></span></summary>
+      <p id="saveAdvice">Keep this tab open until you have a copy. Check your download before reloading.</p>
+      <div>
+        <button id="retrySave">Retry save</button>
+        <button id="saveCopy" hidden>Save a copy</button>
+        <button id="exportUnsaved" class="primary">Export class</button>
+        <button id="backgroundDraft" hidden>Recover background class</button>
+        <button id="discardUnsaved">Discard &amp; reload</button>
+      </div>
+    </details>
+    <details class="dock" id="fileIssue" hidden>
+      <summary><strong id="fileHeading"></strong> <span id="fileReason" role="status"></span></summary>
+      <button id="recoverDraft" hidden>Review editable draft</button>
+      <p id="fileHelp">Check your downloads after exporting. Reopen the recovery file with Library → Import class.</p>
+    </details>
+  </aside>
   <section id="menu" class="dock" hidden></section>
   <div id="toast" role="status" hidden></div>
   <dialog id="boardEdit" aria-labelledby="boardEditTitle">
@@ -245,6 +263,17 @@
     <div class="resources"></div>
   </dialog>
   <input id="classFile" type="file" accept=".json,application/json" hidden>
+  <dialog id="draftReview" aria-labelledby="draftHeading" aria-describedby="draftStatus">
+    <h2 id="draftHeading">Recover an editable draft</h2>
+    <label id="draftChoice" hidden>Class to recover<select id="draftSource"></select></label>
+    <strong id="draftTopic"></strong>
+    <label id="draftScope" hidden>Sections to recover<select id="draftSection"></select></label>
+    <p role="status" id="draftStatus"></p>
+    <p>Includes notes, answers and public board edits. Excludes chat, tutor replies and predictions.</p>
+    <div id="draftFiles"></div>
+    <p>Keep this tab open. Check each download in this version using Library → Import class before discarding edits.</p>
+    <footer><button id="refreshDraft">Refresh draft</button><button id="closeDraft">Close</button></footer>
+  </dialog>
   <dialog id="importReview" aria-labelledby="importHeading" aria-describedby="importStatus">
     <h2 id="importHeading">Import class</h2>
     <strong id="importTopic"></strong>
@@ -460,6 +489,7 @@
       <label><span>Text</span><textarea id="value" rows="2" maxlength="300" required></textarea></label>
       <label><span>Detail</span><textarea id="detail" rows="3" maxlength="210"></textarea></label>
       <label hidden>Card icon<select id="cardIcon"></select></label>
+      <p id="editorError" class="editError" role="alert" hidden></p>
       <footer><button type="button" id="cancel">Cancel</button><button class="primary" id="confirm">Apply</button></footer>
     </form>
   </dialog>
@@ -467,6 +497,7 @@
     <form method="dialog" id="lessonForm">
       <h2 id="lessonEditHeading">Edit lesson text</h2>
       <div id="lessonFields"></div>
+      <p id="lessonError" class="editError" role="alert" tabindex="-1" hidden></p>
       <footer><button type="button" id="cancelLessonEdit">Cancel</button><button class="primary">Apply</button></footer>
     </form>
   </dialog>

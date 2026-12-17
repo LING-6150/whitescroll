@@ -5,15 +5,43 @@ import {dependents} from './board.js';
 import {inclineLesson} from './classroom.js';
 
 export const CLASS_FILE_LIMIT=2*1024*1024;
-const format='whitescroll-class',version=1;
+export const RECOVERY_FILE_LIMIT=16*1024*1024;
+export const SECTION_NAME_LIMIT=110;
+const format='whitescroll-class',recoveryFormat='whitescroll-recovery',draftFormat='whitescroll-draft',version=1;
+const standardLimits={pages:64,perPage:512,objects:2000,letters:65536};
+export const recoveryLimits=Object.freeze({pages:128,perPage:4096,objects:8192,letters:262144});
+const standardErrors={
+  pages:'A class file needs 1 to 64 sections.',
+  perPage:'Expected a section with at most 512 drawing objects.',
+  objects:'A class file can contain up to 2,000 drawing objects.',
+  letters:'Too much board text to open this class safely.'
+};
+const reasons={
+  pages:'This class exceeds the standard limit of 64 sections.',
+  perPage:'A section exceeds the standard limit of 512 drawing objects.',
+  objects:'This class exceeds the standard limit of 2,000 drawing objects.',
+  letters:'Board text exceeds the standard limit of 65,536 UTF-16 units.',
+  bytes:'This class exceeds the 2 MiB standard file limit.'
+};
+const recoveryErrors={
+  pages:'Recovery files support up to 128 sections.',
+  perPage:'Recovery files support up to 4,096 drawing objects per section.',
+  objects:'Recovery files support up to 8,192 drawing objects.',
+  letters:'Recovery files support up to 262,144 UTF-16 units of board text.',
+  bytes:'This class exceeds the 16 MiB recovery file limit.'
+};
 const layouts=['flow','map','cycle','compare','spotlight','table','timeline','recall'];
 const primitives=['art','text','box','circle','arrow','pen'];
 const types=[...primitives,'marker','note','bar','dot','node','link','curve','title','label','equation','hub','vector','card','picture'];
 // The only authored path strings are the fixed arrows on the plant diagram.
 const curves=new Set(starter().filter(o=>o.type==='curve').map(o=>o.d));
 
-function check(valid,message='This class contains invalid or missing data.'){
-  if(!valid)throw Error(message);
+function check(valid,message='This class contains invalid or missing data.',code){
+  if(!valid){
+    const error=Error(message);
+    if(code)error.code=code;
+    throw error;
+  }
 }
 function record(value){
   check(value!==null&&typeof value==='object'&&!Array.isArray(value));
@@ -39,15 +67,38 @@ function flag(value){
   check(typeof value==='boolean');
   return value;
 }
-function text(value,max,allowEmpty=false){
+function text(value,max,allowEmpty=false,label){
   // The teacher and graph APIs count Unicode code points.
-  check(typeof value==='string'&&value.length<=2*max&&Array.from(value).length<=max&&
-    (allowEmpty||value.trim()),'Missing or oversized class text.');
-  check(!/[\x00-\x08\x0b\x0c\x0e-\x1f\uD800-\uDFFF]/u.test(value));
+  const field=label&&`${label} (up to ${max} characters)`;
+  check(typeof value==='string'&&value.length<=2*max&&Array.from(value).length<=max,
+    label?`${label} can contain up to ${max} characters.`:'Missing or oversized class text.');
+  check(allowEmpty||value.trim(),label?`${field} is required.`:'Missing or oversized class text.');
+  check(!/[\x00-\x08\x0b\x0c\x0e-\x1f\uD800-\uDFFF]/u.test(value),
+    label?`${field} contains an invalid character.`:undefined);
   // Ordinary URLs and inequalities are escaped text, never resource URLs.
   check(!/<\/?(?:svg|script|iframe|img|object|embed|style|image|foreignObject)\b|javascript:|data:(?:image|text)\//i.test(value),
-    'Use plain text without embedded markup in class files.');
+    label?`Use plain text without embedded markup in ${field}.`:'Use plain text without embedded markup in class files.');
   return value;
+}
+
+// Validate the same strings before applying an edit and when reading or
+// writing a class. A narrative joined from steps has its own limit.
+export function sectionName(value){
+  return text(value,SECTION_NAME_LIMIT,false,'Section title');
+}
+export function boardText(value,detail=false){
+  return text(value,512,detail,detail?'Board detail':'Board text');
+}
+export function lessonText(field,value,index){
+  switch(field){
+    case 'step':return text(value,4096,false,'Step '+(index+1));
+    case 'narrative':return text(value,16384,true,'Narrative');
+    case 'notes':return text(value,8192,false,'Summary');
+    case 'example':return text(value,8192,true,'Worked example');
+    case 'question':return text(value,8192,false,'Quick check');
+    case 'answer':return text(value,8192,false,'Answer');
+    default:throw Error('Unknown lesson field.');
+  }
 }
 function key(value){
   check(typeof value==='string'&&/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(value),'Invalid board ID.');
@@ -79,7 +130,7 @@ function checkedPng(png,budget){
                  (raw.charCodeAt(i+2)<<8)|raw.charCodeAt(i+3))>>>0;
   const width=integer(uint(16),4096,1),height=integer(uint(20),4096,1);
   budget.pixels-=width*height;
-  check(budget.pixels>=0,'Too many image pixels in this class.');
+  check(budget.pixels>=0,'Too many image pixels in this class.','draftLimit');
   let offset=8,hasData=false,keep=0;
   const pieces=[];
   while(offset+12<=raw.length){
@@ -115,6 +166,21 @@ function illustration(source,budget){
   return {png:checkedPng(png,budget)};
 }
 
+// Local preprocessing can save a 4096 × 4096 RGBA raster as a separate
+// PNG. The class and draft envelopes retain their own byte and pixel limits.
+export function cleanDraftPng(png){
+  check(typeof png==='string'&&png.length<=96*1024*1024,'Invalid or oversized PNG illustration.');
+  return illustration({png},{pixels:16*1024*1024}).png;
+}
+
+// An oversized local board can reference the same large arrays or raster
+// many times. Stop before building a JSON string too large for the browser.
+// The final UTF-8 measurement still checks all fields and the envelope.
+function countPayload(budget,length){
+  budget.payload+=length;
+  if(budget.payload>RECOVERY_FILE_LIMIT)throw sizeError(recoveryErrors.bytes);
+}
+
 function shape(o,context,nested){
   check(o.svg===undefined&&o.html===undefined&&o.src===undefined&&o.href===undefined&&o.url===undefined,
     'Class files cannot contain image URLs or markup.');
@@ -124,6 +190,7 @@ function shape(o,context,nested){
   if(o.krea!==undefined||type==='picture'){
     check(!nested&&(type==='art'||type==='picture'));
     item.krea=illustration(o.krea,context.budget);
+    countPayload(context.budget,item.krea.png.length);
   }
   if(o.locked!==undefined)item.locked=flag(o.locked);
   if(o.diagramId!==undefined)item.diagramId=context.id(o.diagramId);
@@ -160,11 +227,11 @@ function shape(o,context,nested){
   const min=['marker','pen','arrow','bar','box'].includes(type)?0:1e-6;
   item.w=number(o.w,min,100000);
   item.h=number(o.h,min,100000);
-  if(['text','title','note','equation','label','node','hub','card'].includes(type))item.text=text(o.text,512);
-  if(type==='card'||type==='label')item.detail=text(o.detail,512,true);
+  if(['text','title','note','equation','label','node','hub','card'].includes(type))item.text=boardText(o.text);
+  if(type==='card'||type==='label')item.detail=boardText(o.detail,true);
   // Every board label is measured and wrapped when the class opens.
-  context.budget.letters-=(item.text?.length||0)+(item.detail?.length||0);
-  check(context.budget.letters>=0,'Too much board text to open this class safely.');
+  context.budget.letters+=(item.text?.length||0)+(item.detail?.length||0);
+  checkCount(context.budget,'letters',context.budget.letters);
   switch(type){
     case 'card':
       item.index=integer(o.index,5);
@@ -193,6 +260,7 @@ function shape(o,context,nested){
     case 'marker':
     case 'pen':
       item.points=pairs(o.points,32768,2);
+      if(item.points.length>512)countPayload(context.budget,JSON.stringify(item.points).length);
       if(o.weight!==undefined)item.weight=number(o.weight,0.01,128);
       break;
     case 'arrow':
@@ -208,25 +276,41 @@ function shape(o,context,nested){
 }
 
 const relations=['moves_with','attached_to','inside','below','aligned_with','points_to'];
-function board(objects,budget,nested=false){
-  check(Array.isArray(objects)&&objects.length<=512,'Expected a section with at most 512 drawing objects.');
-  budget.left-=objects.length;
-  check(budget.left>=0,'A class file can contain up to 2,000 drawing objects.');
-  const byId=new Map(),ids=new Map(),privateIds=[];
+// A tutor answer and its dependent marks are private. They must not use
+// export capacity, but an imported file must fit *before* any omissions.
+export function privateMarks(objects){
+  const roots=objects.filter(o=>o.type==='followup'||o.sketch!==undefined||o.privateSketch===true);
+  if(!roots.length)return new Set();
+  const omit=dependents(objects,roots.map(o=>o.id));
+  for(const o of objects)if(o.type==='link'&&(omit.has(o.a)||omit.has(o.b)))omit.add(o.id);
+  return omit;
+}
+
+// Check the original identifiers before filtering or splitting a board.
+export function boardIndex(objects){
+  check(Array.isArray(objects));
+  const byId=new Map();
   for(const o of objects){
     const original=key(record(o).id);
     check(!byId.has(original),'Duplicate board ID.');
     byId.set(original,o);
-    if(o.type==='followup'||o.sketch!==undefined||o.privateSketch===true)privateIds.push(original);
     if(o.relations!==undefined)for(const r of list(o.relations,64)){
       choice(record(r).kind,relations);
       key(r.other);
     }
   }
-  // Remove the entire tutor drawing, even when descendants precede the
-  // answer or the original note was already removed. Prune attached links.
-  const omit=dependents(objects,privateIds);
-  for(const o of objects)if(o.type==='link'&&(omit.has(o.a)||omit.has(o.b)))omit.add(o.id);
+  return byId;
+}
+
+function board(objects,budget,nested=false){
+  check(Array.isArray(objects));
+  const omit=budget.reading?null:privateMarks(objects);
+  const length=objects.length-(omit?.size||0);
+  checkCount(budget,'perPage',length);
+  budget.objects+=length;
+  checkCount(budget,'objects',budget.objects);
+  const byId=boardIndex(objects),ids=new Map();
+  const excluded=omit??privateMarks(objects);
 
   // Group IDs can outlive a deleted heading or an ungrouped vector.
   // Remap them consistently even after the original object disappears.
@@ -235,11 +319,11 @@ function board(objects,budget,nested=false){
     return ids.get(old);
   }
   function endpoint(old,self){
-    check(old!==self&&byId.has(old)&&!omit.has(old)&&byId.get(old).type!=='link','Invalid board connection.');
+    check(old!==self&&byId.has(old)&&!excluded.has(old)&&byId.get(old).type!=='link','Invalid board connection.');
     return id(old);
   }
-  const context={budget,id,endpoint,omit};
-  const kept=objects.filter(o=>!omit.has(o.id)).map(o=>shape(o,context,nested));
+  const context={budget,id,endpoint,omit:excluded};
+  const kept=objects.filter(o=>!excluded.has(o.id)).map(o=>shape(o,context,nested));
   return {objects:kept,ids};
 }
 
@@ -284,15 +368,14 @@ function graphData(source,title){
 
 function lessonData(source){
   record(source);
-  const lesson={index:integer(source.index,11),notes:text(source.notes,8192),
-    question:text(source.question,8192),answer:text(source.answer,8192)};
-  if(source.narrative!==undefined)lesson.narrative=text(source.narrative,16384,true);
-  if(source.example!==undefined)lesson.example=text(source.example,8192,true);
+  const lesson={index:integer(source.index,11)};
+  for(const field of ['notes','question','answer'])lesson[field]=lessonText(field,source[field]);
+  for(const field of ['narrative','example'])if(source[field]!==undefined)lesson[field]=lessonText(field,source[field]);
   if(source.completeSquare!==undefined)lesson.completeSquare=flag(source.completeSquare);
   if(source.steps!==undefined){
     let strokes=0;
-    lesson.steps=list(source.steps,24,1).map(s=>{
-      const step={text:text(record(s).text,4096)};
+    lesson.steps=list(source.steps,24,1).map((s,i)=>{
+      const step={text:lessonText('step',record(s).text,i)};
       if(s.strokes!==undefined)step.strokes=strokes=integer(s.strokes,64,strokes);
       return step;
     });
@@ -301,8 +384,9 @@ function lessonData(source){
 }
 
 function section(page,budget){
+  const name=sectionName(page.name);
   const scene=board(page.objects,budget);
-  const result={id:uid(),name:text(page.name,110),objects:scene.objects};
+  const result={id:uid(),name,objects:scene.objects};
   // A slide vector's accessible name is derived from its section heading.
   for(const o of result.objects)if(o.type==='vector'||o.krea)o.description=result.name;
   if(page.lesson!==undefined)result.lesson=lessonData(page.lesson);
@@ -324,29 +408,89 @@ function section(page,budget){
   return result;
 }
 
-function portable(owner,state){
+// Recovery only changes aggregate limits. Keep walking the entire allowlist
+// after a standard limit is crossed, including nested objects and image checks.
+function checkCount(budget,field,value){
+  if(value<=standardLimits[field])return;
+  check(budget.recovery,standardErrors[field]);
+  check(value<=recoveryLimits[field],recoveryErrors[field],'draftLimit');
+  budget.reason ||= reasons[field];
+}
+
+// Only committed, contiguous generated lessons can resume. Rebuild the
+// request from current headings, never from stale or future outline text.
+// Mirror lesson_validation.titles for edits accepted by the board but
+// unsuitable as a sequential lesson request.
+export function draftOutline(owner,state){
+  const {slideCount,completed,outline}=owner;
+  if(owner.draft||owner.incline!==undefined||owner.inclineDemo!==undefined||
+     !Number.isInteger(slideCount)||slideCount<3||slideCount>12||
+     !Number.isInteger(completed)||completed<1||completed>=slideCount||
+     !Array.isArray(outline)||(outline.length!==completed&&outline.length!==slideCount)||
+     !outline.every(name=>typeof name==='string'&&name.trim()))return null;
+  const lessons=state.pages.filter(p=>p.lesson);
+  if(lessons.length!==completed)return null;
+  const names=[],seen=new Set();
+  for(const {lesson,name} of lessons){
+    if(lesson.completeSquare||lesson.index!==names.length||typeof name!=='string'||Array.from(name).length>90)return null;
+    const heading=name.replace(/\s+/gu,' ').replace(/^[ :：]+|[ :：]+$/gu,'')
+      .replace(/^(?:title|heading|section|page|标题|章节)\s*\d*\s*[:：]\s*/iu,'').toUpperCase();
+    if(!heading||seen.has(heading)||
+      /^(?:(?:page|section|lesson|chapter|slide|topic|part)?[\s_-]*(?:title|heading)?|第?\d*[页章节课]?标题|第?\d+[页章节课])[\s_#.:：-]*\d*[\s.]*$/iu.test(heading))return null;
+    seen.add(heading);
+    names.push(name);
+  }
+  return names;
+}
+
+function draftMetadata(owner,book,reading){
+  const outline=draftOutline(owner,book.state);
+  if(reading){
+    // No partial calculator sessions, imported generation settings or
+    // uncommitted titles. A split volume stays independent even if its
+    // lesson indices happen to start at zero.
+    check(owner.completed===book.completed&&owner.incline===undefined&&owner.inclineDemo===undefined);
+    if(owner.draft===true)check(owner.outline===undefined&&owner.slideCount===undefined);
+    else check(owner.draft===undefined&&outline&&owner.outline.length===outline.length&&
+      outline.every((name,i)=>name===owner.outline[i]),'Invalid draft progress or outline.');
+  }
+  if(outline){
+    book.slideCount=owner.slideCount;
+    book.outline=outline;
+  }else book.draft=true;
+}
+
+function portable(owner,state,recovery,{reading=false,draft=false}={}){
   record(owner);
   const pages=record(state).pages;
-  check(Array.isArray(pages)&&pages.length&&pages.length<=64,'A class file needs 1 to 64 sections.');
+  check(Array.isArray(pages)&&pages.length,'A class file needs at least one section.');
+  const budget={reading,recovery,reason:'',objects:0,letters:0,payload:0,pixels:16*1024*1024};
+  checkCount(budget,'pages',pages.length);
   check(new Set(pages.map(p=>key(record(p).id))).size===pages.length,'Duplicate section ID.');
-  const budget={left:2000,letters:65536,pixels:16*1024*1024};
   const book={topic:text(owner.topic,200),level:choice(owner.level,['Beginner','Intermediate','Advanced']),
     state:{index:integer(state.index,pages.length-1),pages:pages.map(p=>section(p,budget))}};
   const lessons=book.state.pages.filter(p=>p.lesson);
   const count=lessons.length;
   const incomplete='Finish the class and restore any deleted lesson sections before sharing.';
-  check((owner.completed===undefined&&!count)||owner.completed===count,incomplete);
-  check(new Set(lessons.map(p=>p.lesson.index)).size===count&&lessons.every(p=>p.lesson.index<count),incomplete);
+  check(new Set(lessons.map(p=>p.lesson.index)).size===count,'Duplicate lesson index.');
+  if(lessons.some(p=>p.lesson.completeSquare))
+    check(count===1&&lessons[0].lesson.index===0&&lessons[0].lesson.steps?.length===3,incomplete);
   book.completed=count;
+  if(draft){
+    draftMetadata(owner,book,reading);
+    return {book};
+  }
+  check(!owner.draft,'Use an editable draft to keep this independent snapshot.','incomplete');
+  check(((owner.completed===undefined&&!count)||owner.completed===count)&&
+    lessons.every(p=>p.lesson.index<count),incomplete,'incomplete');
   if(count>1||owner.outline!==undefined||owner.slideCount!==undefined){
-    check(count>=3&&count<=12&&owner.slideCount===count&&owner.outline?.length===count,incomplete);
+    check(count>=3&&count<=12&&owner.slideCount===count&&owner.outline?.length===count,incomplete,'incomplete');
     book.slideCount=count;
-    list(owner.outline,12).forEach(name=>text(name,110));
+    list(owner.outline,12).forEach(sectionName);
     book.outline=lessons.slice().sort((a,b)=>a.lesson.index-b.lesson.index).map(page=>page.name);
   }
-  if(lessons.some(p=>p.lesson.completeSquare))check(count===1&&lessons[0].lesson.steps?.length===3,incomplete);
   if(owner.incline!==undefined){
-    check(count===3&&book.outline&&lessons.every(p=>p.lesson.steps?.length===3),incomplete);
+    check(count===3&&book.outline&&lessons.every(p=>p.lesson.steps?.length===3),incomplete,'incomplete');
     const {mass,gravity,mu,motion}=record(owner.incline);
     book.incline={mass,gravity,mu,motion:choice(motion,['up','down'])};
     // Reuse the calculator's exact decimal and precision checks. Reject a
@@ -360,24 +504,97 @@ function portable(owner,state){
     check(book.incline);
     book.inclineDemo=flag(owner.inclineDemo);
   }
-  return book;
+  return {book,reason:budget.reason};
 }
 
-function bounded(value){
-  check(typeof value==='string'&&value.length<=CLASS_FILE_LIMIT&&new TextEncoder().encode(value).length<=CLASS_FILE_LIMIT,
-    'Choose a Whitescroll class file up to 2 MiB.');
-  return value;
+function sizeError(message){
+  return Object.assign(Error(message),{code:'fileSize'});
+}
+const utf8=new TextEncoder();
+// Serialize the normalized book once. Both envelopes are ASCII and the first
+// occurrence of the format name is always the one in our own header.
+function pack({book,reason},recovery,limitMessage='Choose a Whitescroll class file up to 2 MiB.'){
+  const data=JSON.stringify({format,version,book});
+  if(data.length>RECOVERY_FILE_LIMIT)throw sizeError(recovery?recoveryErrors.bytes:limitMessage);
+  const bytes=utf8.encode(data).length;
+  if(bytes>CLASS_FILE_LIMIT){
+    check(recovery,limitMessage);
+    reason ||= reasons.bytes;
+  }
+  if(!reason)return {data,bytes,reason};
+  const size=bytes+recoveryFormat.length-format.length;
+  if(size>RECOVERY_FILE_LIMIT)throw sizeError(recoveryErrors.bytes);
+  return {data:data.replace(format,recoveryFormat),bytes:size,reason};
 }
 
-export function encodeClass(owner,state){
-  return bounded(JSON.stringify({format,version,book:portable(owner,state)}));
+export function encodeClass(owner,state,limitMessage){
+  return pack(portable(owner,state,false),false,limitMessage).data;
+}
+
+export function encodeBackup(owner,state){
+  const normalized=portable(owner,state,true);
+  try{return pack(normalized,true);}
+  catch(error){
+    // The current section is a view preference. At the absolute limit,
+    // keep every section even if one extra index digit no longer fits.
+    if(error.code!=='fileSize'||state.index<10)throw error;
+    normalized.book.state.index=0;
+    normalized.reason='To fit 16 MiB, this recovery file opens at the first section.';
+    return pack(normalized,true);
+  }
+}
+
+function packDraft(book){
+  const data=JSON.stringify({format:draftFormat,version,book});
+  if(data.length>RECOVERY_FILE_LIMIT)throw sizeError(recoveryErrors.bytes);
+  const bytes=utf8.encode(data).length;
+  if(bytes>RECOVERY_FILE_LIMIT)throw sizeError(recoveryErrors.bytes);
+  return {data,bytes};
+}
+
+export function encodeDraft(owner,state){
+  const {book}=portable(owner,state,true,{draft:true});
+  try{return packDraft(book);}
+  catch(error){
+    if(error.code!=='fileSize'||state.index<10)throw error;
+    book.state.index=0;
+    return packDraft(book);
+  }
+}
+
+export function reviewClass(text,fileBytes=0){
+  check(typeof text==='string'&&text.length<=RECOVERY_FILE_LIMIT,recoveryErrors.bytes);
+  const size=Math.max(fileBytes,utf8.encode(text).length);
+  check(size<=RECOVERY_FILE_LIMIT,recoveryErrors.bytes);
+  let file;
+  try{file=JSON.parse(text);}catch{throw Error('This is not a valid JSON class file.');}
+  const draft=file?.format===draftFormat,recovery=draft||file?.format===recoveryFormat;
+  check(recovery||file?.format===format,'Choose a Whitescroll class, recovery or draft file.');
+  check(file.version===version,'This version of the class file is not supported.');
+  check(recovery||size<=CLASS_FILE_LIMIT,'Choose a class file up to 2 MiB.');
+  const normalized=portable(file.book,file.book?.state,recovery,{reading:true,draft});
+  // Rebuilt IDs have fixed widths. Measure them before offering an import,
+  // including the extra index digits a later section could require.
+  const {bytes,reason=''}=draft?packDraft(normalized.book):pack(normalized,true);
+  const owner={id:uid(),history:[],...normalized.book};
+  const {pages,index}=owner.state;
+  const largest=bytes+String(pages.length-1).length-String(index).length;
+  if(draft){
+    if(!owner.draft)owner.resumedDraft=true;
+    let warning=owner.draft?
+      'Independent draft. Only the sections in this file are restored. Class generation cannot resume.':
+      'Draft with '+owner.completed+' of '+owner.slideCount+' lessons. Resume in the full app sends lesson context to the configured model. Import does not start generation.';
+    if(largest>RECOVERY_FILE_LIMIT)warning+=' A later export may open at the first section to keep all content.';
+    return {owner,recovery,draft,reason,warning};
+  }
+  let warning='';
+  if(!reason&&largest>CLASS_FILE_LIMIT)
+    warning='A higher section number may push this class over 2 MiB. Export will then use a recovery file.';
+  if(reason&&largest>RECOVERY_FILE_LIMIT)
+    warning='At 16 MiB a later export may open at the first section to keep all content.';
+  return {owner,recovery,reason,warning};
 }
 
 export function decodeClass(text){
-  bounded(text);
-  let file;
-  try{file=JSON.parse(text);}catch{throw Error('This is not a valid JSON class file.');}
-  check(file?.format===format,'Choose a Whitescroll class file.');
-  check(file.version===version,'This version of the class file is not supported.');
-  return {id:uid(),history:[],...portable(file.book,file.book?.state)};
+  return reviewClass(text).owner;
 }

@@ -79,9 +79,9 @@ export function library({shelf,layouts,markup,onPick,onRemove}){
     const classes=[];
     for(let i=shelf.books.length-1;i>=0;i--){
       if(i===shelf.active)continue;
-      const {topic,level,state}=shelf.books[i];
+      const {topic,level,state,recovered}=shelf.books[i];
       const section=state.pages[state.index].name;
-      const detail=level+' · Section '+(state.index+1)+' of '+state.pages.length;
+      const detail=(recovered?'Recovered copy · ':'')+level+' · Section '+(state.index+1)+' of '+state.pages.length;
       classes.push('<div class="bookRow" data-search="'+esc((topic+' '+section).toLowerCase())+'">'+
         '<button data-choice="book'+i+'">'+icon('cap')+'<span><strong>'+esc(topic)+'</strong><small>'+esc(detail)+
         (section===topic?'':' · '+esc(section))+'</small></span>'+icon('right',16)+'</button>'+
@@ -100,8 +100,14 @@ export function library({shelf,layouts,markup,onPick,onRemove}){
     const error=document.getElementById('removeError');
     error.hidden=true;
     document.getElementById('removeTopic').textContent=owner.topic;
-    confirmRemove.onclick=()=>{
-      if(!onRemove(owner)){
+    const back=removal.querySelector('[autofocus]');
+    removal.oncancel=e=>{if(confirmRemove.disabled)e.preventDefault();};
+    confirmRemove.onclick=async()=>{
+      confirmRemove.disabled=back.disabled=true;
+      let removed;
+      try{removed=await onRemove(owner);}
+      finally{confirmRemove.disabled=back.disabled=false;}
+      if(!removed){
         error.hidden=false;
         return;
       }

@@ -186,17 +186,23 @@ function starterRamp(){
     history:[],completed:pages.length,slideCount:pages.length,outline:pages.map(p=>p.name),state:{index:0,pages}};
 }
 
-const {shelf,book,saveBooks,saveImport}=await openShelf({example,ramp:starterRamp,sample});
-export {shelf,book,saveBooks};
+const {shelf,book,saveBooks,writeShelf,shelfError}=await openShelf({example,ramp:starterRamp,sample});
+export {shelf,book,saveBooks,shelfError};
+
+// Only shorten the context sent to the tutor, never the editable source.
+// The API counts code points, so a request must not end halfway through a pair.
+export const excerpt=(value,limit)=>Array.from(value).slice(0,limit).join('');
 
 // Lesson indices survive inserted drawings, renames and a paused class.
-function storyContext(owner,index){
+// The saved shelf may still be waiting for a lock. Never send superseded
+// lesson text when the visible board already contains a newer edit.
+function storyContext(state,index){
   if(!index)return {};
-  const lessonAt=i=>owner.state.pages.find(p=>p.lesson?.index===i)?.lesson;
+  const lessonAt=i=>state.pages.find(p=>p.lesson?.index===i)?.lesson;
   const first=lessonAt(0), prior=lessonAt(index-1);
-  const opening=Array.from(first?.narrative||first?.notes||'').slice(0,240).join('');
+  const opening=excerpt(first?.narrative||first?.notes||'',240);
   return {opening:opening.match(/^.*[.?!。？！](?=\s|$|[^\x00-\x7f])/u)?.[0]||opening,
-          previous:Array.from(prior?.notes||'').slice(0,220).join('')};
+          previous:excerpt(prior?.notes||'',220)};
 }
 
 export function illustrationStatus(task){
@@ -413,12 +419,12 @@ export function classroom(ui) {
     const passage=panel.querySelector('.narrative'), summary=panel.querySelector('.summaryText');
     const listen=panel.querySelector('.listen');
     const original=button.innerHTML;
-    const {opening,previous}=storyContext(owner,page.lesson.index);
+    const {opening,previous}=storyContext(owner===book()?ui.state():owner.state,page.lesson.index);
     const labels=page.objects.filter(o=>o.type==='card').map(o=>[o.text,o.detail].join(' '));
-    const context=[page.lesson.notes,opening&&'Opening: '+opening,previous&&'Previous: '+previous,
-                   ...labels,page.lesson.example].filter(Boolean).join('\n').slice(0,1800);
-    const data={topic:owner.topic,level:owner.level,page:page.name.slice(0,110),context,
-      outline:owner.outline?.join(' | ').slice(0,1100)||'',history:[],
+    const context=excerpt([page.lesson.notes,opening&&'Opening: '+opening,previous&&'Previous: '+previous,
+                   ...labels,page.lesson.example].filter(Boolean).join('\n'),1800);
+    const data={topic:owner.topic,level:owner.level,page:excerpt(page.name,110),context,
+      outline:excerpt((owner.resumedDraft?ui.state().pages.map(p=>p.name):owner.outline)?.join(' | ')||'',1100),history:[],
       question:"Write only a spoken narrative in the language of this lesson, about 45 words. "+
         "Start in a concrete situation, continuing the opening scene if given. Follow one object or action "+
         "through the diagram and explain what changes and why. Omit headings, directions and quiz answers."};
@@ -438,6 +444,7 @@ export function classroom(ui) {
       signal.throwIfAborted();
       const text=result.answer.trim();
       if(!text)throw Error('No narrative returned. Try again.');
+      await ui.checkNarrative(owner,page,text,signal);
       page.lesson.narrative=text;
       passage.textContent=text;
       passage.hidden=false;
@@ -605,13 +612,13 @@ export function classroom(ui) {
 
   async function chat(question, signal, selection) {
     const owner = book(), page = ui.page();
-    const pageName = page.name.slice(0,110);
+    const pageName = excerpt(page.name,110);
     const titles = ui.state().pages.map(p=>p.name);
-    if (owner.outline) titles.push(...owner.outline.slice(owner.completed));
-    const outline = titles.map((title,i)=>(i+1)+'. '+title).join(' | ').slice(0,1100);
-    const context=chatContext(page).slice(0,1800);
+    if (owner.outline&&!owner.resumedDraft) titles.push(...owner.outline.slice(owner.completed));
+    const outline = excerpt(titles.map((title,i)=>(i+1)+'. '+title).join(' | '),1100);
+    const context=excerpt(chatContext(page),1800);
     const data = {topic:owner.topic,level:owner.level,outline,page:pageName,context,question,board:true,
-                  history:owner.history.slice(-4).map(turn=>({page:turn.page,question:Array.from(turn.question).slice(0,600).join(''),answer:turn.answer.slice(0,2500)}))};
+                  history:owner.history.slice(-4).map(turn=>({page:turn.page,question:excerpt(turn.question,600),answer:excerpt(turn.answer,2500)}))};
     if(owner.incline){
       const {mass,gravity,mu,motion}=owner.incline;
       // The calculator accepts "2." while the tutor expects "2". Keep all
@@ -733,7 +740,7 @@ export function classroom(ui) {
   function showProgress(error='') {
     const owner=buildingOwner||book(), active=owner===book();
     const total=owner.slideCount;
-    buildBar.hidden=dialog.open||!owner.outline||owner.completed>=total;
+    buildBar.hidden=dialog.open||!owner.outline||owner.completed>=total||demo&&owner.resumedDraft;
     if(buildBar.hidden)return;
     const running=job&&!job.signal.aborted&&!paused;
     $('buildLabel').textContent=error||(!total?'Choosing class length…':
@@ -756,10 +763,15 @@ export function classroom(ui) {
   }
 
   async function makeSlide(owner, signal, previewSignal){
-    const index=owner.completed;
+    const index=owner.completed,state=owner===book()?ui.state():owner.state;
+    if(owner.resumedDraft){
+      const outline=ui.draftOutline(owner,state);
+      if(!outline)throw Error('Review the lesson sequence and headings before resuming.');
+      owner.outline=outline;
+    }
     const images=!owner.svgOnly&&owner.autoArt?(owner.artScope||'spotlight'):'none';
     const request={topic:owner.topic,level:owner.level,outline:owner.outline,index,sequential:true,guided:true,
-                   slide_count:owner.slideCount??'auto',images,...storyContext(owner,index)};
+                   slide_count:owner.slideCount??'auto',images,...storyContext(state,index)};
     if(owner.svgOnly)request.svg=true;
     resetPreview(owner,index);
     const step=name=>{
@@ -952,20 +964,24 @@ export function classroom(ui) {
     const imageId=await art;
     signal.throwIfAborted();
     const page=lessonPage({...result,imageId},index,owner.topic);
-    if(imageId){
-      shelf.imageNames??={};
-      shelf.imageNames[imageId]=page.name;
-    }
     if(imageError)page.lesson.imageError=imageError;
-    return {page,autoplay};
+    return {page,autoplay,imageId};
   }
 
   async function build(owner,controller){
     const signal=controller.signal;
     let error='',retryOpening=false;
     try{
+      // Do not start generating another class over unsaved edits.
+      if(!owner.completed&&!await ui.save()){
+        controller.abort();
+        dialog.close();
+        return;
+      }
+      signal.throwIfAborted();
       // A resumed class may still have images in flight.
-      for(const page of owner.state?.pages||[]){
+      const live=owner===book()?ui.state():owner.state;
+      for(const page of live?.pages||[]){
         if(page.objects.some(o=>o.krea?.scene))ui.prepare(page,owner);
       }
       while(!owner.completed||owner.completed<owner.slideCount){
@@ -986,22 +1002,52 @@ export function classroom(ui) {
         // A preempted preview never enters the book. Wait for the question
         // to finish at the top of the loop, then rebuild just this index.
         if(!slide){showProgress();continue;}
-        const {page,autoplay}=slide;
-        if(owner.outline.length===owner.completed)owner.outline.push(page.name);
-        owner.completed++;
+        const {page,autoplay,imageId}=slide;
+        // A resumable draft includes the new heading twice. Check the
+        // exact progress metadata before advancing the generation cursor.
+        const outline=owner.outline.length===owner.completed?[...owner.outline,page.name]:owner.outline;
+        const progress={outline,completed:owner.completed+1};
+        if(owner.completed)ui.checkAppend(owner,page,{...owner,...progress});
+        Object.assign(owner,progress);
         if(owner.completed===1){
           owner.state={index:0,pages:[page]};
-          shelf.books.push(owner);
-          if(dialog.open){
+          const added=await ui.transaction(()=>{
+            if(signal.aborted)return false;
+            addBook(owner,dialog.open,imageId,page.name);
+            return true;
+          },{background:!dialog.open,dialog});
+          if(!added){
+            // The lock or previous-class flush can fail before addBook
+            // runs. Keep the finished first page for retry or draft export.
+            if(!signal.aborted&&!shelf.books.includes(owner)){
+              shelf.books.push(owner);
+              if(imageId)shelf.imageNames={...shelf.imageNames,[imageId]:page.name};
+              ui.backgroundEdit(owner);
+              ui.toast('The new class is paused. Retry saving or recover the background class.');
+              ui.save();
+            }
+            controller.abort();
             dialog.close();
-            switchBook(shelf.books.length-1,true);
+            return;
+          }
+          if(owner===book()){
+            dialog.close();
             if(autoplay&&!reducedMotion.matches&&!document.hidden)
               storyControl($('scroll').querySelector('.replay'));
           }
-        }else if(owner===book())ui.append(page);
-        else owner.state.pages.push(page);
+        }else{
+          if(imageId){
+            shelf.imageNames??={};
+            shelf.imageNames[imageId]=page.name;
+          }
+          if(owner===book())ui.append(page);
+          else{
+            owner.state.pages.push(page);
+            ui.backgroundEdit(owner);
+          }
+          if(!await ui.save())return controller.abort();
+        }
         showProgress();
-        ui.save();
         // Open pages already start their own images when mounted.
         if(owner!==book())ui.prepare(page,owner);
         await pause(100);
@@ -1049,25 +1095,13 @@ export function classroom(ui) {
     showProgress();
     build(owner,job);
   }
-  function switchBook(index, creating=false) {
-    if (!creating && ui.busy()) return ui.toast('Finish or stop your current request first.');
-    if (!creating&&buildingOwner===book()&&index!==shelf.active) job?.abort();
-    ui.save();
-    activateBook(index);
-    ui.save();
-  }
-  function importBook(owner){
-    if(ui.busy()||job||composing)throw Error('Finish or pause the current request before importing.');
-    const unavailable='Browser storage full or unavailable. Free up space and retry.';
-    if(!ui.save())throw Error(unavailable);
-    let index;
-    try{
-      index=saveImport(owner);
-    }catch{throw Error(unavailable);}
-    activateBook(index);
-  }
-  function activateBook(index){
-    shelf.active = index;
+  // Commit the proposed list and selection before touching the active
+  // board, its undo stack or the background job for the previous class.
+  function activateBook(changes,temporary=false){
+    const previous=book();
+    if(temporary)Object.assign(shelf,changes);
+    else writeShelf(changes);
+    if(buildingOwner===previous)job?.abort();
     $('chat').hidden = true;
     lastChat = null;
     ui.open(book().state);
@@ -1075,22 +1109,62 @@ export function classroom(ui) {
     if(buildingOwner===book()&&autoPreview&&liveSlide.contains(preview)&&!preview.hidden)
       liveSlide.open=true;
   }
-  function removeBook(owner){
-    const {books,active}=shelf;
-    if(owner===book()||!books.includes(owner))return false;
-    shelf.books=books.filter(b=>b!==owner);
-    shelf.active=shelf.books.indexOf(books[active]);
-    if(!ui.save()){
-      Object.assign(shelf,{books,active});
-      return false;
-    }
-    if(buildingOwner===owner){
-      job.abort();
-      buildBar.hidden=true;
-    }
-    return true;
+  function addBook(owner,open=true,imageId,name){
+    const changes={books:[...shelf.books,owner]};
+    if(imageId)changes.imageNames={...shelf.imageNames,[imageId]:name};
+    if(open)activateBook({...changes,active:shelf.books.length});
+    else writeShelf(changes);
   }
-  function openSquare(){
+  function switchBook(index){
+    const target=shelf.books[index];
+    return ui.transaction(()=>{
+      if(ui.busy()){
+        ui.toast('Finish or stop your current request first.');
+        return false;
+      }
+      // Another queued action may already have removed this book.
+      const active=shelf.books.indexOf(target);
+      if(active<0)return false;
+      if(active!==shelf.active)activateBook({active});
+      return true;
+    });
+  }
+  async function importBook(owner,temporary){
+    if(ui.busy()||job||composing)throw Error('Finish or pause the current request before importing.');
+    let full;
+    const opened=await ui.transaction(()=>{
+      if(ui.busy()||job||composing)return false;
+      // Both attempts flush the old class under the lock first. Only an
+      // explicit second confirmation may open a recovery file in memory.
+      if(temporary){
+        activateBook({books:[...shelf.books,owner],active:shelf.books.length},true);
+        ui.save();
+      }else{
+        try{addBook(owner);}
+        catch(error){
+          if(error.code!=='quota')throw error;
+          full=error;
+          return false;
+        }
+      }
+      return true;
+    },{dialog:$('importReview')});
+    if(full)throw full;
+    return opened;
+  }
+  function removeBook(owner){
+    return ui.transaction(()=>{
+      if(owner===book()||!shelf.books.includes(owner))return false;
+      const books=shelf.books.filter(b=>b!==owner);
+      writeShelf({books,active:books.indexOf(book())});
+      if(buildingOwner===owner){
+        job.abort();
+        buildBar.hidden=true;
+      }
+      return true;
+    },{dialog:$('removeClassDialog')});
+  }
+  async function openSquare(){
     if(ui.busy())return ui.toast('Finish or stop your current request first.');
     const steps=[
       'Look at the linear term. Its coefficient is negative four. Half of that is negative two.',
@@ -1102,10 +1176,16 @@ export function classroom(ui) {
         notes:'Half of −4 is −2. Adding and subtracting (−2)² keeps the value of y unchanged.',
         question:'Which value of x makes y as small as possible?',
         answer:'At x = 2, the square is zero. The minimum value of y is −1.'}};
-    shelf.books.push({id:uid(),topic:'Complete the square',level:'Intermediate',history:[],completed:1,
-      state:{index:0,pages:[page]}});
-    switchBook(shelf.books.length-1);
-    if(!reducedMotion.matches&&!document.hidden)storyControl($('scroll').querySelector('.replay'));
+    const owner={id:uid(),topic:'Complete the square',level:'Intermediate',history:[],completed:1,
+      state:{index:0,pages:[page]}};
+    const added=await ui.transaction(()=>{
+      if(ui.busy())return false;
+      addBook(owner);
+      return true;
+    });
+    if(added&&owner===book()&&!reducedMotion.matches&&!document.hidden)
+      storyControl($('scroll').querySelector('.replay'));
+    return added;
   }
   async function openExample(){
     if(ui.busy())return ui.toast('Finish or stop your current request first.');
@@ -1114,13 +1194,13 @@ export function classroom(ui) {
     try{
       const {topic,level,outline,lesson,image}=await apiFetch('/api/volcanic-islands').then(r=>r.json());
       const page=lessonPage({...lesson,imageId:image},0,topic);
-      if(image){
-        shelf.imageNames??={};
-        shelf.imageNames[image]='Underwater eruption';
-      }
-      shelf.books.push({id:uid(),volcanic:true,topic,level,outline,slideCount:outline.length,history:[],completed:1,
-                        autoArt:true,artScope:'visual',state:{index:0,pages:[page]}});
-      switchBook(shelf.books.length-1);
+      const owner={id:uid(),volcanic:true,topic,level,outline,slideCount:outline.length,history:[],completed:1,
+                   autoArt:true,artScope:'visual',state:{index:0,pages:[page]}};
+      return ui.transaction(()=>{
+        if(ui.busy())return false;
+        addBook(owner,true,image,'Underwater eruption');
+        return true;
+      });
     }catch{ui.toast('The volcanic islands example could not be opened.');}
   }
   function showSetup(){
@@ -1191,7 +1271,11 @@ export function classroom(ui) {
     dialog.showModal();$('topic').focus();
   }
   buildBar.querySelector('button').onclick = () => {
-    if (!job) return start(book());
+    if(!job){
+      const owner=book();
+      if(owner.resumedDraft&&demo)return ui.toast('Resume this draft in the full app.');
+      return start(owner);
+    }
     if(buildingOwner!==book()){
       if(buildingOwner.completed)return switchBook(shelf.books.indexOf(buildingOwner));
       dialog.showModal();

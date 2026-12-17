@@ -52,7 +52,8 @@ STATIC = {"index.html": "text/html", "style.css": "text/css", "app.js": "text/ja
           "force-playback.js": "text/javascript",
           "ramp-change.js": "text/javascript", "ramp-prediction.js": "text/javascript",
           "library.js": "text/javascript", "library.css": "text/css", "krea.js": "text/javascript",
-          "shelf.js": "text/javascript",
+          "shelf.js": "text/javascript", "class-capacity.js": "text/javascript",
+          "draft-parts.js": "text/javascript", "draft-transfer.js": "text/javascript",
           "scene.js": "text/javascript", "icons.js": "text/javascript"}
 PLANNER = Planner(secrets.token_hex(24))
 CLASSROOM = Classroom(PLANNER)
