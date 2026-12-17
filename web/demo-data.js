@@ -11,7 +11,8 @@ const bundle=await loadBundle();
 // Only compare full phrases from the same selection-specific lists as the server.
 function explanation(question,rule){
   if(!rule||typeof question!=='string'||question.length>600)return;
-  let q=question.trim().toLowerCase().replace(/[−－]/g,'-').replace(/４/g,'4').replace(/＋/g,'+')
+  let q=question.trim().toLowerCase().replace(/−/g,'-').replace(/’/g,"'")
+    .replace(/[０-９（）＋－，]/g,c=>c.normalize('NFKC'))
     .replace(/[?.？。！!]$/,'').trim();
   q=q.replace(/\s+/g,/[\u4e00-\u9fff]/.test(q)?'':' ').replace(/([+-]) /g,'$1');
   for(const [key,correction] of Object.entries(rule.groups)){

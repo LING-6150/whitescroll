@@ -369,7 +369,7 @@ def formula_explanation(data):
     match = question_match(data["question"], question_groups(obj, step))
     if match:
         part = obj["part"]
-        return SQUARE_EXPLANATIONS[step if part == "line" else part][match[0]]
+        return match[1] + SQUARE_EXPLANATIONS[step if part == "line" else part][match[0]]
 
 
 def force_explanation(data):
