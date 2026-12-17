@@ -1,60 +1,89 @@
 # Whitescroll
 
-Whitescroll is a single-user whiteboard with scrollable classes. The tutor uses local Qwen by default. You can also [choose a model API](#model-settings). The drawing tools and built-in ten-section photosynthesis class work while Qwen loads. The [GitHub review and measurements](RESEARCH.md) cover the OpenMAIC design and local model caching.
+[简体中文](README.zh-CN.md) · [Try the demo](#try-the-static-demo) · [Set up a tutor](#set-up-the-full-app) · [MCP](#reuse-from-an-mcp-client)
 
-![Whitescroll showing an editable photosynthesis diagram](preview.png)
+Whitescroll is an interactive whiteboard for lessons you can interrupt. Tap a force arrow or an algebra term to ask why, change the problem, then pick up where you left off. Each class stays editable in your browser.
 
-## Try the 30° ramp
+The two guided lessons work without a model. Connect local Qwen or a hosted tutor to generate classes on other topics and ask your own follow-up questions.
 
-Open **Library → Resources** and choose a lesson. Each choice creates a separate class in this browser.
+[**Watch the 70-second lesson**](docs/ramp.mp4) · [Transcript and timing notes](docs/ramp.md)
 
-- **Ramp demo · No model** works with `.\run.cmd --no-model`. Let the block slide downhill, click the red **Friction** label to interrupt, then choose **Why this direction?** The demo uses local rules for Chat. It explains how to open the regular lesson if a question needs a model.
-- **Friction on a ramp** lets you change the inputs. With a tutor connected, choose **Create lesson**, click **Friction** and type *Why does the red arrow point uphill while the block slides downhill? Answer in one short sentence.* Look for **Tutor · Model** in Chat and on the board. The **Why this direction?** shortcut still uses **Tutor · Local rule** even when a model is ready.
+[![A selected friction arrow and the local tutor’s explanation on the board](docs/ramp.png)](docs/ramp.mp4)
 
-In either class, type **改成上滑** in Chat or choose **Switch to uphill**. Try drawing the friction arrow uphill too. Choose **Check prediction** to compare your guess with the correction, then **Continue** and **Resume**. Choose **Undo** to bring back the downhill lesson and its original answer.
-
-## Complete the square
-
-Open **Library → Resources → Complete the square** to start a fresh algebra lesson. Choose **Replay** for a silent walkthrough or **Listen** for local narration with Kokoro. Follow the three lines from `y = x² − 4x + 3` to `y = (x − 2)² − 1`.
-
-1. On the second line, select **+ 4** and choose **Why this term?** Squaring half the coefficient of x gives 4.
-2. Select **− 4** and ask the same question. Subtracting 4 keeps the original value of y. Select the line heading and choose **Why this step?** to see how the two operations fit together.
-3. Choose **Resume** to hear or replay the interrupted step. Use the numbered line controls to revisit an individual step.
-
-The built-in explanations work with `--no-model`. You can also select **+ 4** and type **为什么要加 4？**. With a tutor connected, try a follow-up such as *If we kept this added term without compensating for it, how would the graph move?* The tutor receives the selected term, its equation and the preceding line when available.
-
-The narration follows the original example. Editing, removing, duplicating or reordering an equation can break the derivation. The guided questions return when the three original equations are back in order, with no overlap.
-
-### Explore the parabola
-
-Choose **Explore graph** in the lesson notes. Drag the vertex or use the **h** and **k** sliders to compare your curve with the original. Both parameters take integers from −5 to 5. Try moving the vertex from (2, −1) to (−2, 3). The equation becomes `y = (x + 2)² + 3`, or `y = x² + 4x + 7`.
-
-**Save graph** adds a preview to this class in your browser. Reopen it to adjust the parameters. **Undo** reverts the entire save. **Cancel** discards the draft. The three equations, narration and quiz keep the original example. If you interrupted playback, choose **Resume** to return to that step.
-
-### Write a parameter
-
-Choose **Write** next to **h** or **k**. Write a single integer from −5 to 5 on the pad. Leave a gap between the sign and digit. Choose **Lasso** and circle the whole number. Check the suggested value and sign. If the strokes are ambiguous, circle them again or choose a value from the list. **Confirm** updates the graph draft. **Cancel** returns to the graph without changing it.
-
-The browser compares strokes with digit templates, so the pad works with `--no-model`. It can misread unfamiliar handwriting. It supports one signed digit in the slider range. It does not transcribe equations or existing board ink. Only the saved parameters become part of the class.
+The recording uses a local Qwen3-4B tutor and Kokoro narration. The keyless demo below uses built-in explanations and silent replay.
 
 ## Try the static demo
 
-Build once with Python 3.11 or newer from the project root. Serve only the generated folder.
+Run these commands from the repository root with Python 3.11 or newer. If your system uses `python3`, substitute it in both commands. The demo needs no extra packages, model weights or API keys.
 
 ```sh
 python -B -m src.demo
 python -B -m http.server --bind 127.0.0.1 --directory tmp/demo
 ```
 
-Open [the demo](http://127.0.0.1:8000/) or host that folder on a static HTTPS site. Visitors need only a browser. Tap **Friction**, ask why, then reverse the motion and draw a prediction. Choose **Try algebra**, tap **+4**, and explore the parabola. After the first load these interactions work offline in the open tab.
+Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). On your first visit, look for **Guided demo · No model** and a block on a ramp. Leave the terminal open while browsing. Press Ctrl+C to stop the server.
 
-The demo uses bundled English and Chinese explanations and a separate browser library. You can import and export editable classes. Open-ended chat, model generation, voice playback and MCP sharing require the full app.
+The demo bundles English and Chinese explanations. After the first load, you can explore both lessons offline in the open tab. To host the demo for others, publish only `tmp/demo/` on a static HTTPS site.
+
+## Try the 30° ramp
+
+1. The block is sliding downhill. When the red **Friction** label appears, tap it and choose **Why this direction?** The explanation appears on the board. Use **Replay** to watch the forces appear again.
+2. Choose **Switch to uphill** or type **改成上滑** in Chat. Which way will friction point now? Draw an arrow along the ramp or pick a direction, then choose **Check prediction**.
+3. If you predicted uphill, compare your dashed purple arrow with the red correction. Kinetic friction opposes sliding, so it now points downhill. Choose **Continue** to update the lesson and **Resume** to replay it. **Undo** restores the previous lesson and answer.
+
+To start fresh, open **Library → Resources → Ramp demo · No model**. Choose **Friction on a ramp** instead to change the mass, gravity or friction coefficient before creating the lesson.
+
+## Complete the square
+
+Choose **Try algebra** in the demo or **Library → Resources → Complete the square** in either version. Choose **Replay** to follow the three lines from `y = x² − 4x + 3` to `y = (x − 2)² − 1`.
+
+1. On the second line, tap **+ 4** and choose **Why this term?** Squaring half the coefficient of x gives 4. To ask in Chinese, select the same term and type **为什么要加 4？**
+2. Ask about **− 4**. Subtracting 4 keeps the value of y unchanged. Select the line heading and choose **Why this step?** to see how the two operations fit together.
+3. Choose **Resume** to return to the interrupted step. The numbered controls replay individual lines.
+
+The walkthrough follows the original equations. If you edit them, restore all three lines in order without overlap to use the guided questions again.
+
+### Explore the parabola
+
+Choose **Explore graph** in the lesson notes. Drag the vertex or move the **h** and **k** sliders. Moving from (2, −1) to (−2, 3) gives `y = (x + 2)² + 3`, or `y = x² + 4x + 7`.
+
+**Save graph** adds a preview you can reopen. The equations, narration and quiz keep the original example. **Undo** reverts a save. **Cancel** discards a draft.
+
+### Write a parameter
+
+Choose **Write** next to **h** or **k**. Write an integer from −5 to 5, leaving a gap between the sign and digit. Choose **Lasso** and circle the number. Check the suggested value, then choose **Confirm** to update the draft. If the browser misreads your handwriting, circle it again or choose from the list.
+
+The pad matches one signed digit against local templates. It cannot read equations or existing board ink. Only saved parameter values become part of the class.
 
 ## Share an editable class
 
-Choose **Export → Save editable class** to download a single `.whitescroll.json` file. In another browser, choose **Library → Import class**, check the title and section count, then choose **Import copy**. The original stays in the library. You can change the ramp direction and try a fresh prediction, or reopen a saved parabola and move the vertex.
+The demo and full app keep separate libraries in your browser. To move a class between them or share it with someone else, choose **Export → Save editable class**.
 
-The file includes all sections, lesson text, quiz answers, personal notes, ink and the underlying chart data. Review chart points and labels in **Edit graph data** even if you have erased or edited individual marks on the board. Check visible annotations before sharing, especially detached drawings saved in an older version. It omits chat, tutor follow-ups and their sketches, prediction results, undo history, machine settings and credentials. Classes still being generated or using local image assets cannot be shared this way. For a flat copy of one board, use **PNG image** or **SVG vector**.
+To open the file, choose **Library → Import class**, select the `.whitescroll.json` file, check the title and section count, then choose **Import copy**. Try a fresh prediction or move a saved graph’s vertex. The original stays intact.
+
+**Review before sharing.** The file includes every section, lesson text, quiz answers, personal notes, ink and underlying chart data. Check annotations, especially detached drawings in older classes. Erasing a chart mark can leave its data in the file. Review points and labels in the full app’s **Edit graph data**.
+
+The file omits chat, tutor follow-ups and their sketches, prediction results, undo history, machine settings and credentials. Finish generating the class and remove local image assets before exporting. Class files have a 2 MiB limit. For a flat copy of one board, choose **PNG image** or **SVG vector**. These images can include visible questions, answers and annotations.
+
+## Set up the full app
+
+Use the full app for open-ended chat, class generation, local [Kokoro narration](#take-a-class) or [MCP tools](#reuse-from-an-mcp-client). The Windows launcher uses machine-specific paths in [machine.json](machine.json). With the server stopped, review [Machine settings](#machine-settings) and set `krea2.enabled` to `false` if you don’t have Krea2.
+
+To start without local text generation, run these from the project root.
+
+```sh
+python -B -m src.server check --no-model
+python -B -m src.server --no-model
+```
+
+- **Hosted tutor** — In PowerShell, you can also run `.\run.cmd check --no-model`, then `.\run.cmd --no-model`. Open the reported address and choose a provider in [Model settings](#model-settings). Hosted providers receive relevant lesson text and questions. API charges may apply.
+- **Local tutor** — Configure [llama.cpp and Qwen](#local-runtime), run `.\run.cmd check` and resolve missing files before [starting the server](#start-and-stop).
+
+To try a model reply, open **Library → Resources → Friction on a ramp → Create lesson**. Select **Friction** and type *Why does the red arrow point uphill while the block slides downhill? Answer in one short sentence.* Look for **Tutor · Model**. The **Why this direction?** shortcut uses **Tutor · Local rule** even with a model connected.
+
+In the algebra lesson, select **+ 4** and ask *How would the graph move if we added 4 without subtracting it?* The tutor receives the selected term, its equation and the preceding line when available.
+
+See the [design notes and measurements](RESEARCH.md) for the OpenMAIC review and local model caching.
 
 ## Start and stop
 
@@ -455,6 +484,8 @@ Placement and repair accept a `{x,y,w,h}` canvas, defaulting to 1050 × 640 at t
 Failed validation leaves the page unchanged. For placement failures with `isError: true`, inspect `details.code` when present. A `blocked` result includes `blockers` with the IDs in the way. An `out_of_bounds` result reports the canvas `edge` and `overflow` in board units. `locked` identifies the object to unlock or exclude. A `search_limit` means repair stopped with candidates left to check. Try fewer movable objects. A `no_placement` means repair exhausted its candidates.
 
 ## Development and checks
+
+The local `tests/` and `tmp/` directories are ignored by Git. On a fresh checkout, use the [static demo](#try-the-static-demo) to exercise the two lessons. The `tests.*` commands below require a separate local test suite.
 
 [BoardLayout.lean](src/BoardLayout.lean) generates the placement table, timeline anchors and directed links in `web/scene.js`. [BoardRepair.lean](src/BoardRepair.lean) generates the containment and clearance tests in `web/repair.js` and proves the integer checker equivalent to its geometric specification for arbitrary lists of supplied rectangles. The search, obstacle selection, DOM measurements and JS execution are outside that proof. [Incline.lean](src/Incline.lean) generates the fixed-point calculator, force scale and axes in `web/classroom.js` and `src/vectors.py`. The app runs without Lean installed. After editing a generator, use `--write` for that file at the project root. Use `--check` to verify the proofs and compare the generated sections with the application code. Tested with Lean 4.22.0.
 
