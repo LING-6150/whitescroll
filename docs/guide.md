@@ -35,7 +35,7 @@ For a smaller file, put the optional `esbuild` CLI on your PATH (tested with 0.2
 
 ## Try the 30° ramp
 
-1. The block is sliding downhill. When the red **Friction** label appears, tap it and choose **Why this direction?** The explanation appears on the board. Use **Replay** to watch the forces appear again.
+1. The block is sliding downhill. When the red **Friction** label appears, tap it and choose **Why this direction?** The explanation appears on the board. If **Class chat** is open, select **× (Back to lesson)**. Choose **Replay** in the lesson notes to watch the forces appear again.
 2. Choose **Switch to uphill** or type **改成上滑** in Chat. Which way will friction point now? Draw an arrow along the ramp or pick a direction, then choose **Check prediction**.
 3. If you predicted uphill, compare your dashed purple arrow with the red correction. Kinetic friction opposes sliding, so it now points downhill. Choose **Continue** to update the lesson and **Resume** to replay it. **Undo** restores the previous lesson and answer.
 
@@ -45,15 +45,15 @@ To start fresh, open **Library → Resources → Ramp demo · No model**. Choose
 
 Choose **Try algebra** in the demo or **Library → Resources → Complete the square** in either version. Choose **Replay** to follow the three lines from `y = x² − 4x + 3` to `y = (x − 2)² − 1`.
 
-1. On the second line, tap **+ 4** and choose **Why this term?** Squaring half the coefficient of x gives 4. To ask in Chinese, select the same term and type **为什么要加 4？**
+1. On the second line, tap **+ 4** and choose **Why this term?** Squaring half the coefficient of x gives 4. To ask in Chinese, select the same term and type **为什么要加 4？** If **Class chat** stays open after an answer, select **× (Back to lesson)** in its top-right corner to return to the lesson notes.
 2. Ask about **− 4**. Subtracting 4 keeps the value of y unchanged. Select the line heading and choose **Why this step?** to see how the two operations fit together.
-3. Choose **Resume** to return to the interrupted step. Use the numbered **Line** buttons next to **Replay** to revisit a step.
+3. If you interrupted playback, choose **Resume** to continue. You can also use the numbered **Line** buttons next to **Replay** to revisit a step.
 
 The walkthrough follows the original equations. If you edit them, restore all three lines in order without overlap to use the guided questions again.
 
 ### Explore the parabola
 
-Choose **Explore graph** in the lesson notes. Drag the vertex or move the **h** and **k** sliders. Moving from (2, −1) to (−2, 3) gives `y = (x + 2)² + 3`, or `y = x² + 4x + 7`.
+In the lesson notes, open **Explore graph**. On a phone, scroll down past the equations to find it. Drag the vertex or move the **h** and **k** sliders. Moving from (2, −1) to (−2, 3) gives `y = (x + 2)² + 3`, or `y = x² + 4x + 7`.
 
 **Save graph** adds a preview you can reopen. The equations, narration and quiz keep the original example. **Undo** reverts a save. **Cancel** discards a draft.
 

@@ -24,9 +24,9 @@ Open **`tmp/whitescroll-trial.html`** in desktop Chrome. Use `python3` if that�
 
 ### Where did the extra 4 come from?
 
-Select **Try algebra**. Tap **+ 4** in the second line, then **Why this term?** Compare it with **− 4**.
+Select **Try algebra**. Tap **+ 4** in the second line, then **Why this term?** If **Class chat** stays open after an answer, select **× (Back to lesson)** in its top-right corner to return to the lesson notes. Try the same question on **− 4**.
 
-Open **Explore graph**. Next to *h*, choose **Write**, write `−2`, then use **Lasso** to circle the sign and digit together. Confirm the suggestion and drag the vertex. Both forms of the equation update as you move. **Save graph** keeps your variation alongside the original lesson.
+In the lesson notes, open **Explore graph**. On a phone, scroll down past the equations to find it. Next to *h*, choose **Write**, write `−2`, then use **Lasso** to circle the sign and digit together. Confirm the suggestion and drag the vertex. Both forms of the equation update as you move. **Save graph** keeps your variation alongside the original lesson.
 
 [Demo transcript](docs/demo.md) · [Host the static demo](docs/guide.md#try-the-static-demo) · [Share an editable class](docs/guide.md#share-an-editable-class)
 
