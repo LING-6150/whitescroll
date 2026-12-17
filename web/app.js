@@ -61,6 +61,14 @@ function saveFailure(error){
   $('retrySave').hidden=['conflict','corrupt'].includes(error.code);
   $('saveIssue').hidden=false;
 }
+// A background slide may be unreachable through Library until saving succeeds.
+function offerSlide(page){
+  const button=$('saveSlide');
+  if($('saveIssue').hidden)saveFailure(Error('Keep this tab open and retry saving the new slide.'));
+  button.hidden=false;
+  button.title=page.name;
+  button.onclick=()=>exportPage('svg',false,page);
+}
 // Read the active board after acquiring the lock. One write includes both
 // pending edits and any change of class, before the undo stack is cleared.
 async function transaction(change,confirmed){
@@ -98,6 +106,8 @@ async function transaction(change,confirmed){
         window.removeEventListener('beforeunload',warnOnExit);
         $('saved').innerHTML=icon('cloud',18);
         $('saved').title='Saved in this browser';
+        $('saveSlide').hidden=true;
+        $('saveSlide').onclick=null;
         $('saveIssue').hidden=true;
         return true;
       }
@@ -1279,8 +1289,8 @@ function download(blob,ext,name=current().name){
   a.download=(name.replace(/[^\p{L}\d _-]/gu,'').trim().slice(0,80)||'Whitescroll')+'.'+ext;
   a.href=URL.createObjectURL(blob);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-async function exportPage(format,questionsOnly=false){
-  const list=questionsOnly?objects().map(o=>o.layout==='recall'?{...o,questionsOnly:true}:o):objects();
+async function exportPage(format,questionsOnly=false,source=current()){
+  const list=questionsOnly?source.objects.map(o=>o.layout==='recall'?{...o,questionsOnly:true}:o):source.objects;
   const {x,y,w,h}=bounds(list),width=w+80,height=h+80;
   const scale=Math.min(2,4096/Math.max(width,height));
   const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+Math.ceil(width*scale)+'" height="'+Math.ceil(height*scale)+
@@ -1289,12 +1299,12 @@ async function exportPage(format,questionsOnly=false){
   let embedded;
   try{embedded=await embedImages(svg,list);}catch(error){return toast(error.message);}
   const blob=new Blob([embedded],{type:'image/svg+xml;charset=utf-8'});
-  if(format==='svg')return download(blob,'svg');
+  if(format==='svg')return download(blob,'svg',source.name);
   const img=new Image();img.src=URL.createObjectURL(blob);
   try{
     await img.decode();const c=document.createElement('canvas');c.width=img.width;c.height=img.height;
     c.getContext('2d').drawImage(img,0,0);
-    c.toBlob(data=>data?download(data,'png'):toast('Could not render image.'));
+    c.toBlob(data=>data?download(data,'png',source.name):toast('Could not render image.'));
   }catch{toast('Could not render image. Try SVG.');}finally{URL.revokeObjectURL(img.src);}
 }
 $('export').onclick=()=>{
@@ -1481,7 +1491,7 @@ function setMode(next){
   promptHint();
   if(!chat)$('chat').hidden=true;
 }
-const teacher=classroom({clearTarget,page:current,state:()=>state,frameLesson,save:persist,transaction,markDirty,toast,open:openBook,beginFollowUp,checkImageLogin,diagramPreview,
+const teacher=classroom({clearTarget,page:current,state:()=>state,frameLesson,save:persist,transaction,markDirty,offerSlide,toast,open:openBook,beginFollowUp,checkImageLogin,diagramPreview,
   append:appendSection,prepare:illustrate,chatMode:()=>setMode('chat'),busy:()=>Boolean(controller)});
 classPicker(async (owner,confirmed)=>{
   if(drag)throw Error('Finish the current gesture before importing.');

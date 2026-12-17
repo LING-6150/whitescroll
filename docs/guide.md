@@ -323,7 +323,7 @@ For HTTP previews, send `Accept: application/x-ndjson`. Each `preview` event con
 
 Classes, drawing changes and chat history are stored in this browser's local storage on this origin. Use one editing tab. Switching between localhost and 127.0.0.1 or changing ports opens a separate library. Clearing site data removes saved classes. Generated pictures live in the local image library. Imported pictures count towards browser storage.
 
-Wait for the save indicator before closing the tab. If storage is full, free space without clearing this site's data and retry. If another tab saved first, keep this tab open and export your edits before reloading. A class file is a shareable subset of your work. For an unfinished or oversized class, you can still export individual boards with available images. If the library cannot be read, the app leaves the original data untouched. A sample shown in its place does not mean your classes were deleted.
+Wait for the save indicator before closing the tab. If storage is full, free space without clearing this site's data and retry. If another tab saved first, keep this tab open and export your edits before reloading. When a new slide fails to save, **Export pending board (SVG)** downloads a flat copy of that board without switching classes. It excludes the lesson panel and chat. A class file is a shareable subset of your work. For an unfinished or oversized class, you can still export individual boards with available images. If the library cannot be read, the app leaves the original data untouched. A sample shown in its place does not mean your classes were deleted.
 
 Undo and redo cover up to 75 edits in the active class and reset when switching classes. The server keeps generated plans in memory only.
 

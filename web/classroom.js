@@ -1009,7 +1009,9 @@ export function classroom(ui) {
         ui.markDirty();
         const saved=opening?await switchBook(shelf.books.indexOf(owner)):await ui.save();
         if(!saved){
-          // Retain the finished page in memory for a library-wide retry.
+          // Keep the finished page for retry, even when a stale library
+          // prevents switching to the new class.
+          if(shelf.books.includes(owner))ui.offerSlide(page);
           controller.abort();
           ui.toast('Class paused. Keep this tab open until your library is saved.');
           return;
