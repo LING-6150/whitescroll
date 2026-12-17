@@ -5,6 +5,7 @@ import {changeRamp} from './ramp-change.js';
 import {boardPoint, createViewport, expanded, leftMargin, zoomAt} from './viewport.js';
 import {hitObject, marqueeSelection, moveSelection, paintSelectionMove,
         pointerTarget, selectionMarkup} from './selection.js';
+import {beginPinch, capturePointer, isDoubleTap, moveGesture, wheelZoom} from './gestures.js';
 import {exploreSquare, graphNotes} from './square-lab.js';
 import {predictFriction} from './ramp-prediction.js';
 import {dependents, propose, scene, shareSection, withoutObjects} from './board.js';
@@ -505,7 +506,7 @@ function createView(p){
     if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey)return;
     e.preventDefault();activateThis();closeMenu();
     if(e.shiftKey){camera.x-=e.deltaY||e.deltaX;autoFit=false;position();}
-    else zoom(camera.z*Math.exp(-Math.max(-200,Math.min(200,e.deltaY))*.0018),e.clientX,e.clientY);
+    else zoom(wheelZoom(camera.z,e.deltaY),e.clientX,e.clientY);
   },{passive:false});
   if(p.lesson)section.addEventListener('click',e=>{
     const button=e.target.closest('.storyBar button,.discuss,.reverseRamp,.exploreSquare');
@@ -805,11 +806,6 @@ function hit(target,p){
 }
 const pointers=new Map();
 let lastTap=null;
-function pinch(){
-  const rect=board.getBoundingClientRect();
-  const [a,b]=[...pointers.values()].map(p=>({x:p.x-rect.left,y:p.y-rect.top}));
-  return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)||1};
-}
 function marquee(d,done=false){
   const area=dragRect(d);
   const {ids,moved}=marqueeSelection(objects(),selected,area,d.add,camera.z);
@@ -829,9 +825,13 @@ function startMove(p,o){
 function startGesture(e){
   if(e.button===2)return;
   const x=e.clientX,y=e.clientY,p=point(x,y);
-  closeMenu();board.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x,y});
+  closeMenu();
+  capturePointer(e,board,pointers);
   if(pointers.size>=2){
-    drawAll();drag={kind:'pinch',start:pinch(),base:{...camera}};return;
+    // Stopping a replay can restore the lesson camera. Measure the pinch afterwards.
+    drawAll();
+    drag=beginPinch(board,pointers,camera);
+    return;
   }
   if(tool==='hand'||space||e.button===1){
     drag={kind:'pan',x,y,base:{...camera}};return;
@@ -857,9 +857,7 @@ function startGesture(e){
       if(!selected.delete(o.id))selected.add(o.id);
       drawSelection();return;
     }
-    // A quick second tap can choose a different term on the same line.
-    const twice=!target.closest('[data-formula-part]')&&o.text!==undefined&&o.id===lastTap?.id&&e.timeStamp-lastTap.time<430&&
-      Math.hypot(x-lastTap.x,y-lastTap.y)<6;
+    const twice=isDoubleTap(e,target,o,lastTap);
     lastTap={id:o.id,time:e.timeStamp,x,y};
     if(twice){lastTap=null;editObject(o);return;}
     if(question&&o.locked){
@@ -894,26 +892,15 @@ function paint(){
   }else position();
 }
 function move(e){
-  if(!pointers.has(e.pointerId)||!drag)return;
-  const x=e.clientX,y=e.clientY,d=drag;
-  pointers.set(e.pointerId,{x,y});
-  if(d.kind==='pinch'){
-    if(pointers.size<2)return;
-    const q=pinch(),z=Math.min(5,Math.max(.08,d.base.z*q.d/d.start.d));
-    camera={x:q.x-(d.start.x-d.base.x)*z/d.base.z,y:q.y-(d.start.y-d.base.y)*z/d.base.z,z};autoFit=false;
-  }else if(d.kind==='pan'){
-    camera.x=d.base.x+x-d.x;camera.y=d.base.y+y-d.y;autoFit=false;
-  }else if(d.kind==='erase')return eraseAt(e);
-  else {
-    const p=point(x,y);
-    if(d.question&&!d.moved&&Math.hypot(p.x-d.p.x,p.y-d.p.y)*camera.z<3)return;
-    if(d.kind==='move'&&(p.x!==d.p.x||p.y!==d.p.y)){
-      d.moved=true;
-      clearTarget();
-    }
-    if(d.kind==='draw')moveStroke(d,p);
-    else d.last=p;
+  const result=moveGesture(e,drag,pointers,board,camera,point);
+  if(!result)return;
+  if(result.erase)return eraseAt(e);
+  if(result.camera){
+    camera=result.camera;
+    autoFit=false;
   }
+  if(result.clearTarget)clearTarget();
+  if(result.strokePoint)moveStroke(drag,result.strokePoint);
   if(!frame)frame=requestAnimationFrame(paint);
 }
 function end(e){
