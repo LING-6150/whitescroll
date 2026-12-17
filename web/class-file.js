@@ -8,7 +8,7 @@ export const CLASS_FILE_LIMIT=2*1024*1024;
 const format='whitescroll-class',version=1;
 const layouts=['flow','map','cycle','compare','spotlight','table','timeline','recall'];
 const primitives=['art','text','box','circle','arrow','pen'];
-const types=[...primitives,'marker','note','bar','dot','node','link','curve','title','label','equation','hub','vector','card'];
+const types=[...primitives,'marker','note','bar','dot','node','link','curve','title','label','equation','hub','vector','card','picture'];
 // The only authored path strings are the fixed arrows on the plant diagram.
 const curves=new Set(starter().filter(o=>o.type==='curve').map(o=>o.d));
 
@@ -63,14 +63,32 @@ function pairs(value,max,min){
   return value.map(n=>number(n));
 }
 
+// Only self-contained raster data may cross machines. Never accept a local
+// library ID, generation request or URL from a class file.
+function illustration(source,budget){
+  const {png}=record(source);
+  check(Object.keys(source).length===1&&typeof png==='string'&&
+    /^data:image\/png;base64,iVBORw0KGgoAAAANSUhEUg[A-Za-z0-9+/]+={0,2}$/.test(png),
+    'Finish or remove pending illustrations before sharing. Only embedded PNGs are supported.');
+  const header=Uint8Array.from(atob(png.slice(22,54)),c=>c.charCodeAt(0));
+  check(header.length===24);
+  const view=new DataView(header.buffer);
+  const width=integer(view.getUint32(16),4096,1),height=integer(view.getUint32(20),4096,1);
+  budget.pixels-=width*height;
+  check(budget.pixels>=0,'Too many image pixels in this class.');
+  return {png};
+}
+
 function shape(o,context,nested){
-  check(o.type!=='picture'&&o.krea===undefined,
-    'Class files support built-in icons and drawings. Remove generated images before exporting.');
   check(o.svg===undefined&&o.html===undefined&&o.src===undefined&&o.href===undefined&&o.url===undefined,
-    'Class files cannot contain embedded images or markup.');
+    'Class files cannot contain image URLs or markup.');
   const type=o.type;
   check((nested?primitives:types).includes(type),'Unsupported board object in this class.');
   const item={id:context.id(o.id),type};
+  if(o.krea!==undefined||type==='picture'){
+    check(!nested&&(type==='art'||type==='picture'));
+    item.krea=illustration(o.krea,context.budget);
+  }
   if(o.locked!==undefined)item.locked=flag(o.locked);
   if(o.diagramId!==undefined)item.diagramId=context.id(o.diagramId);
   if(o.vectorSource!==undefined){
@@ -84,7 +102,7 @@ function shape(o,context,nested){
       kind:r.kind,other:context.endpoint(r.other,o.id)
     }));
   }
-  if(!['art','vector','card'].includes(type)){
+  if(!['art','vector','card','picture'].includes(type)){
     check(typeof o.color==='string'&&/^#[0-9a-f]{6}$/i.test(o.color),'Invalid drawing color.');
     item.color=o.color;
   }
@@ -126,7 +144,7 @@ function shape(o,context,nested){
         item.index=integer(o.index,2);
       }
       break;
-    case 'art':item.name=icon(o.name);break;
+    case 'art':if(!item.krea)item.name=icon(o.name);break;
     case 'curve':
       check(curves.has(o.d),'Unknown drawing path.');
       item.d=o.d;
@@ -250,7 +268,7 @@ function section(page,budget){
   const scene=board(page.objects,budget);
   const result={id:uid(),name:text(page.name,110),objects:scene.objects};
   // A slide vector's accessible name is derived from its section heading.
-  for(const o of result.objects)if(o.type==='vector')o.description=result.name;
+  for(const o of result.objects)if(o.type==='vector'||o.krea)o.description=result.name;
   if(page.lesson!==undefined)result.lesson=lessonData(page.lesson);
   if(page.squareGraph!==undefined){
     check(result.lesson?.completeSquare);
@@ -275,7 +293,7 @@ function portable(owner,state){
   const pages=record(state).pages;
   check(Array.isArray(pages)&&pages.length&&pages.length<=64,'A class file needs 1 to 64 sections.');
   check(new Set(pages.map(p=>key(record(p).id))).size===pages.length,'Duplicate section ID.');
-  const budget={left:2000,letters:65536};
+  const budget={left:2000,letters:65536,pixels:16*1024*1024};
   const book={topic:text(owner.topic,200),level:choice(owner.level,['Beginner','Intermediate','Advanced']),
     state:{index:integer(state.index,pages.length-1),pages:pages.map(p=>section(p,budget))}};
   const lessons=book.state.pages.filter(p=>p.lesson);

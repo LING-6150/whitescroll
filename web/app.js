@@ -435,7 +435,14 @@ function fitView(view){
   const {w,h,x,y}=bounds(view.draft?[...scene,view.draft]:scene);
   const left=leftMargin();
   const width=view.svg.clientWidth-left-14,height=view.baseHeight-20;
-  const fitHeight=growing(view)?Infinity:height/(h+10);
+  const large=growing(view);
+  let fitHeight=large?Infinity:height/(h+10);
+  // In landscape the toolbars can leave less room than one equation.
+  // Replay scrolls between lines and needs 8 px clear on each side.
+  if(!large&&view.page.lesson?.completeSquare){
+    for(const o of scene)if(o.layout==='completeSquare'&&o.h>0)
+      fitHeight=Math.min(fitHeight,(scrollArea.clientHeight-16)/o.h);
+  }
   const z=scene.length||view.draft?Math.max(.08,Math.min(1.24,width/(w+14),fitHeight)):1;
   view.camera={x:left+width/2-(x+w/2)*z,y:10+Math.max(0,(height-h*z)/2)-y*z,z};
   view.autoFit=true;
@@ -1334,10 +1341,10 @@ $('export').onclick=()=>{
   const images=recall?'<h3>Omit flashcard answers</h3>'+choices('-questions')+
     '<hr><h3>Include flashcard answers</h3>'+choices(''):'<h3>Export current page</h3>'+choices('');
   popup($('export'),row('classFile','Save editable class','file')+
-    '<p>Includes notes, ink, quiz answers and original chart data. Excludes chat, tutor replies and predictions.</p><hr>'+images,id=>{
+    '<p>Includes notes, ink, pictures, quiz answers and original chart data. Excludes chat, tutor replies and predictions.</p><hr>'+images,id=>{
     if(id!=='classFile')return exportPage(id.split('-')[0],id.endsWith('-questions'));
     if(controller||drag)return toast('Finish the current interaction before saving a class.');
-    try{downloadClass(book(),state,download);}catch(err){toast(err.message);}
+    downloadClass(book(),state,download).catch(err=>toast(err.message));
   });
 };
 

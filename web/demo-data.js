@@ -1,7 +1,12 @@
 // Only a fixed, public asset can cross the network. Chat stays in the browser.
-const response=await fetch(new URL('./demo.json',import.meta.url));
-if(!response.ok)throw Error('Could not load the static demo.');
-const bundle=await response.json();
+async function loadBundle(){
+  const inline=document.getElementById('demoData');
+  if(inline)return JSON.parse(inline.textContent);
+  const response=await fetch(new URL('./demo.json',import.meta.url));
+  if(!response.ok)throw Error('Could not load the static demo.');
+  return response.json();
+}
+const bundle=await loadBundle();
 
 function language(question,object){
   if(typeof question!=='string')return;
