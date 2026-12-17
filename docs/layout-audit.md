@@ -33,6 +33,8 @@ Expect one `arrow-through-text` finding for `flow` and `stage`. Change the arrow
 
 ## Read the results
 
+A grouped vector illustration appears as one object in `wb_get_scene`. Its internal labels and arrows are hidden from the audit. To inspect individual forces on the ramp, ungroup the illustration in a **copy** of the lesson and capture a fresh scene.
+
 - A red outline points to an object involved in a finding. Check the original slide before moving anything.
 - A solid box spans all the measured text in one object. Whitespace between lines or text inside an embedded icon can enlarge it. Even a clean slide can trigger a warning.
 - A dashed box uses the object's frame when browser metrics are missing. The audit skips overflow checks for that label. Browser overflow can include text squeezed to fit.
