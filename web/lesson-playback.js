@@ -21,6 +21,76 @@ export function replayControls(p){
     '<button class="stopReplay" hidden>'+icon('stop',12)+' Stop</button></div>';
 }
 
+// Both silent replay and narration pass the cue's actual clock to the pen.
+// Kokoro has no word timestamps, so place the beats at the corresponding
+// phrases in the three preset explanations, as fractions of the clip.
+const equationBeats=[
+  {terms:[['linear',.10]],at:.54,note:'−4 ÷ 2 = −2'},
+  {terms:[['add',.26],['subtract',.60]],at:.70,note:'+4 − 4 = 0',intro:'(−2)² = 4'},
+  {terms:[['square',.16],['constant',.60]],at:.62,note:'−4 + 3 = −1'}
+];
+function createEquationPlayback(section){
+  let overlay,frame;
+  function finish(){
+    cancelAnimationFrame(frame);
+    overlay?.remove();
+  }
+  function show(i,duration,elapsed){
+    finish();
+    const beat=equationBeats[i];
+    const row=section.querySelector('.layer > .currentCard');
+    const heading=row?.querySelector('[data-formula-part="line"][data-formula-step="step-'+(i+1)+'"]');
+    if(!beat||!heading)return; // Edited derivations no longer have term targets.
+    // A sibling shares the camera but stays outside the equation's text
+    // metrics, accessible name and pointer targets.
+    const svg=name=>document.createElementNS(row.namespaceURI,name);
+    overlay=svg('g');
+    overlay.setAttribute('class','equationCue');
+    overlay.setAttribute('aria-hidden','true');
+    overlay.setAttribute('transform',row.getAttribute('transform'));
+    row.after(overlay);
+    const note=svg('text');
+    const right=heading.querySelector('rect').getBBox().width-28;
+    const title=heading.querySelector('text:last-child').getBBox();
+    const room=right-title.x-title.width-20;
+    note.setAttribute('x',right);
+    note.setAttribute('y',55);
+    overlay.append(note);
+    const strokes=[];
+    for(const [part,start] of beat.terms){
+      const term=row.querySelector('[data-formula-part="'+part+'"]');
+      if(!term)continue;
+      const {x,y,width,height}=term.querySelector('rect').getBBox();
+      const path=svg('path');
+      path.setAttribute('d','M'+(x+13)+' '+(y+height-8)+' q'+(width/2-13)+' -4 '+(width-26)+' 0');
+      path.setAttribute('stroke',term.querySelector('text').getAttribute('fill'));
+      path.setAttribute('pathLength',1);
+      path.style.visibility='hidden';
+      overlay.append(path);
+      strokes.push({path,start});
+    }
+    function tick(){
+      const t=reducedMotion.matches||!duration?1:Math.max(0,elapsed()/duration);
+      for(const stroke of strokes){
+        const {path,start}=stroke;
+        if(stroke.done||t<=start)continue;
+        const amount=Math.min(1,(t-start)*10);
+        path.setAttribute('stroke-dasharray',amount+' 1');
+        path.style.visibility='visible';
+        stroke.done=amount===1;
+      }
+      const calculation=t<.06?'':t>=beat.at?beat.note:beat.intro??'';
+      if(note.textContent!==calculation){
+        note.textContent=calculation;
+        note.style.visibility=note.getComputedTextLength()<=room?'visible':'hidden';
+      }
+      if(t<beat.at||strokes.some(s=>!s.done))frame=requestAnimationFrame(tick);
+    }
+    tick();
+  }
+  return {show,finish,dispose:finish,owns:()=>false};
+}
+
 // Work only on the displayed section. A replay must never change saved art,
 // the undo stack, or the result of exporting the board.
 export function prepareStory(lesson,page,passage,lang,selected,resume){
@@ -41,9 +111,10 @@ export function prepareStory(lesson,page,passage,lang,selected,resume){
   const target=cardAt[selected]??0;
   const frames=[],paragraphs=[],staged=[],animations=[];
   let equation,visibleCue=0;
-  const force=steps?.length?createForcePlayback(section):undefined;
+  const pen=steps?.length?
+    (page.lesson.completeSquare?createEquationPlayback(section):createForcePlayback(section)):undefined;
   function stage(node,when,card=false,delay=0){
-    if(node&&!force?.owns(node))staged.push({node,when,card,delay});
+    if(node&&!pen?.owns(node))staged.push({node,when,card,delay});
   }
   function paragraph(node,pieces){
     paragraphs.push([node,node.textContent]);
@@ -164,7 +235,7 @@ export function prepareStory(lesson,page,passage,lang,selected,resume){
   }
   function restore(){
     window.removeEventListener('resize',focusEquation);
-    force?.dispose();
+    pen?.dispose();
     section.classList.remove('playingStory');
     for(const animation of animations)animation.cancel();
     for(const [node,text] of paragraphs)node.textContent=text;
@@ -173,5 +244,5 @@ export function prepareStory(lesson,page,passage,lang,selected,resume){
       if(node.hasAttribute('data-card'))node.removeAttribute('aria-current');
     }
   }
-  return {frames,force,start,index:start,cues,clip:resume?.clip,end:selected===undefined?frames.length:target+1,show,focusEquation,restore};
+  return {frames,force:pen,start,index:start,cues,clip:resume?.clip,end:selected===undefined?frames.length:target+1,show,focusEquation,restore};
 }
