@@ -136,3 +136,21 @@ With startup prefill enabled and 24 GPU layers available in another run, the fir
 - **Exact plan reuse** bypasses decoding. A process-local LRU holds at most 64 validated results keyed by the contract, normalized prompt, layout and context. Restarting clears generated plans and live session state. No tensor files are shared with the 27B model.
 - **Short output** reduces decoding work. The [GBNF grammar](https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md) limits model text and enforces pair boundaries. It prevents a missing quotation mark from absorbing the next card. It cannot check truth. One trial incorrectly described the innermost core as liquid. Review teaching material before using it.
 - **Responsiveness** comes from keeping the browser independent of inference. It schedules drawing updates with animation frames, moves the viewport with one SVG transform, and saves after changes. Only one new inference runs at a time. Another uncached request gets a busy message. Large boards and multiple simultaneous users are outside the tested scope.
+
+## Interrupting a lesson on Windows
+
+For [issue #3](https://github.com/LING-6150/whitescroll/issues/3), I selected **Friction** on the 30° ramp with a 2 kg block sliding downhill, μₖ = 0.20 and g = 9.8 m/s². Each request asked the model to explain the uphill direction in one sentence. All 14 answers got the direction right. The built-in direction shortcut bypasses inference, so these measurements use typed questions with fresh request IDs.
+
+The test used an RTX 3070 with 8 GiB, Windows driver 610.88, llama.cpp build 12000, eight threads and a 4,096-token context. The table shows seconds from a loopback request to first text and to the complete reply. The first request followed model readiness. The other rows give medians of three runs. For the interruption test, slide generation started about 850 ms before the question.
+
+| Situation | Qwen3.8 27B Q4_K_M, first / complete | Qwen3-VL 4B Instruct Q4_K_M, first / complete |
+| --- | ---: | ---: |
+| First question | 17.703 / 25.047 | 0.422 / 0.610 |
+| Warm and idle | 2.640 / 10.156 | 0.094 / 0.297 |
+| Generating a slide | 19.500 / 26.907 | 0.172 / 0.360 |
+
+The 27B profile used six GPU layers, two draft tokens, a 640 MiB prompt cache and SSD prefix restore. The 4B profile used 37 layers, no draft tokens, a 256 MiB cache and no SSD restore. The lowest sampled free VRAM was 3,409 MiB and 3,190 MiB respectively. No image generation ran during these trials.
+
+In a separate 27B run with image generation and SSD restore disabled, lowering the GPU reserve from 4,700 to 3,200 MiB allowed 12 layers instead of six. Median time to the first sentence fell from 10.44 to 9.25 s when idle and from 35.08 to 34.83 s during a slide. Minimum sampled free VRAM fell from 3,742 to 2,257 MiB. With three samples per condition and little change during slides, keep the default reserve for regular lessons.
+
+Use 4B for a faster live demonstration and check its arithmetic. In the algebra lesson it initially gave 0 for the minimum after adding 4 alone. After including the original vertex and both possible shifts in the selection context, it gave 3 for +4 alone and −5 for −4 alone. Both models resumed the interrupted second line. Across four interruptions, the browser stopped Kokoro audio within 3 ms and restarted cached audio within 10 ms. These timings measure Web Audio events and exclude speaker latency.
