@@ -51,7 +51,7 @@ QUESTIONS = {
     "step-2": (
         _phrases("why |why do we |why did we ", "add and subtract 4|add 4 and subtract 4|add 4 then subtract 4")
         + ["why does the value stay the same"],
-        _phrases("为什么|为什么要|配方时，为什么", "加了4又要减4|加4又减4|先加4再减4|加4又要减4")
+        _phrases("为什么|为什么要|配方时,为什么", "加了4又要减4|加4又减4|先加4再减4|加4又要减4")
         + ["为什么值不变", "为什么等式仍然成立"]),
     "linear": (["why -4x", "what does -4x mean", "why is b -2"], ["为什么是-4x", "为什么b是-2", "一次项有什么用"]),
     "square": (_phrases("why |how do we get ", "(x-2)²|(x -2)²") + ["how do we expand this square"],
