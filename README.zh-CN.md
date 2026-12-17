@@ -80,3 +80,7 @@ python -B -m src.server --no-model
 验证实时问答时，选 **Library → Resources → Friction on a ramp → Create lesson**，点 **Friction**，输入 `如果木块质量加倍，摩擦力的大小和方向分别会怎么变？`。看回答旁是否出现 **Tutor · Model**。即使接了模型，**Ramp demo · No model** 和 **Why this direction?** 快捷提问仍使用本地规则。
 
 更多操作见英文文档中的[白板编辑与快捷键](README.md#draw-and-edit)、[课程分享](README.md#share-an-editable-class)和 [MCP 客户端示例](README.md#reuse-from-an-mcp-client)。
+
+## 许可证
+
+Whitescroll 的原创代码、图标、矢量插画和课程模板采用 [MIT 许可证](LICENSE)。录屏、模型生成内容和外部工具的使用条件见[授权范围与第三方材料](THIRD_PARTY.md)。
