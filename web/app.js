@@ -3,6 +3,8 @@ import {startStroke, moveStroke, strokeObject, dragRect} from './stroke.js';
 import {icon} from './icons.js';
 import {changeRamp} from './ramp-change.js';
 import {boardPoint, createViewport, expanded, leftMargin, zoomAt} from './viewport.js';
+import {hitObject, marqueeSelection, moveSelection, paintSelectionMove,
+        pointerTarget, selectionMarkup} from './selection.js';
 import {exploreSquare, graphNotes} from './square-lab.js';
 import {predictFriction} from './ramp-prediction.js';
 import {dependents, propose, scene, shareSection, withoutObjects} from './board.js';
@@ -11,7 +13,7 @@ import {library} from './library.js';
 import {generate as renderImage,embedImages,configureImages,engineName,chartRequest,
         imageSelection,resetImageSelection} from './krea.js';
 import {chooseModel,modelHeaders,imagePreference,openSettings,imageLoginLabel} from './model-settings.js';
-import {ink, uid, intactSquare, escape as esc, starter, diagram, draw, illustration, bounds, footprint, linkPath, followUp,
+import {ink, uid, intactSquare, escape as esc, starter, diagram, draw, illustration, bounds, linkPath, followUp,
         resizeFollowUp, tutorSketch, art, arrangements, ungroupVector, inclineForce} from './scene.js';
 
 import {book, shelf, firstDemoVisit, saveBooks, classroom, chatContext, stream, stepPacer, notesHTML, illustrationStatus, replayControls} from './classroom.js';
@@ -179,13 +181,8 @@ function duplicate(){
   selected=new Set(ids.values());
   update([...objects(),...copies]);
 }
-// Keep selection feedback above the drawing, outside saved and exported objects.
 function drawSelection(ids=selected,area=null){
-  const rect=({x,y,w,h},gap,cls)=>'<rect class="'+cls+'" x="'+(x-gap)+'" y="'+(y-gap)+
-    '" width="'+(w+gap*2)+'" height="'+(h+gap*2)+'" rx="4"/>';
-  let html=area?rect(area,0,'marquee'):'';
-  if(ids.size)for(const o of objects())if(ids.has(o.id))html+=rect(bounds([o]),5/camera.z,'outline');
-  activeView.selection.innerHTML=html;
+  activeView.selection.innerHTML=selectionMarkup(objects(),ids,area,camera.z);
   activeView.selectionZoom=camera.z;
 }
 
@@ -803,24 +800,8 @@ function addText(type,p){
     update([...objects(),{type,text,id,x:p.x-w/2,y:p.y-h/2,w,h,color}]);
   });
 }
-function intersects(o,{x,y,w,h}){
-  return footprint(o).some(b=>b.x<=x+w&&b.x+b.w>=x&&b.y<=y+h&&b.y+b.h>=y);
-}
-function pointerTarget(e){
-  if(!e.target.classList.contains('forceHit'))return e.target;
-  // The arrows share an origin. A wider touch target must never cover
-  // another arrow's visible stroke, even when zoomed far out.
-  return document.elementsFromPoint(e.clientX,e.clientY).find(node=>
-    world.contains(node)&&node.matches('[data-force-part="arrow"] > path:not(.forceHit)'))??e.target;
-}
 function hit(target,p){
-  const node=target.closest('[data-id],[data-link]');
-  const id=node?.dataset.id||node?.dataset.link;
-  if(id)return find(id);
-  // Grab thin strokes and hollow shapes anywhere inside their selection outline.
-  if(tool!=='select'||!selected.size)return;
-  const gap=5/camera.z,area={x:p.x-gap,y:p.y-gap,w:2*gap,h:2*gap};
-  return objects().findLast(o=>selected.has(o.id)&&intersects(o,area));
+  return hitObject(target,p,objects(),selected,tool,camera.z);
 }
 const pointers=new Map();
 let lastTap=null;
@@ -830,13 +811,8 @@ function pinch(){
   return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)||1};
 }
 function marquee(d,done=false){
-  const ids=new Set(d.add?selected:[]);
   const area=dragRect(d);
-  // A click on empty space clears the selection, even next to an object.
-  const moved=Math.hypot(area.w,area.h)*camera.z>=3;
-  if(moved)for(const o of objects()){
-    if(o.type!=='link'&&intersects(o,area))ids.add(o.id);
-  }
+  const {ids,moved}=marqueeSelection(objects(),selected,area,d.add,camera.z);
   if(done)selected=ids;
   drawSelection(ids,moved&&!done?area:null);
 }
@@ -844,14 +820,11 @@ function startMove(p,o){
   if(!selected.has(o.id))selected=new Set([o.id]);
   const moving=dependents(objects(),selected);
   drawSelection(moving);
-  if(objects().some(v=>moving.has(v.id)&&v.locked)){
+  const move=moveSelection(objects(),moving,world,p,o);
+  if(!move){
     drawSelection();return toast('This selection includes a locked object.');
   }
-  const nodes=new Map([...world.children].map(node=>[node.dataset.id||node.dataset.link,node]));
-  const byId=new Map(objects().map(item=>[item.id,item]));
-  const items=objects().filter(item=>moving.has(item.id));
-  const links=objects().filter(item=>item.type==='link'&&(moving.has(item.a)||moving.has(item.b)));
-  drag={kind:'move',p,last:p,o,nodes,byId,items,links};
+  drag=move;
 }
 function startGesture(e){
   if(e.button===2)return;
@@ -864,7 +837,7 @@ function startGesture(e){
     drag={kind:'pan',x,y,base:{...camera}};return;
   }
   if(tool==='select'){
-    const target=pointerTarget(e);
+    const target=pointerTarget(e,world);
     const question=!e.shiftKey&&questionHits.get(target.closest('[data-force],[data-formula-part]'));
     if(question!==activeTarget)clearTarget();
     const o=hit(target,p);
@@ -917,14 +890,7 @@ function paint(){
   }else if(d.kind==='marquee'){
     marquee(d);
   }else if(d.kind==='move'){
-    const dx=d.last.x-d.p.x,dy=d.last.y-d.p.y;
-    activeView.selection.setAttribute('transform',world.getAttribute('transform')+' translate('+dx+' '+dy+')');
-    for(const o of d.items){
-      const x=o.x+dx,y=o.y+dy;
-      d.nodes.get(o.id).setAttribute('transform','translate('+x+' '+y+')');
-      d.byId.set(o.id,{...o,x,y});
-    }
-    for(const link of d.links)d.nodes.get(link.id).innerHTML=linkPath(link,d.byId);
+    paintSelectionMove(d,world,activeView.selection);
   }else position();
 }
 function move(e){
@@ -994,7 +960,7 @@ function warnHiddenLinks(layer){
 }
 function contextMenu(e){
   e.preventDefault();if(drag)return;
-  const o=hit(pointerTarget(e),point(e.clientX,e.clientY));if(!o)return;
+  const o=hit(pointerTarget(e,world),point(e.clientX,e.clientY));if(!o)return;
   clearTarget();
   if(o.type==='link'){
     selected.clear();drawSelection();
