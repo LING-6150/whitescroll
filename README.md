@@ -29,7 +29,9 @@ The demo bundles English and Chinese explanations. After the first load, you can
 
 If you received **whitescroll.html**, open it directly in desktop Chrome. You can start offline, switch lessons and import a class. No local server or model is required. To keep edits when moving the file, [export a separate class](#share-an-editable-class). Browser storage for local files can vary.
 
-To make the file, put the optional `esbuild` CLI on your PATH (tested with 0.27.7) and run `python -B -m src.demo --single-file`. Share `tmp/whitescroll.html`. It contains the two guided lessons and built-in resources. It does not include your class library. The regular static build above only needs Python.
+For a Python-only alternative, run `python -B -m src.trial` and open `tmp/whitescroll-trial.html` in desktop Chrome. This file uses browser import maps.
+
+For a smaller file, put the optional `esbuild` CLI on your PATH (tested with 0.27.7) and run `python -B -m src.demo --single-file`. Share `tmp/whitescroll.html`. It contains the two guided lessons and built-in resources. It does not include your class library. The regular static build above only needs Python.
 
 ## Try the 30° ramp
 
@@ -67,9 +69,11 @@ The demo and full app keep separate libraries in your browser. To move a class b
 
 To open the file, choose **Library → Import class**, select the `.whitescroll.json` file, check the title and section count, then choose **Import copy**. Try a fresh prediction or move a saved graph’s vertex. The original stays intact.
 
-**Review before sharing.** The file includes every section, lesson text, quiz answers, personal notes, ink and underlying chart data. Check annotations, especially detached drawings in older classes. Erasing a chart mark can leave its data in the file. Review points and labels in the full app’s **Edit graph data**.
+**Review before sharing.** The file includes every section, lesson text, quiz answers, personal notes, ink, completed pictures and underlying chart data. Check pictures and annotations, especially detached drawings in older classes. Erasing a chart mark can leave its data in the file. Review points and labels in the full app’s **Edit graph data**.
 
-The file omits chat, tutor follow-ups and their sketches, prediction results, undo history, machine settings and credentials. Finish generating the class and remove local image assets before exporting. Class files have a 2 MiB limit. For a flat copy of one board, choose **PNG image** or **SVG vector**. These images can include visible questions, answers and annotations.
+The file omits chat, tutor follow-ups and their sketches, prediction results, undo history, machine settings and credentials. Finish generating the class and resolve or remove any pending or missing pictures. The finished volcanic islands example shares its single section without the optional generation plan. Completed pictures are embedded as PNGs. Files can contain up to 64 sections and 2,000 objects within 2 MiB. Importing a copy requires free browser storage.
+
+For a flat copy of one board, choose **PNG image** or **SVG vector**. These images can include visible questions, answers and annotations.
 
 ## Set up the full app
 
@@ -187,7 +191,7 @@ On the first slide, choose **Listen** to watch the blue weight arrow grow, the g
 
 On the first slide, select the red **Friction** arrow or its label and choose **Why this direction?** Then select the green **Normal** arrow and ask the same question. Friction opposes sliding. The normal force points perpendicular to the ramp, away from the surface. Try **Weight** for the third direction. You can also focus a label with Tab and press Enter or Space. These direction questions work locally in English and Chinese, even with `--no-model`.
 
-With **Friction** selected, ask *Draw the selected friction arrow* or *画出选中的摩擦力箭头*. The board redraws the block and friction arrow using the lesson’s measurements. The arrow points uphill when the block slides downhill and reverses when the block slides uphill. This sketch works in both ramp lessons and carries the **Tutor · Local rule** label.
+In the full app, select **Friction** and ask *Draw the selected friction arrow* or *画出选中的摩擦力箭头*. The board redraws the block and friction arrow using the lesson’s measurements. The arrow points uphill when the block slides downhill and reverses when the block slides uphill. This sketch works in both ramp lessons and carries the **Tutor · Local rule** label.
 
 For other questions, the selected tutor receives the force name, arrow geometry and related card along with the usual lesson context. The saved reply names the force you asked about. Switching targets or leaving the slide cancels an unfinished targeted answer. Choose **Resume** to return to an interrupted explanation.
 

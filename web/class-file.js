@@ -63,6 +63,48 @@ function pairs(value,max,min){
   return value.map(n=>number(n));
 }
 
+// Browsers can successfully decode a truncated PNG. Check chunk framing and
+// CRCs before decoding. Keep only still-image data and color information.
+const crcTable=Uint32Array.from({length:256},(_,n)=>{
+  for(let i=0;i<8;i++)n=(n>>>1)^((n&1)?0xedb88320:0);
+  return n;
+});
+const imageChunks=new Set(['IHDR','PLTE','IDAT','tRNS','sRGB','gAMA','cHRM']);
+function checkedPng(png,budget){
+  const prefix='data:image/png;base64,',invalid='Incomplete or damaged PNG illustration.';
+  let raw;
+  try{raw=atob(png.slice(prefix.length));}catch{throw Error(invalid);}
+  check(raw.length>=45,invalid);
+  const uint=i=>((raw.charCodeAt(i)<<24)|(raw.charCodeAt(i+1)<<16)|
+                 (raw.charCodeAt(i+2)<<8)|raw.charCodeAt(i+3))>>>0;
+  const width=integer(uint(16),4096,1),height=integer(uint(20),4096,1);
+  budget.pixels-=width*height;
+  check(budget.pixels>=0,'Too many image pixels in this class.');
+  let offset=8,hasData=false,keep=0;
+  const pieces=[];
+  while(offset+12<=raw.length){
+    const size=uint(offset),type=raw.slice(offset+4,offset+8),end=offset+8+size;
+    check(end+4<=raw.length&&(offset===8?type==='IHDR'&&size===13:type!=='IHDR'),invalid);
+    let crc=0xffffffff;
+    for(let i=offset+4;i<end;i++)crc=(crc>>>8)^crcTable[(crc^raw.charCodeAt(i))&255];
+    check((~crc>>>0)===uint(end),invalid);
+    if(type==='IDAT'&&size)hasData=true;
+    if(type==='IEND'){
+      check(hasData&&size===0&&end+4===raw.length,invalid);
+      if(!pieces.length)return png;
+      pieces.push(raw.slice(keep));
+      return prefix+btoa(pieces.join(''));
+    }
+    if(!imageChunks.has(type)){
+      check(/^[a-z][a-zA-Z]{3}$/.test(type)&&!['acTL','fcTL','fdAT'].includes(type),invalid);
+      pieces.push(raw.slice(keep,offset));
+      keep=end+4;
+    }
+    offset=end+4;
+  }
+  throw Error(invalid);
+}
+
 // Only self-contained raster data may cross machines. Never accept a local
 // library ID, generation request or URL from a class file.
 function illustration(source,budget){
@@ -70,13 +112,7 @@ function illustration(source,budget){
   check(Object.keys(source).length===1&&typeof png==='string'&&
     /^data:image\/png;base64,iVBORw0KGgoAAAANSUhEUg[A-Za-z0-9+/]+={0,2}$/.test(png),
     'Finish or remove pending illustrations before sharing. Only embedded PNGs are supported.');
-  const header=Uint8Array.from(atob(png.slice(22,54)),c=>c.charCodeAt(0));
-  check(header.length===24);
-  const view=new DataView(header.buffer);
-  const width=integer(view.getUint32(16),4096,1),height=integer(view.getUint32(20),4096,1);
-  budget.pixels-=width*height;
-  check(budget.pixels>=0,'Too many image pixels in this class.');
-  return {png};
+  return {png:checkedPng(png,budget)};
 }
 
 function shape(o,context,nested){
