@@ -20,7 +20,7 @@ python -B -m src.trial
 
 ### 木块上滑时，摩擦力指向哪里？
 
-1. 图中木块沿 30° 斜面下滑。等红色 **Friction** 标签出现，点它暂停讲解。点 **Why this direction?**，或在输入框里发送 `它为什么朝这个方向？`。白板上会出现标有 **Tutor · Local rule** 的解释。
+1. 图中木块沿 30° 斜面下滑。等红色 **Friction** 标签出现，点它暂停讲解。试着问 `为什么摩擦力向下？`，白板会先纠正方向，再解释为什么摩擦力沿斜面向上。你也可以直接点 **Why this direction?**。
 2. 点 **Switch to uphill**，或发送 `改成上滑`。从木块出发，沿斜面画一支箭头表示你预测的摩擦力方向，也可以直接选 **Uphill** 或 **Downhill**。
 3. 点 **Check prediction**。如果你猜的是 **Uphill**，对比一下紫色虚线和红色箭头。木块上滑时，滑动摩擦力沿斜面向下。点 **Continue** 更新白板，再点 **Resume** 回放。此时点 **Undo** 可以恢复下滑的场景和原来的回答。
 
@@ -28,7 +28,7 @@ python -B -m src.trial
 
 ### 配方时，为什么加了 4 又要减 4？
 
-1. 点 **Try algebra**，或从 **Library → Resources → Complete the square** 新开一堂课。在第二行点 **+ 4**，发送 `为什么要加 4？`。如果回答后 **Class chat** 仍然开着，点右上角的 **×（Back to lesson）** 返回课程笔记。再点 **− 4**，选 **Why this term?**。一次项系数 −4 的一半是 −2，平方得 4。加上它能凑成完全平方，再减去它就保持了原式的值。
+1. 点 **Try algebra**，或从 **Library → Resources → Complete the square** 新开一堂课。在第二行点 **+ 4**，发送 `这个 4 是怎么来的？`。如果回答后 **Class chat** 仍然开着，点右上角的 **×（Back to lesson）** 返回课程笔记。再点 **− 4**，问 `为什么又要减 4？`。离线版支持和选中项相关的部分中英文问法，也可以点 **Why this term?** 快捷提问。一次项系数 −4 的一半是 −2，平方得 4。加上它能凑成完全平方，再减去它就保持了原式的值。
 2. 点行标题，选 **Why this step?** 了解整步推导。回到课程笔记后，如果讲解已暂停，点 **Resume** 继续。也可以点 **Replay** 旁的 **Line** 编号重看某一步。原式 `y = x² − 4x + 3` 变成了 `y = (x − 2)² − 1`，顶点就在 (2, −1)。
 3. 在课程笔记里点 **Explore graph**。手机上往下滚动到公式下方就能找到它。拖动顶点或调整 **h**、**k** 滑块。移到 (−2, 3) 时，看看公式是否变成 `y = (x + 2)² + 3`。也可以点参数旁的 **Write**，手写 −5 到 5 之间的整数，用 **Lasso** 连同负号一起圈选。核对识别结果，必要时从列表中改选，再点 **Confirm**。
 4. 点 **Save graph** 把图像保存在这堂课里。下次还能接着调，原题的推导和测验保持不变。点 **Try ramp** 可回到斜面课。
@@ -68,7 +68,7 @@ python -B -m src.server --no-model
 
 验证实时问答时，选 **Library → Resources → Friction on a ramp → Create lesson**，点 **Friction**，输入 `如果木块质量加倍，摩擦力的大小和方向分别会怎么变？`。看回答旁是否出现 **Tutor · Model**。即使接了模型，**Ramp demo · No model** 和 **Why this direction?** 快捷提问仍使用本地规则。
 
-更多操作见英文文档中的[白板编辑与快捷键](docs/guide.md#draw-and-edit)、[课程分享](docs/guide.md#share-an-editable-class)和 [MCP 客户端示例](docs/guide.md#reuse-from-an-mcp-client)。
+更多操作见英文文档中的[白板编辑与快捷键](docs/guide.md#draw-and-edit)、[课程分享](docs/guide.md#share-an-editable-class)、[白板布局检查](docs/layout-audit.md)和 [MCP 客户端示例](docs/guide.md#reuse-from-an-mcp-client)。
 
 ## 许可证
 
