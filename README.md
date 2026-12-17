@@ -37,6 +37,12 @@ Choose **Write** next to **h** or **k**. Write a single integer from −5 to 5 o
 
 The browser compares strokes with digit templates, so the pad works with `--no-model`. It can misread unfamiliar handwriting. It supports one signed digit in the slider range. It does not transcribe equations or existing board ink. Only the saved parameters become part of the class.
 
+## Share an editable class
+
+Choose **Export → Save editable class** to download a single `.whitescroll.json` file. In another browser, choose **Library → Import class**, check the title and section count, then choose **Import copy**. The original stays in the library. You can change the ramp direction and try a fresh prediction, or reopen a saved parabola and move the vertex.
+
+The file includes all sections, lesson text, quiz answers, personal notes and ink. Check visible annotations before sharing, especially detached drawings saved in an older version. It omits chat, tutor follow-ups and their sketches, prediction results, undo history, machine settings and credentials. Classes still being generated or using local image assets cannot be shared this way. For a flat copy of one board, use **PNG image** or **SVG vector**.
+
 ## Start and stop
 
 Open [the board](http://127.0.0.1:8787) if the server is already running. To start from this folder in PowerShell, run the following command.

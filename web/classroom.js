@@ -1389,11 +1389,27 @@ export function classroom(ui) {
     if (!creating && ui.busy()) return ui.toast('Finish or stop your current request first.');
     if (!creating&&buildingOwner===book()&&index!==shelf.active) job?.abort();
     ui.save();
+    activateBook(index);
+    ui.save();
+  }
+  function importBook(owner){
+    if(ui.busy()||job||composing)throw Error('Finish or pause the current request before importing.');
+    const unavailable='Browser storage full or unavailable. Free up space and retry.';
+    if(!ui.save())throw Error(unavailable);
+    // Save the entire new shelf atomically before changing the active view or
+    // its undo stack. A failed write leaves the original class in place.
+    const index=shelf.books.length;
+    try{
+      localStorage.setItem(key,JSON.stringify({...shelf,active:index,books:[...shelf.books,owner]}));
+    }catch{throw Error(unavailable);}
+    shelf.books.push(owner);
+    activateBook(index);
+  }
+  function activateBook(index){
     shelf.active = index;
     $('chat').hidden = true;
     lastChat = null;
     ui.open(book().state);
-    ui.save();
     showProgress();
     if(buildingOwner===book()&&autoPreview&&liveSlide.contains(preview)&&!preview.hidden)
       liveSlide.open=true;
@@ -1579,6 +1595,6 @@ export function classroom(ui) {
   $('cancelClass').onclick = () => {job?.abort();dialog.close();};
   dialog.oncancel = () => job?.abort();
   showProgress();
-  return {chat,showChat,resetRamp,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,removeBook,openExample,openSquare,openIncline,
+  return {chat,showChat,resetRamp,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,importBook,removeBook,openExample,openSquare,openIncline,
     openInclineDemo,generating:()=>Boolean(job||composing)};
 }

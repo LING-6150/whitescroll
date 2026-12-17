@@ -62,6 +62,7 @@ export function library({shelf,layouts,markup,onPick,onRemove}){
     const inResources=view==='resources';
     heading.textContent=inResources?'Resources':'Class library';
     openResources.hidden=inResources;
+    document.getElementById('importClass').hidden=inResources;
     for(const control of [back,filter,actions])control.hidden=!inResources;
     search.placeholder=inResources?'Search resources':'Search classes';
     search.setAttribute('aria-label',search.placeholder);

@@ -36,7 +36,7 @@
     </div>
     <div class="actions">
       <button class="dock" id="library" title="Class library" data-icon="library" aria-haspopup="dialog">Library</button>
-      <button class="dock" id="export" title="Export this section" data-icon="export">Export</button>
+      <button class="dock" id="export" title="Export class or section" data-icon="export">Export</button>
       <button class="dock primary" id="newClass" title="Create a class" data-icon="cap">New class</button>
     </div>
   </header>
@@ -227,6 +227,7 @@
     <div class="libraryHead">
       <button id="backToClasses" data-icon="left" aria-label="Back to classes" title="Back to classes" hidden></button>
       <h2 id="libraryName">Class library</h2>
+      <button id="importClass" data-icon="file">Import class</button>
       <button class="dock" id="resources" data-icon="auto">Resources</button>
       <div id="resourceActions" hidden>
         <button data-choice="graphic">+ Graph</button>
@@ -240,6 +241,17 @@
       <select aria-label="Filter resources" hidden><option value="">All resources</option></select>
     </div>
     <div class="resources"></div>
+  </dialog>
+  <input id="classFile" type="file" accept=".json,application/json" hidden>
+  <dialog id="importReview" aria-labelledby="importHeading" aria-describedby="importStatus">
+    <h2 id="importHeading">Import class</h2>
+    <strong id="importTopic"></strong>
+    <div id="importDetails"></div>
+    <p role="status" id="importStatus"></p>
+    <footer>
+      <button id="cancelImport">Cancel</button>
+      <button id="confirmImport" class="primary" disabled>Import copy</button>
+    </footer>
   </dialog>
   <dialog id="imageDialog" aria-labelledby="imageHeading">
     <form id="imageForm">
