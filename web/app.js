@@ -2,6 +2,10 @@ import {apiFetch, demo} from './runtime.js';
 import {startStroke, moveStroke, strokeObject, dragRect} from './stroke.js';
 import {icon} from './icons.js';
 import {changeRamp} from './ramp-change.js';
+import {boardPoint, createViewport, expanded, leftMargin, zoomAt} from './viewport.js';
+import {hitObject, marqueeSelection, moveSelection, paintSelectionMove,
+        pointerTarget, selectionMarkup} from './selection.js';
+import {beginPinch, capturePointer, isDoubleTap, moveGesture, wheelZoom} from './gestures.js';
 import {exploreSquare, graphNotes} from './square-lab.js';
 import {predictFriction} from './ramp-prediction.js';
 import {dependents, propose, scene, shareSection, withoutObjects} from './board.js';
@@ -10,7 +14,7 @@ import {library} from './library.js';
 import {generate as renderImage,embedImages,configureImages,engineName,chartRequest,
         imageSelection,resetImageSelection} from './krea.js';
 import {chooseModel,modelHeaders,imagePreference,openSettings,imageLoginLabel} from './model-settings.js';
-import {ink, uid, intactSquare, escape as esc, starter, diagram, draw, illustration, bounds, footprint, linkPath, followUp,
+import {ink, uid, intactSquare, escape as esc, starter, diagram, draw, illustration, bounds, linkPath, followUp,
         resizeFollowUp, tutorSketch, art, arrangements, ungroupVector, inclineForce} from './scene.js';
 
 import {book, shelf, firstDemoVisit, saveBooks, classroom, chatContext, stream, stepPacer, notesHTML, illustrationStatus, replayControls} from './classroom.js';
@@ -178,13 +182,8 @@ function duplicate(){
   selected=new Set(ids.values());
   update([...objects(),...copies]);
 }
-// Keep selection feedback above the drawing, outside saved and exported objects.
 function drawSelection(ids=selected,area=null){
-  const rect=({x,y,w,h},gap,cls)=>'<rect class="'+cls+'" x="'+(x-gap)+'" y="'+(y-gap)+
-    '" width="'+(w+gap*2)+'" height="'+(h+gap*2)+'" rx="4"/>';
-  let html=area?rect(area,0,'marquee'):'';
-  if(ids.size)for(const o of objects())if(ids.has(o.id))html+=rect(bounds([o]),5/camera.z,'outline');
-  activeView.selection.innerHTML=html;
+  activeView.selection.innerHTML=selectionMarkup(objects(),ids,area,camera.z);
   activeView.selectionZoom=camera.z;
 }
 
@@ -385,115 +384,27 @@ function toggleCard(node){
   if(revealed.has(id))revealed.delete(id);else revealed.add(id);
   node.setAttribute('aria-expanded',revealed.has(id));
 }
-function growing(view){
-  if(view.playingLesson)return false;
-  return !!view.draft||view.page.objects.some(o=>o.type==='followup'||o.sketch);
-}
-function expanded(view){
-  if(view.playingLesson)return false;
-  return view.draft?.expand===true||view.page.objects.some(o=>o.sketch||(o.type==='followup'&&o.expand===true));
-}
-function sizeBoard(view){
-  const large=growing(view);
-  view.section.classList.toggle('growing',large);
-  if(!large){view.svg.style.minHeight='';return;}
-  const area=bounds(view.page.objects),d=view.draft;
-  const bottom=Math.max(area.y+area.h,d?d.y+d.h:-Infinity,view.sketchBottom??-Infinity);
-  const room=view.section.classList.contains('expanded')?scrollArea.clientHeight*.4:84;
-  const height=view.camera.y+bottom*view.camera.z+room;
-  view.svg.style.minHeight=Math.ceil(Math.max(view.baseHeight,height))+'px';
-}
-function applyCamera(view) {
-  const {x,y,z}=view.camera;
-  const transform='translate('+x+' '+y+') scale('+z+')';
-  view.layer.setAttribute('transform',transform);
-  view.selection.setAttribute('transform',transform);
-  view.preview?.setAttribute('transform',transform);
-  sizeBoard(view);
-  const spacing=22*z*2**Math.round(Math.log2(1/z));
-  view.svg.style.backgroundPosition=x+'px '+y+'px';
-  view.svg.style.backgroundSize=spacing+'px '+spacing+'px';
-  if(view===activeView){
-    $('scale').textContent=Math.round(100*z)+'%';
-    if(selected.size&&view.selectionZoom!==z)drawSelection();
+const {applyCamera,fitView,fitPage,frameLesson,layoutBoard}=createViewport({
+  scrollArea,current:()=>activeView,jump,
+  onCamera(view){
+    camera=view.camera;
+    autoFit=view.autoFit;
+    $('scale').textContent=Math.round(100*camera.z)+'%';
+    if(selected.size&&view.selectionZoom!==camera.z)drawSelection();
   }
-}
+});
 function position(){
   activeView.camera=camera;
   activeView.autoFit=autoFit;
   applyCamera(activeView);
 }
-const leftMargin=()=>innerWidth<=540?12:innerWidth<=800?65:96;
-function fitView(view){
-  // Measure the slide without the extra writing space. A growing board fits
-  // across the screen and scrolls vertically, even after many questions.
-  view.section.classList.toggle('expanded',expanded(view));
-  // Apply the lesson's sticky surface before measuring its visible height.
-  view.section.classList.toggle('growing',growing(view));
-  view.svg.style.minHeight='';
-  view.baseHeight=view.svg.clientHeight;
-  const scene=view.playingLesson?view.page.objects.filter(o=>o.type!=='followup'&&!o.sketch):view.page.objects;
-  const {w,h,x,y}=bounds(view.draft?[...scene,view.draft]:scene);
-  const left=leftMargin();
-  const width=view.svg.clientWidth-left-14,height=view.baseHeight-20;
-  const large=growing(view);
-  let fitHeight=large?Infinity:height/(h+10);
-  // In landscape the toolbars can leave less room than one equation.
-  // Replay scrolls between lines and needs 8 px clear on each side.
-  if(!large&&view.page.lesson?.completeSquare){
-    for(const o of scene)if(o.layout==='completeSquare'&&o.h>0)
-      fitHeight=Math.min(fitHeight,(scrollArea.clientHeight-16)/o.h);
-  }
-  const z=scene.length||view.draft?Math.max(.08,Math.min(1.24,width/(w+14),fitHeight)):1;
-  view.camera={x:left+width/2-(x+w/2)*z,y:10+Math.max(0,(height-h*z)/2)-y*z,z};
-  view.autoFit=true;
-  if(view===activeView){camera=view.camera;autoFit=true;}
-  applyCamera(view);
-}
-function fitPage(){fitView(activeView);jump();}
-// The tutor's sketches can push the lesson several screens below its diagram.
-// Temporarily fit the original lesson while those replies are hidden by Replay.
-function frameLesson(){
-  const view=activeView;
-  if(!growing(view)||view.draft)return;
-  const previous=view.camera,manual=!view.autoFit;
-  view.playingLesson=true;
-  fitPage();
-  return ()=>{
-    view.playingLesson=false;
-    if(!view.section.isConnected)return;
-    const offset=scrollArea.scrollTop-activeView.section.offsetTop;
-    fitView(view);
-    if(manual){
-      view.camera=previous;
-      view.autoFit=false;
-      if(view===activeView){camera=previous;autoFit=false;}
-      applyCamera(view);
-    }
-    if(view!==activeView)jump(offset);
-  };
-}
-// Width follows the teacher's writing on this slide, including undo and redo.
-function layoutBoard(view){
-  const classes=view.section.classList;
-  const restoreSquare=view.autoFit&&view.page.lesson?.completeSquare&&classes.contains('growing')&&!growing(view);
-  if(restoreSquare||expanded(view)!==classes.contains('expanded'))fitView(view);
-  else sizeBoard(view);
-}
 function zoom(z,x,y){
-  const rect=board.getBoundingClientRect();
-  x=x===undefined?rect.width/2:x-rect.left;
-  if(y===undefined){
-    const pane=scrollArea.getBoundingClientRect();
-    y=(Math.max(rect.top,pane.top)+Math.min(rect.bottom,pane.bottom))/2-rect.top;
-  }else y-=rect.top;
-  z=Math.max(.08,Math.min(z,5));
-  camera.x=x-(x-camera.x)*z/camera.z;camera.y=y-(y-camera.y)*z/camera.z;
-  camera.z=z;autoFit=false;position();
+  zoomAt(board,scrollArea,camera,z,x,y);
+  autoFit=false;
+  position();
 }
 function point(x,y){
-  const rect=board.getBoundingClientRect();
-  return {x:Math.round((x-rect.left-camera.x)/camera.z),y:Math.round((y-rect.top-camera.y)/camera.z)};
+  return boardPoint(board,camera,x,y);
 }
 
 function focusSurface(index){
@@ -595,7 +506,7 @@ function createView(p){
     if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey)return;
     e.preventDefault();activateThis();closeMenu();
     if(e.shiftKey){camera.x-=e.deltaY||e.deltaX;autoFit=false;position();}
-    else zoom(camera.z*Math.exp(-Math.max(-200,Math.min(200,e.deltaY))*.0018),e.clientX,e.clientY);
+    else zoom(wheelZoom(camera.z,e.deltaY),e.clientX,e.clientY);
   },{passive:false});
   if(p.lesson)section.addEventListener('click',e=>{
     const button=e.target.closest('.storyBar button,.discuss,.reverseRamp,.exploreSquare');
@@ -890,40 +801,14 @@ function addText(type,p){
     update([...objects(),{type,text,id,x:p.x-w/2,y:p.y-h/2,w,h,color}]);
   });
 }
-function intersects(o,{x,y,w,h}){
-  return footprint(o).some(b=>b.x<=x+w&&b.x+b.w>=x&&b.y<=y+h&&b.y+b.h>=y);
-}
-function pointerTarget(e){
-  if(!e.target.classList.contains('forceHit'))return e.target;
-  // The arrows share an origin. A wider touch target must never cover
-  // another arrow's visible stroke, even when zoomed far out.
-  return document.elementsFromPoint(e.clientX,e.clientY).find(node=>
-    world.contains(node)&&node.matches('[data-force-part="arrow"] > path:not(.forceHit)'))??e.target;
-}
 function hit(target,p){
-  const node=target.closest('[data-id],[data-link]');
-  const id=node?.dataset.id||node?.dataset.link;
-  if(id)return find(id);
-  // Grab thin strokes and hollow shapes anywhere inside their selection outline.
-  if(tool!=='select'||!selected.size)return;
-  const gap=5/camera.z,area={x:p.x-gap,y:p.y-gap,w:2*gap,h:2*gap};
-  return objects().findLast(o=>selected.has(o.id)&&intersects(o,area));
+  return hitObject(target,p,objects(),selected,tool,camera.z);
 }
 const pointers=new Map();
 let lastTap=null;
-function pinch(){
-  const rect=board.getBoundingClientRect();
-  const [a,b]=[...pointers.values()].map(p=>({x:p.x-rect.left,y:p.y-rect.top}));
-  return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)||1};
-}
 function marquee(d,done=false){
-  const ids=new Set(d.add?selected:[]);
   const area=dragRect(d);
-  // A click on empty space clears the selection, even next to an object.
-  const moved=Math.hypot(area.w,area.h)*camera.z>=3;
-  if(moved)for(const o of objects()){
-    if(o.type!=='link'&&intersects(o,area))ids.add(o.id);
-  }
+  const {ids,moved}=marqueeSelection(objects(),selected,area,d.add,camera.z);
   if(done)selected=ids;
   drawSelection(ids,moved&&!done?area:null);
 }
@@ -931,27 +816,28 @@ function startMove(p,o){
   if(!selected.has(o.id))selected=new Set([o.id]);
   const moving=dependents(objects(),selected);
   drawSelection(moving);
-  if(objects().some(v=>moving.has(v.id)&&v.locked)){
+  const move=moveSelection(objects(),moving,world,p,o);
+  if(!move){
     drawSelection();return toast('This selection includes a locked object.');
   }
-  const nodes=new Map([...world.children].map(node=>[node.dataset.id||node.dataset.link,node]));
-  const byId=new Map(objects().map(item=>[item.id,item]));
-  const items=objects().filter(item=>moving.has(item.id));
-  const links=objects().filter(item=>item.type==='link'&&(moving.has(item.a)||moving.has(item.b)));
-  drag={kind:'move',p,last:p,o,nodes,byId,items,links};
+  drag=move;
 }
 function startGesture(e){
   if(e.button===2)return;
   const x=e.clientX,y=e.clientY,p=point(x,y);
-  closeMenu();board.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x,y});
+  closeMenu();
+  capturePointer(e,board,pointers);
   if(pointers.size>=2){
-    drawAll();drag={kind:'pinch',start:pinch(),base:{...camera}};return;
+    // Stopping a replay can restore the lesson camera. Measure the pinch afterwards.
+    drawAll();
+    drag=beginPinch(board,pointers,camera);
+    return;
   }
   if(tool==='hand'||space||e.button===1){
     drag={kind:'pan',x,y,base:{...camera}};return;
   }
   if(tool==='select'){
-    const target=pointerTarget(e);
+    const target=pointerTarget(e,world);
     const question=!e.shiftKey&&questionHits.get(target.closest('[data-force],[data-formula-part]'));
     if(question!==activeTarget)clearTarget();
     const o=hit(target,p);
@@ -971,9 +857,7 @@ function startGesture(e){
       if(!selected.delete(o.id))selected.add(o.id);
       drawSelection();return;
     }
-    // A quick second tap can choose a different term on the same line.
-    const twice=!target.closest('[data-formula-part]')&&o.text!==undefined&&o.id===lastTap?.id&&e.timeStamp-lastTap.time<430&&
-      Math.hypot(x-lastTap.x,y-lastTap.y)<6;
+    const twice=isDoubleTap(e,target,o,lastTap);
     lastTap={id:o.id,time:e.timeStamp,x,y};
     if(twice){lastTap=null;editObject(o);return;}
     if(question&&o.locked){
@@ -1004,37 +888,19 @@ function paint(){
   }else if(d.kind==='marquee'){
     marquee(d);
   }else if(d.kind==='move'){
-    const dx=d.last.x-d.p.x,dy=d.last.y-d.p.y;
-    activeView.selection.setAttribute('transform',world.getAttribute('transform')+' translate('+dx+' '+dy+')');
-    for(const o of d.items){
-      const x=o.x+dx,y=o.y+dy;
-      d.nodes.get(o.id).setAttribute('transform','translate('+x+' '+y+')');
-      d.byId.set(o.id,{...o,x,y});
-    }
-    for(const link of d.links)d.nodes.get(link.id).innerHTML=linkPath(link,d.byId);
+    paintSelectionMove(d,world,activeView.selection);
   }else position();
 }
 function move(e){
-  if(!pointers.has(e.pointerId)||!drag)return;
-  const x=e.clientX,y=e.clientY,d=drag;
-  pointers.set(e.pointerId,{x,y});
-  if(d.kind==='pinch'){
-    if(pointers.size<2)return;
-    const q=pinch(),z=Math.min(5,Math.max(.08,d.base.z*q.d/d.start.d));
-    camera={x:q.x-(d.start.x-d.base.x)*z/d.base.z,y:q.y-(d.start.y-d.base.y)*z/d.base.z,z};autoFit=false;
-  }else if(d.kind==='pan'){
-    camera.x=d.base.x+x-d.x;camera.y=d.base.y+y-d.y;autoFit=false;
-  }else if(d.kind==='erase')return eraseAt(e);
-  else {
-    const p=point(x,y);
-    if(d.question&&!d.moved&&Math.hypot(p.x-d.p.x,p.y-d.p.y)*camera.z<3)return;
-    if(d.kind==='move'&&(p.x!==d.p.x||p.y!==d.p.y)){
-      d.moved=true;
-      clearTarget();
-    }
-    if(d.kind==='draw')moveStroke(d,p);
-    else d.last=p;
+  const result=moveGesture(e,drag,pointers,board,camera,point);
+  if(!result)return;
+  if(result.erase)return eraseAt(e);
+  if(result.camera){
+    camera=result.camera;
+    autoFit=false;
   }
+  if(result.clearTarget)clearTarget();
+  if(result.strokePoint)moveStroke(drag,result.strokePoint);
   if(!frame)frame=requestAnimationFrame(paint);
 }
 function end(e){
@@ -1081,7 +947,7 @@ function warnHiddenLinks(layer){
 }
 function contextMenu(e){
   e.preventDefault();if(drag)return;
-  const o=hit(pointerTarget(e),point(e.clientX,e.clientY));if(!o)return;
+  const o=hit(pointerTarget(e,world),point(e.clientX,e.clientY));if(!o)return;
   clearTarget();
   if(o.type==='link'){
     selected.clear();drawSelection();

@@ -13,6 +13,7 @@ from .vectors import RAMP
 WEB = ROOT / "web"
 ASSETS = (
     "index.html", "style.css", "app.js", "runtime.js", "demo-data.js",
+    "viewport.js", "selection.js", "gestures.js",
     "stroke.js",
     "board.js", "graphics.js", "icons.js", "repair.js", "scene.js",
     "classroom.js", "classroom.css", "class-file.js", "class-transfer.js", "library.js", "library.css",
