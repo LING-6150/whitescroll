@@ -1,7 +1,7 @@
 // Only a fixed, public asset can cross the network. Chat stays in the browser.
 async function loadBundle(){
-  const inline=document.getElementById('demoData');
-  if(inline)return JSON.parse(inline.textContent);
+  const embedded=globalThis.document?.getElementById('demoData');
+  if(embedded)return JSON.parse(embedded.textContent);
   const response=await fetch(new URL('./demo.json',import.meta.url));
   if(!response.ok)throw Error('Could not load the static demo.');
   return response.json();
