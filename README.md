@@ -42,7 +42,7 @@ The video shows the offline lessons with built-in explanations. Connect a tutor 
 | Listen, interrupt and resume | [Set up narration](docs/guide.md#take-a-class) and try the [ramp walkthrough](docs/ramp.md). |
 | Draw and edit a lesson | [Edit objects](docs/guide.md#draw-and-edit), [plot data](docs/guide.md#charts-and-directed-graphs) or [browse illustrations](docs/guide.md#find-a-resource). |
 
-Classes stay in the current browser. A hosted tutor receives relevant lesson content and questions. [Check what a class file includes](docs/guide.md#share-an-editable-class) before sharing it.
+Classes stay in the current browser. Use one editing tab and [export your work](docs/guide.md#share-an-editable-class) before clearing site data. A hosted tutor receives relevant lesson content and questions. [Check what a class file includes](docs/guide.md#share-an-editable-class) before sharing it.
 
 ## Machine settings
 

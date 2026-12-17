@@ -104,13 +104,20 @@ export function classPicker(onImport){
       if(ticket===read)error(err.message);
     }
   };
-  confirm.onclick=()=>{
+  confirm.onclick=async()=>{
     if(!candidate)return;
+    const ticket=read;
+    confirm.disabled=true;
     try{
-      onImport(candidate);
+      await onImport(candidate,()=>review.open&&ticket===read);
+      if(ticket!==read)return;
       cancel();
       library.close();
       library.querySelector('.resources').replaceChildren();
-    }catch(err){error(err.message);}
+    }catch(err){
+      if(ticket!==read)return;
+      confirm.disabled=false;
+      error('Class not imported. '+err.message);
+    }
   };
 }

@@ -1,5 +1,5 @@
 import {apiFetch, demo} from './runtime.js';
-import {startStroke, moveStroke, strokeObject, dragRect} from './stroke.js';
+import {startStroke, moveStroke, finishStroke, strokeObject, dragRect} from './stroke.js';
 import {icon} from './icons.js';
 import {changeRamp} from './ramp-change.js';
 import {boardPoint, createViewport, expanded, leftMargin, zoomAt} from './viewport.js';
@@ -17,7 +17,8 @@ import {chooseModel,modelHeaders,imagePreference,openSettings,imageLoginLabel} f
 import {ink, uid, intactSquare, escape as esc, starter, diagram, draw, illustration, bounds, linkPath, followUp,
         resizeFollowUp, tutorSketch, art, arrangements, ungroupVector, inclineForce} from './scene.js';
 
-import {book, shelf, firstDemoVisit, saveBooks, classroom, chatContext, stream, stepPacer, notesHTML, illustrationStatus, replayControls} from './classroom.js';
+import {withShelfLock} from './shelf.js';
+import {book, shelf, firstDemoVisit, excerpt, shelfError, saveBooks, classroom, chatContext, stream, stepPacer, notesHTML, liveImages, illustrationStatus, replayControls} from './classroom.js';
 const $ = id => document.getElementById(id);
 const menu=$('menu'),scrollArea=$('scroll');
 let board, world, activeView;
@@ -41,28 +42,87 @@ function toast(text){
   $('toast').textContent=text;$('toast').hidden=false;
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,3100);
 }
-function persist(){
-  clearTimeout(saveTimer);
+let dirty=false,changingClass=false,memoryDemo=demo&&firstDemoVisit;
+function warnOnExit(event){
+  event.preventDefault();
+  event.returnValue=true;
+}
+function markDirty(){
+  dirty=true;
+  window.addEventListener('beforeunload',warnOnExit);
+  $('saved').innerHTML=icon('save',17);
+  if($('saveIssue').hidden)$('saved').title='Saving…';
+}
+function saveFailure(error){
+  $('toast').hidden=true;
+  $('saved').innerHTML=icon('save',17);
+  $('saved').title='Not saved';
+  $('saveReason').textContent=error.message;
+  $('retrySave').hidden=['conflict','corrupt'].includes(error.code);
+  $('saveIssue').hidden=false;
+}
+// Read the active board after acquiring the lock. One write includes both
+// pending edits and any change of class, before the undo stack is cleared.
+async function transaction(change,confirmed){
+  // Imports and removals own a confirmation dialog. A new confirmation
+  // must not revive a cancelled operation queued for the same lock.
+  const switching=change&&!confirmed;
+  if(switching&&changingClass)return false;
+  if(switching)changingClass=true;
   try{
-    if(demo){
-      if(book().inclineDemo)shelf.lastRamp=book().id;
-      if(isAlgebra(book()))shelf.lastAlgebra=book().id;
-    }
-    saveBooks(state,activeView?scrollArea.scrollTop-activeView.section.offsetTop:0);
-    $('saved').innerHTML=icon('cloud',18);
-    $('saved').title='Saved in this browser';
-    return true;
-  }catch{
-    $('saved').title='Not saved';
-    toast('Browser storage full or unavailable. Export your page to keep a copy.');
-    return false;
+    return await withShelfLock(lockError=>{
+      if(confirmed&&!confirmed())return false;
+      if(change&&(drag||(!confirmed&&document.querySelector('dialog[open]')))){
+        toast('Finish the current interaction before changing classes.');
+        return false;
+      }
+      function save(changes={}){
+        clearTimeout(saveTimer);
+        const offset=activeView?scrollArea.scrollTop-activeView.section.offsetTop:0;
+        try{
+          if(lockError)throw lockError;
+          saveBooks(state,offset,changes);
+        }catch(error){
+          // A rejected import/removal is retried inside its own dialog.
+          // Preserve the library-wide warning for pending edits.
+          if(!confirmed||dirty)saveFailure(error);
+          if(confirmed)throw error;
+          if(!memoryDemo||error.code==='conflict')return false;
+          // A blocked trial can still switch between its in-memory lessons.
+          Object.assign(book(),{state,offset});
+          Object.assign(shelf,changes);
+          return true;
+        }
+        dirty=false;
+        memoryDemo=false;
+        window.removeEventListener('beforeunload',warnOnExit);
+        $('saved').innerHTML=icon('cloud',18);
+        $('saved').title='Saved in this browser';
+        $('saveIssue').hidden=true;
+        return true;
+      }
+      return change?change(save):save();
+    });
+  }finally{
+    if(switching)changingClass=false;
   }
 }
-function saveSoon(){
-  clearTimeout(saveTimer);$('saved').innerHTML=icon('save',17);
-  saveTimer=setTimeout(persist,300);
+function persist(){
+  clearTimeout(saveTimer);
+  markDirty();
+  return transaction();
 }
-window.addEventListener('pagehide',persist);
+function saveSoon(edit=true){
+  clearTimeout(saveTimer);
+  if(edit)markDirty();
+  saveTimer=setTimeout(transaction,300);
+}
+function flush(){
+  if(dirty)persist();
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flush();});
+window.addEventListener('pagehide',flush);
+$('retrySave').onclick=persist;
 
 // Motion changes also replace the class context used for narration and chat.
 // Keep it alongside just that undo entry, outside the saved page data.
@@ -77,8 +137,7 @@ function restore({state:next,ramp}){
   // An answer can be stale even when the slide text is identical (μₖ = 0).
   controller?.abort();
   Object.assign(book(),ramp);
-  for(const p of state.pages)if(p.lesson?.index===2)
-    for(const o of p.objects)revealed.delete(o.id);
+  for(const p of state.pages)if(p.lesson?.index===2)revealedCards(p).clear();
   teacher.resetRamp(state.pages.find(p=>p.lesson?.index===0));
 }
 function record(next,ramp){
@@ -134,7 +193,7 @@ function refresh(fit=false){
 }
 function go(index){
   if(index<0||index>=state.pages.length)return;
-  closeMenu();activate(index);jump();saveSoon();
+  closeMenu();activate(index);jump();saveSoon(false);
 }
 function insert(p,replaceEmpty=false){
   choose('select');
@@ -151,6 +210,16 @@ function appendSection(p){
   syncSections();navigation();saveSoon();
 }
 function openBook(next){
+  // A page ID is local to its class. Never carry a grant or a view across books.
+  stopSharing();
+  for(const view of views.values()){
+    view.reply?.abort();
+    view.section.remove();
+  }
+  views.clear();
+  revisionPage=null;
+  drag=null;lastTap=null;pointers.clear();
+  cancelAnimationFrame(frame);frame=0;
   state=next;undo=[];redo=[];selected.clear();
   refresh();choose('select');jump(book().offset||0);
   $('prompt').value='';setMode('chat');
@@ -158,6 +227,12 @@ function openBook(next){
 function remove(ids){
   const list=withoutObjects(objects(),ids);
   if(list.length!==objects().length){selected.clear();update(list);}
+}
+// A copy can keep the local fallback drawing, never a live generation job.
+function copyArtwork(o){
+  if(!o.krea?.scene)return o;
+  const {krea,...fallback}=o;
+  return fallback;
 }
 function duplicate(){
   const ids=new Map([...selected].map(id=>[id,uid()]));
@@ -167,7 +242,7 @@ function duplicate(){
       if(ids.has(o.a)&&ids.has(o.b))copies.push({...o,id:uid(),a:ids.get(o.a),b:ids.get(o.b),
         diagramId:ids.get(o.diagramId),sketch:ids.get(o.sketch),privateSketch:o.privateSketch||!!o.sketch});
     }else if(ids.has(o.id)){
-      const copy={...o,id:ids.get(o.id),x:o.x+24,y:o.y+24};
+      const copy={...copyArtwork(o),id:ids.get(o.id),x:o.x+24,y:o.y+24};
       if(o.diagramId)copy.diagramId=ids.get(o.diagramId);
       if(o.type==='vector'&&o.diagramId&&o.diagramId===forceDiagram(current()))
         copy.parts=o.parts.map(part=>({...part,id:uid()}));
@@ -187,22 +262,31 @@ function drawSelection(ids=selected,area=null){
   activeView.selectionZoom=camera.z;
 }
 
-const revealed=new Set();
-function element(o,byId,live,interactive=true){
+// Copies share object IDs. Page IDs survive redraws and undo, while the
+// owning book keeps this UI state separate even across older saved classes.
+const revealedByBook=new WeakMap();
+function revealedCards(page){
+  const owner=book();
+  if(!revealedByBook.has(owner))revealedByBook.set(owner,new Map());
+  const pages=revealedByBook.get(owner);
+  if(!pages.has(page.id))pages.set(page.id,new Set());
+  return pages.get(page.id);
+}
+function element(o,byId,live,page){
   if(o.type==='link')return '<g data-link="'+o.id+'" pointer-events="'+(live&&o.editable?'stroke':'none')+'">'+linkPath(o,byId)+'</g>';
-  const hit=(live||interactive&&o.type==='followup')&&!['pen','marker','curve','arrow','box','circle'].includes(o.type)
+  const hit=(live||page&&o.type==='followup')&&!['pen','marker','curve','arrow','box','circle'].includes(o.type)
     ?'<rect width="'+o.w+'" height="'+o.h+'" fill="transparent"/>':'';
-  const attrs=interactive&&o.layout==='recall'?' role="button" tabindex="0" aria-expanded="'+revealed.has(o.id)+'"':'';
+  const attrs=page&&o.layout==='recall'?' role="button" tabindex="0" aria-expanded="'+revealedCards(page).has(o.id)+'"':'';
   return '<g data-id="'+o.id+'" data-type="'+o.type+'"'+attrs+' transform="translate('+o.x+' '+o.y+')"'+(o.type==='marker'?' opacity=".36"':'')+'>'+
     hit+draw(o,byId,live)+'</g>';
 }
-function markup(list,live=false,interactive=true){
+function markup(list,live=false,page){
   const byId=new Map(list.map(o=>[o.id,o]));
-  return list.map(o=>element(o,byId,live,interactive)).join('');
+  return list.map(o=>element(o,byId,live,page)).join('');
 }
 function drawAll(){
   clearTarget();teacher.stopReading();
-  world.innerHTML=markup(objects(),true);
+  world.innerHTML=markup(objects(),true,current());
   bindTargets(activeView);
   promptHint();drawSelection();
 }
@@ -345,7 +429,7 @@ function boardCall(name,args,deadline){
     // A single patched card, label or arrow can change the entire hit pair.
     for(const node of world.querySelectorAll('[data-force]'))dirty.add(node.closest('[data-id]').dataset.id);
     const patches=new Map();
-    for(const id of dirty)patches.set(id,byId.has(id)?element(byId.get(id),byId,true):null);
+    for(const id of dirty)patches.set(id,byId.has(id)?element(byId.get(id),byId,true,page):null);
     if(deadline&&Date.now()>deadline)throw Error('Edit expired. Read the scene again.');
     clearTarget();teacher.stopReading();
     record({...state,pages});
@@ -367,9 +451,9 @@ function stopSharing(message){
   if(message)toast(message);
 }
 function startSharing(){
-  const page=current().id;
+  const owner=book(),page=current().id;
   const close=shareSection((name,args,deadline)=>{
-    if(current().id!==page||shared?.close!==close)throw Error('Section changed.');
+    if(book()!==owner||current().id!==page||shared?.close!==close)throw Error('Section changed.');
     const result=boardCall(name,args,deadline);
     if(result.changed?.length)toast('MCP edited this section. Use Undo to revert.');
     return result;
@@ -379,8 +463,8 @@ function startSharing(){
 }
 $('sharing').onclick=()=>stopSharing();
 window.addEventListener('pagehide',()=>stopSharing());
-function toggleCard(node){
-  const id=node.dataset.id;
+function toggleCard(page,node){
+  const id=node.dataset.id,revealed=revealedCards(page);
   if(revealed.has(id))revealed.delete(id);else revealed.add(id);
   node.setAttribute('aria-expanded',revealed.has(id));
 }
@@ -422,9 +506,8 @@ function focusSurface(index){
 }
 function activate(index){
   if(state.index===index||drag)return;
-  state={...state,index};focusSurface(index);navigation();saveSoon();
+  state={...state,index};focusSurface(index);navigation();saveSoon(false);
 }
-const rendering=new WeakSet();
 // The server has a single image worker. Keep the backlog in the saved class
 // instead of filling the server's queue as text pages arrive.
 let illustrationTail=Promise.resolve();
@@ -437,27 +520,40 @@ function illustrate(page,owner=book()){
   const artwork=page.objects.find(o=>o.krea?.scene);
   if(!artwork)return;
   const task=artwork.krea;
-  if(rendering.has(task))return;
-  rendering.add(task);
-  illustrationTail=illustrationTail.then(()=>{
-    if(!shelf.books.includes(owner))return;
-    const pages=owner===book()?state.pages:owner.state.pages;
-    if(!pages.some(p=>p.id===page.id&&p.objects.some(o=>o.krea===task)))return;
-    return resumeIllustration(page,task,owner);
-  }).catch(()=>toast('Could not display the illustration.')).finally(()=>rendering.delete(task));
+  if(liveImages.has(task))return;
+  const mountedStatus=()=>{
+    const view=owner===book()&&views.get(page.id);
+    if(view&&view.page.objects.some(o=>o.krea===task))return view.section.querySelector('.renderState');
+  };
+  const refreshStatus=()=>{
+    const label=mountedStatus();
+    if(label)label.outerHTML=illustrationStatus(task);
+  };
+  liveImages.add(task);
+  refreshStatus();
+  illustrationTail=illustrationTail.then(()=>resumeIllustration(page,task,owner,mountedStatus))
+    .catch(()=>toast('Could not display the illustration.'))
+    .finally(()=>{
+      liveImages.delete(task);
+      refreshStatus();
+    });
 }
-async function resumeIllustration(page,task,owner){
-  const status=()=>views.get(page.id)?.section.querySelector('.renderState');
+async function resumeIllustration(page,task,owner,status){
+  const target=()=>shelf.books.includes(owner)&&(owner===book()?state:owner.state).pages
+    .find(p=>p.id===page.id&&p.objects.some(o=>o.krea===task));
+  if(!target())return;
   const show=text=>{
     const label=status();
     if(label)label.textContent=text;
   };
   try{
     const id=await renderImage(task.scene,{progress:show,engine:owner.imageEngine,imageModel:owner.imageModel,
-      jobId:task.jobId,onSubmitted:jobId=>{task.jobId=jobId;persist();}});
+      onSubmitted:jobId=>{if(target()){task.jobId=jobId;persist();}}});
+    if(!target())return;
     task.id=id;
-    rememberImage(id,page.name);
+    rememberImage(id,target().name);
   }catch(error){
+    if(!target())return;
     task.error=error.message;
   }
   delete task.scene;
@@ -471,8 +567,6 @@ async function resumeIllustration(page,task,owner){
       if(art)art.outerHTML=draw(obj);
     }
   }
-  const label=status();
-  if(label)label.outerHTML=illustrationStatus(task);
 }
 function createView(p){
   const section=document.createElement('article');
@@ -484,11 +578,11 @@ function createView(p){
   const view={section,svg,layer,selection:layer.nextElementSibling,page:p,camera:{x:0,y:0,z:1},autoFit:true};
   const activateThis=()=>activate(state.pages.findIndex(v=>v.id===p.id));
   svg.dataset.mode=tool;
-  layer.innerHTML=markup(p.objects,true);
+  layer.innerHTML=markup(p.objects,true,p);
   bindTargets(view);
   svg.onpointerdown=e=>{activateThis();if(svg===board)startGesture(e);};
   svg.onpointermove=move;
-  svg.onpointerup=svg.onpointercancel=end;
+  svg.onpointerup=svg.onpointercancel=svg.onlostpointercapture=end;
   svg.oncontextmenu=e=>{activateThis();contextMenu(e);};
   svg.onkeydown=e=>{
     if(!['Enter',' '].includes(e.key))return;
@@ -499,7 +593,7 @@ function createView(p){
     }
     if(!e.target.hasAttribute('aria-expanded'))return;
     e.preventDefault();e.stopPropagation();
-    activateThis();toggleCard(e.target);
+    activateThis();toggleCard(view.page,e.target);
   };
   svg.addEventListener('wheel',e=>{
     if(drag){e.preventDefault();return;}
@@ -555,12 +649,12 @@ function syncSections(){
     v.page=p;
     if(changed){
       if(p.lesson)v.section.querySelector('.replayBar').outerHTML=replayControls(p);
-      if(i!==state.index){v.layer.innerHTML=markup(p.objects,true);bindTargets(v);}
+      if(i!==state.index){v.layer.innerHTML=markup(p.objects,true,p);bindTargets(v);}
       layoutBoard(v);
     }
     v.svg.setAttribute('aria-label','Section '+(i+1)+' · '+p.name);
   });
-  for(const v of added){fitView(v);if(v.page.lesson)illustrate(v.page);}
+  for(const v of added)fitView(v);
   focusSurface(state.index);
 }
 function jump(offset=0){
@@ -624,11 +718,11 @@ function beginFollowUp(id,question){
       record({...state,pages:state.pages.map(p=>p.id===id?page:p)});
       view.page=page;
       clearDraft();
-      view.layer.insertAdjacentHTML('beforeend',markup(items,true));
+      view.layer.insertAdjacentHTML('beforeend',markup(items,true,view.page));
       warnHiddenLinks(view.layer);
     }else{
       view.sketchBottom=bottomY;
-      view.preview.innerHTML=markup(items);
+      view.preview.innerHTML=markup(items,false,view.page);
     }
     resize();
     if(following){
@@ -663,7 +757,7 @@ scrollArea.onscroll=()=>{
     let i=0;
     while(i+1<state.pages.length && scrollArea.children[i+1].offsetTop<=mid)i++;
     activate(i);
-    clearTimeout(saveTimer);saveTimer=setTimeout(persist,300);
+    saveSoon(false);
   });
 };
 window.addEventListener('resize',()=>{
@@ -693,10 +787,15 @@ function popup(anchor,content,onPick,cls=''){
     closeMenu();onPick(item.dataset.choice);
   };
 }
-function edit(heading,value,detail,done,limit=180,exchange=false){
+function edit(heading,value,detail,done,limit=180,exchange=false,title=false){
   const dlg=$('dialog'),field=$('value'),extra=$('detail');
   $('cardIcon').parentElement.hidden=true;
-  dlg.querySelector('h2').textContent=heading;field.value=value;field.maxLength=limit;
+  dlg.querySelector('h2').textContent=heading;field.value=value;
+  // Native maxlength counts UTF-16 code units and cuts off pasted titles.
+  if(title)field.removeAttribute('maxlength');
+  else field.maxLength=limit;
+  field.setCustomValidity('');
+  field.oninput=()=>field.setCustomValidity('');
   field.previousElementSibling.textContent=exchange?'Question':'Text';
   extra.previousElementSibling.textContent=exchange?'Answer':'Detail';
   extra.maxLength=exchange?Math.max(5000,detail.length):210;
@@ -705,6 +804,10 @@ function edit(heading,value,detail,done,limit=180,exchange=false){
   $('cancel').onclick=()=>dlg.close();
   $('editor').onsubmit=e=>{
     e.preventDefault();if(!field.value.trim())return;
+    if(title&&Array.from(field.value.trim()).length>limit){
+      field.setCustomValidity('Use up to '+limit+' characters.');
+      return field.reportValidity();
+    }
     dlg.close();done(field.value.trim(),extra.value.trim());
   };
   dlg.showModal();field.focus();field.select();
@@ -749,7 +852,7 @@ function editLesson(){
 }
 function editObject(o){
   if(o?.text===undefined)return;
-  if(o===headingObject(objects()))return edit('Rename section',current().name,undefined,renameSection,110);
+  if(o===headingObject(objects()))return edit('Rename section',current().name,undefined,renameSection,110,false,true);
   if(o.type==='followup')return edit('Edit follow-up',o.text,o.detail,(text,detail)=>{
     if(text===o.text&&detail===o.detail)return;
     const next=resizeFollowUp({...o,text,detail,source:undefined});
@@ -762,7 +865,7 @@ function editObject(o){
     if(o.detail!==undefined)next.detail=detail;
     if(o.type==='card')next.icon=$('cardIcon').value||undefined;
     update(objects().map(v=>v===o?next:v));
-  },o.type==='card'?80:o.type==='label'?40:o.type==='title'?80:200);
+  },o.type==='card'?80:o.type==='label'?40:o.type==='title'?80:200,false,o.type==='title');
   if(o.type==='card'){
     const select=$('cardIcon');
     select.replaceChildren(new Option('No icon',''));
@@ -908,13 +1011,15 @@ function end(e){
   if(!pointers.delete(e.pointerId)||!d)return;
   if(frame){cancelAnimationFrame(frame);frame=0;}
   drag=null;position();
-  if(e.type==='pointercancel'){drawAll();return;}
+  if(e.type!=='pointerup'){drawAll();return;}
   if(d.kind==='marquee'){
     d.last=point(e.clientX,e.clientY);marquee(d,true);
   }else if(d.kind==='draw'){
+    const simplified=finishStroke(d,point(e.clientX,e.clientY));
     const o=strokeObject(d,color,ink);
     if(['box','arrow'].includes(o.type)&&o.w+o.h<5){drawAll();return;}
     update([...objects(),o]);
+    if(simplified)toast('Long stroke simplified to fit the class file.');
   }else if(d.kind==='move'){
     const p=point(e.clientX,e.clientY),dx=p.x-d.p.x,dy=p.y-d.p.y;
     if(d.question&&!d.moved&&Math.hypot(dx,dy)*camera.z<3){
@@ -931,12 +1036,12 @@ function end(e){
       lastTap=null;drawAll();
     }else{
       selected=new Set([d.o.id]);drawSelection();
-      if(d.o.layout==='recall')toggleCard(d.nodes.get(d.o.id));
+      if(d.o.layout==='recall')toggleCard(current(),d.nodes.get(d.o.id));
     }
   }else if(d.kind==='erase')remove(d.ids);
 }
-function cancelSelectionDrag(){
-  if(drag?.kind!=='marquee'&&drag?.kind!=='move')return false;
+function cancelGesture(){
+  if(!drag)return false;
   drag=null;lastTap=null;pointers.clear();
   cancelAnimationFrame(frame);frame=0;
   position();drawAll();
@@ -1029,10 +1134,10 @@ $('title').onclick=()=>{
       selected.clear();
       change({objects:options.find(o=>o.layout===layout).apply()},true);
     });
-  if(id==='rename')edit('Rename section',current().name,undefined,renameSection,110);
+  if(id==='rename')edit('Rename section',current().name,undefined,renameSection,110,false,true);
   if(id==='duplicate'){
-    const name=current().name.slice(0,105)+' copy';
-    insert(page(name,renamed(objects(),name)));
+    const name=excerpt(current().name,105)+' copy';
+    insert(page(name,renamed(objects().map(copyArtwork),name)));
   }
   if(id==='clear'){activeView.reply?.abort();selected.clear();change({objects:[],graphic:undefined},true);}
   if(id==='delete'){
@@ -1072,7 +1177,7 @@ function importPlan(){
   $('dialog').addEventListener('close',()=>{$('value').rows=2;},{once:true});
 }
 const openLibrary=library({shelf,layouts,markup:list=>markup(list,false,false),onPick:pickResource,
-  onRemove:owner=>teacher.removeBook(owner)});
+  onRemove:(owner,confirmed)=>teacher.removeBook(owner,confirmed)});
 $('library').onclick=()=>{
   closeMenu();menu.replaceChildren();
   openLibrary();
@@ -1201,7 +1306,7 @@ $('export').onclick=()=>{
 };
 
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&cancelSelectionDrag())return;
+  if(e.key==='Escape'&&cancelGesture())return;
   if(e.key==='Escape'&&activeTarget&&!document.querySelector('dialog[open]'))return clearTarget();
   if(e.target.matches('input,textarea,select')||document.querySelector('dialog[open]')||drag)return;
   const k=e.key.toLowerCase();
@@ -1219,7 +1324,7 @@ document.addEventListener('keydown',e=>{
   if(k==='/'){e.preventDefault();$('prompt').focus();}
   const next=tools.find(t=>t&&t[2].toLowerCase()===k);if(next)choose(next[0]);
 });
-window.onblur=()=>{cancelSelectionDrag();space=false;board.dataset.mode=tool;};
+window.onblur=()=>{cancelGesture();space=false;board.dataset.mode=tool;};
 window.onkeyup=e=>{if(e.key===' '){space=false;board.dataset.mode=tool;}};
 
 let layout='auto',controller=null,status={},stats,includeContext=false;
@@ -1371,14 +1476,15 @@ function setMode(next){
   promptHint();
   if(!chat)$('chat').hidden=true;
 }
-const teacher=classroom({clearTarget,page:current,state:()=>state,frameLesson,save:persist,toast,open:openBook,beginFollowUp,checkImageLogin,diagramPreview,
+const teacher=classroom({clearTarget,page:current,state:()=>state,frameLesson,save:persist,transaction,markDirty,toast,open:openBook,beginFollowUp,checkImageLogin,diagramPreview,
   append:appendSection,prepare:illustrate,chatMode:()=>setMode('chat'),busy:()=>Boolean(controller)});
-classPicker(owner=>{
+classPicker(async (owner,confirmed)=>{
   if(drag)throw Error('Finish the current gesture before importing.');
   // Exercise the real renderer before committing imported data to storage.
   for(const page of owner.state.pages)markup(page.objects,false,false);
-  teacher.importBook(owner);
-  toast('Class imported. The original is still in Library.');
+  $('toast').hidden=true;
+  if(await teacher.importBook(owner,confirmed)&&confirmed())
+    toast('Class imported. The original is still in Library.');
 });
 $('chatMode').onclick=()=>teacher.showChat();
 $('drawMode').onclick=()=>{if(!controller){setMode('draw');$('prompt').focus();}};
@@ -1466,7 +1572,7 @@ async function reverseRamp(requested,prompt){
     pages[pages.indexOf(page)]={...page,objects:withoutObjects(page.objects,ids)};
   }
   const history=owner.history.filter(turn=>!turn.rampMotion&&!retired.has(turn)&&extra.some(p=>
-    turn.pageId ? turn.pageId===p.id : turn.page===p.name.slice(0,110)));
+    turn.pageId ? turn.pageId===p.id : turn.page===excerpt(p.name,110)));
   const outline=owner.outline.map((name,i)=>pages.find(p=>p.lesson?.index===i)?.name??name);
   selected.clear();
   record({...state,pages,index},{incline,outline,history});
@@ -1510,7 +1616,7 @@ $('ask').onsubmit=async e=>{
       await teacher.chat(prompt,controller.signal,target?questionSelection(target):undefined);
       if(target&&target===activeTarget)clearTarget(true);
     }else{
-      const context=includeContext?[origin.name,...origin.objects.map(o=>[o.text,o.detail].filter(Boolean).join(' '))].join(' ').slice(0,600):'';
+      const context=includeContext?excerpt([origin.name,...origin.objects.map(o=>[o.text,o.detail].filter(Boolean).join(' '))].join(' '),600):'';
       $('progress').hidden=false;$('progress').textContent='Planning your diagram…';
       await teacher.waitForLesson(controller.signal);
       const preview=drawProgress(controller.signal);
@@ -1547,6 +1653,7 @@ document.querySelectorAll('[data-icon]').forEach(b=>{
   b.insertAdjacentHTML('afterbegin',icon(b.dataset.icon,b.id==='saved'?18:20));
 });
 layoutButton();openBook(state);ping();
+if(shelfError)saveFailure(shelfError);
 if(demo){
   $('demoSwitch').hidden=false;
   $('demoSwitch').onclick=()=>{
@@ -1560,7 +1667,7 @@ if(demo){
     else teacher.openSquare();
   };
   if(firstDemoVisit){
-    persist();
+    if(!shelfError)persist();
     if(!document.hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
       teacher.storyControl($('scroll').querySelector('.replay'));
   }
