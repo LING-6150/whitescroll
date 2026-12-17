@@ -13,7 +13,7 @@ For a board that needs to preserve numbers and connections, the most useful divi
 | Draw a directed graph | [Graphviz dot](https://graphviz.org/docs/layouts/dot/) lays out directed edges in layers. [Mermaid CLI](https://github.com/mermaid-js/mermaid-cli) turns diagram definitions into SVG, PNG or PDF. | A small graph can use the board's own nodes and attached links. Whitescroll assigns one layer after all predecessors and uses a circle for cycles. Complex graphs may need manual adjustment to separate crossing lines. |
 | Paint an illustration | [ComfyUI](https://docs.comfy.org/development/comfyui-server/comms_routes) queues a workflow at `/prompt`. [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp/blob/master/examples/server/README.md) offers native and compatible image APIs. | Krea2 remains available for pictorial scenes. A workflow in ComfyUI describes model operations. The graph supplied to Whitescroll describes the information to display. |
 
-The [graphic API](README.md#charts-and-directed-graphs) uses the existing model adapters and a small Python renderer. Supplying graph data bypasses text generation even with an API provider selected. The result includes a portable SVG and the native drawing elements the board needs for editing. There is no new rendering service or package to install.
+The [graphic API](docs/guide.md#charts-and-directed-graphs) uses the existing model adapters and a small Python renderer. Supplying graph data bypasses text generation even with an API provider selected. The result includes a portable SVG and the native drawing elements the board needs for editing. There is no new rendering service or package to install.
 
 ## OpenMAIC in detail
 
@@ -80,7 +80,7 @@ The server recognizes a sliding block on a 30° incline in ordinary class reques
 
 For general measured vectors the server projects length and angle onto SVG coordinates, checks magnitude, alignment and canvas bounds, then emits an editable arrow. The local grammar can bind explicit color, length and bearing clauses to a shared origin. The shared reader enforces the same bindings for remote models. This addresses a live Qwen 4B test where the model copied the correct lengths but drew a 30° vector for “up” and a downward arrow for “left”. Unrecognized wording, ordinary endpoint-based connectors, generated pictures and free edits have no such semantic guarantee.
 
-See [development and checks](README.md#development-and-checks) for regeneration and verification commands.
+See [development and checks](docs/guide.md#development-and-checks) for regeneration and verification commands.
 
 ## SSD access and MFlashKV
 
