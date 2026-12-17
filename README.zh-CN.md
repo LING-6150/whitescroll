@@ -25,7 +25,7 @@ python -B -m http.server --bind 127.0.0.1 --directory tmp/demo
 
 ### 木块上滑时，摩擦力指向哪里？
 
-1. 等木块沿 30° 斜面下滑，点红色的 **Friction** 暂停讲解。点 **Why this direction?**，或在输入框里发送 `它为什么朝这个方向？`。白板上会出现标有 **Tutor · Local rule** 的解释。
+1. 图中木块沿 30° 斜面下滑。等红色 **Friction** 标签出现，点它暂停讲解。点 **Why this direction?**，或在输入框里发送 `它为什么朝这个方向？`。白板上会出现标有 **Tutor · Local rule** 的解释。
 2. 点 **Switch to uphill**，或发送 `改成上滑`。从木块出发，沿斜面画一支箭头表示你预测的摩擦力方向，也可以直接选 **Uphill** 或 **Downhill**。
 3. 点 **Check prediction**。如果你猜的是 **Uphill**，对比一下紫色虚线和红色箭头。木块上滑时，滑动摩擦力沿斜面向下。点 **Continue** 更新白板，再点 **Resume** 回放。此时点 **Undo** 可以恢复下滑的场景和原来的回答。
 
@@ -34,7 +34,7 @@ python -B -m http.server --bind 127.0.0.1 --directory tmp/demo
 ### 配方时，为什么加了 4 又要减 4？
 
 1. 点 **Try algebra**，或从 **Library → Resources → Complete the square** 新开一堂课。在第二行点 **+ 4**，发送 `为什么要加 4？`。再点 **− 4**，选 **Why this term?**。一次项系数 −4 的一半是 −2，平方得 4。加上它能凑成完全平方，再减去它就保持了原式的值。
-2. 点行标题，选 **Why this step?** 了解整步推导。点 **Resume** 继续，或点行号重看某一步。原式 `y = x² − 4x + 3` 变成了 `y = (x − 2)² − 1`，顶点就在 (2, −1)。
+2. 点行标题，选 **Why this step?** 了解整步推导。点 **Resume** 继续，或点 **Replay** 旁的 **Line** 编号重看某一步。原式 `y = x² − 4x + 3` 变成了 `y = (x − 2)² − 1`，顶点就在 (2, −1)。
 3. 点 **Explore graph**，拖动顶点或调整 **h**、**k** 滑块。移到 (−2, 3) 时，看看公式是否变成 `y = (x + 2)² + 3`。也可以点参数旁的 **Write**，手写 −5 到 5 之间的整数，用 **Lasso** 连同负号一起圈选。核对识别结果，必要时从列表中改选，再点 **Confirm**。
 4. 点 **Save graph** 把图像保存在这堂课里。下次还能接着调，原题的推导和测验保持不变。点 **Try ramp** 可回到斜面课。
 

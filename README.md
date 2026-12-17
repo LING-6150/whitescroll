@@ -6,7 +6,7 @@ Whitescroll is an interactive whiteboard for lessons you can interrupt. Tap a fo
 
 The two guided lessons work without a model. Connect local Qwen or a hosted tutor to generate classes on other topics and ask your own follow-up questions.
 
-[**Watch the 70-second lesson**](docs/ramp.mp4) · [Transcript and timing notes](docs/ramp.md)
+[**Watch the 70-second lesson**](docs/ramp.mp4) · [Walkthrough and timing notes](docs/ramp.md)
 
 [![A selected friction arrow and the local tutor’s explanation on the board](docs/ramp.png)](docs/ramp.mp4)
 
@@ -39,7 +39,7 @@ Choose **Try algebra** in the demo or **Library → Resources → Complete the s
 
 1. On the second line, tap **+ 4** and choose **Why this term?** Squaring half the coefficient of x gives 4. To ask in Chinese, select the same term and type **为什么要加 4？**
 2. Ask about **− 4**. Subtracting 4 keeps the value of y unchanged. Select the line heading and choose **Why this step?** to see how the two operations fit together.
-3. Choose **Resume** to return to the interrupted step. The numbered controls replay individual lines.
+3. Choose **Resume** to return to the interrupted step. Use the numbered **Line** buttons next to **Replay** to revisit a step.
 
 The walkthrough follows the original equations. If you edit them, restore all three lines in order without overlap to use the guided questions again.
 
