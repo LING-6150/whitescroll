@@ -61,7 +61,8 @@
 #squareEditor{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between}
 #squareEditor footer,#squarePlot{width:100%}
 #practiceVertex{color:var(--green);border:1px solid #c9dfd7;padding:0 12px;margin-bottom:14px;height:36px}
-#squareLab:has(#practiceHeading){width:min(466px,96vw)}
+#squareLab:has(#practiceHeading){max-width:min(466px,96vw)}
+#practiceVerify:disabled{background:#e5eeeb;color:#546863;border-color:transparent}
 .practiceEquation{background:#eff8f4;color:#08695b;text-align:center;font:28px Georgia,serif;border-radius:12px;padding:16px;user-select:text}
 .practiceChoices{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
 .practiceChoices button{height:44px;border:1px solid #c9dfd7;font-size:17px}
@@ -69,7 +70,7 @@
 .practiceChoices.correct button[aria-pressed=true]{background:#dcf4ec;border-color:var(--green);color:#075947}
 .practiceHint{line-height:1.5;min-height:3em;color:#365450}
 .practicePlot{margin:10px 0 0;text-align:center;font-size:13px;color:#506761}
-.practicePlot svg{background:#f8fcfa;border-radius:10px;margin:0 auto 6px;width:min(100%,300px)}
+.practicePlot svg{background:#f8fcfa;border-radius:10px;margin:0 auto 6px;width:min(100%,300px,44dvh)}
 @media(max-width:400px){
   #squareHeading{font-size:16px}
   #practiceVertex,#squarePad:has(#practiceHeading) footer button{padding:0 8px;font-size:13px}

@@ -24,11 +24,11 @@ function practiceVertex(pad,back){
   function question(index){
     const [h,k]=examples[index],a=Math.abs(h),b=Math.abs(k);
     const inside='x '+(h<0?'+ ':'− ')+a;
-    pad.innerHTML=`<h2 id="practiceHeading" tabindex="-1">Where is the vertex?</h2>
-      <div class="practiceEquation">${vertexForm(h,k)}</div>
+    pad.innerHTML=`<h2 id="practiceHeading" tabindex="-1" aria-describedby="practiceEquation">Where is the vertex?</h2>
+      <div id="practiceEquation" class="practiceEquation">${vertexForm(h,k)}</div>
       <div class="practiceChoices" role="group" aria-labelledby="practiceHeading"></div>
       <div class="practiceHint" role="status">Choose a point, then check it on the graph.</div>
-      <figure class="practicePlot" hidden>${graphPreview(h,k)}
+      <figure class="practicePlot" hidden>
         <figcaption>The dashed curve is the original parabola.</figcaption>
       </figure>
       <footer>
@@ -38,7 +38,7 @@ function practiceVertex(pad,back){
       </footer>`;
     const choices=pad.querySelector('.practiceChoices'),hint=pad.querySelector('.practiceHint');
     const verify=$('practiceVerify'),next=$('practiceNext');
-    for(const [x,y] of [[a,b],[-a,b],[a,-b],[-a,-b]]){
+    for(const [x,y] of [[-a,b],[a,b],[-a,-b],[a,-b]]){
       const button=document.createElement('button');
       button.type='button';
       button.textContent=`(${number(x)}, ${number(y)})`;
@@ -50,14 +50,16 @@ function practiceVertex(pad,back){
         hint.textContent=correct?`Correct. At x = ${number(h)}, the square is zero, so y = ${number(k)}.`:
           x!==h&&y!==k?`Check both signs. Solve ${inside} = 0, then keep the sign outside the square.`:
           x!==h?`The height is right. Which x makes ${inside} equal zero? Try again.`:
-          `The x-coordinate is right. The last term shifts the curve ${b} ${k<0?'down':'up'}. Try again.`;
+          `The x-coordinate is right. From y = 0, move ${b} units ${k<0?'down':'up'}. Try again.`;
         verify.disabled=false;
       };
       choices.append(button);
     }
     $('practiceBack').onclick=()=>back();
     verify.onclick=()=>{
-      pad.querySelector('.practicePlot').hidden=false;
+      const preview=pad.querySelector('.practicePlot');
+      preview.insertAdjacentHTML('afterbegin',graphPreview(h,k));
+      preview.hidden=false;
       verify.hidden=true;
       next.hidden=false;
       next.focus();
