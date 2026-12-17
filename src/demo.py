@@ -86,7 +86,7 @@ def standalone(site):
     return result.replace(TMP / result.name)
 
 
-def build(*, single_file=False):
+def assets():
     data = {"/art.json": ART, "/api/resources": LAYOUTS,
             "/api/example": json.loads((RESOURCES / "photosynthesis.json").read_bytes()),
             "answers": list(answers())}
@@ -103,7 +103,7 @@ def build(*, single_file=False):
     yield "demo.json", encode(data)
 
 
-def build():
+def build(*, single_file=False):
     TMP.mkdir(exist_ok=True)
     output = TMP / "demo"
     if not single_file:
@@ -119,7 +119,6 @@ def build():
         site = Path(temp)
         for name, content in assets():
             (site / name).write_bytes(content)
-        (site / "demo.json").write_bytes(encode(data))
         if single_file:
             return standalone(site)
         for item in site.iterdir():

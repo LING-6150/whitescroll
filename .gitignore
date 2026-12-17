@@ -1,10 +1,26 @@
 /tmp/
-/caches/kv/
-/caches/models/
+/tests/
+/research/
 __pycache__/
 *.py[cod]
 .venv/
 api-tokens.json
-/caches/
+.env
+.env.*
+!.env.example
+/machine.local.json
+*.whitescroll.json
+.DS_Store
 
-tests/
+# Keep local model files, KV snapshots and generated pictures out of Git.
+# A fresh source checkout still needs the maintained resource library.
+/caches/*
+!/caches/resources/
+/caches/resources/*
+!/caches/resources/art.json
+!/caches/resources/layouts.json
+!/caches/resources/photosynthesis.json
+!/caches/resources/volcanic-islands.json
+!/caches/resources/krea2/
+/caches/resources/krea2/*
+!/caches/resources/krea2/7a9a5ffbf4c0153b9d5e8df1ee495259eb951c2e24e2f359cc9cb366ef13597f.png

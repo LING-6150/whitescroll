@@ -139,7 +139,7 @@ With startup prefill enabled and 24 GPU layers available in another run, the fir
 
 ## Interrupting a lesson on Windows
 
-For [issue #3](https://github.com/LING-6150/whitescroll/issues/3), I selected **Friction** on the 30° ramp with a 2 kg block sliding downhill, μₖ = 0.20 and g = 9.8 m/s². Each request asked the model to explain the uphill direction in one sentence. All 14 answers got the direction right. The built-in direction shortcut bypasses inference, so these measurements use typed questions with fresh request IDs.
+For the interruption test, I selected **Friction** on the 30° ramp with a 2 kg block sliding downhill, μₖ = 0.20 and g = 9.8 m/s². Each request asked the model to explain the uphill direction in one sentence. All 14 answers got the direction right. The built-in direction shortcut bypasses inference, so these measurements use typed questions with fresh request IDs.
 
 The test used an RTX 3070 with 8 GiB, Windows driver 610.88, llama.cpp build 12000, eight threads and a 4,096-token context. The table shows seconds from a loopback request to first text and to the complete reply. The first request followed model readiness. The other rows give medians of three runs. For the interruption test, slide generation started about 850 ms before the question.
 

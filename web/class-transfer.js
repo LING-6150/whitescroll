@@ -84,9 +84,13 @@ export function classPicker(onImport){
       const owner=decodeClass(text);
       for(const page of owner.state.pages)for(const o of page.objects){
         if(!o.krea)continue;
-        const image=new Image();
-        image.src=o.krea.png;
-        try{await image.decode();}catch{throw Error('Invalid PNG illustration.');}
+        // Image.decode() can succeed on a PNG with no usable pixel data.
+        try{
+          const raw=atob(o.krea.png.split(',')[1]);
+          const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));
+          const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/png'}));
+          bitmap.close();
+        }catch{throw Error('Invalid PNG illustration.');}
         if(ticket!==read)return;
       }
       const count=owner.state.pages.length;
