@@ -260,7 +260,12 @@ function placeSketchLabels(items,width,height){
     // Moving a connector label inside a frame can change what it describes.
     const side=(b,x,y)=>frameSide(b,x+o.w/2,y+o.h/2);
     const original=frames.map(b=>side(b,o.x,o.y));
-    let best=axis?(axis==='x'?o.h:o.w)/2+30:Infinity,left=o.x,top=o.y;
+    // A wide y value can straddle the axis at the left canvas edge.
+    // Allow room to put it on the other side, at exactly the same height.
+    const straddles=axis==='y'&&o.x<vertical.x&&o.x+o.w>vertical.x;
+    let best=Infinity,left=o.x,top=o.y;
+    if(axis==='x')best=o.h/2+30;
+    if(axis==='y')best=(straddles?o.w:o.w/2)+30;
     for(const y of ys){
       if(Math.abs(y-o.y)>=best)break;
       // Cull whole rows of long polylines before testing individual positions.
