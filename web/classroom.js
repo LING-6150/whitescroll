@@ -386,6 +386,7 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
   });
   const target=cardAt[selected]??0;
   const frames=[],paragraphs=[],staged=[],animations=[];
+  let equation,visibleCue=0;
   const force=steps?.length?createForcePlayback(section):undefined;
   function stage(node,when,card=false,delay=0){
     if(node&&!force?.owns(node))staged.push({node,when,card,delay});
@@ -411,7 +412,10 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
       const when=selected!==undefined&&cardAt[i]===target&&i!==selected?Infinity:cardAt[i];
       reveal.set(o.id,when);
       // Keep the problem visible while the first audio clip loads.
-      if(o.layout==='completeSquare'&&when>0)byId.get(o.id)?.classList.add('upcoming');
+      if(o.layout==='completeSquare'){
+        if(when===0)equation=byId.get(o.id);
+        else byId.get(o.id)?.classList.add('upcoming');
+      }
       stage(byId.get(o.id),when,true);
       stage(lesson.querySelector('[data-card="'+i+'"]'),when,true);
     });
@@ -462,6 +466,12 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
     const changed=cues.findIndex((cue,i)=>cue!==resume.cues[i]);
     if(changed>=0)start=Math.min(start,changed);
   }
+  // Resizing refits the board and scrolls back to the section's start.
+  // Keep the current line in view without restarting its animation or audio.
+  function focusEquation(){
+    if(equation)keepVisible(visibleCue,equation);
+  }
+  if(page.lesson.completeSquare)window.addEventListener('resize',focusEquation);
   function show(i){
     for(const {node,when,card,delay} of staged){
       if(node.hasAttribute('data-card')){
@@ -474,12 +484,16 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
     }
     if(i)frames[i-1].classList.remove('spoken');
     frames[i].classList.add('spoken');
+    visibleCue=i;
+    if(page.lesson.completeSquare)equation=section.querySelector('.layer > .currentCard');
+    keepVisible(i,equation);
+  }
+  function keepVisible(i,row){
     // Keep a long worked example and the quick check above the phone toolbar.
     const scroll=$('scroll'),viewport=scroll.getBoundingClientRect();
     const rect=frames[i].getBoundingClientRect();
     // The equation can be above or below the cue on a short screen.
     // Scroll only as far as needed to show both, prioritizing the equation.
-    const row=page.lesson.completeSquare&&section.querySelector('.layer > .currentCard');
     if(row){
       const line=row.getBoundingClientRect();
       const top=Math.min(rect.top,line.top),bottom=Math.max(rect.bottom,line.bottom);
@@ -495,6 +509,7 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
       scroll.scrollTop+=rect.bottom-viewport.bottom+16;
   }
   function restore(){
+    window.removeEventListener('resize',focusEquation);
     force?.dispose();
     section.classList.remove('playingStory');
     for(const animation of animations)animation.cancel();
@@ -504,7 +519,7 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
       if(node.hasAttribute('data-card'))node.removeAttribute('aria-current');
     }
   }
-  return {frames,force,start,index:start,cues,clip:resume?.clip,end:selected===undefined?frames.length:target+1,show,restore};
+  return {frames,force,start,index:start,cues,clip:resume?.clip,end:selected===undefined?frames.length:target+1,show,focusEquation,restore};
 }
 
 export function notesHTML(p, topic) {
@@ -842,6 +857,7 @@ export function classroom(ui) {
       listen.classList.add('playing');
       listen.title='Stop reading';
       listen.innerHTML=icon('stop',14)+' Stop';
+      if(story.start===0)story.focusEquation();
       narrate(story,lang,listen,voice.signal).catch(error=>{
         if(session===reading){pauseReading();ui.toast(error.message);}
       }).finally(()=>{

@@ -421,7 +421,14 @@ function fitView(view){
   const {w,h,x,y}=bounds(view.draft?[...scene,view.draft]:scene);
   const left=leftMargin();
   const width=view.svg.clientWidth-left-14,height=view.baseHeight-20;
-  const fitHeight=growing(view)?Infinity:height/(h+10);
+  const large=growing(view);
+  let fitHeight=large?Infinity:height/(h+10);
+  // In landscape the toolbars can leave less room than one equation.
+  // Replay scrolls between lines and needs 8 px clear on each side.
+  if(!large&&view.page.lesson?.completeSquare){
+    for(const o of scene)if(o.layout==='completeSquare'&&o.h>0)
+      fitHeight=Math.min(fitHeight,(scrollArea.clientHeight-16)/o.h);
+  }
   const z=scene.length||view.draft?Math.max(.08,Math.min(1.24,width/(w+14),fitHeight)):1;
   view.camera={x:left+width/2-(x+w/2)*z,y:10+Math.max(0,(height-h*z)/2)-y*z,z};
   view.autoFit=true;
