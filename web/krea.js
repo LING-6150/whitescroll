@@ -1,3 +1,4 @@
+import {apiFetch} from './runtime.js';
 import {imagePreference,imageLoginReady} from './model-settings.js';
 
 // Keep only a content ID in saved drawings. The PNG stays in the local library.
@@ -83,7 +84,7 @@ export function configureImages(status){
 }
 
 async function json(url,options){
-  const response=await fetch(url,options);
+  const response=await apiFetch(url,options);
   const answer=await response.json();
   if(!response.ok)throw Error(answer.error||'Illustration unavailable.');
   return answer;
@@ -118,7 +119,7 @@ export async function generate(scene,{progress=()=>{},signal,engine='krea2',imag
 export async function embedImages(svg,objects){
   const ids=new Set(objects.map(o=>o.krea?.id).filter(valid));
   const images=await Promise.all([...ids].map(async id=>{
-    const url=imageURL(id),response=await fetch(url);
+    const url=imageURL(id),response=await apiFetch(url);
     if(!response.ok)throw Error('An illustration is missing from the local library.');
     const blob=await response.blob();
     return new Promise((resolve,reject)=>{

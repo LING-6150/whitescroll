@@ -1,3 +1,4 @@
+import {demo} from './runtime.js';
 import {art, bounds, diagram, escape as esc, starter} from './scene.js';
 import {icon} from './icons.js';
 import {gallery,imageURL} from './krea.js';
@@ -11,7 +12,7 @@ export function library({shelf,layouts,markup,onPick,onRemove}){
   const heading=document.getElementById('libraryName'),actions=document.getElementById('resourceActions');
   const removal=document.getElementById('removeClassDialog'),confirmRemove=document.getElementById('confirmRemove');
   const groups=[...new Set(Object.values(art).map(a=>a.group))].sort();
-  for(const name of ['Generated images','Templates','Illustrations',...groups])filter.add(new Option(name,name));
+  for(const name of [...(demo?[]:['Generated images']),'Templates','Illustrations',...groups])filter.add(new Option(name,name));
 
   function preview(objects){
     const {x,y,w,h}=bounds(objects);
@@ -64,6 +65,7 @@ export function library({shelf,layouts,markup,onPick,onRemove}){
     openResources.hidden=inResources;
     document.getElementById('importClass').hidden=inResources;
     for(const control of [back,filter,actions])control.hidden=!inResources;
+    if(demo)actions.hidden=true;
     search.placeholder=inResources?'Search resources':'Search classes';
     search.setAttribute('aria-label',search.placeholder);
     search.value=query;
@@ -144,11 +146,12 @@ export function library({shelf,layouts,markup,onPick,onRemove}){
       'algebra quadratic equation derivation graph parabola vertex handwriting offline 配方法 二次函数 公式 推导 抛物线 顶点 手写 圈选'),
       tile('inclineLesson','Friction on a ramp',icon('arrow',18),
       'Lean physics calculator incline wooden block gravity acceleration 斜面 摩擦力 物理 木块')];
-    if(!shelf.books.some(b=>b.volcanic))
+    if(!demo&&!shelf.books.some(b=>b.volcanic))
       samples.push(tile('volcanicLesson','How volcanoes build islands',icon('spark',18),'Krea2 Qwen'));
     const sample=group('Sample classes','samples',samples);
     list.innerHTML=sample+resources()+
       '<p role="status" hidden>No matches. Try another subject or choose All resources.</p>';
+    if(demo)return;
     const templates=list.querySelector('.templates');
     try{
       const ids=await gallery();

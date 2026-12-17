@@ -1,3 +1,4 @@
+import {apiFetch} from './runtime.js';
 // The browser owns object identity, history and the actual SVG text metrics.
 import {draw, linkPath, resizeFollowUp, uid} from './scene.js';
 import {placeRelative, repair} from './repair.js';
@@ -270,7 +271,7 @@ export function propose(objects,name,args){
 export function shareSection(run,stop){
   const session=uid(),abort=new AbortController();
   const send=async(op,extra={})=>{
-    const r=await fetch('/api/board/exchange',{method:'POST',headers:{'Content-Type':'application/json'},
+    const r=await apiFetch('/api/board/exchange',{method:'POST',headers:{'Content-Type':'application/json'},
       signal:op==='close'?undefined:abort.signal,keepalive:op==='close',
       body:JSON.stringify({op,session,...extra})});
     const result=await r.json();
