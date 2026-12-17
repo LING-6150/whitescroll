@@ -25,6 +25,12 @@ Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). On your first visit, look
 
 The demo bundles English and Chinese explanations. After the first load, you can explore both lessons offline in the open tab. To host the demo for others, publish only `tmp/demo/` on a static HTTPS site.
 
+### Share a single offline file
+
+If you received **whitescroll.html**, open it directly in desktop Chrome. You can start offline, switch lessons and import a class. No local server or model is required. To keep edits when moving the file, [export a separate class](#share-an-editable-class). Browser storage for local files can vary.
+
+To make the file, put the optional `esbuild` CLI on your PATH (tested with 0.27.7) and run `python -B -m src.demo --single-file`. Share `tmp/whitescroll.html`. It contains the two guided lessons and built-in resources. It does not include your class library. The regular static build above only needs Python.
+
 ## Try the 30° ramp
 
 1. The block is sliding downhill. When the red **Friction** label appears, tap it and choose **Why this direction?** The explanation appears on the board. Use **Replay** to watch the forces appear again.

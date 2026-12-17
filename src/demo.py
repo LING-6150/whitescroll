@@ -1,6 +1,9 @@
-"""Build the keyless static site under tmp/demo. Serve that directory alone."""
+"""Build a keyless static site or a standalone HTML file for offline sharing."""
+import argparse
 import json
 from pathlib import Path
+import shutil
+import subprocess
 from tempfile import TemporaryDirectory
 
 from .classroom import SQUARE_STEPS, local_chat, normalize_request
@@ -54,18 +57,48 @@ def answers():
                        zh=explanation(topic, step, objects, "它为什么朝这个方向？"))
 
 
-def build():
+def standalone(site):
+    """Bundle only the freshly staged public assets. No build tool runs in the browser."""
+    tool = shutil.which("esbuild")
+    if not tool:
+        raise SystemExit("Single-file export needs esbuild on PATH. For a static site, run python -B -m src.demo")
+    script = subprocess.run(
+        [tool, "app.js", "--bundle", "--format=esm", "--minify"],
+        cwd=site, stdout=subprocess.PIPE, check=True,
+    ).stdout.decode("utf-8")
+    html = (site / "index.html").read_text(encoding="utf-8")
+    for name in ASSETS:
+        if name.endswith(".css"):
+            link = f'<link rel="stylesheet" href="{name}">'
+            style = (site / name).read_text(encoding="utf-8")
+            if html.count(link) != 1 or "</style" in style.lower():
+                raise ValueError(f"Cannot embed {name}")
+            html = html.replace(link, f"<style>{style}</style>")
+    entry = '<script type="module" src="app.js"></script>'
+    if html.count(entry) != 1 or "</script" in script.lower():
+        raise ValueError("Cannot embed the demo entry point")
+    # Prevent lesson text or SVG content from closing the JSON script element.
+    data = (site / "demo.json").read_text(encoding="utf-8").replace("<", r"\u003c")
+    html = html.replace(entry, f'<script type="application/json" id="demoData">{data}</script>\n'
+                              f'  <script type="module">{script}</script>')
+    result = site / "whitescroll.html"
+    result.write_text(html, encoding="utf-8")
+    return result.replace(TMP / result.name)
+
+
+def build(*, single_file=False):
     data = {"/art.json": ART, "/api/resources": LAYOUTS,
             "/api/example": json.loads((RESOURCES / "photosynthesis.json").read_bytes()),
             "answers": list(answers())}
     TMP.mkdir(exist_ok=True)
     output = TMP / "demo"
-    output.mkdir(exist_ok=True)
-    if output.is_symlink() or any(
-        item.is_symlink() or not item.is_file() or item.name not in (*ASSETS, "demo.json")
-        for item in output.iterdir()
-    ):
-        raise ValueError(f"Unexpected files in {output}. Move them before rebuilding the demo.")
+    if not single_file:
+        output.mkdir(exist_ok=True)
+        if output.is_symlink() or any(
+            item.is_symlink() or not item.is_file() or item.name not in (*ASSETS, "demo.json")
+            for item in output.iterdir()
+        ):
+            raise ValueError(f"Unexpected files in {output}. Move them before rebuilding the demo.")
     # Stage from a fixed public list so stale files, private configuration
     # and generated illustrations cannot become part of the published site.
     with TemporaryDirectory(dir=TMP) as temp:
@@ -81,10 +114,15 @@ def build():
                 content = content.replace(b'<html lang="en">', b'<html lang="en" data-demo>')
             (site / name).write_bytes(content)
         (site / "demo.json").write_bytes(encode(data))
+        if single_file:
+            return standalone(site)
         for item in site.iterdir():
             item.replace(output / item.name)
     return output
 
 
 if __name__ == "__main__":
-    print(f"Built static demo in {build()}")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--single-file", action="store_true",
+                        help="Build tmp/whitescroll.html using esbuild instead of the static directory")
+    print(f"Built static demo in {build(single_file=parser.parse_args().single_file)}")
