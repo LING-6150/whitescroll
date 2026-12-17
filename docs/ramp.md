@@ -32,6 +32,6 @@ Recorded from `4052533` at 1440 × 960 and 30 fps on an Apple M3 with 16 GB unif
 | First request after model load | 11.819 s | 13.978 s |
 | Recorded repeat, 1,270 of 1,271 prompt tokens reused | 0.306 s | 2.123 s |
 
-For a separate comparison of 4B and 27B on an RTX 3070, see [the Windows measurements](../RESEARCH.md#interrupting-a-lesson-on-windows). These are individual observations. The repeat decoded a new answer with a warm prompt. After the motion changed, the new speech took 5.53 s to start from **Resume**. For a machine without local weights, start with the [static demo](../README.md#try-the-static-demo) or [connect a hosted tutor](../README.md#set-up-the-full-app).
+For a separate comparison of 4B and 27B on an RTX 3070, see [the Windows measurements](../RESEARCH.md#interrupting-a-lesson-on-windows). These are individual observations. The repeat decoded a new answer with a warm prompt. After the motion changed, the new speech took 5.53 s to start from **Resume**. For a machine without local weights, start with the [static demo](guide.md#try-the-static-demo) or [connect a hosted tutor](../README.md#set-up-the-full-app).
 
 录屏全程原速，鼠标和键盘由 Playwright 控制，语音来自浏览器实际播放的 Kokoro 音频。仅自由追问由本地 Qwen 生成，受力图和预测判定由程序计算。表格第一行为加载模型后首次提问，第二行为录屏中的同题热态追问。两次均为单次观察。改题后需要重新合成语音，本次等待约 5.53 秒。以上数据仅对应这台 Mac。另见 [Windows RTX 3070 的独立实测](../RESEARCH.md#interrupting-a-lesson-on-windows)。这两台机器的测试结果不能推算最低配置。

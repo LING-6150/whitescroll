@@ -1,0 +1,582 @@
+# Whitescroll guide
+
+[Overview](../README.md) · [中文版](../README.zh-CN.md) · [Watch the demo](whitescroll.mp4)
+
+| Goal | Start here |
+| --- | --- |
+| Try a lesson | [Offline file](#share-a-single-offline-file) · [Physics](#try-the-30-ramp) · [Algebra](#complete-the-square) · [Export a class](#share-an-editable-class) |
+| Connect a tutor | [Setup](#set-up-the-full-app) · [Start and stop](#start-and-stop) · [Choose a model](#model-settings) · [Take a class](#take-a-class) |
+| Build a board | [Illustrations](#find-a-resource) · [Charts](#charts-and-directed-graphs) · [Editing and shortcuts](#draw-and-edit) |
+| Run locally | [Machine settings](#machine-settings) · [Local runtime](#local-runtime) · [SSD cache](#ssd-prefix-cache) |
+| Develop | [MCP](#reuse-from-an-mcp-client) · [Checks](#development-and-checks) |
+
+Run commands from the repository root.
+
+## Try the static demo
+
+Run these commands from the repository root with Python 3.11 or newer. If your system uses `python3`, substitute it in both commands. The demo needs no extra packages, model weights or API keys.
+
+```sh
+python -B -m src.demo
+python -B -m http.server --bind 127.0.0.1 --directory tmp/demo
+```
+
+Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). On your first visit, look for **Guided demo · No model** and a block on a ramp. Leave the terminal open while browsing. Press Ctrl+C to stop the server.
+
+The demo bundles English and Chinese explanations. After the first load, you can explore both lessons offline in the open tab. To host the demo for others, publish only `tmp/demo/` on a static HTTPS site.
+
+### Share a single offline file
+
+If you received **whitescroll.html**, open it directly in desktop Chrome. You can start offline, switch lessons and import a class. No local server or model is required. To keep edits when moving the file, [export a separate class](#share-an-editable-class). Browser storage for local files can vary.
+
+For a Python-only alternative, run `python -B -m src.trial` and open `tmp/whitescroll-trial.html` in desktop Chrome. This file uses browser import maps.
+
+For a smaller file, put the optional `esbuild` CLI on your PATH (tested with 0.27.7) and run `python -B -m src.demo --single-file`. Share `tmp/whitescroll.html`. It contains the two guided lessons and built-in resources. It does not include your class library. The regular static build above only needs Python.
+
+## Try the 30° ramp
+
+1. The block is sliding downhill. When the red **Friction** label appears, tap it and choose **Why this direction?** The explanation appears on the board. If **Class chat** is open, select **× (Back to lesson)**. Choose **Replay** in the lesson notes to watch the forces appear again.
+2. Choose **Switch to uphill** or type **改成上滑** in Chat. Which way will friction point now? Draw an arrow along the ramp or pick a direction, then choose **Check prediction**.
+3. If you predicted uphill, compare your dashed purple arrow with the red correction. Kinetic friction opposes sliding, so it now points downhill. Choose **Continue** to update the lesson and **Resume** to replay it. **Undo** restores the previous lesson and answer.
+
+To start fresh, open **Library → Resources → Ramp demo · No model**. Choose **Friction on a ramp** instead to change the mass, gravity or friction coefficient before creating the lesson.
+
+## Complete the square
+
+Choose **Try algebra** in the demo or **Library → Resources → Complete the square** in either version. Choose **Replay** to follow the three lines from `y = x² − 4x + 3` to `y = (x − 2)² − 1`.
+
+1. On the second line, tap **+ 4** and choose **Why this term?** Squaring half the coefficient of x gives 4. To ask in Chinese, select the same term and type **为什么要加 4？** If **Class chat** stays open after an answer, select **× (Back to lesson)** in its top-right corner to return to the lesson notes.
+2. Ask about **− 4**. Subtracting 4 keeps the value of y unchanged. Select the line heading and choose **Why this step?** to see how the two operations fit together.
+3. If you interrupted playback, choose **Resume** to continue. You can also use the numbered **Line** buttons next to **Replay** to revisit a step.
+
+The walkthrough follows the original equations. If you edit them, restore all three lines in order without overlap to use the guided questions again.
+
+### Explore the parabola
+
+In the lesson notes, open **Explore graph**. On a phone, scroll down past the equations to find it. Drag the vertex or move the **h** and **k** sliders. Moving from (2, −1) to (−2, 3) gives `y = (x + 2)² + 3`, or `y = x² + 4x + 7`.
+
+**Save graph** adds a preview you can reopen. The equations, narration and quiz keep the original example. **Undo** reverts a save. **Cancel** discards a draft.
+
+### Write a parameter
+
+Choose **Write** next to **h** or **k**. Write an integer from −5 to 5, leaving a gap between the sign and digit. Choose **Lasso** and circle the number. Check the suggested value, then choose **Confirm** to update the draft. If the browser misreads your handwriting, circle it again or choose from the list.
+
+The pad matches one signed digit against local templates. It cannot read equations or existing board ink. Only saved parameter values become part of the class.
+
+## Share an editable class
+
+The demo and full app keep separate libraries in your browser. To move a class between them or share it with someone else, choose **Export → Save editable class**.
+
+To open the file, choose **Library → Import class**, select the `.whitescroll.json` file, check the title and section count, then choose **Import copy**. Try a fresh prediction or move a saved graph’s vertex. The original stays intact.
+
+**Review before sharing.** The file includes every section, lesson text, quiz answers, personal notes, ink, completed pictures and underlying chart data. Check pictures and annotations, especially detached drawings in older classes. Erasing a chart mark can leave its data in the file. Review points and labels in the full app’s **Edit graph data**.
+
+The file omits chat, tutor follow-ups and their sketches, prediction results, undo history, machine settings and credentials. Finish generating the class and resolve or remove any pending or missing pictures. The finished volcanic islands example shares its single section without the optional generation plan. Completed pictures are embedded as PNGs. Files can contain up to 64 sections and 2,000 objects within 2 MiB. Importing a copy requires free browser storage.
+
+For a flat copy of one board, choose **PNG image** or **SVG vector**. These images can include visible questions, answers and annotations.
+
+## Set up the full app
+
+Use the full app for open-ended chat, class generation, local [Kokoro narration](#take-a-class) or [MCP tools](#reuse-from-an-mcp-client). The Windows launcher uses machine-specific paths in [machine.json](../machine.json). With the server stopped, review [Machine settings](#machine-settings) and set `krea2.enabled` to `false` if you don’t have Krea2.
+
+To start without local text generation, run these from the project root.
+
+```sh
+python -B -m src.server check --no-model
+python -B -m src.server --no-model
+```
+
+- **Hosted tutor** — In PowerShell, you can also run `.\run.cmd check --no-model`, then `.\run.cmd --no-model`. Open the reported address and choose a provider in [Model settings](#model-settings). Hosted providers receive relevant lesson text and questions. API charges may apply.
+- **Local tutor** — Configure [llama.cpp and Qwen](#local-runtime), run `.\run.cmd check` and resolve missing files before [starting the server](#start-and-stop).
+
+To try a model reply, open **Library → Resources → Friction on a ramp → Create lesson**. Select **Friction** and type *Why does the red arrow point uphill while the block slides downhill? Answer in one short sentence.* Look for **Tutor · Model**. The **Why this direction?** shortcut uses **Tutor · Local rule** even with a model connected.
+
+In the algebra lesson, select **+ 4** and ask *How would the graph move if we added 4 without subtracting it?* The tutor receives the selected term, its equation and the preceding line when available.
+
+See the [design notes and measurements](../RESEARCH.md) for the OpenMAIC review and local model caching.
+
+## Start and stop
+
+Open [the board](http://127.0.0.1:8787) if the server is already running. To start from this folder in PowerShell, run the following command.
+
+```powershell
+.\run.cmd
+```
+
+Leave that console open. Stop it with Ctrl+C or run `.\run.cmd stop` from another PowerShell window. The stop command also works for the background instance. It addresses this app using a local stop token. No service or startup entry is installed. To use just the board and library without Qwen generation, launch with `.\run.cmd --no-model`.
+
+The default teacher uses **Qwen3.8-27B Q4_K_M** when the local conversion is available. This keeps the 27B lesson format and worked examples on the 8 GiB GPU and 32 GiB RAM target. Most weights still run on the CPU. A detailed slide can take several minutes. Quantization can change the wording or accuracy of a response.
+
+| Launch command | Teacher |
+| --- | --- |
+| `.\run.cmd` | Local 27B Q4 copy, falling back to the original Q8 if the copy is absent |
+| `.\run.cmd --quality` | Original 27B Q8, with higher RAM use |
+| `.\run.cmd --fast` | 4B drafting model |
+
+Stop the server before changing local checkpoints and refresh the browser afterward. Each local model has a separate startup KV snapshot. The converted 27B model also reuses SSD snapshots when you switch between slides, chat and Draw.
+
+To tune this computer, edit [machine.json](../machine.json) and run `.\run.cmd check`. See [Machine settings](#machine-settings) for the fields and when to restart.
+
+## Model settings
+
+1. Click the model name beside **Chat**, then **Model settings**. Pause any class in progress and let the current slide finish first.
+2. Under **Instruction model**, choose Qwen, a [connected Codex plan](#connect-a-coding-plan) or an API provider. This model handles Chat, diagrams, chart planning and lesson text. Use the **Model ID** slider to choose a model. MiniMax defaults to `MiniMax-M3.1-Flash`.
+3. Under **Image model**, choose **Use ChatGPT login** to use ImageGen through your signed-in Codex client. You can keep MiniMax or any other instruction model selected. **ImageGen · OpenAI API** uses an API key and lets you select an **Image model ID**. **Krea2 · Local** needs no login. **Automatic** keeps using the ImageGen API when a key is available and Krea2 otherwise.
+4. Enter any missing API keys and click **Apply**. For example, use DeepSeek with its API key for instructions and the ChatGPT plan for illustrations. The two OpenAI API options share an OpenAI API key.
+
+**Apply** saves the instruction and image choices for new tabs in this browser, including after a restart. Each open tab keeps its own selections. Switching back to a provider restores its last applied ID. The browser stores these preferences separately from [API keys](#save-api-keys-with-a-master-password). If a key expires or the server restarts, reconnect or unlock it to use the remembered model.
+
+When you open settings, switch to a provider with a key, or unlock saved keys, Whitescroll requests the selected provider’s model list. This lookup sends no lesson content. The slider updates by model ID, so the order can change without switching your selection. If the lookup fails, you can still choose a preset or **Custom ID**. A saved ID missing from the list stays available as a custom ID. The provider checks generation access when you use the model.
+
+A hosted instruction model receives prompts and relevant text, which can include slide content, recent questions and answers. ImageGen receives each requested scene. API charges may apply. Krea2, chart geometry, built-in graphics and speech playback stay local.
+
+### Connect a coding plan
+
+1. Open the model menu, **New class** or **Create an illustration**. Whitescroll checks the installed Codex CLI for a [ChatGPT sign-in](https://developers.openai.com/codex/auth/) and image access independently of the instruction model and API keys. The server reuses the result for up to a minute. To check again right away, use **Model settings → Image model → Check login**. On Windows, Whitescroll also looks for the Codex executable in the VS Code extension.
+2. If signed out, click **Sign in with ChatGPT**, then **Continue to ChatGPT**. Complete sign-in on the official website in the same computer's browser. Keep Model settings open until the connection appears. Closing the dialog cancels a pending sign-in.
+3. Select **Use for instructions**, **Use ChatGPT login** under **Image model**, or both. Click **Apply**. You can also choose **ImageGen · ChatGPT login** for a single picture or class. Each request uses a temporary read-only [Codex app-server](https://developers.openai.com/codex/app-server/) session. The CLI manages the login and chooses its built-in image tool. A failed plan request does not retry with an API key.
+
+The manual **Find local logins** and **Check login** actions also report installed Kimi and Gemini clients and the [Claude Code login status](https://code.claude.com/docs/en/cli-reference) when available. Whitescroll uses API keys for these providers, DeepSeek and MiniMax. See [Anthropic's authentication guidance](https://code.claude.com/docs/en/legal-and-compliance). Use **Sign in on a provider website** for official account links, then enter the API key in Whitescroll. The app never imports browser cookies or reads CLI token files.
+
+### API providers
+
+| Provider | Server environment variable | API |
+| --- | --- | --- |
+| Kimi | `MOONSHOT_API_KEY` or `KIMI_API_KEY` | [Moonshot Chat Completions](https://platform.kimi.ai/docs/api/chat) |
+| MiniMax | `MINIMAX_API_KEY` | [MiniMax Chat Completions](https://platform.minimax.io/docs/api-reference/text-openai-api) |
+| DeepSeek | `DEEPSEEK_API_KEY` | [DeepSeek Chat Completions](https://api-docs.deepseek.com/) |
+| Claude | `ANTHROPIC_API_KEY` or `CLAUDE_API_KEY` | [Anthropic Messages](https://platform.claude.com/docs/en/api/messages/create) |
+| Codex | `OPENAI_API_KEY` or `CODEX_API_KEY` | [OpenAI Responses](https://developers.openai.com/api/docs/guides/streaming-responses) |
+| Gemini | `GEMINI_API_KEY` or `GOOGLE_API_KEY` | [Gemini streamGenerateContent](https://ai.google.dev/api/generate-content) |
+
+Kimi requires a Moonshot API key for `api.moonshot.ai`. The slider uses the [Kimi model list](https://platform.kimi.ai/docs/api/list-models) or [MiniMax model list](https://platform.minimax.io/docs/api-reference/models/openai/list-models) when the corresponding provider is selected. DeepSeek uses [JSON Output](https://api-docs.deepseek.com/guides/json_mode/) for lesson pages. For these three providers, Whitescroll uses the assigned layout, skips unrecognized icons and accepts a slide without a worked example if the diagram, summary, narrative and quiz pass validation. MiniMax can also return a single slide inside an array and use named label and fact fields for cards. Incomplete streams and replies containing several slides are rejected.
+
+### Save API keys with a master password
+
+1. On a fresh checkout, run `.\run.cmd dependencies` once before starting the server. This installs [the encryption dependency](../requirements.txt) inside `.venv/whitescroll/`. Local models, session keys and environment variables work without it.
+2. In **Model settings**, enter one or both API keys, check **Remember entered keys** and click **Apply** after filling in the password fields. The first save creates a master password for this project. Choose a unique passphrase of at least 12 characters and keep it in a password manager. Whitescroll cannot recover a lost password.
+3. After a restart, select any API provider and click **Unlock saved keys**. Enter your password, click **Unlock**, then choose the provider and click **Apply**. **Lock saved keys** locks all saved keys again. **Remove saved key** requires your password and removes just the selected provider. Removing the last key resets the file to its empty state.
+
+Whitescroll creates `api-tokens.json` beside the active machine profile, including when you set `WHITESCROLL_CONFIG`. Git ignores the file. [The empty example](../api-tokens.example.json) contains no secrets. Enter keys through Model settings and keep them out of source files. For an older file with plaintext keys, run `.\run.cmd encrypt-tokens` in an interactive terminal before startup. It prompts for a new password and replaces the file with an encrypted copy. Whitescroll rejects plaintext keys during normal startup.
+
+The server encrypts the provider map with [AES-256-GCM](https://cryptography.io/en/stable/hazmat/primitives/aead/#cryptography.hazmat.primitives.ciphers.aead.AESGCM) and derives the key from the password with [Argon2id](https://www.rfc-editor.org/rfc/rfc9106.html#section-7.4) using 64 MiB, three passes and four lanes. Each save generates a fresh 16-byte salt and 12-byte nonce. The password is independent of your Windows login. Anyone with the file and password can unlock it. Once unlocked, the server keeps the provider keys in memory and all clients of this single-user server can use them, including MCP. Locking affects future requests.
+
+Uncheck **Remember entered keys** for session keys. Session keys override environment variables, which override saved keys. **Forget session key** or a restart clears the session override. Saving a replacement also clears that provider's session override.
+
+For a terminal or MCP workflow, run `.\run.cmd --unlock` to enter the password at startup. Use `.\run.cmd check --unlock` to verify decryption in a separate process. A plain `.\run.cmd check` reports the file's startup state in `token_state` and available sources in `key_sources`. It leaves encrypted keys locked. Checks never print keys or contact a provider. The first generation request checks provider access.
+
+**Codex usage** shows the percentage used and local reset time for each available window when the CLI is signed in with ChatGPT. Windows the account omits show **Not reported**. The panel refreshes about once a minute while open. **Codex · OpenAI** uses the Responses API with your key. **Codex · ChatGPT plan** uses the local Codex login.
+
+**API requests** shows the selected provider's rolling five-hour and seven-day counts when a key is configured. Counts include requests accepted by the provider from this Whitescroll server across all models for that key. Cache hits are excluded. These counters live in memory and reset on restart or key change. They measure activity in Whitescroll separately from subscription limits.
+
+To start without loading Qwen, run `.\run.cmd --no-model` and choose an API in the tab. For the default used by MCP and browsers without a saved choice, set `model_api.provider` in [machine.json](../machine.json) or set `$env:WHITESCROLL_PROVIDER = 'gemini'` before starting the server. Run `.\run.cmd check` to verify configuration without sending a request. Set `krea2.enabled` to `false` on machines without local image generation. An API startup skips llama.cpp and SSD snapshots. Switching an already running Qwen session to an API leaves Qwen loaded for a quick switch back.
+
+## Take a class
+
+1. Scroll down through the built-in **Photosynthesis** class. In **Narrative**, follow one carbon atom from the air into an oak tree. Switch to **Summary** to skim the key idea. Each slide has an editable diagram and a **Quick check** with a hidden answer. Use the arrows or click the section count to jump. Scrolling preserves the position of drawings and zoom in each section.
+2. Choose **New class**, enter a topic such as **Understanding fractions**, and select a level. When you click **Create class**, a local check can ask you to narrow a broad topic like **Math**. Pick a suggestion, edit the topic, or choose **Use original** to keep your wording. The teacher chooses **3–12 slides** for your topic and level while writing the first slide. The progress indicator shows the chosen length. Each slide adds its heading to the outline as it finishes. **Pause** lets the current slide finish. **Resume** keeps the chosen length and continues from the next slide. Older classes retain their ten-slide sequence.
+3. Ask **Why does this happen?**, then **Can you give a different example?** The tutor writes each question and answer in handwriting below the drawing on the same slide. For a worked example or a longer explanation, the tutor can widen that slide's board automatically. Scroll down to find the lesson notes and quick check below a wide board. The board stays wide while it contains an exchange that needs the space.
+4. Open **Library** to see past classes. Search by topic or the last section you viewed, then select a class to return to its saved board, reading position and chat. If you reload during generation, select **Resume**. Earlier standalone whiteboards are retained as **My whiteboard**.
+5. Check the generated content. The tutor can make factual mistakes. It uses lesson text, selected forces and supported algebra selections. It cannot interpret freehand strokes.
+
+For a worked physics lesson, open **Library → Resources → Friction on a ramp**, or type **friction** in **New class** and choose **Try the 30° friction calculator**. Change the mass, gravity, kinetic friction coefficient or sliding direction, then choose **Create lesson**. The three editable slides cover the force diagram, acceleration and a review. They use local equations and vectors generated by Lean. The calculator accepts positive mass and gravity and a nonnegative coefficient, each below 1000 with up to 18 decimal places.
+
+On the first slide, choose **Switch to uphill** or type **Switch to sliding uphill** in Chat. Draw an arrow along the ramp or select **Uphill**, **Downhill** or **No friction**, then choose **Check prediction**. If your arrow points the wrong way, a purple dashed arrow shows your guess beside the red correction. Choose **Continue** to update the lesson, or **Cancel** to leave it unchanged.
+
+With the default 2 kg block, g = 9.8 m/s² and μₖ = 0.20, friction stays at 3.39 N and reverses from uphill to downhill. Acceleration remains downhill and increases from 3.20 to 6.60 m/s². At μₖ = 0 there is no friction arrow.
+
+**Continue** rebuilds the three diagrams, calculations, narratives and quizzes in the same class. It keeps your handwriting, sticky notes, summaries and added sections, and clears tutor replies for the previous motion. **Resume** starts from the new opening sentence. A single **Undo** restores the previous lesson and replies. To keep two separate copies, create a new lesson instead.
+
+On the first slide, choose **Listen** to watch the blue weight arrow grow, the green **Normal** label get circled and the red friction arrow appear as the teacher explains each force. The pen follows the audio playback clock. Weight and support share one audio clip. The player looks for a pause between the two sentences and falls back to 40% of the clip when it cannot find one. **Replay** uses the same sequence at a silent reading pace. Pausing clears the temporary marks and restores the diagram. The circle stays out of undo history and exports.
+
+On the first slide, select the red **Friction** arrow or its label and choose **Why this direction?** Then select the green **Normal** arrow and ask the same question. Friction opposes sliding. The normal force points perpendicular to the ramp, away from the surface. Try **Weight** for the third direction. You can also focus a label with Tab and press Enter or Space. These direction questions work locally in English and Chinese, even with `--no-model`.
+
+In the full app, select **Friction** and ask *Draw the selected friction arrow* or *画出选中的摩擦力箭头*. The board redraws the block and friction arrow using the lesson’s measurements. The arrow points uphill when the block slides downhill and reverses when the block slides uphill. This sketch works in both ramp lessons and carries the **Tutor · Local rule** label.
+
+For other questions, the selected tutor receives the force name, arrow geometry and related card along with the usual lesson context. The saved reply names the force you asked about. Switching targets or leaving the slide cancels an unfinished targeted answer. Choose **Resume** to return to an interrupted explanation.
+
+**New class** also uses measured vectors automatically for a sliding block on a 30° ramp. Try **Friction on a 2 kg wooden block sliding down a 30° ramp with μₖ = 0.20 and g = 9.8 m/s²**. The opening and first force calculation use the same scale and direction rules with the local model or MiniMax. These diagrams replace generated pictures on those slides. When omitted, the worked example assumes the values above. Other slopes, applied forces and static friction need a separate solution.
+
+In **Chat**, try **Draw an arrow of length 87.5 at 30 degrees** or **Draw two arrows from (300, 200). Blue has length 125.5 and points up. Red has length 72.25 and points left.** Angles run counterclockwise from right. Lengths use board units before zoom. The server calculates the endpoints and checks that each measured vector fits.
+
+To remove a past class, open **Library**, click the trash icon beside the class and confirm **Remove class**. This permanently deletes its saved board and chat from this browser and stops any remaining slides for that class. Shared images and templates stay in **Resources**.
+
+In **Chat**, choose **Draw this** or ask for a specific sketch, such as **Draw water moving from soil to roots to a leaf**. The tutor can also choose to draw when a picture helps. The slide widens automatically. Below the handwritten explanation, the tutor draws shapes and illustrations in the requested order, connects them with arrows, then adds labels in the same order as the subjects. You can edit each part with the usual board tools.
+
+Try **Plot a low frequency sine wave** in Chat. Whitescroll calculates the curve locally and draws one cycle over four seconds (0.25 Hz). You can move the curve as a single stroke. Simple sine and cosine examples share the same time scale. Whitescroll also calculates **Plot y = x²** locally, using x from −2 to 2 by default. Other equations and custom wave parameters go to the selected tutor.
+
+For [rotary position embeddings](https://arxiv.org/abs/2104.09864), try **query rotation key**. The board shows the original and rotated query and key vectors for one coordinate pair. This example uses 30° per position. The board also fills recognizable empty RoPE and wave frames in older tutor sketches when displaying or exporting them. Your saved objects stay unchanged.
+
+The tutor writes each step on the board as the answer arrives. Once complete, the question and answer form one text object. Drag it or double-click to edit it. A single **Undo** removes the new reply and its sketch together. **Chat** keeps the original conversation even if you change the board. Cancelling a reply removes the unfinished writing and drawing. The tutor sees the class topic, level, outline, current section text and up to four recent exchanges within a context budget.
+
+Local drawings work even while a lesson is generating or Qwen is off. Try **Plot y = x²**, **画正弦波** or **Draw an arrow of length 87.5 at 30 degrees** in Chat. For other questions, a local lesson can yield the model to Chat. After the reply finishes or you cancel it, Whitescroll retries just the interrupted section. Finished sections and your notes stay in place. Chat waits for hosted generation, an active narrative request or a section that has already started an illustration.
+
+**Replay** starts the slide from the beginning without audio. Each sentence reveals its card, connecting arrows and drawing strokes. The worked example and quick check follow the story. Use the numbered **Card** buttons to replay a single step, or right-click a diagram card and choose **Replay card**. A saved lesson from an earlier version uses label mentions and sentence order to match cards to the story.
+
+**Listen** reads the same sequence aloud with [Kokoro](https://k2-fsa.github.io/sherpa/onnx/tts/all/Chinese-English/kokoro-multi-lang-v1_0.html). On a fresh checkout, stop the server and run `.\run.cmd kokoro` once. This installs the CPU runtime and verifies a 350 MB model download before placing it under `caches/models/`. Run `.\run.cmd check` and look for `"kokoro": true`, then start Whitescroll. The first sentence can take a few seconds while the model loads. English and Mandarin narration work offline, including with `--no-model`.
+
+Select **Summary** before listening to hear just the summary. During narration, **Replay** and the numbered buttons restart with the voice on. Right-click a handwritten reply or its sketch and choose **Replay answer** to see that answer again. Replays reuse the saved board without calling the tutor.
+
+Choose **Pause**, open **Chat** or ask a question during playback. Ask as many follow-ups as you like, then choose **Resume** beside the prompt to restart the interrupted sentence, with or without audio as before. Editing an earlier step or its card text moves the starting point back to that step. If you change sections, return to the original section to resume. **Stop** clears your place. Whitescroll keeps one playback position in memory until you start another lesson playback, switch classes or reload.
+
+For a saved slide that predates narratives, select **Add narrative**. The tutor writes the passage from the existing lesson and card text. The original notes remain under **Summary**. This one-time request leaves your drawings and chat history alone. If you stop it, the previous notes stay visible. The bundled examples receive their narratives automatically.
+
+For new classes, the tutor writes the narrative alongside each diagram in a single request. The opening scene and previous takeaway help connect the slides. API models and the local 27B teacher also add a worked example to each new section.
+
+For a new lesson, the first preview shows the sentences, numbered points and drawing as they arrive. Answers stay hidden until you reveal them on the completed slide. **Keep working** hides the first preview while you edit the previous board. Use **Show** to return to the progress dialog or **Open** when the first section is ready.
+
+The friction calculator and cached lessons open on the board without waiting for a preview animation. When the first slide has saved steps, it plays silently on opening unless you prefer reduced motion. Use **Stop** to see the complete board or **Replay** to watch again.
+
+Later slides build in the background. Click the progress label to open or close the live preview. Scroll back inside the preview to read at your own pace.
+
+Turn on **New class → SVG only** to have the teaching model design a vector illustration in the same request as each lesson. Whitescroll draws the shapes, labels, arrows and library symbols in your browser. This mode skips ImageGen and Krea2 entirely. If the model omits a usable drawing, Whitescroll arranges its labels and symbols locally. The review keeps its answers hidden. The browser remembers this choice for new classes and each saved class keeps its original mode.
+
+With **SVG only** off, **Illustrate slides** defaults to **Key slides**. New classes and individual pictures start with the image model from **Model settings**. You can override the engine for one class or picture. A class remembers its image engine and model ID when resumed. Older classes without an engine keep Krea2. Select **Spotlight slides** for the opening and any prediction slide, **Every slide** for the entire class, or uncheck **Illustrate slides** to skip pictures. Each uncached ImageGen request may incur API charges.
+
+For MiniMax classes, including M4 and Flash, each slide opens and saves as soon as its text and diagram pass validation. The next slide can start while illustrations render in the background. A local graphic occupies each picture's space until the image arrives. Reopening the class checks the saved image job and continues the queue with the class's chosen image provider. If rendering fails, the diagram remains available.
+
+Other tutors can start the image as soon as they finish the scene description. The browser waits for both text and image before adding the slide and starting the next one. All tutors use a single text request for each slide's diagram, teaching notes and questions. Chat can run while only an image is pending. See the [OpenMAIC checklist review](../RESEARCH.md#what-the-openmaic-content-checklists-cover).
+
+If generation fails during the first slide preview, choose **Retry slide** to keep the topic and settings or **Edit setup** to change them. The preview is saved only after validation. If a later slide fails, **Resume** retries it and keeps the completed pages.
+
+The top left shows the class and active section. Long names wrap in the lesson and chat panels. Double-click a diagram heading or use **Rename section** to update the drawing, outline and chat focus together. When an older class has placeholders such as `title1`, the browser uses saved card labels or lesson text to recover headings. A section without usable text gets a topic and teaching role. Existing drawings stay in place.
+
+Use **View illustration** in the teaching notes to inspect the picture at full size. Verify details such as anatomy and physical relationships before sharing a lesson.
+
+## Find a resource
+
+Open **Library → Resources** to browse previews, search by name or keyword in English or Chinese, or filter by subject. Select a template to add a diagram or an illustration to place it on the current drawing. You can also open the **How volcanoes build islands** sample here. Once you switch away from it, it appears in your past classes.
+
+Use **Library → Resources → + Illustration** or **Draw → Auto layout → Illustration** to describe a scene up to 600 characters. Try “Illustrate a sea turtle swimming above a coral reef” in Chat or Draw. Review the scene and image model, then choose **Generate**. The picture goes into **Generated images** and onto the original section if it is still active and free to edit. Reusing a completed scene with the same engine, model and settings uses the cached PNG. SVG and PNG exports embed the image.
+
+Send `{"scene":"Sea turtle above a coral reef","engine":"imagegen"}` to `POST /api/illustrate`. Use `"engine":"krea2"` to require local rendering. Omitting `engine` selects ImageGen when the server has a Codex API key and Krea2 otherwise. The server never switches engines after a failure. Poll `GET /api/illustrations/<id>` until `state` is `ready` or `failed`. Read the completed PNG at `GET /api/illustrations/<id>.png`. `GET /api/status` reports `imagegen` for key availability and `krea` for local installation.
+
+The catalog has 50 reusable vector illustrations across seven subject groups. The tutor can choose these even with Krea2 off. Standalone diagrams match keywords from the heading, card labels, details and class topic locally. An unmatched spotlight uses a magnifying glass.
+
+The eight layouts are **Flowchart**, **Mind map**, **Cycle**, **Comparison**, **Spotlight**, **Reference table**, **Timeline** and **Flashcards**. In Select mode, click a flashcard or focus it and press Enter or Space to reveal its answer. Export includes all answers. Generated classes use seven of the layouts. Choose **Cycle** in Draw mode for a repeating process.
+
+## Charts and directed graphs
+
+Open **Library → Resources → + Graph** or **Draw → Auto layout → Chart or graph**. Choose **Bars**, **Line** or **Network** to try example data. Change the instruction or JSON, select **Preview**, then **Add to board**. Drag individual elements, double-click labels or export the section as SVG or PNG. Links follow their nodes.
+
+Watch the chart build as each point, bar or connection arrives. For pasted data, the preview sets the scale first, then plots the values in order. In chat, try “Plot a sine wave” to see the axes and labels appear before the curve is traced. Lesson slides and Draw previews also connect diagram cards as the tutor writes them. Cancelling discards the unfinished drawing.
+
+In **Chat** or **Draw → Auto layout**, explicit requests such as “Draw a green bar chart for Apples 8, Pears 3, Plums 6” open an editable preview. Bar charts, line graphs and scatter plots use text instructions and locally computed positions. The illustration editor also directs these requests to the graph editor. For exact source values, paste the data directly.
+
+- **With graph data**, Whitescroll renders locally, including with `--no-model`. Style instructions use a small set of keywords. Try “purple line with values” or “vertical green diagram”. Other words are ignored. The renderer keeps the supplied data and edge directions.
+- **With only an instruction**, the selected text model plans the graph. An API provider receives the instruction and may charge for the request. Try “Draw a bar chart of apples 8, pears 3 and plums 6.” Check the generated numbers and connections in **Graph JSON**. Subsequent previews with that data use the local renderer.
+- **To revise the source**, open the section title menu and choose **Edit graph data**. Updating rebuilds the graphic from the JSON and resets manual changes to its parts. Other annotations stay on the board. Undo restores the previous version.
+
+Send JSON to `POST /api/graphic` on the local board server or use [MCP](#reuse-from-an-mcp-client) with the same arguments. Supply `graph`, `instruction` (1–600 characters), or both. For example, this request draws a line using the actual time intervals.
+
+```json
+{
+  "graph": {
+    "title": "Distance from home",
+    "xLabel": "Time (min)",
+    "yLabel": "Distance (m)",
+    "points": [[0, 0], [2, 120], [5, 450], [8, 450], [10, 630]]
+  },
+  "instruction": "Green line with values"
+}
+```
+
+A directed graph can branch, join or form a cycle.
+
+```json
+{
+  "graph": {
+    "title": "Stream channels",
+    "nodes": [{"id":"a","label":"Spring"}, {"id":"b","label":"East"}, {"id":"c","label":"West"}],
+    "edges": [{"source":"a","target":"b"}, {"source":"a","target":"c"}]
+  },
+  "instruction": "Vertical diagram"
+}
+```
+
+| Input | Options |
+| --- | --- |
+| Charts | Use 1–96 `[x,y]` pairs in drawing order. Use finite numbers within ±10¹². For categories, use distinct strings for all x values. Limit categories and bars to 12. Numeric x defaults to a line for two or more points. A single numeric point defaults to scatter. Categories default to bars. |
+| Chart settings | Optional `type` accepts `bar`, `line` or `scatter`. Bars space categories equally. Lines need two points and scatter needs numeric x. Optional `xLabel`, `yLabel` and boolean `showValues` control labels. An instruction can change the type or say “show values” or “hide values”. |
+| Diagrams | Supply 1–12 nodes with unique string IDs and an array of up to 24 directed edges. Each edge must reference two distinct nodes. Omit duplicate edges. Optional `layout` or instruction keywords select `horizontal` (default), `vertical` or `circular`. Cycles always use the circular layout. |
+| Both | Optional `title` and `color`. Supported color words are blue, green, orange, red and purple. Recognized instruction keywords override the corresponding settings. |
+
+The default response is a single JSON object. Reuse `graph` for edits, save `svg` as a standalone image, or use `marks` for individual shapes. Positions are in board units with y increasing downward. Text, nodes, bars and dots use centers. Lines use flat coordinate pairs. Links reference zero-based node indices `a` and `b`, with intermediate coordinates in `via`. Whitescroll accepts data only and builds the SVG itself. See [the comparison of local rendering options](../RESEARCH.md#how-local-models-can-generate-graphics).
+
+For HTTP previews, send `Accept: application/x-ndjson`. Each `preview` event contains a replacement `svg` and a short `status`. Use only the `done` event’s `result` for edits or storage. Discard the preview if an `error` event arrives or the stream is interrupted.
+
+## Draw and edit
+
+- **Edit** sends the instruction and the current section's object descriptions, IDs, text, selection and geometry to the selected instruction model. A cloud model receives that data. Review the proposed section and tool arguments before choosing **Apply edit**. Try selecting a card, then asking “Move the selected card 60 units to the right.” One request proposes one tool call. Cancel leaves the page unchanged.
+- Right-click an object to **Lock position** or **Unlock object**. Right-click a selection and choose **Repair selection** to try moving just those objects clear of surrounding rectangles without a model. A lock prevents automated edits and dragging. Use **Undo** to revert a whole edit.
+- **Draw** creates a separate diagram using an automatic or chosen layout. For example, try **Explain how rain forms in three steps**. Enable **Use current page text** for a diagram based on the current section. Chat uses section context automatically.
+- With **Select** (V), drag from empty space to select objects whose bounds touch the box. **Shift-click** an object to add or remove it, or **Shift-drag** from empty space to add more. Click empty space to clear the selection.
+- Drag any selected object to move the whole selection. Right-click a selected object to duplicate or delete the selection. **Undo** reverses the whole edit in one step. Double-click text to edit it.
+- In **Chat**, try “Draw three icons for roots, a plant and a leaf. Connect them with arrows and label each one.” When the tutor supplies icon references, dragging an icon moves its labels and redraws its connections. Drag a label on its own to change its offset. Click a connection to replay the answer or remove the connection. Deleting an icon leaves its labels as editable text. Older coordinate sketches and free arrows keep their original behavior.
+- Clearing or deleting a section or changing its title or lesson content cancels a pending Chat reply there. Adding ink, moving cards or navigating to another section lets the reply finish on its original page.
+- Open the section title and choose **Arrange diagram** to change the layout or select the current one to reset positions. The menu shows compatible layouts for the current card count and artwork. Ink, notes and loose copies stay where you put them. Saved diagrams retain their positions until you explicitly rearrange them.
+- Double-click a card to change its label, detail or icon. Use **Edit lesson text** in the section menu to correct the spoken steps, summary, example and quiz. Card text and spoken steps can differ.
+- Right-click a generated SVG and choose **Ungroup illustration** to edit individual labels, arrows and shapes. The pieces keep their reveal steps. Arrange the diagram before ungrouping or undo the ungroup to restore the illustration as a single object.
+- **+** adds a blank section. **Library → Resources** contains individual templates, illustrations and diagram JSON import.
+- **Export** saves the active whiteboard as a PNG or SVG, including handwritten follow-ups and tutor sketches. On pages with flashcards, choose **Omit flashcard answers** or **Include flashcard answers** regardless of which cards are open. Omitting answers removes the cards' answer text and icons from the file. Any answers written separately on the board remain visible. The lesson panel and separate chat history stay out of the export.
+- Click the model name for **Model settings**, model status and timings for the last standalone diagram.
+
+Classes, drawing changes and chat history are stored in this browser's local storage on this origin. Use one editing tab. Clearing browser storage removes saved classes. Undo and redo cover up to 75 edits in the active class and reset when switching classes. The server keeps generated plans in memory only.
+
+| Action | Shortcut |
+| --- | --- |
+| Select, pan | V, H or hold Space and drag |
+| Pen, highlighter, eraser | P, M, E |
+| Text, rectangle, arrow, sticky note | T, R, A, N |
+| Scroll through class | Mouse wheel, trackpad, touch, Page Up or Page Down |
+| Fit, zoom active drawing | F, Ctrl/Cmd + wheel, pinch or zoom buttons |
+| Edit one selected text object | Enter |
+| Duplicate or delete the selection | Ctrl/Cmd+D, Delete or Backspace |
+| Undo, redo | Ctrl+Z, Ctrl+Y |
+| Focus prompt, cancel | /, Escape on canvas |
+
+## Machine settings
+
+[machine.json](../machine.json) is the shared startup configuration for the board, the local Qwen and Krea2 processes, the converter and the MCP adapter. The two servers listen on loopback only. Changes take effect at the next launch. Stop the running instance **before** editing the port, launcher path or configuration file so the stop command can still reach it.
+
+1. Run `.\run.cmd stop` if the app is running.
+2. Edit the file and save it as UTF-8 JSON. Use forward slashes for Windows paths.
+3. Run `.\run.cmd check` to validate the settings, check the selected runtime files and see an estimate based on currently free GPU memory. This command does not load a model or reserve ports. A running teacher reduces free memory, so its active layer count can differ from the estimate.
+4. Run `.\run.cmd` and open the reported address. Restart any MCP adapter that uses these settings. Click the model indicator to see the actual GPU layers, thread count and prompt cache.
+
+| Section | Tuning guide |
+| --- | --- |
+| `paths` | Set Python, llama.cpp, the Q8 source, Krea2 and CUDA paths. `browser_python` is for Playwright tests. Paths resolve from the project folder, except `krea_diffusion`, `krea_encoder` and `krea_vae`, which resolve from `krea_root`. Absolute paths also work. Fast mode shares the Krea2 encoder. |
+| `server` | Use distinct ports for `port` (board) and `model_port` (private llama.cpp). |
+| `kokoro` | Set CPU `threads` (default 4) and [speaker IDs](https://k2-fsa.github.io/sherpa/onnx/tts/all/Chinese-English/kokoro-multi-lang-v1_0.html). `english_voice` accepts 0–27 and defaults to 3 (`af_heart`). `chinese_voice` accepts 45–52 and defaults to 47 (`zf_xiaoxiao`). |
+| `model_api` | Choose `local` (default), `kimi`, `minimax`, `deepseek`, `claude`, `codex` or `gemini` for `provider`. Override each provider's model ID under `models`. `timeout_seconds` and `max_output_tokens` bound API calls. Older profiles default to local Qwen. |
+| `model_api.image_model` | The [OpenAI image generation tool](https://developers.openai.com/api/docs/guides/tools-image-generation) defaults here to `gpt-image-2.5-sunburst`. The Responses request uses `model_api.models.codex` as its main model and requests one 1024 × 1024 PNG at medium quality. The server sends the scene with a textbook illustration prompt and sets `store` to `false`. |
+| `qwen` | `model` accepts `"auto"` (prefer local Q4, fall back to Q8), `"compact"`, `"quality"`, `"fast"` or a GGUF path. Start with `threads` and `gpu_layers`. Use `"adaptive"` or a fixed integer, including `0` for CPU layers. Fixed counts bypass the adaptive memory reserve. |
+| `qwen.compact`, `quality`, `fast` | Adaptive mode subtracts `reserve_mib` from free GPU memory, divides by `layer_mib` and caps the count at `max_layers`. Increase the reserve if Krea2 runs short of VRAM. `cache_mib` and `checkpoints` control prompt reuse. Set `compact.draft_tokens` to `0` to disable speculative decoding. Unrecognized GGUF names use `custom` and llama.cpp's own placement in adaptive mode. |
+| `krea2` | Set `enabled` to `false` to disable new renders. Existing images remain available. For faster previews, try `size` of 512 and `steps` of 6. Size and tile size are multiples of 32. Changing size or steps produces new cache entries. |
+| `krea2` memory | `max_vram_mib` caps diffusion. `reserve_vram_mib` leaves space for other work. Rendering requires at least `min_budget_mib` of usable VRAM and `min_ram_mib` of free system RAM. Below `gpu_encoder_threshold_mib` the encoder uses CPU and the decoder uses GPU tiles. The two `stop_*` thresholds protect free memory during rendering. |
+| `ssd_kv` | `enabled` controls SSD snapshots. `min_free_mib` blocks new writes when space is low. Verified snapshots remain readable. |
+| `conversion` | `threads` and `buffer_mib` apply only while preparing the Q4 copy. |
+
+The teacher uses one slot. Set `context_tokens` to at least 4096 for the class prompts. Keep `micro_batch_size` at or below `batch_size`. Available `kv_type` values are `q8_0`, `q4_0`, `f16` and `f32`. Increasing context size or precision can raise memory use. Changes to context size, KV format or draft mode can trigger a rebuild of the SSD snapshots.
+
+For a separate profile, copy the complete file and set `$env:WHITESCROLL_CONFIG = 'tmp/test-machine.json'` in PowerShell. Use that same environment for start and stop. Clear the override with `Remove-Item Env:WHITESCROLL_CONFIG`. Launch flags such as `--fast`, `--quality`, `--cold` and `--no-model` take priority over environment overrides, which take priority over JSON.
+
+| Environment override | Setting |
+| --- | --- |
+| `WHITESCROLL_PYTHON` | `paths.python` in the launcher, with a fallback to Python on PATH |
+| `WHITESCROLL_PROVIDER` | `model_api.provider`. An explicit GGUF in `WHITESCROLL_MODEL` selects local inference unless this variable is set. |
+| `WHITESCROLL_LLAMA`, `WHITESCROLL_MODEL` | `paths.llama_server`, `qwen.model` (GGUF path) |
+| `WHITESCROLL_KREA_ROOT`, `WHITESCROLL_KREA_CLI`, `WHITESCROLL_CUDA` | `paths.krea_root`, `paths.krea_cli`, `paths.cuda` |
+| `WHITESCROLL_GPU_LAYERS` | `qwen.gpu_layers` |
+| `WHITESCROLL_PORT`, `WHITESCROLL_MODEL_PORT` | `server.port`, `server.model_port` |
+
+## Local runtime
+
+On a fresh checkout, run this once with the server stopped to prepare the smaller checkpoint locally. Allow 18 GiB free disk space. The converter uses the installed `llama-quantize.exe` and Q8 source. It publishes the Q4 file only after conversion succeeds. Progress is in `tmp/quantize.log`.
+
+```powershell
+.\run.cmd prepare
+```
+
+| Directory | Contents |
+| --- | --- |
+| `src/` | Python application modules and scripts launched by `run.cmd` |
+| `web/` | Browser JavaScript, stylesheets and HTML |
+| `tests/` | Unit tests, browser checks and benchmark code |
+| `tmp/` | Runtime logs, stop token, screenshots and `benchmark.jsonl`. Stop the app before clearing temporary files. |
+| `caches/models/` | Reusable 27B Q4 checkpoint. Keep this file when clearing KV. |
+| `caches/kv/` | Generated llama.cpp KV snapshots and metadata, including `prefix-27b-q4-slides.*` and `prefix-27b-q4-chat.*`. These can be rebuilt on startup. |
+| `caches/resources/` | Templates, SVGs, starter lessons and cached PNGs under `krea2/` and `imagegen/`. Keep these files when clearing caches. Saved boards refer to images by content ID. |
+
+The shipped Q4 settings use the checkpoint's prediction head to propose up to two tokens at a time. The main model verifies them in the same process. Two context checkpoints and a 640 MiB prompt cache support reuse. Model weights, working buffers and the active KV slot require additional memory.
+
+Krea2 streams weights from disk for one image at a time. The defaults use 576 × 576 pixels, eight steps and a 3,900 MiB threshold for GPU text encoding. A failed image leaves the lesson diagram available. Check `tmp/llama.log` and `tmp/krea.log` if inference is unavailable.
+
+### SSD prefix cache
+
+The default Q4 installation stores three reusable instruction prefixes in `caches/kv/` on the project SSD. They take about 1.36 GiB together. Only synthetic requests with empty inputs are saved, while startup blocks public inference. The first start builds missing files. Subsequent launches check the model, runtime, settings, instructions, file sizes and SHA-256 checksums. Keep at least 1 GiB of free space when a new snapshot needs to be written.
+
+The server begins with Draw in the live slot. On switching to slide generation or tutoring, it loads the corresponding prefix through llama.cpp. Consecutive slides and follow-up questions stay in the live slot. A result-cache hit bypasses both disk and decoding. No user conversation, topic, board text or generated plan goes into these KV files. Saved boards in the browser and the Krea2 image library are separate.
+
+Click the model indicator to see the size, active task and last restore time. `GET /api/status` also exposes `ssd_kv`. A failed restore falls back to ordinary prompt evaluation. Stop the server before clearing snapshots. Use `.\run.cmd --cold` to skip all SSD KV warmup and switching for a run. See the [MFlashKV compatibility review](../RESEARCH.md#ssd-access-and-mflashkv) for the hardware constraints.
+
+## Reuse from an MCP client
+
+[mcp.example.json](../mcp.example.json) starts `run.cmd mcp` with the same machine settings. If you move the checkout, update the absolute launcher path in your MCP client. Pass the same profile and web port overrides to the adapter and server. The adapter uses [MCP stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio). To let local clients read and change one section, open its title and select **Allow MCP edits**. Sharing is off by default. The browser executes authorized MCP calls immediately. Click **MCP ×**, change sections or close the tab to end sharing. Use one sharing tab per server.
+
+Use `tools/list` to discover the [tools and their schemas](https://modelcontextprotocol.io/specification/2026-07-28/server/tools). Call them with `tools/call`. The same arguments work across local and hosted models. Text generation uses the running server's default provider, independently of the browser selection. A cloud provider can receive the supplied prompts, class material and conversation history. Use `get_status` to check the provider first.
+
+| Tool | Use |
+| --- | --- |
+| `plan_diagram` | Supply a `prompt` and optional `layout` and `context` for editable diagram JSON. |
+| `validate_diagram` | Pass the diagram's `layout`, `title` and `items` directly. Works offline. |
+| `plan_outline` | Supply `topic` and `level` for ten headings in `outline`. |
+| `generate_lesson` | Supply `topic`, `level`, zero-based `index` and `outline`. Start with `[]` and append each returned `plan.title`, or pass a complete outline. For an automatic length, send `slide_count: "auto"` on slide zero and reuse the returned count. Use `svg: true` with `images: "none"` to request optional `drawing` strokes in a 400 × 400 square with the origin at the top left. |
+| `ask_tutor` | Supply `topic`, `level`, `page` and `question`. Optional `board: true` allows a sketch. |
+| `render_graphic` | Supply [graph JSON](#charts-and-directed-graphs) with optional styling instructions for offline SVG and editable marks. An instruction alone uses the server's default text model. |
+| `generate_illustration` | Supply a `scene` and optional `engine`. `imagegen` sends the scene to OpenAI. `krea2` renders locally. Omitting the engine prefers ImageGen when configured. |
+| `illustration_status` | Pass the returned `id` to check progress. Once ready, read the returned `uri` with `resources/read`. |
+| `get_status` | Send empty arguments for provider, model and renderer readiness. |
+| `wb_get_scene` | Send `{}` to read the shared page, current revision, canvas and editable objects. Rendered text reports bounds, minimum font size in board units and overflow. |
+| `wb_move` | Translate `target` by `dx` and `dy`. Positive y points down. |
+| `wb_move_group` | Move `target` and optional additional IDs in `members`. By default follow explicit dependents recursively. Setting `preserveRelations` to false requires naming any necessary dependents yourself. |
+| `wb_resize` | Set absolute `width` and `height`, keeping the top left fixed. Fixed-size objects reject unsupported changes. |
+| `wb_update_text` | Set `text` on an editable target. Omit `detail` to preserve it. Text edits and resizes on supported labels and cards reject unreadable fits below 12 board units. |
+| `wb_connect` | Connect object IDs `a` and `b`. Set `arrow` to false for an undirected line. |
+| `wb_delete` | Delete `target`, remove its incident links and detach surviving dependents. |
+| `wb_relate` | Set `relation` on `target` relative to `other`. Omit `other` for `locked`. Set `enabled` to false to remove the relation. |
+| `wb_repair_layout` | Pass 1–24 IDs in `movable`, optional disjoint `locked` IDs, `canvas` and `constraints`. Unlisted objects stay put. Links follow their endpoints. Listing a link in `locked` preserves its path during this repair. |
+| `wb_place_relative` | Place one `target` on a given `side` of an `anchor`. Choose `above`, `below`, `left` or `right`. Optional arguments are `align`, `gap`, `canvas` and `revision`. |
+
+The [resource catalog](https://modelcontextprotocol.io/specification/2026-07-28/server/resources) works when the web server is stopped.
+
+- `resources/list` discovers the built-in JSON entries and cached images. `resources/read` accepts a catalog URI. A client connected to this local adapter can read PNG blobs via `whitescroll://imagegen/<id>` and `whitescroll://krea2/<id>`. Image prompts are excluded from the catalog.
+- `whitescroll://layout/flow` returns an example plan. The other layout IDs are `map`, `cycle`, `compare`, `spotlight`, `table`, `timeline` and `recall`. `whitescroll://schema/diagram` returns the common JSON schema. The app also enforces text lengths and layout-specific card counts.
+- `whitescroll://art/plant` and the other illustrations provide name, group, search tags, width, height and SVG markup for reuse.
+- `whitescroll://schema/graphic` describes the arguments for `render_graphic`. Paste its result's `graph` field into **Library → Resources → + Graph**.
+- `whitescroll://schema/scene` describes the board snapshot. Only a live `wb_get_scene` call reads shared content. An MCP client can forward the result to its chosen model.
+
+For [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning), include version and client capabilities in each request. Discovery is optional. Send one JSON object per line.
+
+```jsonl
+{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"generate_lesson","arguments":{"topic":"Forest canopy","level":"Beginner","index":0,"outline":[],"slide_count":"auto","svg":true,"images":"none"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"plan_diagram","arguments":{"prompt":"Explain the stages of germination","layout":"flow"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"ask_tutor","arguments":{"topic":"Waves","level":"Beginner","page":"Frequency","question":"Plot a low frequency sine wave","board":true}}}
+{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"ask_tutor","arguments":{"topic":"Vectors","level":"Intermediate","page":"Angles","question":"Draw an arrow of length 87.5 at 30 degrees","board":true}}}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"render_graphic","arguments":{"graph":{"points":[["A",3],["B",6]]},"instruction":"green bars"}}}
+{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"generate_illustration","arguments":{"scene":"Sea turtle above a coral reef","engine":"imagegen"}}}
+{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"render_graphic","arguments":{"instruction":"Draw a bar chart of apples 8, pears 3 and plums 6."}}}
+```
+
+Clients using [the earlier handshake](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) send `initialize`, wait for the negotiated version, then send `notifications/initialized`. The adapter supports revisions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05. After initialization, send the same tool requests without version metadata.
+
+```jsonl
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"plan_diagram","arguments":{"prompt":"Explain the stages of germination","layout":"flow"}}}
+{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"generate_lesson","arguments":{"topic":"Forest canopy","level":"Beginner","index":0,"outline":[],"slide_count":"auto","svg":true,"images":"none"}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"ask_tutor","arguments":{"topic":"Waves","level":"Beginner","page":"Frequency","question":"Plot a low frequency sine wave","board":true}}}
+{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"ask_tutor","arguments":{"topic":"Vectors","level":"Intermediate","page":"Angles","question":"Draw an arrow of length 87.5 at 30 degrees","board":true}}}
+{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"render_graphic","arguments":{"graph":{"points":[["A",3],["B",6]]},"instruction":"green bars"}}}
+{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"generate_illustration","arguments":{"scene":"Sea turtle above a coral reef","engine":"imagegen"}}}
+{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"render_graphic","arguments":{"instruction":"Draw a bar chart of apples 8, pears 3 and plums 6."}}}
+```
+
+Check for a JSON-RPC `error` or `result.isError` before using a reply. Successful calls return JSON text in `result.content[0].text` and the same object in `result.structuredContent` from revision 2025-06-18 onward. Paste diagram JSON into **Library → Resources → Paste diagram JSON**. For a layout resource, use `result.contents[0].text`.
+
+### Editing a shared section
+
+Read the scene first and substitute real IDs for the sample IDs. Include the latest `revision` when editing to detect intervening edits. After each successful edit use its returned revision. The result lists changed IDs, affected links and the sum of absolute x and y displacements in board units. No-op calls add no history entry. If an acknowledgement times out, read the scene again before retrying a relative move.
+
+Modern client example
+
+```jsonl
+{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_get_scene","arguments":{}}}
+{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_relate","arguments":{"target":"velocity","relation":"attached_to","other":"car-01","revision":"v1"}}}
+{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_move_group","arguments":{"target":"car-01","dx":120,"dy":0,"preserveRelations":true,"revision":"v2"}}}
+{"jsonrpc":"2.0","id":27,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_place_relative","arguments":{"target":"annotation","anchor":"last-row","side":"below","gap":16,"align":"center","revision":"v3"}}}
+```
+
+Earlier clients after initialization
+
+```jsonl
+{"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"wb_get_scene","arguments":{}}}
+{"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"wb_move_group","arguments":{"target":"car-01","members":["speed-label"],"dx":120,"dy":0,"preserveRelations":true,"revision":"v3"}}}
+{"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"wb_repair_layout","arguments":{"movable":["label-1","label-2"],"locked":["cell","nucleus"],"constraints":{"preserveContent":true,"avoidOverlap":true,"stayInsideCanvas":true,"minimizeMovement":true,"gap":4,"minFontSize":14},"revision":"v4"}}}
+{"jsonrpc":"2.0","id":27,"method":"tools/call","params":{"name":"wb_place_relative","arguments":{"target":"annotation","anchor":"last-row","side":"below","gap":16,"align":"center","revision":"v5"}}}
+```
+
+Use `attached_to` and `moves_with` to preserve relative positions. For a nested group, attach the wheels and velocity arrow to the car, then attach its label to the arrow. A `points_to` arrow aims at a rectangular target's boundary. The `inside`, `below` and `aligned_with` checks enforce containment, vertical order and equal center y respectively. A contained child follows its container on group moves. Links update from endpoint IDs. For old drawings without explicit relationships, supply `members` or set the relationships first. Template rearrangement is unavailable when locks or explicit relations involve the diagram.
+
+To move an annotation below a table, use its last row as the anchor. `wb_place_relative` starts at the requested minimum gap (default 0) and scans away from the anchor to the first clear position. It holds the perpendicular alignment fixed. For above and below, `start`, `center` (default) and `end` align the left edges, centers and right edges respectively. For left and right they align the top edges, centers and bottom edges. The operation preserves text and sizes and creates no lasting relation. A placement that violates a relation or hides a link is rejected.
+
+Placement and repair accept a `{x,y,w,h}` canvas, defaulting to 1050 × 640 at the origin. Their clearance checks include timeline circles and stems, plus horizontal or vertical timeline connections with two fixed endpoints. Other links and explicit containment pairs are excluded from rectangle checks. Existing overlaps between fixed objects are left alone. The four boolean safeguards in the repair example are always on. A positive repair `gap` adds clearance around movable objects. Optional `minFontSize` allows a movable card to grow in height using Chrome's SVG measurements. The bounded repair search tries translations at conflicting edges, preferring smaller total Manhattan displacement. It can fail to find a feasible solution and gives no global optimality guarantee.
+
+Failed validation leaves the page unchanged. For placement failures with `isError: true`, inspect `details.code` when present. A `blocked` result includes `blockers` with the IDs in the way. An `out_of_bounds` result reports the canvas `edge` and `overflow` in board units. `locked` identifies the object to unlock or exclude. A `search_limit` means repair stopped with candidates left to check. Try fewer movable objects. A `no_placement` means repair exhausted its candidates.
+
+## Development and checks
+
+The local `tests/` and `tmp/` directories are ignored by Git. On a fresh checkout, use the [static demo](#try-the-static-demo) to exercise the two lessons. The `tests.*` commands below require a separate local test suite.
+
+[BoardLayout.lean](../src/BoardLayout.lean) generates the placement table, timeline anchors and directed links in `web/scene.js`. [BoardRepair.lean](../src/BoardRepair.lean) generates the containment and clearance tests in `web/repair.js` and proves the integer checker equivalent to its geometric specification for arbitrary lists of supplied rectangles. The search, obstacle selection, DOM measurements and JS execution are outside that proof. [Incline.lean](../src/Incline.lean) generates the fixed-point calculator, force scale and axes in `web/classroom.js` and `src/vectors.py`. The app runs without Lean installed. After editing a generator, use `--write` for that file at the project root. Use `--check` to verify the proofs and compare the generated sections with the application code. Tested with Lean 4.22.0.
+
+```powershell
+lean --run src/BoardLayout.lean --write
+lean --run src/BoardRepair.lean --write
+lean --run src/Incline.lean --write
+lean --run src/BoardLayout.lean --check
+lean --run src/BoardRepair.lean --check
+lean --run src/Incline.lean --check
+```
+
+With the local test suite and browser Python, run `python -B -m tests.board_browser` for both MCP client generations and the Edit preview using a simulated model. Run `python -B -m tests.board_eval --lean lean` for synthetic classroom cases, a small exhaustive search comparison and an independent Lean replay. Omit `--lean lean` to skip replay. See `tmp/board-edits/` for screenshots, scene inputs, sample tools/call parameters and results. Use `--trace path/to/calls.json` to score one candidate call per case with the same evaluator. The repository ignores local test and output directories.
+
+Use the browser Python for `python -B -m tests.lean_layout_browser` with Lean on PATH or pass the executable as the last argument. Run `python -B -m tests.friction_browser` to compare the calculator with Python Decimal and exercise all nine steps, edits and exports under `tmp/friction/`. With the local server ready, `python -B -m tests.friction_live` checks three Qwen slides. The opening and calculation use measured SVGs even when an image was requested. [Layout checks and findings](../RESEARCH.md#lean-4-for-whiteboard-layout) describe the limits of the proofs.
+
+- Edit `web/` and reload the browser for UI changes. Restart the server and any running MCP adapter after changing Python code or the resource library.
+- Lesson results contain a `narrative` paragraph and a short `notes` summary. Each streamed `narrative` event contains the full paragraph so far. Sequential requests may include `opening` (up to 240 characters) and `previous` (up to 220 characters) from earlier slides.
+- The browser sends `guided: true` on sequential lessons. In this mode each `step` event contains a zero-based `index` and the current sentence so far in `text`. The matching card and SVG events arrive before the next step. The result also includes `steps` in card order. Each entry has the spoken `text` and the cumulative number of `strokes` visible at that step.
+- New classes call `POST /api/lesson` with `sequential: true`, a zero-based `index`, the topic, level, previous `outline` headings and an `images` setting of `none`, `spotlight`, `visual` (default) or `all`. Start with `index: 0`, `outline: []` and `slide_count: "auto"`. The teacher chooses a length in the same request. A `slide_count` event previews the count. Pass the integer `result.slide_count` with all later requests. Omitting the field keeps the legacy length of ten. A complete outline of the given length also works.
+- SVG classes send `svg: true` and `images: "none"` on every slide. The response may include a validated `drawing` array of up to 12 vector strokes. Icon names refer to the bundled illustration library. No raw model markup is inserted into the page.
+- The response streams the title, optional scene, cards, notes and practice content. Each `card_preview` replaces the current unfinished point. A `card` event completes it with a library `icon` ID or null. Each `question` event contains the question so far. For SVG slides, `drawing` events contain the validated strokes so far. The final result keeps `icons` parallel to `plan.items`, preserving the shared diagram schema. A cache hit can go straight to the final validated result. `POST /api/outline` remains available to clients that want to plan all ten titles up front.
+- `POST /api/chat` streams plain text by default. For handwritten follow-ups, the browser sends `board: true`. The teacher chooses the layout in the same model response. Each text delta and the final result include an `expand` boolean. An unmarked reply keeps the current width.
+- A tutor sketch starts with a caption. The local grammar orders the vectors into `[SHAPES]` (icons, circles, boxes and lines), `[ARROWS]`, then `[LABELS]`. Each stage allows up to eight commands. Direct plot requests require a shape. The server streams only validated `stroke` events, holding early arrows and labels until their stage. Stage headers stay out of the chat. The final `drawing` array matches the stream order. A `line` contains 2–97 coordinate pairs in a flat `points` array, with x from 0 to 900 and y from 0 to 400.
+- In `ask_tutor` results an icon may carry a short `id`, unique within the reply. A `link` stroke has `color`, `from` and `to` referencing two icons. A text stroke can specify an icon as `owner`. The browser resolves these to board IDs. In `wb_get_scene`, links reference `a` and `b`, and attached text references `labelFor`. Use `wb_move_group` to move an icon with its labels.
+- In tutor and slide drawings the model can express an arrow as `vector blue 200 200 87.5 up` or use an angle in degrees. The shared parser returns an ordinary editable `arrow` with numeric coordinates, which may be fractional. A vector that would leave the canvas is rejected. Run `python -B -m unittest tests.test_vectors` for local and MiniMax stream tests. Use the browser Python for `python -B -m tests.native_vectors_browser` to check the ordinary New class path with simulated providers.
+- The classroom player sends one cue at a time to the loopback server with `POST /api/speech`. It sends `text` (up to 600 characters) and `lang` (`en` or `zh`) and receives mono WAV audio. The player prepares the next cue during playback. The server keeps speech in memory and never sends it to the selected instruction provider.
+- `GET /api/status` reports readiness. `POST /api/plan` takes the same arguments as the tool and streams newline-delimited JSON previews followed by a validated plan and timings. `POST /api/validate` validates an existing plan without inference.
+- To check local image access, the browser sends `X-Whitescroll-Image-Auth: codex-plan` to `GET /api/status` and checks `codex_plan.state` and `codex_plan.imagegen`. The separate `imagegen` flag reports API key availability. A plan illustration sends the same header to `POST /api/illustrate` without an API model ID. Instruction requests select a plan separately with `X-Whitescroll-Provider: codex-plan`. Interactive sign-in stays in Model settings. Login actions and account data are excluded from MCP.
+- Model settings uses `GET /api/model-choices` with `X-Whitescroll-Settings: 1` and `X-Whitescroll-Provider` to retrieve the selected API provider's instruction IDs. Model lookups do not count toward the generation request totals. Status checks and MCP discovery never trigger these lookups.
+- The board includes `X-Whitescroll-Provider` and, for API models, `X-Whitescroll-Model` on status and text requests. A request to `POST /api/illustrate` with `engine: "imagegen"` can independently set `X-Whitescroll-Image-Model` to one of the `image_models` returned by `GET /api/status`. The default is `image_model`. Image selection changes the image tool and its cache key. It leaves the server's instruction model and other tabs unchanged.
+- `POST /api/model-settings` accepts a provider ID and a `key` string, or `null` to forget the session key. The same local endpoint accepts an `action` of `lock`, `unlock`, `save` or `remove`. All except `lock` require a `password`. Both `save` and `remove` require a `provider`, and `save` requires a `key`. Responses omit secret values.
+- The `kv_prefix` field in `/api/status` reports the startup result for Draw. `ssd_kv` reports the available Q4 snapshots and task switches. User requests and the 64-entry plan cache stay in memory. A busy slot still permits cached plan reads.
+
+Run these checks in PowerShell from this folder. Browser checks use the existing Playwright installation and a fresh Chrome profile.
+
+```powershell
+$config = if ($env:WHITESCROLL_CONFIG) { $env:WHITESCROLL_CONFIG } else { '.\machine.json' }
+$paths = (Get-Content -LiteralPath $config -Raw -Encoding UTF8 | ConvertFrom-Json).paths
+$python = $paths.python
+$browser = $paths.browser_python
+& $python -B -m unittest -v
+& $python -B -m tests.profile_inference draw
+& $python -B -m tests.profile_inference slide
+& $python -B -m tests.benchmark
+& $python -B -m tests.classroom_live 'Understanding fractions'
+& $python -B -m tests.slide_live
+& $browser -B -m tests.browser_smoke
+& $browser -B -m tests.classroom_browser
+& $browser -B -m tests.clarification_browser
+& $browser -B -m tests.followup_browser
+& $browser -B -m tests.sketch_browser
+& $browser -B -m tests.placement_browser
+& $browser -B -m tests.board_browser
+& $browser -B -m tests.plot_browser
+& $browser -B -m tests.graphics_browser
+& $browser -B -m tests.streaming_browser
+& $browser -B -m tests.illustration_routes_browser
+& $browser -B -m tests.tutor_live_browser
+& $browser -B -m tests.model_api_browser
+& $browser -B -m tests.model_choices_browser
+& $browser -B -m tests.coding_plans_browser
+& $browser -B -m tests.resources_browser
+& $browser -B -m tests.background_browser
+& $browser -B -m tests.slide_browser
+& $browser -B -m tests.narrative_browser
+& $browser -B -m tests.kokoro_browser
+& $browser -B -m tests.friction_browser
+& $browser -B -m tests.ramp_sketch_browser
+& $browser -B -m tests.ramp_session_browser
+& $browser -B -m tests.lesson_file_browser http://127.0.0.1:8787 --graph
+& $python -B -m src.trial
+& $browser -B -m tests.trial_browser --graph
+& $python -B -m src.demo
+& $browser -B -m tests.issue3_static
+& $browser -B -m tests.guided_browser
+& $browser -B -m tests.illustrated_browser
+```
+
+Run the Windows memory checks against an idle instance. Each samples the combined working set of the HTTP server and its child processes, plus free memory for the whole system and first GPU. Results go to `tmp/memory-draw.jsonl` and `tmp/memory-slide.jsonl`. Use a fresh prompt such as `tests.profile_inference slide --topic "How solar panels generate electricity"` when the default scene is already cached. A cache hit cannot measure active image generation.
+
+With an image-capable ChatGPT login, run `& $browser -B -m tests.image_login_live` to check discovery and saved image choices against the running server without generating an image. The illustrated test uses 27B and Krea2 for one spotlight section. Add `--replay` to reuse its text files in `tmp/`. Full classroom tests can take an hour or more on 27B. For a cold-slot measurement, restart with `.\run.cmd --cold` before the benchmark. This skips snapshot restore, warmup and saving. Subsequent runs can hit the plan cache on every request.
