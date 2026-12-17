@@ -580,3 +580,7 @@ $browser = $paths.browser_python
 Run the Windows memory checks against an idle instance. Each samples the combined working set of the HTTP server and its child processes, plus free memory for the whole system and first GPU. Results go to `tmp/memory-draw.jsonl` and `tmp/memory-slide.jsonl`. Use a fresh prompt such as `tests.profile_inference slide --topic "How solar panels generate electricity"` when the default scene is already cached. A cache hit cannot measure active image generation.
 
 With an image-capable ChatGPT login, run `& $browser -B -m tests.image_login_live` to check discovery and saved image choices against the running server without generating an image. The illustrated test uses 27B and Krea2 for one spotlight section. Add `--replay` to reuse its text files in `tmp/`. Full classroom tests can take an hour or more on 27B. For a cold-slot measurement, restart with `.\run.cmd --cold` before the benchmark. This skips snapshot restore, warmup and saving. Subsequent runs can hit the plan cache on every request.
+
+## License
+
+The original Whitescroll code uses the [MIT License](LICENSE). See [license scope and third-party materials](THIRD_PARTY.md) before sharing artwork, lesson resources, recordings or demos containing them.
