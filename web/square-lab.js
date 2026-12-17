@@ -50,7 +50,7 @@ function practiceVertex(pad,back){
         hint.textContent=correct?`Correct. At x = ${number(h)}, the square is zero, so y = ${number(k)}.`:
           x!==h&&y!==k?`Check both signs. Solve ${inside} = 0, then keep the sign outside the square.`:
           x!==h?`The height is right. Which x makes ${inside} equal zero? Try again.`:
-          `The x-coordinate is right. From y = 0, move ${b} units ${k<0?'down':'up'}. Try again.`;
+          `The x-coordinate is right. From y = 0, move ${b} ${b===1?'unit':'units'} ${k<0?'down':'up'}. Try again.`;
         verify.disabled=false;
       };
       choices.append(button);
