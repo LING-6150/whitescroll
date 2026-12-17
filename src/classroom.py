@@ -8,6 +8,12 @@ import re
 import threading
 
 from .drawing_commands import INKS, SLIDE_STROKES, sketch_stroke, slide_drawing, step_drawing
+# Keep lesson entry points and constants importable from classroom for existing callers.
+from .lesson_validation import (
+    COUNT, ILLUSTRATED, LEVELS, MAX_SLIDES, MIN_SLIDES, SECTIONS, SEQUENCES, SQUARE_STEPS, VIEWS,
+    SlideError, lesson_text, normalize_request, normalize_selection, parse_page, slide_count,
+    titles, unpack_steps,
+)
 from .planner import ALIAS, ART, Busy, clean, completion, encode, generated_json, validate
 from .plots import board_plot, requests_plot
 from .vectors import (BEARINGS, board_vectors, ramp_cues, ramp_diagram,
@@ -18,64 +24,6 @@ from .drawing_commands import SKETCH_REF as SKETCH_REF
 from .plots import MAX_LINE_POINTS as MAX_LINE_POINTS
 from .vectors import measured_vector as measured_vector
 
-
-COUNT = 10  # Earlier saved classes and clients without a slide count.
-LEVELS = ("Beginner", "Intermediate", "Advanced")
-# Give successive sections different teaching jobs even when a small model
-# would otherwise repeat a mind map for every page.
-SECTIONS = (
-    ("spotlight", "Start from a real problem. Show three important features of the subject."),
-    ("table", "Define three essential terms. Show how each one explains part of the opening situation."),
-    ("flow", "Trace how this works in three ordered steps."),
-    ("compare", "Name two cases in the title. Label item one with the first case and item two with the second. Compare the same property of both."),
-    ("timeline", "Follow a specific example from start to finish. Label three milestones in order."),
-    ("map", "Connect the idea to a familiar practical application."),
-    ("compare", "Contrast a common misconception with the correct explanation."),
-    ("flow", "Guide the learner through an applied problem, showing the reasoning."),
-    ("spotlight", "Ask the learner to predict what happens when a condition changes."),
-    ("recall", "Return to the opening problem. Use three short review questions as labels, with answers as facts."),
-    ("table", "Examine three conditions that affect the mechanism and explain what changes in each case."),
-    ("map", "Transfer the method to a new setting. Connect three decisions to their consequences."),
-)
-# Request a different view for each teaching goal, even for repeated layouts.
-# The default uses library graphics alone for vocabulary, correction, practice and recall.
-VIEWS = (
-    "Show the opening problem in its real setting with three visible features.",
-    "Show a close-up with the three named parts or examples clearly separated.",
-    "Expose the mechanism in a cutaway or a path from input to output.",
-    "Name and depict both cases side by side, first on the left. Use distinct observable features, not ambiguous symbols.",
-    "Show the outcome of the worked example with a visible trace of its earlier stages.",
-    "Show the idea in use in an everyday setting, with the key object in the foreground.",
-    "Show the correct behavior and its observable evidence. Avoid illustrating the misconception.",
-    "Show the problem setup with the relevant objects in their starting positions.",
-    "Zoom in on the changed condition before the outcome. Leave the prediction open.",
-    "Revisit the opening situation from a fresh viewpoint. Give a visual clue without revealing answers.",
-    "Show the same subject under three visibly different conditions.",
-    "Show a new setting in which the same method solves a different problem.",
-)
-ILLUSTRATED = {0, 2, 3, 4, 5, 8}
-
-# Indices into SECTIONS and VIEWS. Keep the opening, mechanism and final
-# recall even in a short class. Longer classes add conditions and transfer.
-SEQUENCES = {
-    3: (0, 2, 9),
-    4: (0, 2, 4, 9),
-    5: (0, 1, 2, 4, 9),
-    6: (0, 1, 2, 4, 7, 9),
-    7: (0, 1, 2, 3, 4, 7, 9),
-    8: (0, 1, 2, 3, 4, 5, 7, 9),
-    9: (0, 1, 2, 3, 4, 5, 7, 8, 9),
-    10: tuple(range(10)),
-    11: (0, 1, 2, 10, 3, 4, 5, 6, 7, 8, 9),
-    12: (0, 1, 2, 10, 3, 4, 5, 6, 7, 11, 8, 9),
-}
-MIN_SLIDES, MAX_SLIDES = min(SEQUENCES), max(SEQUENCES)
-
-
-def slide_count(value):
-    if type(value) is not int or value not in SEQUENCES:
-        raise ValueError(f"Expected a slide count from {MIN_SLIDES} to {MAX_SLIDES}.")
-    return value
 
 OUTLINE = """Write the table of contents for a class. Use the language of the topic.
 Return a JSON array of ten different short headings. Each heading names a concrete
@@ -281,10 +229,6 @@ class PlotError(ValueError):
     """A direct graph request returned no drawable subject."""
 
 
-class SlideError(ValueError):
-    """A safe slide validation message. Never include model output."""
-
-
 TEXT = r'''
 short ::= "\"" char{1,68} "\""
 fact ::= "\"" char{1,130} "\""
@@ -344,150 +288,6 @@ narrative ::= "\"" char{40,540} "\""
 example ::= "\"" char{24,420} "\""
 scene ::= "\"" char{10,360} "\""
 ''' + TEXT)
-
-
-def titles(values, expected=COUNT):
-    if not isinstance(values, list) or len(values) != expected:
-        raise ValueError("Unexpected number of page titles.")
-    result = []
-    for value in values:
-        name = clean(value, 90).strip(" :：")
-        name = re.sub(r"^(?:title|heading|section|page|标题|章节)\s*\d*\s*[:：]\s*", "", name, flags=re.I)
-        if not name or re.fullmatch(
-                r"(?:(?:page|section|lesson|chapter|slide|topic|part)?[\s_-]*(?:title|heading)?|"
-                r"第?\d*[页章节课]?标题|第?\d+[页章节课])[\s_#.:：-]*\d*[\s.]*", name, re.I):
-            raise ValueError("The outline needs descriptive section headings.")
-        result.append(name)
-    if len({t.casefold() for t in result}) != expected:
-        raise ValueError("The outline repeated a title. Try a more specific topic.")
-    return result
-
-
-SQUARE_STEPS = {
-    "step-1": {"line": "y = x² − 4x + 3", "linear": "− 4x"},
-    "step-2": {"line": "y = x² − 4x + 4 − 4 + 3", "add": "+ 4", "subtract": "− 4"},
-    "step-3": {"line": "y = (x − 2)² − 1", "square": "(x − 2)²", "constant": "− 1"},
-}
-
-
-def normalize_selection(value):
-    """Accept a known algebra selection or a force arrow with its teaching card."""
-    if not isinstance(value, dict) or value.keys() != {
-            "pageId", "stepId", "selectedIds", "revision", "requestId", "objects"}:
-        raise ValueError("Invalid board selection.")
-    objects = value["objects"]
-    if (not isinstance(objects, list) or len(objects) not in (1, 2)
-            or not all(isinstance(obj, dict) for obj in objects)):
-        raise ValueError("Invalid selected objects.")
-    ids = (value["pageId"], value["revision"], value["requestId"], *(obj.get("id") for obj in objects))
-    if (not all(isinstance(i, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}", i) for i in ids)
-            or value["selectedIds"] != [objects[0]["id"]]):
-        raise ValueError("Invalid selection identifiers.")
-    if len(objects) == 1:
-        formula = objects[0]
-        step = value["stepId"]
-        if (formula.keys() != {"id", "type", "label", "expression", "part"} or formula["type"] != "formula"
-                or not isinstance(step, str) or step not in SQUARE_STEPS
-                or not isinstance(formula["part"], str) or formula["part"] not in SQUARE_STEPS[step]
-                or formula["expression"] != SQUARE_STEPS[step]["line"]
-                or formula["label"] != SQUARE_STEPS[step][formula["part"]]):
-            raise ValueError("Invalid formula selection.")
-        return value
-    arrow, card = objects
-    if (arrow.keys() != {"id", "type", "label", "points"}
-            or arrow["type"] != "arrow" or arrow["label"] not in ("Weight", "Normal", "Friction")
-            or card.keys() != {"id", "type", "text", "detail"}
-            or card["type"] != "card"):
-        raise ValueError("Invalid force arrow or card.")
-    if (arrow["id"] == card["id"]
-            or value["stepId"] != ("step-3" if arrow["label"] == "Friction" else "step-2")):
-        raise ValueError("Invalid selection identifiers.")
-    points = arrow["points"]
-    if (not isinstance(points, list) or len(points) != 4
-            or not all(type(n) in (int, float) and -1_000_000 <= n <= 1_000_000 for n in points)
-            or points[:2] == points[2:]):
-        raise ValueError("Invalid force vector.")
-    card = dict(card, text=clean(card["text"], 100), detail=clean(card["detail"], 300, True))
-    return dict(value, objects=[arrow, card])
-
-
-def normalize_request(kind, data):
-    if not isinstance(data, dict) or data.get("level") not in LEVELS:
-        raise ValueError("Choose a class level.")
-    base = {"topic": clean(data.get("topic"), 200), "level": data["level"]}
-    if "squareGraph" in data:
-        graph = data["squareGraph"]
-        if (kind != "chat" or data.get("board") is not True or not isinstance(graph, dict)
-                or set(graph) != {"h", "k"} or any(type(n) is not int or abs(n) > 5 for n in graph.values())):
-            raise ValueError("Use integer graph parameters from -5 to 5 in board chat.")
-        base["squareGraph"] = graph
-    if "selection" in data:
-        if kind != "chat" or data.get("board") is not True:
-            raise ValueError("Selections require board chat.")
-        base["selection"] = normalize_selection(data["selection"])
-    if kind == "outline":
-        return base
-    if kind == "lesson":
-        index = data.get("index")
-        count = data.get("slide_count", COUNT)
-        if count == "auto":
-            if data.get("sequential") is not True or index != 0 or data.get("outline") != []:
-                raise ValueError("Choose a class length only on a new opening slide.")
-            sequence = (0,)
-        else:
-            sequence = SEQUENCES[slide_count(count)]
-        if type(index) is not int or not 0 <= index < len(sequence):
-            raise ValueError("Unknown class page.")
-        role = sequence[index]
-        layout, purpose = SECTIONS[role]
-        if data.get("sequential") is True:
-            # New classes send only committed titles. Saved classes may already
-            # have a complete outline, which remains authoritative on resume.
-            values = data.get("outline")
-            if not isinstance(values, list) or len(values) not in (index, count):
-                raise ValueError("Out-of-order section.")
-            outline = titles(values, len(values))
-            if type(data.get("guided", False)) is not bool:
-                raise ValueError("Use a boolean guided option.")
-            if data.get("guided"):
-                base["guided"] = True
-            svg = data.get("svg", False)
-            images = data.get("images", "none" if svg else "visual")
-            if type(svg) is not bool or svg and images != "none":
-                raise ValueError("Use a boolean svg option with images set to none.")
-            if images not in ("none", "spotlight", "visual", "all"):
-                raise ValueError("Unknown illustration setting.")
-            illustrate = (images == "all" or (images == "visual" and role in ILLUSTRATED)
-                          or (images == "spotlight" and layout == "spotlight"))
-            # Carry only two short excerpts, independent of how long the class has been running.
-            opening = clean(data.get("opening", ""), 240, True) if index else ""
-            previous = clean(data.get("previous", ""), 220, True) if index else ""
-            # Leave the final self-test free of visual hints to the answers.
-            if role in (0, 2) and (inputs := ramp_inputs(base["topic"])):
-                # Neither provider supplies pixels for measured forces. A diagram is
-                # reserved here before either a scene or a partial stroke can stream.
-                base["ramp"] = inputs
-                illustrate = False
-            elif svg and layout != "recall":
-                base["svg"] = True
-            return dict(base, slide_count=count, outline=outline, focus=outline[index] if len(values) == count else "",
-                        layout=layout, purpose=purpose, index=index, sequential=True,
-                        illustrate=illustrate, view=VIEWS[role] if illustrate or base.get("svg") else "",
-                        opening=opening, previous=previous)
-        outline = titles(data.get("outline"), count)
-        return dict(base, outline=outline, focus=outline[index], layout=layout, purpose=purpose)
-    history = data.get("history", [])
-    if not isinstance(history, list) or len(history) > 4:
-        raise ValueError("Expected up to four previous exchanges.")
-    turns = []
-    for turn in history:
-        if not isinstance(turn, dict):
-            raise ValueError("Invalid conversation.")
-        turns.append({k: clean(turn.get(k), n) for k, n in
-                      (("page", 110), ("question", 600), ("answer", 2500))})
-    return dict(base, board=data.get("board") is True, outline=clean(data.get("outline", ""), 1100, True),
-                page=clean(data.get("page"), 110), context=clean(data.get("context", ""), 1800, True),
-                history=turns, question=clean(data.get("question"), 600))
 
 
 def as_text(value):
@@ -705,48 +505,6 @@ def generate_outline(request, complete):
                  "Use actual concepts and questions, without page numbers or generic names."}])
 
 
-def lesson_text(value, limit):
-    # A constrained model may echo a field separator inside a JSON string.
-    return clean(clean(value, limit).lstrip(":： "), limit)
-
-
-def parse_page(raw, title, detailed=False, *, image=None):
-    limits = {"notes": 220, "narrative": 540, "question": 250, "answer": 250}
-    if detailed:
-        limits["example"] = 420
-    if image is None:
-        image = detailed and isinstance(raw, dict) and raw.get("layout") == "spotlight"
-    if image:
-        limits["scene"] = 360
-    if not isinstance(raw, dict):
-        raise SlideError("Expected one slide object.")
-    fields = {"layout", "items", *limits}
-    if missing := fields - raw.keys():
-        # Only names from the local schema can appear in diagnostics.
-        raise SlideError(f"The slide is missing {', '.join(sorted(missing))}.")
-    if raw.keys() - fields:
-        raise SlideError("Unexpected fields in the slide.")
-    pairs = raw["items"]
-    if not isinstance(pairs, list) or not all(isinstance(p, list) and len(p) == 2 for p in pairs):
-        raise SlideError("Incomplete diagram.")
-    try:
-        items = [{"label": lesson_text(pair[0], 80), "detail": lesson_text(pair[1], 210)} for pair in pairs]
-        plan = validate({"title": title, "layout": raw["layout"], "items": items})
-    except ValueError:
-        raise SlideError("Invalid slide diagram or card text.") from None
-    page = {"plan": plan}
-    for field, limit in limits.items():
-        try:
-            page[field] = lesson_text(raw[field], limit)
-        except ValueError:
-            raise SlideError(f"Invalid or oversized slide {field}.") from None
-    if len(page["notes"]) < 12 or len(page["narrative"]) < 40:
-        raise SlideError("Slide notes or narrative are too short.")
-    if page["question"].casefold() == "question?" or page["answer"].casefold() == "answer":
-        raise SlideError("The quiz contains a placeholder.")
-    return page
-
-
 SLIDE_FIELD = re.compile(
     r'"(title|scene|notes|narrative|question|answer|example|drawing)"\s*:\s*"((?:[^"\\]|\\.)*)("?)'
     r'|"(items|steps)"\s*:\s*\[')
@@ -877,28 +635,6 @@ def slide_events(text, sent, *, svg=False, guided=False):
 
 
 COUNT_PREFIX = re.compile(r'^\s*(?:\x60{3}(?:json)?\s*)?\{\s*"slide_count"\s*:\s*(\d+)\s*,')
-
-
-def unpack_steps(raw, svg):
-    """Keep the existing plan and paragraph, plus exact playback boundaries."""
-    rows = raw.pop("steps")
-    if not isinstance(rows, list) or len(rows) not in (2, 3) or "items" in raw:
-        raise SlideError("Invalid lesson steps.")
-    steps, cards, drawing = [], [], []
-    for row in rows:
-        if not isinstance(row, dict) or row.keys() - ({"add"} if svg else set()) != {"say", "label", "fact", "icon"}:
-            raise SlideError("Incomplete lesson step.")
-        try:
-            text = lesson_text(row["say"], 178)
-        except ValueError:
-            raise SlideError("Invalid step narrative.") from None
-        cards.append([row["label"], row["fact"], row["icon"]])
-        if svg:
-            drawing.extend(step_drawing(row.get("add"), bool(drawing)))
-        steps.append(dict(text=text, strokes=len(drawing)))
-    raw["items"] = cards
-    raw["narrative"] = " ".join(step["text"] for step in steps)
-    return steps, drawing
 
 
 def generate_slide(request, data, complete, detailed, remote=None):
