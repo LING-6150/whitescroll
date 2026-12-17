@@ -21,19 +21,13 @@ def slide_drawing(value, *, has_shapes=False):
     """Accept only bounded vector commands. The board can also compose art from cards."""
     if not isinstance(value, str) or len(value) > 480:
         return None
-    lines = [part.strip() for part in re.split(r"[|\n]", value) if part.strip()]
+    lines = [part for part in re.split(r"[|\r\n]", value) if part.strip(" \t")]
     if not 1 <= len(lines) <= SLIDE_STROKES:
         return None
     shapes = []
     for line in lines:
         stroke = sketch_stroke(line, width=400)
         if not stroke:
-            return None
-        x, y, *rest = stroke["points"]
-        kind = stroke["type"]
-        if x > 400 or (kind in ("line", "arrow") and max(rest) > 400):
-            return None
-        if kind in ("box", "circle") and x + rest[0] > 400:
             return None
         shapes.append(stroke)
     return shapes if has_shapes or any(s["type"] != "text" for s in shapes) else None
@@ -44,11 +38,15 @@ SKETCH_REF = re.compile(r"[a-z][a-z0-9]{0,7}")
 
 def sketch_stroke(line, *, width=900):
     """Accept only bounded primitives. Never send model markup to the renderer."""
-    if len(line) > 12 + 8 * MAX_LINE_POINTS:
+    if not isinstance(line, str) or len(line) > 12 + 8 * MAX_LINE_POINTS:
+        return None
+    # split() would silently turn control characters into coordinate separators.
+    if re.search(r"[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]", line):
         return None
     fields = line.split()
     if width == 900 and len(fields) == 4 and fields[0].lower() == "link":
         _, color, a, b = fields
+        color = color.lower()
         if color in INKS and SKETCH_REF.fullmatch(a) and SKETCH_REF.fullmatch(b) and a != b:
             return {"type": "link", "color": color, "from": a, "to": b}
         return None
@@ -70,12 +68,17 @@ def sketch_stroke(line, *, width=900):
         return None
     points = list(map(int, values))
     x, y = points[:2]
-    if x > 900 or y > 400:
+    if x > width or y > 400:
         return None
     if kind == "icon":
-        if style not in ART or len(points) != 3 or not 16 <= points[2] <= 400:
+        if style not in ART or len(points) != 3 or not 16 <= points[2] <= min(width, 400):
             return None
-        return {"type":kind, "name":style, "points":points, **({"id": ref} if ref else {})}
+        # Match sketchParts in web/scene.js so previews and API clients agree
+        # on the center even when an icon would straddle a canvas edge.
+        radius = points[2] / 2
+        points[0] = max(radius, min(width - radius, x))
+        points[1] = max(radius, min(400 - radius, y))
+        return {"type": kind, "name": style, "points": points, **({"id": ref} if ref else {})}
     if style not in INKS:
         return None
     stroke = {"type":kind, "color":style, "points":points}
@@ -87,15 +90,15 @@ def sketch_stroke(line, *, width=900):
         if ref:
             stroke["owner"] = ref
     elif kind == "circle":
-        if len(points) != 3 or not 2 <= points[2] <= min(x, 900-x, y, 400-y):
+        if len(points) != 3 or not 2 <= points[2] <= min(x, width - x, y, 400 - y):
             return None
     elif kind == "box":
-        if len(points) != 4 or not 1 <= points[2] <= 900-x or not 1 <= points[3] <= 400-y:
+        if len(points) != 4 or not 1 <= points[2] <= width - x or not 1 <= points[3] <= 400 - y:
             return None
     elif kind in ("line", "arrow"):
         if len(points) % 2 or not 4 <= len(points) <= (4 if kind == "arrow" else 2 * MAX_LINE_POINTS):
             return None
-        if max(points[::2]) > 900 or max(points[1::2]) > 400:
+        if max(points[::2]) > width or max(points[1::2]) > 400:
             return None
         if all(points[i:i+2] == [x, y] for i in range(2, len(points), 2)):
             return None

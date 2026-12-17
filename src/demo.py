@@ -7,6 +7,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 from .classroom import SQUARE_STEPS, local_chat, normalize_request
+from .lesson_questions import QUESTIONS, question_groups
 from .planner import ART, LAYOUTS, RESOURCES, ROOT, TMP, encode
 from .vectors import RAMP
 
@@ -93,7 +94,9 @@ def standalone(site):
 def assets():
     data = {"/art.json": ART, "/api/resources": LAYOUTS,
             "/api/example": json.loads((RESOURCES / "photosynthesis.json").read_bytes()),
-            "answers": list(answers())}
+            "questions": QUESTIONS, "answers": list(answers())}
+    for rule in data["answers"]:
+        rule["groups"] = question_groups(rule, rule["stepId"], rule.get("motion"))
     for name in ASSETS:
         source = WEB / name
         if source.is_symlink():

@@ -18,13 +18,13 @@ Open **`tmp/whitescroll-trial.html`** in desktop Chrome. Use `python3` if that�
 
 ### Can you predict the next arrow?
 
-1. On the ramp, tap **Friction** and choose **Why this direction?** The explanation appears under the diagram.
+1. Tap **Friction** on the downhill slide and ask `Why does friction point downhill?` The tutor catches the reversed direction and explains why friction points uphill. You can also choose **Why this direction?**
 2. Choose **Switch to uphill**. Draw your prediction from the block, then select **Check prediction**. If you guessed uphill, your dashed arrow stays beside the correction.
 3. Select **Continue** and **Resume**. Try **Undo** to get the original problem back.
 
 ### Where did the extra 4 come from?
 
-Select **Try algebra**. Tap **+ 4** in the second line, then **Why this term?** If **Class chat** stays open after an answer, select **× (Back to lesson)** in its top-right corner to return to the lesson notes. Try the same question on **− 4**.
+Select **Try algebra**. Tap **+ 4** in the second line and ask `Where did the extra 4 come from?` If **Class chat** stays open after an answer, select **× (Back to lesson)** in its top-right corner to return to the lesson notes. Tap **− 4** and ask `Why take 4 back out?` The offline tutor recognizes specific English and Chinese questions about the selection. Use **Why this term?** for a shortcut.
 
 In the lesson notes, open **Explore graph**. On a phone, scroll down past the equations to find it. Next to *h*, choose **Write**, write `−2`, then use **Lasso** to circle the sign and digit together. Confirm the suggestion and drag the vertex. Both forms of the equation update as you move. **Save graph** keeps your variation alongside the original lesson.
 
@@ -50,7 +50,7 @@ The offline file needs no configuration. For the full app, stop the server befor
 
 Start the stdio adapter with `python -B -m src.mcp_stdio` or `.\run.cmd mcp`. Read `whitescroll://layout/flow` and call `validate_diagram` to try a model-free round trip. To edit a shared board, first call `wb_get_scene` for the current object IDs and revision.
 
-[Client examples and tool schemas](docs/guide.md#reuse-from-an-mcp-client) · [Development checks](docs/guide.md#development-and-checks) · [Design and measurements](RESEARCH.md)
+[Client examples and tool schemas](docs/guide.md#reuse-from-an-mcp-client) · [Check a board layout](docs/layout-audit.md) · [Development checks](docs/guide.md#development-and-checks) · [Design and measurements](RESEARCH.md)
 
 ## License
 

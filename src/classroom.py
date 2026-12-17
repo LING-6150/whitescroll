@@ -12,6 +12,7 @@ from .lesson_events import COUNT_PREFIX, slide_events
 from .lesson_prompts import (
     PLOT_GRAMMAR, VECTOR_STAGES, VECTORS_PER_STAGE, api_instructions, request_for,
 )
+from .lesson_questions import question_groups, question_match
 from .lesson_validation import COUNT, SlideError, parse_page, slide_count, titles, unpack_steps
 from .planner import ART, Busy, completion, encode, generated_json
 from .plots import board_plot
@@ -364,33 +365,25 @@ SQUARE_EXPLANATIONS = {
 
 def formula_explanation(data):
     selection = data["selection"]
-    part = selection["objects"][0]["part"]
-    line = part == "line"
-    english, chinese = SQUARE_EXPLANATIONS[selection["stepId"] if line else part]
-    en = "Why this step" if line else "Why this term"
-    zh = (r"这一步为什么|为什么这样做|这一步怎么来的|这一步是什么意思" if line
-          else r"这一?项是什么意思|这一?项怎么来的|为什么这一项")
-    if part in ("add", "subtract"):
-        en += r"|Why (?:do we )?" + ("add" if part == "add" else "subtract") + " 4"
-        zh += r"|为什么要?" + ("加" if part == "add" else "减") + r" ?4"
-    if re.fullmatch(f"(?:{en})[?.]?", data["question"], re.I):
-        return english
-    if re.fullmatch(f"(?:{zh})[？?。]?", data["question"]):
-        return chinese
-    return None
+    obj, step = selection["objects"][0], selection["stepId"]
+    match = question_match(data["question"], question_groups(obj, step))
+    if match:
+        part = obj["part"]
+        return SQUARE_EXPLANATIONS[step if part == "line" else part][match[0]]
 
 
 def force_explanation(data):
     """Answer only direction questions about the calculator's measured 30° ramp."""
-    question = data["question"]
-    chinese = re.fullmatch(r"(?:它|这个箭头|这支箭头)为什么(?:朝|指向)这个方向[？?。]?", question)
-    if not chinese and not re.fullmatch(r"Why does (?:it|this arrow) point (?:this way|in this direction)[?.]?",
-                                        question, re.I):
-        return None
     inputs = selected_ramp(data)
     if not inputs:
         return None
-    label = data["selection"]["objects"][0]["label"]
+    selection = data["selection"]
+    obj = selection["objects"][0]
+    match = question_match(data["question"], question_groups(obj, selection["stepId"], inputs["motion"]))
+    if not match:
+        return None
+    chinese, correction = match
+    label = obj["label"]
     uphill = inputs["motion"] == "up"
 
     if label == "Weight":
@@ -405,10 +398,10 @@ def force_explanation(data):
                 "so its outward perpendicular points up and to the right.")
     if chinese:
         sliding, drag = ("上", "向下，指向右下方") if uphill else ("下", "向上，指向左上方")
-        return (f"这是滑动摩擦力箭头。木块正沿斜面向{sliding}滑，滑动摩擦力沿接触面阻碍相对滑动，"
+        return (correction + f"这是滑动摩擦力箭头。木块正沿斜面向{sliding}滑，滑动摩擦力沿接触面阻碍相对滑动，"
                 f"所以箭头沿斜面{drag}。如果木块反向滑动，摩擦力也会反向。")
     sliding, drag = ("uphill", "downhill to the right") if uphill else ("downhill", "uphill to the left")
-    return (f"The block is sliding {sliding}. Kinetic friction acts along the ramp and opposes that sliding, "
+    return (correction + f"The block is sliding {sliding}. Kinetic friction acts along the ramp and opposes that sliding, "
             f"so the friction arrow points {drag}. If the block reverses its motion, friction reverses too.")
 
 
