@@ -25,6 +25,12 @@ The built-in explanations work with `--no-model`. You can also select **+ 4** an
 
 The narration follows the original example. Editing, removing, duplicating or reordering an equation can break the derivation. The guided questions return when the three original equations are back in order, with no overlap.
 
+### Explore the parabola
+
+Choose **Explore graph** in the lesson notes. Drag the vertex or use the **h** and **k** sliders to compare your curve with the original. Both parameters take integers from −5 to 5. Try moving the vertex from (2, −1) to (−2, 3). The equation becomes `y = (x + 2)² + 3`, or `y = x² + 4x + 7`.
+
+**Save graph** adds a preview to this class in your browser. Reopen it to adjust the parameters. **Undo** reverts the entire save. **Cancel** discards the draft. The three equations, narration and quiz keep the original example. If you interrupted playback, choose **Resume** to return to that step.
+
 ## Start and stop
 
 Open [the board](http://127.0.0.1:8787) if the server is already running. To start from this folder in PowerShell, run the following command.

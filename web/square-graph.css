@@ -1,0 +1,45 @@
+.squareGraph{container-type:inline-size}
+.squarePanel{display:grid;grid-template-columns:minmax(0,1fr) max(34%,240px);align-items:center;gap:24px}
+.squareCanvas{position:relative;background:#f8fcfa;border-radius:14px;box-shadow:inset 0 0 0 1px #c9dfd7}
+.squarePlot{display:block;width:100%;height:auto;border-radius:inherit;font-size:14px}
+.squareVertex{position:absolute;left:var(--vx);top:var(--vy);transform:translate(-50%,-50%);width:44px;height:44px;border-radius:50%;display:grid;place-items:center;cursor:grab;touch-action:none}
+.squareVertex:before{content:"";width:14px;height:14px;border:3px solid white;background:var(--green);border-radius:50%;box-shadow:0 0 0 5px #08796624,0 1px 5px #143b3555}
+.squareVertex:hover:before,.squareVertex:focus-visible:before{box-shadow:0 0 0 8px #08796638}
+.squareVertex:active{cursor:grabbing}
+.squareVertex:focus-visible,.squareParam input:focus-visible{outline:2px solid var(--green)}
+.squareCoordinates{position:absolute;top:min(calc(var(--vy) + 17px),100% - 26px);left:var(--vx);transform:translateX(-50%);pointer-events:none;white-space:nowrap;background:#085b50;color:white;border-radius:6px;font-size:14px;font-weight:600;line-height:24px;padding:0 8px}
+.squareHint{text-align:center;color:#506761;margin-top:9px;font-size:13px}
+.squareControls{display:grid;gap:18px;font-weight:600;color:#506761;font-size:13px}
+.squareForms{display:grid;gap:14px;border-bottom:1px solid var(--line);padding-bottom:18px}
+.squareForms span,.squareLegend span{display:block;margin-top:3px;color:#202a31;font:24px/1.2 "Times New Roman",Georgia,serif;user-select:text}
+.squareForms .squareVertexForm{font-size:28px;color:#08695b}
+.squareRow{display:flex;align-items:center;gap:8px}
+.squareRow button{margin-left:auto;gap:5px;color:var(--green);padding:0 10px;border:1px solid #c9dfd7;height:36px}
+.squareReset:disabled{color:#798784;border-color:var(--line)}
+.squareParam{--tone:#087563}
+.squareParam + .squareParam{--tone:#8046a6}
+.squareParam strong{color:var(--tone);font:italic 21px Georgia,serif;min-width:68px}
+.squareParam input{width:100%;display:block;margin:0;height:32px;accent-color:var(--tone);cursor:pointer}
+.squareEnds{display:flex;justify-content:space-between;font-size:12px;font-weight:400}
+.squareLegend{border-top:1px solid var(--line);padding-top:16px}
+.squareLegend>div:before{content:"";display:inline-block;width:26px;border-top:2px dashed #96aaa6;vertical-align:middle;margin-right:7px}
+.squareLegend span{font-size:18px;color:#506761}
+@container (max-width:760px){
+  .squarePlot{font-size:17px}
+  .squareControls{gap:12px}
+  .squareForms{padding-bottom:12px;gap:10px}
+  .squareLegend{padding-top:12px}
+}
+@container (max-width:600px){
+  .squarePanel{grid-template-columns:1fr;gap:15px;max-width:420px;margin:auto}
+  .squareForms>div{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+  .squareForms span,.squareForms .squareVertexForm{margin:0;font-size:21px}
+  .squareParam input{height:36px}
+}
+@container (max-width:335px){
+  .squarePlot{font-size:21px}
+  .squareCoordinates{font-size:12px;line-height:21px;padding:0 5px}
+  .bottomVertex .squareCoordinates{top:var(--vy);transform:translate(var(--label-offset),-25%)}
+  .squareForms{font-size:12px}
+  .squareForms span,.squareForms .squareVertexForm{font-size:18px}
+}

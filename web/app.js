@@ -1,5 +1,6 @@
 import {icon} from './icons.js';
 import {changeRamp} from './ramp-change.js';
+import {exploreSquare, graphNotes} from './square-lab.js';
 import {predictFriction} from './ramp-prediction.js';
 import {dependents, propose, scene, shareSection, withoutObjects} from './board.js';
 import {library} from './library.js';
@@ -412,6 +413,8 @@ function fitView(view){
   // Measure the slide without the extra writing space. A growing board fits
   // across the screen and scrolls vertically, even after many questions.
   view.section.classList.toggle('expanded',expanded(view));
+  // Apply the lesson's sticky surface before measuring its visible height.
+  view.section.classList.toggle('growing',growing(view));
   view.svg.style.minHeight='';
   view.baseHeight=view.svg.clientHeight;
   const scene=view.playingLesson?view.page.objects.filter(o=>o.type!=='followup'&&!o.sketch):view.page.objects;
@@ -450,7 +453,9 @@ function frameLesson(){
 }
 // Width follows the teacher's writing on this slide, including undo and redo.
 function layoutBoard(view){
-  if(expanded(view)!==view.section.classList.contains('expanded'))fitView(view);
+  const classes=view.section.classList;
+  const restoreSquare=view.autoFit&&view.page.lesson?.completeSquare&&classes.contains('growing')&&!growing(view);
+  if(restoreSquare||expanded(view)!==classes.contains('expanded'))fitView(view);
   else sizeBoard(view);
 }
 function zoom(z,x,y){
@@ -571,15 +576,26 @@ function createView(p){
     else zoom(camera.z*Math.exp(-Math.max(-200,Math.min(200,e.deltaY))*.0018),e.clientX,e.clientY);
   },{passive:false});
   if(p.lesson)section.addEventListener('click',e=>{
-    const button=e.target.closest('.storyBar button,.discuss,.reverseRamp');
+    const button=e.target.closest('.storyBar button,.discuss,.reverseRamp,.exploreSquare');
     if(!button)return;
     activateThis();
+    if(button.matches('.exploreSquare'))return openSquareGraph();
     if(button.matches('.discuss'))return teacher.showChat();
     if(button.matches('.reverseRamp'))return reverseRamp();
     teacher.storyControl(button);
     if(button.dataset.view&&view.autoFit)fitView(view);
   });
   return view;
+}
+async function openSquareGraph(){
+  const page=current();
+  if(!page.lesson?.completeSquare||drag)return;
+  if(controller)return toast('Finish or stop the current request first.');
+  teacher.pauseReading();
+  const squareGraph=await exploreSquare(page);
+  if(!squareGraph||current()!==page)return;
+  change({squareGraph});
+  activeView.section.querySelector('.savedSquare').scrollIntoView({block:'nearest'});
 }
 function syncSections(){
   const ids=new Set(state.pages.map(p=>p.id));
@@ -593,12 +609,15 @@ function syncSections(){
     if(scrollArea.children[i]!==v.section)scrollArea.insertBefore(v.section,scrollArea.children[i]||null);
     if(v.page.name!==p.name&&p.lesson)v.section.querySelector('h2').textContent=p.name;
     const changed=v.page.objects!==p.objects;
-    if(v.reply&&v.page!==p&&(v.page.name!==p.name||chatContext(v.page)!==chatContext(p)))v.reply.abort();
+    if(v.reply&&v.page!==p&&(v.page.name!==p.name||v.page.squareGraph!==p.squareGraph||
+      chatContext(v.page)!==chatContext(p)))v.reply.abort();
     const picture=page=>page.objects.find(o=>o.type==='art'&&o.krea)?.krea;
     const squareChanged=changed&&p.lesson?.completeSquare&&intactSquare(v.page.objects)!==intactSquare(p.objects);
     if(p.lesson&&(v.page.lesson!==p.lesson||squareChanged||changed&&picture(v.page)!==picture(p))){
       teacher.stopReading();
       v.section.querySelector('.lesson').outerHTML=notesHTML(p,book().topic);
+    }else if(p.lesson?.completeSquare&&v.page.squareGraph!==p.squareGraph){
+      v.section.querySelector('.squarePreview').innerHTML=graphNotes(p);
     }
     v.page=p;
     if(changed){

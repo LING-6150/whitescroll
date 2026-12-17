@@ -1,5 +1,6 @@
 import {bounds, cardIcon, diagram, escape as esc, previewDrawing, intactSquare, squareEquations, starter, title, tutorLabel, uid} from './scene.js';
 import {icon} from './icons.js';
+import {savedGraph, graphNotes} from './square-lab.js';
 import {createForcePlayback} from './force-playback.js';
 import {generate, imageURL, imageSelection, resetImageSelection} from './krea.js';
 import {modelHeaders} from './model-settings.js';
@@ -486,7 +487,8 @@ function prepareStory(lesson,page,passage,lang,selected,resume){
       const from=(both?top:line.top)-viewport.top-8;
       const to=(both?bottom:line.bottom)-viewport.bottom+8;
       scroll.scrollTop+=Math.max(to,Math.min(0,from));
-    }else if(resume&&i===start&&(rect.top<viewport.top||rect.bottom>viewport.bottom))
+    }else if(((resume&&i===start)||(page.lesson.completeSquare&&frames[i].closest('.check,.worked')))&&
+             (rect.top<viewport.top||rect.bottom>viewport.bottom))
       scroll.scrollTop=Math.min(section.offsetTop+section.offsetHeight-scroll.clientHeight,
         scroll.scrollTop+rect.top-viewport.top-32);
     else if(rect.bottom>viewport.bottom&&rect.top<viewport.bottom+80)
@@ -517,6 +519,9 @@ export function notesHTML(p, topic) {
     (lesson.completeSquare?'<p class="formulaGuide">'+(intactSquare(p.objects)?
       'Tap a line or a colored term to pause and ask why.':
       'The narration follows the original example. Restore its three lines to ask about a term.')+'</p>':'')+
+    (lesson.completeSquare?'<button class="exploreSquare" aria-haspopup="dialog">'+
+      '<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true">'+
+      '<path d="M1 11h18M9 2v16"/><path d="M3 2Q11 31 18 2" stroke-width="2"/></svg>Explore graph</button>':'')+
     (motion&&book().inclineDemo?'<p class="rampGuide">'+(motion==='down'?
       'When the red <strong>Friction</strong> label appears, tap it and choose <b>Why this direction?</b>':
       '<span class="rampResume">Choose <b>Resume</b> to replay the slide. </span>Which force changed direction?')+'</p>':'')+
@@ -532,6 +537,7 @@ export function notesHTML(p, topic) {
     replayControls(p)+'</div>'+
     '<p class="narrative"'+(lesson.narrative?'':' hidden')+'>'+esc(lesson.narrative||'')+'</p>'+
     '<p class="summaryText"'+(lesson.narrative?' hidden':'')+'>'+esc(lesson.notes)+'</p>'+
+    (lesson.completeSquare?'<div class="squarePreview">'+graphNotes(p)+'</div>':'')+
     illustrationStatus(illustration)+
     (lesson.imageError?'<p class="renderState" role="status">'+esc(lesson.imageError)+' Using the diagram.</p>':'')+
     (lesson.example?'<div class="worked"><h3>Worked example</h3><p>'+esc(lesson.example)+'</p></div>':'')+
@@ -953,6 +959,8 @@ export function classroom(ui) {
         ' a 30° ramp, μₖ = '+decimal(mu)+', g = '+decimal(gravity)+' m/s².';
     }
     if(selection)data.selection=selection;
+    const graph=savedGraph(page);
+    if(graph)data.squareGraph={h:graph.h,k:graph.k};
     const heading=selection?selection.objects[0].label+' · '+question:question;
     showChat();
     message('student', heading, pageName);
