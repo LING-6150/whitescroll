@@ -51,7 +51,7 @@ QUESTIONS = {
     "step-2": (
         _phrases("why |why do we |why did we ", "add and subtract 4|add 4 and subtract 4|add 4 then subtract 4")
         + ["why does the value stay the same"],
-        _phrases("为什么|为什么要|配方时，为什么", "加了4又要减4|加4又减4|先加4再减4|加4又要减4")
+        _phrases("为什么|为什么要|配方时,为什么", "加了4又要减4|加4又减4|先加4再减4|加4又要减4")
         + ["为什么值不变", "为什么等式仍然成立"]),
     "linear": (["why -4x", "what does -4x mean", "why is b -2"], ["为什么是-4x", "为什么b是-2", "一次项有什么用"]),
     "square": (_phrases("why |how do we get ", "(x-2)²|(x -2)²") + ["how do we expand this square"],
@@ -65,6 +65,31 @@ QUESTIONS = {
         _phrases("它|这个箭头|这支箭头|这个力", "为什么朝这个方向|为什么指向这个方向|为什么朝这边|为什么这样指")
         + ["为什么是这个方向", "为什么朝这个方向", "为什么指向这个方向"]),
 }
+
+
+def _alternative_addend(en, zh):
+    return (
+        _phrases("why not |why don't we |why can't we |shouldn't we |can we ", "add ", en, "| instead| instead of 4")
+        + _phrases("why add 4 instead of |why 4 and not |why not ", en),
+        _phrases("为什么不|为什么不能|为什么不是", "加|加上|补", zh, "|呢")
+        + _phrases("不应该|是不是应该|可以", "加|补", zh, "吗")
+        + _phrases("为什么不是|为什么加4而不是|为什么加4而不是加|为什么补4而不是补", zh),
+    )
+
+
+QUESTIONS["add-16"] = _alternative_addend("16|sixteen", "16|十六")
+QUESTIONS["add-2"] = _alternative_addend("2|two", "2|二")
+QUESTIONS["vertex"] = (
+    _phrases("is the vertex |isn't the vertex |why isn't the vertex |shouldn't the vertex be ",
+             "|at ", "(-2,-1)|(-2, -1)|(2,1)|(2, 1)|(-2,1)|(-2, 1)")
+    + ["why is the vertex at 2 and not -2", "why is the vertex at 2 instead of -2",
+       "why is the vertex at 2", "is the vertex at -2", "why isn't the vertex at -2"],
+    _phrases("顶点是|顶点在|顶点不是|顶点不应该是", "(-2,-1)|(2,1)|(-2,1)", "吗")
+    + _phrases("为什么顶点不是|顶点为什么不是", "(-2,-1)|(2,1)|(-2,1)")
+    + _phrases("顶点|顶点的横坐标", "为什么是2|为什么不是-2|不是-2吗|为什么是2而不是-2")
+    + ["为什么顶点的横坐标是2", "为什么顶点是2而不是-2"],
+)
+
 
 _FRICTION = "friction|the friction force|kinetic friction|the friction arrow"
 _DRAG = "摩擦力|滑动摩擦力|摩擦力箭头"
@@ -106,7 +131,17 @@ def question_groups(obj, step, motion=None):
             groups.append("four")
             if part == "line":
                 groups.extend(("step-2", "add", "subtract"))
-        return dict.fromkeys(groups)
+        groups = dict.fromkeys(groups)
+        if step == "step-2" and part in ("add", "line"):
+            groups["add-16"] = ("(x − 4)² gives the 16, but its middle term is −8x. We need −4x. ",
+                                "用 16 配成 (x − 4)²，展开后一次项是 −8x，原式需要的是 −4x。")
+            groups["add-2"] = ("Adding 2 leaves us 2 short. The constant comes from (−2) × (−2). ",
+                               "只加 2 还差 2。展开后的常数项来自 (−2) × (−2)。")
+        if step == "step-3" and part in ("square", "line"):
+            groups["vertex"] = ("The vertex is (2, −1). The square reaches its minimum of 0 when x − 2 = 0, "
+                                "so x = 2 and y = −1. ",
+                                "顶点是 (2, −1)。当 x − 2 = 0 时，平方项取最小值 0，此时 x = 2，y = −1。")
+        return groups
     groups = dict.fromkeys(("arrow", obj["label"]))
     if obj["label"] == "Friction":
         # Group names describe the direction asked about. If it agrees with
@@ -118,8 +153,11 @@ def question_groups(obj, step, motion=None):
     return groups
 
 
+_MATH_CHARS = str.maketrans("−－＋０１２３４５６７８９（），’", "--+0123456789(),'")
+
+
 def question_match(question, groups):
-    q = question.strip().lower().replace("−", "-").replace("４", "4").replace("＋", "+").replace("－", "-")
+    q = question.strip().lower().translate(_MATH_CHARS)
     q = re.sub(r"[?.？。！!]$", "", q).strip()
     q = re.sub(r"\s+", "" if re.search("[\u4e00-\u9fff]", q) else " ", q)
     q = re.sub(r"([+-]) ", r"\1", q)
