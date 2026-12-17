@@ -2,6 +2,19 @@ const $=id=>document.getElementById(id);
 const labels={up:'uphill',down:'downhill',none:'no friction'};
 const instruction='Draw an arrow from the block or choose below.';
 
+function predictionReason(motion,guess,actual){
+  if(actual==='none'){
+    const zero='With μₖ = 0, the block slides without friction in either direction.';
+    if(guess==='none')return 'Correct. '+zero;
+    const effect=guess===motion?'follows':'opposes';
+    return `Not quite. Your ${labels[guess]} arrow ${effect} the slide. ${zero}`;
+  }
+  const rule=`Kinetic friction opposes the ${labels[motion]} slide, so it points ${labels[actual]}.`;
+  if(guess===actual)return 'Correct. '+rule;
+  if(guess==='none')return 'Not quite. The block presses against the ramp and μₖ > 0, so friction acts. '+rule;
+  return `Not quite. Your ${labels[guess]} arrow matches the blue motion arrow. ${rule}`;
+}
+
 function drawArrow(arrow,direction){
   arrow.dataset.direction=direction;
   arrow.setAttribute('display',direction==='none'?'none':'inline');
@@ -88,9 +101,7 @@ export function predictFriction({motion,mu}){
     chosen.classList.toggle('hasArrow',guess!=='none');
     answer.textContent=actual==='none'?'No friction':'Friction points '+labels[actual];
     answer.classList.toggle('hasArrow',actual!=='none');
-    $('predictionReason').textContent=(correct?'Correct. ':'Not quite. ')+(actual==='none'?
-      'With μₖ = 0, the block slides without friction in either direction.':
-      'Kinetic friction opposes sliding. The block moves '+labels[motion]+', so friction acts '+labels[actual]+'.');
+    $('predictionReason').textContent=predictionReason(motion,guess,actual);
     choices.hidden=hint.hidden=check.hidden=true;
     feedback.hidden=next.hidden=false;
     $('predictionReason').focus();
