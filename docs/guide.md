@@ -233,7 +233,7 @@ Turn on **New class → SVG only** to have the teaching model design a vector il
 
 With **SVG only** off, **Illustrate slides** defaults to **Key slides**. New classes and individual pictures start with the image model from **Model settings**. You can override the engine for one class or picture. A class remembers its image engine and model ID when resumed. Older classes without an engine keep Krea2. Select **Spotlight slides** for the opening and any prediction slide, **Every slide** for the entire class, or uncheck **Illustrate slides** to skip pictures. Each uncached ImageGen request may incur API charges.
 
-For MiniMax classes, including M4 and Flash, each slide opens and saves as soon as its text and diagram pass validation. The next slide can start while illustrations render in the background. A local graphic occupies each picture's space until the image arrives. Reopening the class checks the saved image job and continues the queue with the class's chosen image provider. If rendering fails, the diagram remains available.
+For MiniMax classes, including M4 and Flash, each slide opens and saves as soon as its text and diagram pass validation. The next slide can start while illustrations render in the background. A local graphic occupies each picture's space until the image arrives. While this tab remains open, a picture can finish in the background. Reloading the tab leaves unfinished pictures paused. Reopening a class or resuming its remaining slides never submits an older image request. The local diagram stays visible. Check **Library → Resources** for completed pictures.
 
 Other tutors can start the image as soon as they finish the scene description. The browser waits for both text and image before adding the slide and starting the next one. All tutors use a single text request for each slide's diagram, teaching notes and questions. Chat can run while only an image is pending. See the [OpenMAIC checklist review](../RESEARCH.md#what-the-openmaic-content-checklists-cover).
 
@@ -321,7 +321,11 @@ For HTTP previews, send `Accept: application/x-ndjson`. Each `preview` event con
 - **Export** saves the active whiteboard as a PNG or SVG, including handwritten follow-ups and tutor sketches. On pages with flashcards, choose **Omit flashcard answers** or **Include flashcard answers** regardless of which cards are open. Omitting answers removes the cards' answer text and icons from the file. Any answers written separately on the board remain visible. The lesson panel and separate chat history stay out of the export.
 - Click the model name for **Model settings**, model status and timings for the last standalone diagram.
 
-Classes, drawing changes and chat history are stored in this browser's local storage on this origin. Use one editing tab. Clearing browser storage removes saved classes. Undo and redo cover up to 75 edits in the active class and reset when switching classes. The server keeps generated plans in memory only.
+Classes, drawing changes and chat history are stored in this browser's local storage on this origin. Use one editing tab. Switching between localhost and 127.0.0.1 or changing ports opens a separate library. Clearing site data removes saved classes. Generated pictures live in the local image library. Imported pictures count towards browser storage.
+
+Wait for the save indicator before closing the tab. If storage is full, free space without clearing this site's data and retry. If another tab saved first, keep this tab open and export your edits before reloading. When a new slide fails to save, **Export pending board (SVG)** downloads a flat copy of that board without switching classes. It excludes the lesson panel and chat. A class file is a shareable subset of your work. For an unfinished or oversized class, you can still export individual boards with available images. If the library cannot be read, the app leaves the original data untouched. A sample shown in its place does not mean your classes were deleted.
+
+Undo and redo cover up to 75 edits in the active class and reset when switching classes. The server keeps generated plans in memory only.
 
 | Action | Shortcut |
 | --- | --- |

@@ -128,7 +128,8 @@ function resize(o,w,h){
 
 function editText(o,{text,detail}){
   const limit={card:80,label:40,title:110,followup:600}[o.type]||200;
-  if(typeof o.text!=='string'||!text.trim()||text.length>limit)fail('Expected editable text up to '+limit+' characters.');
+  const length=o.type==='title'?Array.from(text).length:text.length;
+  if(typeof o.text!=='string'||!text.trim()||length>limit)fail('Expected editable text up to '+limit+' characters.');
   if(detail!==undefined&&(typeof o.detail!=='string'||detail.length>(o.type==='followup'?5000:210)))
     fail('This detail is unsupported or too long.');
   if(text===o.text&&(detail===undefined||detail===o.detail))return o;

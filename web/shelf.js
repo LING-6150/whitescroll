@@ -1,6 +1,7 @@
 // Read and migrate a course library without owning classroom UI or playback.
 import {apiFetch, demo} from './runtime.js';
-import {bounds, title, uid} from './scene.js';
+import {imageURL} from './krea.js';
+import {art, bounds, title, uid} from './scene.js';
 
 const key = demo?'whitescroll.demo.v1':'whitescroll.classes.v2';
 // Saved classes from before the tutor chose a length used ten slides,
@@ -10,29 +11,103 @@ export function validCount(n){
   return Number.isInteger(n)&&n>=3&&n<=12;
 }
 
-function loadBooks(example,ramp) {
-  try {
-    const saved = JSON.parse(localStorage.getItem(key));
-    if (saved?.books?.length && saved.books[saved.active]) return saved;
-  } catch {}
-  if(demo){
-    // The trial never migrates the local application's legacy shelf.
-    return {active:0,books:[ramp()]};
+const legacyKey='whitescroll.v1';
+const errors={
+  conflict:'Another tab changed the library. Export your work before reloading.',
+  quota:'Browser storage is full. Free up space and retry.',
+  permission:'Browser storage access was denied. Allow site data and retry.',
+  corrupt:'The saved class library could not be read. Its contents have been left untouched.',
+  unavailable:'Couldn’t access browser storage safely. Retry or export your work.'
+};
+function failure(code){
+  return Object.assign(Error(errors[code]),{code});
+}
+function storageError(error){
+  if(error.name==='QuotaExceededError'||error.name==='NS_ERROR_DOM_QUOTA_REACHED')return failure('quota');
+  if(error.name==='SecurityError'||error.name==='NotAllowedError')return failure('permission');
+  return failure('unavailable');
+}
+
+// Checking a raw snapshot only works if no other writer can slip between
+// getItem and setItem. A lock request may wait behind a suspended tab.
+let locked=false;
+export async function withShelfLock(change){
+  let entered=false;
+  try{
+    return await navigator.locks.request(key,{signal:AbortSignal.timeout(2500)},()=>{
+      entered=locked=true;
+      try{return change();}
+      finally{locked=false;}
+    });
+  }catch(error){
+    if(entered)throw error;
+    return change(storageError(error));
   }
+}
+
+function read(key){
+  try{return localStorage.getItem(key);}
+  catch(error){throw storageError(error);}
+}
+
+// Check the containers used by migration, the board and the class picker.
+// Saved books may include private or incomplete content absent from class files.
+const labels=new Set(['text','note','card','node','label','equation','title','hub','followup']);
+const drawable=new Set([...labels,'art','vector','picture','link','curve','box','circle','bar','dot','arrow','pen','marker']);
+function validObject(o){
+  if(!drawable.has(o?.type))return false;
+  if(labels.has(o.type)&&typeof o.text!=='string')return false;
+  if(o.type==='card'&&(!Number.isInteger(o.index)||o.index<0))return false;
+  if(['card','label','followup'].includes(o.type)&&typeof o.detail!=='string')return false;
+  if(o.type==='picture'||o.type==='art'){
+    if(o.krea?.png)return typeof o.krea.png==='string'&&o.krea.png.startsWith('data:image/png;base64,');
+    if(o.krea?.id)return typeof o.krea.id==='string'&&!!imageURL(o.krea.id);
+    return o.type==='art'&&Object.hasOwn(art,o.name);
+  }
+  if(o.type==='vector')return Array.isArray(o.parts)&&o.parts.every(validObject);
+  if(o.type==='pen'||o.type==='marker')return Array.isArray(o.points)&&o.points.every(Number.isFinite);
+  return true;
+}
+function validState(state){
+  return Array.isArray(state?.pages)&&Number.isInteger(state.index)&&state.pages[state.index]&&
+    state.pages.every(p=>typeof p?.name==='string'&&Array.isArray(p.objects)&&
+      p.objects.every(validObject)&&(!p.lesson||Number.isInteger(p.lesson.index)));
+}
+
+function parseShelf(saved){
+  let shelf;
+  try{shelf=JSON.parse(saved);}
+  catch{throw failure('corrupt');}
+  if(!Array.isArray(shelf?.books)||!shelf.books.length||
+    !shelf.books.every(b=>typeof b?.topic==='string'&&Array.isArray(b.history)&&validState(b.state)&&
+      (b.outline==null||Array.isArray(b.outline)&&b.outline.every(name=>typeof name==='string'))))
+    throw failure('corrupt');
+  // A stale selection does not invalidate any of the books.
+  if(!Number.isInteger(shelf.active)||!shelf.books[shelf.active])shelf.active=0;
+  return shelf;
+}
+
+function write(text){
+  try{localStorage.setItem(key,text);}
+  catch(error){throw storageError(error);}
+}
+
+function loadBooks(saved,legacy,example,ramp) {
+  if(saved!==null)return parseShelf(saved);
+  if(demo)return {active:0,books:[ramp()]};
   const books = [example()];
-  try {
-    const legacy = JSON.parse(localStorage.getItem('whitescroll.v1'));
-    if (legacy?.pages?.length) {
-      const first = legacy.pages[0];
-      const sameArt = list => JSON.stringify(list.map(({id,...content})=>content));
-      if (legacy.pages.length === 1 && first.name === 'Photosynthesis' &&
-          sameArt(first.objects) === sameArt(books[0].state.pages[0].objects)) {
-        books[0].state.pages[0].objects = first.objects;
-      } else {
-        books.unshift({id:uid(),topic:'My whiteboard',level:'Beginner',history:[],state:legacy});
-      }
+  if(legacy!==null){
+    const state=JSON.parse(legacy);
+    if(!validState(state))throw failure('corrupt');
+    const first=state.pages[0];
+    const sameArt = list => JSON.stringify(list.map(({id,...content})=>content));
+    if (state.pages.length === 1 && first.name === 'Photosynthesis' &&
+        sameArt(first.objects) === sameArt(books[0].state.pages[0].objects)) {
+      books[0].state.pages[0].objects = first.objects;
+    } else {
+      books.unshift({id:uid(),topic:'My whiteboard',level:'Beginner',history:[],state});
     }
-  } catch {}
+  }
   return {active:0,books};
 }
 
@@ -53,14 +128,14 @@ function repairOutline(owner){
       const labels=page?.objects.filter(o=>o.type==='card').map(o=>o.text.replace(/^[\s:：]+/,'')).filter(Boolean)||[];
       const lead=page?.lesson.notes.replace(/^[\s:：]+/,'').split(/[。！？!?]|\.\s/)[0];
       name=[labels.join(' · '),lead,labels[0]].find(s=>s&&s.length<=68&&!placeholder.test(s)&&!used.has(s.toLowerCase()))
-        ||owner.topic.slice(0,60)+' · '+(roles[i]||String(i+1));
+        ||Array.from(owner.topic).slice(0,60).join('')+' · '+(roles[i]||String(i+1));
     }
     used.add(name.toLowerCase());
     if(old!==name&&page){
       if(page.name===old)page.name=name;
       for(const o of page.objects){
         if(o.text===old&&o.type==='title')o.text=page.name;
-        if(o.text===old&&o.type==='hub')o.text=owner.topic.slice(0,68);
+        if(o.text===old&&o.type==='hub')o.text=Array.from(owner.topic).slice(0,68).join('');
       }
       for(const turn of owner.history)if(turn.page===old)turn.page=page.name;
     }
@@ -68,14 +143,11 @@ function repairOutline(owner){
   });
 }
 
-function writeShelf(next){
-  localStorage.setItem(key,JSON.stringify(next));
-}
-
-export async function openShelf({example,ramp,sample}){
-  const shelf=loadBooks(example,ramp);
+async function migrate(shelf,sample){
   // Add the new text to previously opened starter classes without replacing user edits.
   for(const owner of shelf.books){
+    owner.id??=uid();
+    for(const page of owner.state.pages)page.id??=uid();
     if(owner.outline&&!validCount(owner.slideCount))owner.slideCount=legacyCount;
     if(!owner.example&&!owner.volcanic)continue;
     for(const {lesson} of owner.state.pages){
@@ -104,19 +176,43 @@ export async function openShelf({example,ramp,sample}){
     }
     shelf.separateHeadings = true;
   }
+}
+
+// Migrate a private copy. Until the first explicit save, compare against
+// the exact original text, including any legacy source used for migration.
+export async function openShelf({example,ramp,sample}){
+  let saved=null,legacy=null,shelf,shelfError=null;
+  try{
+    saved=read(key);
+    if(!demo&&saved===null)legacy=read(legacyKey);
+    shelf=loadBooks(saved,legacy,example,ramp);
+    await migrate(shelf,sample);
+  }catch(error){
+    shelfError=errors[error.code]?error:failure('corrupt');
+    shelf=loadBooks(null,null,example,ramp);
+    await migrate(shelf,sample);
+  }
+
   const book=()=>shelf.books[shelf.active];
-  function saveBooks(state,scrollOffset){
+  function saveBooks(state,scrollOffset,changes={}){
+    if(!locked)throw failure('unavailable');
+    if(shelfError?.code==='corrupt')throw shelfError;
+    if(read(key)!==saved||(!demo&&saved===null&&read(legacyKey)!==legacy))
+      throw failure('conflict');
     book().state=state;
     book().offset=scrollOffset;
-    writeShelf(shelf);
+    if(demo){
+      const active=(changes.books??shelf.books)[changes.active??shelf.active];
+      if(active.inclineDemo)changes.lastRamp=active.id;
+      if(active.state.pages.some(p=>p.lesson?.completeSquare))changes.lastAlgebra=active.id;
+    }
+    const text=JSON.stringify({...shelf,...changes});
+    if(text!==saved){
+      write(text);
+      saved=text;
+    }
+    // Commit membership and selection only after the write succeeds.
+    Object.assign(shelf,changes);
   }
-  function saveImport(owner){
-    // Persist the new shelf before changing the active view or its undo stack.
-    // A failed write leaves the original class in place.
-    const index=shelf.books.length;
-    writeShelf({...shelf,active:index,books:[...shelf.books,owner]});
-    shelf.books.push(owner);
-    return index;
-  }
-  return {shelf,book,saveBooks,saveImport};
+  return {shelf,book,saveBooks,shelfError};
 }

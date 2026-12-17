@@ -95,15 +95,27 @@ export function library({shelf,layouts,markup,onPick,onRemove}){
     if(query)showMatches();
   }
 
+  let removalTicket=0;
   function askToRemove(button){
+    const ticket=++removalTicket;
+    const confirmed=()=>removal.open&&ticket===removalTicket;
+    confirmRemove.disabled=false;
     const owner=shelf.books[Number(button.dataset.remove)];
     const error=document.getElementById('removeError');
     error.hidden=true;
     document.getElementById('removeTopic').textContent=owner.topic;
-    confirmRemove.onclick=()=>{
-      if(!onRemove(owner)){
-        error.hidden=false;
+    confirmRemove.onclick=async()=>{
+      confirmRemove.disabled=true;
+      try{
+        if(!await onRemove(owner,confirmed)||!confirmed())return;
+      }catch(err){
+        if(confirmed()){
+          error.textContent='Class not removed. '+err.message;
+          error.hidden=false;
+        }
         return;
+      }finally{
+        if(confirmed())confirmRemove.disabled=false;
       }
       const rows=()=>Array.from(list.querySelectorAll('.bookRow:not([hidden])'));
       const index=rows().indexOf(button.closest('.bookRow'));
@@ -117,7 +129,7 @@ export function library({shelf,layouts,markup,onPick,onRemove}){
     };
     removal.showModal();
   }
-  removal.onclose=()=>confirmRemove.onclick=null;
+  removal.onclose=()=>{if(!removal.open)confirmRemove.onclick=null;};
 
   let classQuery;
   dialog.onclick=e=>{
