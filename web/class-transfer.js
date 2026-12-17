@@ -21,6 +21,13 @@ async function raster(id){
 }
 
 export async function downloadClass(owner,state,download){
+  // The library ships one completed volcano example and an optional
+  // ten-section generation plan. Only the actual example is portable.
+  const snapshot={...owner};
+  if(owner.volcanic&&owner.completed===1){
+    delete snapshot.outline;
+    delete snapshot.slideCount;
+  }
   const pages=state.pages.map(p=>({...p,objects:p.objects.slice()}));
   let bytes=0;
   for(const page of pages)for(const [index,o] of page.objects.entries()){
@@ -30,8 +37,8 @@ export async function downloadClass(owner,state,download){
     if(bytes>CLASS_FILE_LIMIT)throw Error('Images exceed the 2 MiB class limit.');
     page.objects[index]={...o,krea:{png}};
   }
-  const data=encodeClass(owner,{...state,pages});
-  download(new Blob([data],{type:'application/json'}),'whitescroll.json',owner.topic);
+  const data=encodeClass(snapshot,{...state,pages});
+  download(new Blob([data],{type:'application/json'}),'whitescroll.json',snapshot.topic);
 }
 
 export function classPicker(onImport){

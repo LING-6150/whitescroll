@@ -151,6 +151,10 @@ The test used an RTX 3070 with 8 GiB, Windows driver 610.88, llama.cpp build 120
 
 The 27B profile used six GPU layers, two draft tokens, a 640 MiB prompt cache and SSD prefix restore. The 4B profile used 37 layers, no draft tokens, a 256 MiB cache and no SSD restore. The lowest sampled free VRAM was 3,409 MiB and 3,190 MiB respectively. No image generation ran during these trials.
 
+In the continuous 78-second Chrome recording, the 27B server restored its startup prefix and generated a fresh answer to the selected-arrow question. The reply took 38.88 s from submission. The worker spent 26.78 s evaluating the prompt and 9.61 s decoding. Switching the block to uphill reversed friction at 3.39 N and changed downhill acceleration from 3.20 to 6.60 m/s². The browser kept the incorrect prediction visible for comparison, resumed narration and restored the original lesson on undo.
+
+Disconnecting a request cleared the app's busy flag after 766 ms on 27B and 31 ms on 4B. In the worker log, the interval between cancellation and slot release was about 3.43 s and 10 ms respectively. A responsive interface can still leave the next request waiting for inference.
+
 In a separate 27B run with image generation and SSD restore disabled, lowering the GPU reserve from 4,700 to 3,200 MiB allowed 12 layers instead of six. Median time to the first sentence fell from 10.44 to 9.25 s when idle and from 35.08 to 34.83 s during a slide. Minimum sampled free VRAM fell from 3,742 to 2,257 MiB. With three samples per condition and little change during slides, keep the default reserve for regular lessons.
 
 Use 4B for a faster live demonstration and check its arithmetic. In the algebra lesson it initially gave 0 for the minimum after adding 4 alone. After including the original vertex and both possible shifts in the selection context, it gave 3 for +4 alone and −5 for −4 alone. Both models resumed the interrupted second line. Across four interruptions, the browser stopped Kokoro audio within 3 ms and restarted cached audio within 10 ms. These timings measure Web Audio events and exclude speaker latency.

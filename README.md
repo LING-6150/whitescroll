@@ -66,7 +66,9 @@ The demo uses bundled English and Chinese explanations and a separate browser li
 
 Choose **Export → Save editable class** to download a single `.whitescroll.json` file. In another browser, choose **Library → Import class**, check the title and section count, then choose **Import copy**. The original stays in the library. You can change the ramp direction and try a fresh prediction, or reopen a saved parabola and move the vertex.
 
-The file includes all sections, lesson text, quiz answers, personal notes, ink and the underlying chart data. Review chart points and labels in **Edit graph data** even if you have erased or edited individual marks on the board. Check visible annotations before sharing, especially detached drawings saved in an older version. It omits chat, tutor follow-ups and their sketches, prediction results, undo history, machine settings and credentials. Finish generation before sharing. The file includes completed pictures as PNGs, which count toward the 2 MiB limit. Each file can hold up to 64 sections and 2,000 objects. Review all pictures before sharing. Importing a copy requires free space in the browser's local storage. For a flat copy of one board, use **PNG image** or **SVG vector**.
+The file includes lesson text, quiz answers, notes, ink, completed pictures and the underlying chart data. Check the pictures, annotations and any drawings detached from replies in older versions. Review points and labels in **Edit graph data** even if you erased individual marks. Chat, tutor replies and their sketches, predictions, undo history, machine settings and credentials stay out of the file.
+
+Finish generation before sharing. The bundled volcanic islands example shares its finished section without the optional generation plan. Files can contain up to 64 sections and 2,000 objects within 2 MiB, including embedded PNGs. Importing a copy requires free space in the browser's local storage. For a flat copy of one board, use **PNG image** or **SVG vector**.
 
 ## Start and stop
 
@@ -542,6 +544,8 @@ $browser = $paths.browser_python
 & $browser -B -m tests.lesson_file_browser http://127.0.0.1:8787 --graph
 & $python -B -m src.trial
 & $browser -B -m tests.trial_browser --graph
+& $python -B -m src.demo
+& $browser -B -m tests.issue3_static
 & $browser -B -m tests.guided_browser
 & $browser -B -m tests.illustrated_browser
 ```
