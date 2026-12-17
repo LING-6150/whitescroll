@@ -1,4 +1,5 @@
 import {apiFetch, demo} from './runtime.js';
+import {startStroke, moveStroke, strokeObject, dragRect} from './stroke.js';
 import {icon} from './icons.js';
 import {changeRamp} from './ramp-change.js';
 import {exploreSquare, graphNotes} from './square-lab.js';
@@ -915,9 +916,6 @@ function pinch(){
   const [a,b]=[...pointers.values()].map(p=>({x:p.x-rect.left,y:p.y-rect.top}));
   return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)||1};
 }
-function dragRect({p,last}){
-  return {x:Math.min(p.x,last.x),y:Math.min(p.y,last.y),w:Math.abs(last.x-p.x),h:Math.abs(last.y-p.y)};
-}
 function marquee(d,done=false){
   const ids=new Set(d.add?selected:[]);
   const area=dragRect(d);
@@ -990,31 +988,19 @@ function startGesture(e){
     drag={kind:'erase',ids:new Set()};eraseAt(e);return;
   }
   if(['note','text'].includes(tool)){addText(tool,p);return;}
-  drag={kind:'draw',p,last:p,id:uid(),type:tool,points:[p.x,p.y],
-    node:document.createElementNS('http://www.w3.org/2000/svg','g')};
+  drag=startStroke(uid(),tool,p);
+  drag.node=document.createElementNS('http://www.w3.org/2000/svg','g');
   world.append(drag.node);paint();
 }
 function eraseAt(e){
   const node=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-id],[data-link]');
   if(node&&world.contains(node)){drag.ids.add(node.dataset.id||node.dataset.link);node.style.visibility='hidden';}
 }
-function drawn(d){
-  let {x,y,w,h}=dragRect(d);
-  const fields={id:d.id,type:d.type,color:d.type==='marker'&&color===ink?'#f6cf25':color};
-  if(d.type==='box')return {...fields,x,y,w,h};
-  if(d.type==='arrow')return {...fields,x,y,w,h,ax:d.p.x-x,ay:d.p.y-y,bx:d.last.x-x,by:d.last.y-y};
-  let r=x,b=y;
-  for(let i=0;i<d.points.length;i+=2){
-    x=Math.min(x,d.points[i]);y=Math.min(y,d.points[i+1]);
-    r=Math.max(r,d.points[i]);b=Math.max(b,d.points[i+1]);
-  }
-  return {...fields,x,y,w:r-x,h:b-y,points:d.points.map((v,i)=>v-(i%2?y:x))};
-}
 function paint(){
   frame=0;const d=drag;if(!d)return;
   if(d.kind==='draw'){
     // During inking, update just the active stroke once per frame.
-    d.node.innerHTML=element(drawn(d),null,false);
+    d.node.innerHTML=element(strokeObject(d,color,ink),null,false);
   }else if(d.kind==='marquee'){
     marquee(d);
   }else if(d.kind==='move'){
@@ -1041,13 +1027,13 @@ function move(e){
   }else if(d.kind==='erase')return eraseAt(e);
   else {
     const p=point(x,y);
-    if(d.kind==='draw'&&Math.hypot(p.x-d.last.x,p.y-d.last.y)>1)d.points.push(p.x,p.y);
     if(d.question&&!d.moved&&Math.hypot(p.x-d.p.x,p.y-d.p.y)*camera.z<3)return;
     if(d.kind==='move'&&(p.x!==d.p.x||p.y!==d.p.y)){
       d.moved=true;
       clearTarget();
     }
-    d.last=p;
+    if(d.kind==='draw')moveStroke(d,p);
+    else d.last=p;
   }
   if(!frame)frame=requestAnimationFrame(paint);
 }
@@ -1060,7 +1046,7 @@ function end(e){
   if(d.kind==='marquee'){
     d.last=point(e.clientX,e.clientY);marquee(d,true);
   }else if(d.kind==='draw'){
-    const o=drawn(d);
+    const o=strokeObject(d,color,ink);
     if(['box','arrow'].includes(o.type)&&o.w+o.h<5){drawAll();return;}
     update([...objects(),o]);
   }else if(d.kind==='move'){
