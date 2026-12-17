@@ -30,9 +30,10 @@ const equationBeats=[
   {terms:[['square',.16],['constant',.60]],at:.62,note:'−4 + 3 = −1'}
 ];
 function createEquationPlayback(section){
-  let overlay,frame;
+  let overlay,frame,observer;
   function finish(){
     cancelAnimationFrame(frame);
+    observer?.disconnect();
     overlay?.remove();
   }
   function show(i,duration,elapsed){
@@ -47,7 +48,15 @@ function createEquationPlayback(section){
     overlay=svg('g');
     overlay.setAttribute('class','equationCue');
     overlay.setAttribute('aria-hidden','true');
-    overlay.setAttribute('transform',row.getAttribute('transform'));
+    // Drag and erase previews change the row before committing the edit.
+    // Keep the sibling in sync, including after the pen has finished moving.
+    function followRow(){
+      overlay.setAttribute('transform',row.getAttribute('transform'));
+      overlay.style.display=row.style.visibility==='hidden'?'none':'';
+    }
+    followRow();
+    observer=new MutationObserver(followRow);
+    observer.observe(row,{attributeFilter:['transform','style']});
     row.after(overlay);
     const note=svg('text');
     const right=heading.querySelector('rect').getBBox().width-28;
