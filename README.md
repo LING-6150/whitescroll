@@ -54,7 +54,7 @@ The demo uses bundled English and Chinese explanations and a separate browser li
 
 Choose **Export → Save editable class** to download a single `.whitescroll.json` file. In another browser, choose **Library → Import class**, check the title and section count, then choose **Import copy**. The original stays in the library. You can change the ramp direction and try a fresh prediction, or reopen a saved parabola and move the vertex.
 
-The file includes all sections, lesson text, quiz answers, personal notes and ink. Check visible annotations before sharing, especially detached drawings saved in an older version. It omits chat, tutor follow-ups and their sketches, prediction results, undo history, machine settings and credentials. Classes still being generated or using local image assets cannot be shared this way. For a flat copy of one board, use **PNG image** or **SVG vector**.
+The file includes all sections, lesson text, quiz answers, personal notes, ink and the underlying chart data. Review chart points and labels in **Edit graph data** even if you have erased or edited individual marks on the board. Check visible annotations before sharing, especially detached drawings saved in an older version. It omits chat, tutor follow-ups and their sketches, prediction results, undo history, machine settings and credentials. Classes still being generated or using local image assets cannot be shared this way. For a flat copy of one board, use **PNG image** or **SVG vector**.
 
 ## Start and stop
 

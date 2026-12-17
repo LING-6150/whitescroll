@@ -192,9 +192,9 @@ function board(objects,budget,nested=false){
 
 // Keep graph source editable without carrying the generated SVG. Node IDs
 // are scoped to the source graph and never become board object IDs.
-function graphData(source){
+function graphData(source,title){
   record(source);
-  const graph={title:text(source.title,110),color:choice(source.color,['blue','green','orange','red','purple'])};
+  const graph={title,color:choice(source.color,['blue','green','orange','red','purple'])};
   if(source.points!==undefined){
     const amount=n=>number(n,-1e12,1e12);
     graph.type=choice(source.type,['bar','line','scatter']);
@@ -262,7 +262,9 @@ function section(page,budget){
     const marks=new Set(scene.objects.map(o=>o.id));
     const mapped=list(ids,512).map(id=>scene.ids.get(key(id))).filter(id=>marks.has(id));
     check(new Set(mapped).size===mapped.length,'Duplicate chart mark.');
-    result.graphic={graph:graphData(graph),ids:mapped};
+    // The graph editor uses the section name after a rename. Do not
+    // publish a previous title retained in its original source data.
+    result.graphic={graph:graphData(graph,result.name),ids:mapped};
   }
   return result;
 }
@@ -284,7 +286,8 @@ function portable(owner,state){
   if(count>1||owner.outline!==undefined||owner.slideCount!==undefined){
     check(count>=3&&count<=12&&owner.slideCount===count&&owner.outline?.length===count,incomplete);
     book.slideCount=count;
-    book.outline=list(owner.outline,12).map(name=>text(name,110));
+    list(owner.outline,12).forEach(name=>text(name,110));
+    book.outline=lessons.slice().sort((a,b)=>a.lesson.index-b.lesson.index).map(page=>page.name);
   }
   if(lessons.some(p=>p.lesson.completeSquare))check(count===1&&lessons[0].lesson.steps?.length===3,incomplete);
   if(owner.incline!==undefined){

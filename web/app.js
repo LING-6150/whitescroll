@@ -1334,7 +1334,7 @@ $('export').onclick=()=>{
   const images=recall?'<h3>Omit flashcard answers</h3>'+choices('-questions')+
     '<hr><h3>Include flashcard answers</h3>'+choices(''):'<h3>Export current page</h3>'+choices('');
   popup($('export'),row('classFile','Save editable class','file')+
-    '<p>All sections, including notes and ink. Chat, tutor replies and predictions stay private.</p><hr>'+images,id=>{
+    '<p>Includes notes, ink, quiz answers and original chart data. Excludes chat, tutor replies and predictions.</p><hr>'+images,id=>{
     if(id!=='classFile')return exportPage(id.split('-')[0],id.endsWith('-questions'));
     if(controller||drag)return toast('Finish the current interaction before saving a class.');
     try{downloadClass(book(),state,download);}catch(err){toast(err.message);}
