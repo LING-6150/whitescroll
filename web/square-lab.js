@@ -1,3 +1,4 @@
+import {mountInk} from './square-ink.js';
 import {graphPreview, mountGraph, vertexForm} from './square-graph.js';
 
 const $=id=>document.getElementById(id);
@@ -20,7 +21,33 @@ export function graphNotes(page){
 export function exploreSquare(page){
   const dialog=$('squareLab'),plot=$('squarePlot');
   let draft=savedGraph(page)??{h:2,k:-1};
-  mountGraph(plot,{...draft,onChange:next=>{draft=next;}});
+  const editor=$('squareEditor'),pad=$('squarePad');
+  const graph=mountGraph(plot,{...draft,onChange:next=>{draft=next;},onWrite:write});
+  function write(parameter){
+    const trigger=plot.querySelector('[data-write="'+parameter+'"]');
+    const cancelGraph=dialog.oncancel;
+    function back(focus=trigger){
+      pad.hidden=true;
+      editor.hidden=false;
+      pad.replaceChildren();
+      dialog.setAttribute('aria-labelledby','squareHeading');
+      dialog.oncancel=cancelGraph;
+      focus.focus();
+    }
+    editor.hidden=true;
+    pad.hidden=false;
+    mountInk(pad,{parameter,value:draft[parameter],onCancel:back,onConfirm(value){
+      draft={...draft,[parameter]:value};
+      graph.set(draft);
+      // Bring the new point into view even on a phone with stacked controls.
+      back(plot.querySelector('.squareVertex'));
+      dialog.scrollTop=0;
+    }});
+    dialog.setAttribute('aria-labelledby','inkHeading');
+    dialog.oncancel=e=>{e.preventDefault();back();};
+    dialog.scrollTop=0;
+    $('inkWrite').focus();
+  }
   return new Promise(resolve=>{
     // The close event is queued. Finish synchronously so it cannot clear
     // a second graph opened immediately after Escape or Save.
