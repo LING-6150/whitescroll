@@ -15,6 +15,7 @@ ASSETS = (
     "index.html", "style.css", "app.js", "runtime.js", "demo-data.js",
     "board.js", "graphics.js", "icons.js", "repair.js", "scene.js",
     "classroom.js", "classroom.css", "class-file.js", "class-transfer.js", "library.js", "library.css",
+    "shelf.js",
     "force-playback.js", "ramp-change.js", "ramp-prediction.js",
     "square-lab.js", "square-graph.js", "square-graph.css", "square-ink.js", "square-ink.css",
     "krea.js", "model-settings.js",
