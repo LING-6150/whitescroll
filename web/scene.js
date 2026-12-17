@@ -202,12 +202,19 @@ function placeSketchLabels(items,width,height){
   const labels=items.filter(o=>o.type==='text');
   if(!labels.length)return;
   const icons=items.filter(o=>o.type==='art'),arrows=items.filter(o=>o.type==='arrow');
-  // The curve can arrive after the axes during streamed plots. Tick values
-  // encode positions, so keep them anchored even when a stroke passes close.
+  // The curve can arrive after the ticks in a streamed plot. Find the
+  // axes before adding synthetic segments for connectors and polylines.
   const lines=items.filter(o=>o.type==='pen');
-  const ticks=lines.filter(p=>p.points.length===4);
-  const axes=arrows.some(a=>a.w&&!a.h&&ticks.some(p=>!p.w&&Math.abs(p.y+p.h/2-a.y)<1e-6))&&
-    arrows.some(a=>a.h&&!a.w&&ticks.some(p=>!p.h&&Math.abs(p.x+p.w/2-a.x)<1e-6));
+  const horizontal=arrows.find(a=>a.w&&!a.h),vertical=arrows.find(a=>a.h&&!a.w);
+  function scaleAxis(o){
+    if(!lines.length||!horizontal||!vertical||o.labelFor||!/^[+−-]?\d+(?:\.\d+)?(?: (?:s|秒))?$/.test(o.text))return;
+    const x=o.x+o.w/2,y=o.y+o.h/2;
+    // Calculated plots put x labels below the vertical shaft and y labels
+    // beside it. Within the axes, prefer the nearest scale.
+    if(y>vertical.y+vertical.h||y<vertical.y)return 'x';
+    if(x<horizontal.x||x>horizontal.x+horizontal.w)return 'y';
+    return Math.abs(y-horizontal.y)<=Math.abs(x-vertical.x)?'x':'y';
+  }
   const byId=new Map(icons.map(o=>[o.id,o]));
   for(const edge of items.filter(o=>o.type==='link')){
     const a=byId.get(edge.a),b=byId.get(edge.b);
@@ -234,8 +241,7 @@ function placeSketchLabels(items,width,height){
 
   // Reserve good positions before a displaced label can take one.
   for(const [i,o] of labels.entries()){
-    const tick=axes&&!o.labelFor&&/^[+−-]?\d+(?:\.\d+)?(?: (?:s|秒))?$/.test(o.text);
-    if(tick||(o.x>=0&&o.y>=0&&o.x+o.w<=width&&o.y+o.h<=height&&!blocked(o,o.x,o.y,arrows))){
+    if(o.x>=0&&o.y>=0&&o.x+o.w<=width&&o.y+o.h<=height&&!blocked(o,o.x,o.y,arrows)){
       occupied.push(o);
       continue;
     }
@@ -246,12 +252,15 @@ function placeSketchLabels(items,width,height){
   // measured box and text. Never resize or drop a label to make room.
   pending.sort((a,b)=>b.o.w*b.o.h-a.o.w*a.o.h);
   for(const {o,icon} of pending){
-    const xs=labelOffsets(o.x,o.w,width,occupied,'x','w');
-    const ys=labelOffsets(o.y,o.h,height,occupied,'y','h');
+    // A scale value can clear a tick by moving perpendicular to its axis.
+    // Do not move it along the scale or send it to a distant free space.
+    const axis=scaleAxis(o);
+    const xs=axis==='x'?[o.x]:labelOffsets(o.x,o.w,width,occupied,'x','w');
+    const ys=axis==='y'?[o.y]:labelOffsets(o.y,o.h,height,occupied,'y','h');
     // Moving a connector label inside a frame can change what it describes.
     const side=(b,x,y)=>frameSide(b,x+o.w/2,y+o.h/2);
     const original=frames.map(b=>side(b,o.x,o.y));
-    let best=Infinity,left=o.x,top=o.y;
+    let best=axis?(axis==='x'?o.h:o.w)/2+30:Infinity,left=o.x,top=o.y;
     for(const y of ys){
       if(Math.abs(y-o.y)>=best)break;
       // Cull whole rows of long polylines before testing individual positions.
