@@ -202,6 +202,12 @@ function placeSketchLabels(items,width,height){
   const labels=items.filter(o=>o.type==='text');
   if(!labels.length)return;
   const icons=items.filter(o=>o.type==='art'),arrows=items.filter(o=>o.type==='arrow');
+  // The curve can arrive after the axes during streamed plots. Tick values
+  // encode positions, so keep them anchored even when a stroke passes close.
+  const lines=items.filter(o=>o.type==='pen');
+  const ticks=lines.filter(p=>p.points.length===4);
+  const axes=arrows.some(a=>a.w&&!a.h&&ticks.some(p=>!p.w&&Math.abs(p.y+p.h/2-a.y)<1e-6))&&
+    arrows.some(a=>a.h&&!a.w&&ticks.some(p=>!p.h&&Math.abs(p.x+p.w/2-a.x)<1e-6));
   const byId=new Map(icons.map(o=>[o.id,o]));
   for(const edge of items.filter(o=>o.type==='link')){
     const a=byId.get(edge.a),b=byId.get(edge.b);
@@ -209,7 +215,7 @@ function placeSketchLabels(items,width,height){
     const left=Math.min(x,u),top=Math.min(y,v);
     arrows.push({x:left,y:top,w:Math.abs(u-x),h:Math.abs(v-y),ax:x-left,ay:y-top,bx:u-left,by:v-top});
   }
-  for(const line of items.filter(o=>o.type==='pen')){
+  for(const line of lines){
     const p=line.points;
     for(let i=2;i<p.length;i+=2){
       const [ax,ay,bx,by]=p.slice(i-2,i+2);
@@ -228,7 +234,8 @@ function placeSketchLabels(items,width,height){
 
   // Reserve good positions before a displaced label can take one.
   for(const [i,o] of labels.entries()){
-    if(o.x>=0&&o.y>=0&&o.x+o.w<=width&&o.y+o.h<=height&&!blocked(o,o.x,o.y,arrows)){
+    const tick=axes&&!o.labelFor&&/^[+−-]?\d+(?:\.\d+)?(?: (?:s|秒))?$/.test(o.text);
+    if(tick||(o.x>=0&&o.y>=0&&o.x+o.w<=width&&o.y+o.h<=height&&!blocked(o,o.x,o.y,arrows))){
       occupied.push(o);
       continue;
     }
@@ -248,7 +255,7 @@ function placeSketchLabels(items,width,height){
     for(const y of ys){
       if(Math.abs(y-o.y)>=best)break;
       // Cull whole rows of long polylines before testing individual positions.
-      const lines=arrows.filter(a=>y<=a.y+a.h+10&&y+o.h>=a.y-10);
+      const nearby=arrows.filter(a=>y<=a.y+a.h+10&&y+o.h>=a.y-10);
       for(const x of xs){
         let cost=Math.abs(x-o.x)+Math.abs(y-o.y);
         if(cost>=best)break;
@@ -257,7 +264,7 @@ function placeSketchLabels(items,width,height){
           // An explicit owner outweighs the suggested position, a hint does not.
           cost+=(dx+dy)*(o.labelFor?2:.5);
         }
-        if(cost>=best||blocked(o,x,y,lines))continue;
+        if(cost>=best||blocked(o,x,y,nearby))continue;
         if(frames.some((b,i)=>side(b,x,y)!==original[i]))cost+=width+height;
         if(cost<best){best=cost;left=x;top=y;}
       }
