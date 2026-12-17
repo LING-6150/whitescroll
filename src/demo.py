@@ -103,8 +103,8 @@ def assets():
             notice = (ROOT / "LICENSE").read_bytes().strip()
             if content.count(b"</head>") != 1 or b"--" in notice:
                 raise ValueError("Cannot embed the code license in index.html")
-            content = content.replace(b"</head>", b"<!-- Whitescroll source code\n" + notice +
-                                      b"\nArtwork and lesson content have separate rights.\n-->\n</head>")
+            content = content.replace(b"</head>", b"<!-- Whitescroll\n" + notice +
+                                      b"\n-->\n</head>")
         yield name, content
     yield "demo.json", encode(data)
 

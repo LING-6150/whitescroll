@@ -583,4 +583,4 @@ With an image-capable ChatGPT login, run `& $browser -B -m tests.image_login_liv
 
 ## License
 
-The original Whitescroll code uses the [MIT License](LICENSE). See [license scope and third-party materials](THIRD_PARTY.md) before sharing artwork, lesson resources, recordings or demos containing them.
+Whitescroll’s original code, icons, vector illustrations and lesson templates use the [MIT License](LICENSE). See [license scope and third-party materials](THIRD_PARTY.md) for recordings, model outputs and external tools.
