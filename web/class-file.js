@@ -146,7 +146,6 @@ function shape(o,context,nested){
       break;
     case 'vector':
       check(o.w===o.h);
-      item.description=text(o.description,512);
       item.parts=board(list(o.parts,64,1),context.budget,true).objects;
       check(item.parts.length,'The illustration has no shareable strokes.');
       break;
@@ -250,6 +249,8 @@ function lessonData(source){
 function section(page,budget){
   const scene=board(page.objects,budget);
   const result={id:uid(),name:text(page.name,110),objects:scene.objects};
+  // A slide vector's accessible name is derived from its section heading.
+  for(const o of result.objects)if(o.type==='vector')o.description=result.name;
   if(page.lesson!==undefined)result.lesson=lessonData(page.lesson);
   if(page.squareGraph!==undefined){
     check(result.lesson?.completeSquare);
