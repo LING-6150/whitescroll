@@ -3,6 +3,7 @@ import {changeRamp} from './ramp-change.js';
 import {exploreSquare, graphNotes} from './square-lab.js';
 import {predictFriction} from './ramp-prediction.js';
 import {dependents, propose, scene, shareSection, withoutObjects} from './board.js';
+import {classPicker, downloadClass} from './class-transfer.js';
 import {library} from './library.js';
 import {generate as renderImage,embedImages,configureImages,engineName,chartRequest,
         imageSelection,resetImageSelection} from './krea.js';
@@ -146,7 +147,7 @@ function duplicate(){
   for(const o of objects()){
     if(o.type==='link'){
       if(ids.has(o.a)&&ids.has(o.b))copies.push({...o,id:uid(),a:ids.get(o.a),b:ids.get(o.b),
-        diagramId:ids.get(o.diagramId),sketch:ids.get(o.sketch)});
+        diagramId:ids.get(o.diagramId),sketch:ids.get(o.sketch),privateSketch:o.privateSketch||!!o.sketch});
     }else if(ids.has(o.id)){
       const copy={...o,id:ids.get(o.id),x:o.x+24,y:o.y+24};
       if(o.diagramId)copy.diagramId=ids.get(o.diagramId);
@@ -154,7 +155,7 @@ function duplicate(){
         copy.parts=o.parts.map(part=>({...part,id:uid()}));
       // A duplicated stroke no longer belongs to the original force diagram.
       if(o.vectorSource&&book().incline&&current().lesson?.index===0)copy.vectorSource=ids.get(o.vectorSource)??copy.id;
-      if(o.sketch)copy.sketch=ids.get(o.sketch);
+      if(o.sketch){copy.sketch=ids.get(o.sketch);copy.privateSketch=true;}
       if(o.labelFor)copy.labelFor=ids.get(o.labelFor);
       if(o.relations)copy.relations=o.relations.filter(r=>ids.has(r.other)).map(r=>({...r,other:ids.get(r.other)}));
       copies.push(copy);
@@ -1291,9 +1292,9 @@ function pickResource(id){
   choose('select');selected.add(o.id);change({objects:[...objects(),o]},expand);
 }
 
-function download(blob,ext){
+function download(blob,ext,name=current().name){
   const a=document.createElement('a');
-  a.download=current().name.replace(/[^\p{L}\d _-]/gu,'').trim()+'.'+ext;
+  a.download=(name.replace(/[^\p{L}\d _-]/gu,'').trim().slice(0,80)||'Whitescroll')+'.'+ext;
   a.href=URL.createObjectURL(blob);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
 async function exportPage(format,questionsOnly=false){
@@ -1317,9 +1318,14 @@ async function exportPage(format,questionsOnly=false){
 $('export').onclick=()=>{
   const recall=objects().some(o=>o.layout==='recall');
   const choices=suffix=>row('png'+suffix,'PNG image','export')+row('svg'+suffix,'SVG vector','export');
-  popup($('export'),recall?'<h3>Omit flashcard answers</h3>'+choices('-questions')+
-    '<hr><h3>Include flashcard answers</h3>'+choices(''):'<h3>Export current page</h3>'+choices(''),
-    id=>exportPage(id.split('-')[0],id.endsWith('-questions')));
+  const images=recall?'<h3>Omit flashcard answers</h3>'+choices('-questions')+
+    '<hr><h3>Include flashcard answers</h3>'+choices(''):'<h3>Export current page</h3>'+choices('');
+  popup($('export'),row('classFile','Save editable class','file')+
+    '<p>Includes notes, ink, quiz answers and original chart data. Excludes chat, tutor replies and predictions.</p><hr>'+images,id=>{
+    if(id!=='classFile')return exportPage(id.split('-')[0],id.endsWith('-questions'));
+    if(controller||drag)return toast('Finish the current interaction before saving a class.');
+    try{downloadClass(book(),state,download);}catch(err){toast(err.message);}
+  });
 };
 
 document.addEventListener('keydown',e=>{
@@ -1494,6 +1500,13 @@ function setMode(next){
 }
 const teacher=classroom({clearTarget,page:current,state:()=>state,frameLesson,save:persist,toast,open:openBook,beginFollowUp,checkImageLogin,diagramPreview,
   append:appendSection,prepare:illustrate,chatMode:()=>setMode('chat'),busy:()=>Boolean(controller)});
+classPicker(owner=>{
+  if(drag)throw Error('Finish the current gesture before importing.');
+  // Exercise the real renderer before committing imported data to storage.
+  for(const page of owner.state.pages)markup(page.objects,false,false);
+  teacher.importBook(owner);
+  toast('Class imported. The original is still in Library.');
+});
 $('chatMode').onclick=()=>teacher.showChat();
 $('drawMode').onclick=()=>{if(!controller){setMode('draw');$('prompt').focus();}};
 $('editMode').onclick=()=>{if(!controller){setMode('edit');$('prompt').focus();}};

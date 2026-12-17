@@ -28,7 +28,8 @@ export function dependents(objects,roots){
 export function withoutObjects(objects,ids){
   return objects.filter(o=>!ids.has(o.id)&&!ids.has(o.a)&&!ids.has(o.b)).map(o=>{
     if(ids.has(o.labelFor))o={...o,labelFor:undefined};
-    if(ids.has(o.sketch))o={...o,sketch:undefined};
+    // Detached tutor strokes remain private when sharing an editable class.
+    if(ids.has(o.sketch))o={...o,sketch:undefined,privateSketch:true};
     if(!o.relations?.some(r=>ids.has(r.other)))return o;
     return {...o,relations:o.relations.filter(r=>!ids.has(r.other))};
   });

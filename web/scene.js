@@ -45,7 +45,7 @@ function wrap(value,w,size,font,weight) {
 
 function block(value, x, y, w, h, size, color, font=sans, weight=500) {
   let lines;
-  for (; size >= 8; size--) {
+  for (size=Math.max(8,size); size >= 8; size--) {
     lines=wrap(value,w,size,font,weight);
     if(size===8||lines.length*size*1.32<=h) break;
   }

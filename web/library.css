@@ -71,3 +71,11 @@
   .resources button{padding:8px 4px;font-size:12px}
   .libraryFilters>*{padding:9px 6px;font-size:13px}
 }
+#importReview{overflow-wrap:anywhere}
+#importTopic{font-size:17px;line-height:1.4}
+#importDetails,#importStatus{color:#526965;line-height:1.55}
+#importStatus.importError{color:#a33121}
+#confirmImport:disabled{background:#e5eeeb;color:#546863;border-color:transparent}
+@media(max-width:480px){
+  #importClass{order:1;width:100%;background:#eff7f4}
+}
