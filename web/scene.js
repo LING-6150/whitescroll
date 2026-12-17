@@ -168,15 +168,53 @@ export function inclineForce({color,vectorStep}){
 
 // Keep labels clear of connector lines, including the arrowhead.
 function crossesLabel(a,x,y,w,h){
-  if(x>a.x+a.w+8||x+w<a.x-8||y>a.y+a.h+8||y+h<a.y-8)return false;
+  const pad=a.type==='arrow'?10:8;
+  if(x>a.x+a.w+pad||x+w<a.x-pad||y>a.y+a.h+pad||y+h<a.y-pad)return false;
   const dx=a.bx-a.ax,dy=a.by-a.ay;
   const cx=x+w/2-a.x-a.ax,cy=y+h/2-a.y-a.ay;
-  return Math.abs(dx*cy-dy*cx)<=Math.abs(dx)*(h/2+8)+Math.abs(dy)*(w/2+8);
+  return Math.abs(dx*cy-dy*cx)<=Math.abs(dx)*(h/2+pad)+Math.abs(dy)*(w/2+pad);
+}
+
+// For a hollow frame, classify the label by its nearest and farthest
+// points from the frame center. A crossing is the only blocked position.
+function frameSide(b,x,y,u=0,v=0){
+  const dx=Math.abs(x-b.x-b.w/2),dy=Math.abs(y-b.y-b.h/2);
+  const inside=(a,c)=>b.type==='circle'?a*a+c*c<=b.w*b.w/4:a<=b.w/2&&c<=b.h/2;
+  if(inside(dx+u,dy+v))return 'inside';
+  return inside(Math.max(0,dx-u),Math.max(0,dy-v))?'crossing':'outside';
+}
+
+// Try exact edge alignments as well as a bounded grid for diagonal and
+// curved gaps. Test nearby offsets first so most need few collision checks.
+function labelOffsets(start,size,limit,occupied,axis,extent){
+  const stops=new Set([start,0,limit-size]);
+  for(const b of occupied){
+    stops.add(b[axis]-size-6);
+    stops.add(b[axis]+b[extent]+6);
+    stops.add(b[axis]+(b[extent]-size)/2);
+  }
+  for(let p=12;p<limit-size;p+=12)stops.add(p);
+  return [...stops].filter(p=>p>=0&&p<=limit-size).sort((a,b)=>Math.abs(a-start)-Math.abs(b-start));
 }
 
 // Only explicit owners persist. Older sketches use these hints for initial placement.
 function placeSketchLabels(items,width,height){
+  const labels=items.filter(o=>o.type==='text');
+  if(!labels.length)return;
   const icons=items.filter(o=>o.type==='art'),arrows=items.filter(o=>o.type==='arrow');
+  // The curve can arrive after the ticks in a streamed plot. Find the
+  // axes before adding synthetic segments for connectors and polylines.
+  const lines=items.filter(o=>o.type==='pen');
+  const horizontal=arrows.find(a=>a.w&&!a.h),vertical=arrows.find(a=>a.h&&!a.w);
+  function scaleAxis(o){
+    if(!lines.length||!horizontal||!vertical||o.labelFor||!/^[+−-]?\d+(?:\.\d+)?(?: (?:s|秒))?$/.test(o.text))return;
+    const x=o.x+o.w/2,y=o.y+o.h/2;
+    // Calculated plots put x labels below the vertical shaft and y labels
+    // beside it. Within the axes, prefer the nearest scale.
+    if(y>vertical.y+vertical.h||y<vertical.y)return 'x';
+    if(x<horizontal.x||x>horizontal.x+horizontal.w)return 'y';
+    return Math.abs(y-horizontal.y)<=Math.abs(x-vertical.x)?'x':'y';
+  }
   const byId=new Map(icons.map(o=>[o.id,o]));
   for(const edge of items.filter(o=>o.type==='link')){
     const a=byId.get(edge.a),b=byId.get(edge.b);
@@ -184,7 +222,7 @@ function placeSketchLabels(items,width,height){
     const left=Math.min(x,u),top=Math.min(y,v);
     arrows.push({x:left,y:top,w:Math.abs(u-x),h:Math.abs(v-y),ax:x-left,ay:y-top,bx:u-left,by:v-top});
   }
-  for(const line of items.filter(o=>o.type==='pen')){
+  for(const line of lines){
     const p=line.points;
     for(let i=2;i<p.length;i+=2){
       const [ax,ay,bx,by]=p.slice(i-2,i+2);
@@ -194,27 +232,58 @@ function placeSketchLabels(items,width,height){
         ax:ax-left,ay:ay-top,bx:bx-left,by:by-top});
     }
   }
-  const labels=items.filter(o=>o.type==='text');
-  const occupied=[...icons];
+  const frames=items.filter(o=>o.type==='box'||o.type==='circle');
+  const occupied=[...icons],pending=[];
+  const overlaps=(o,b,x,y)=>x<b.x+b.w+4&&b.x<x+o.w+4&&y<b.y+b.h&&b.y<y+o.h;
+  const blocked=(o,x,y,lines)=>occupied.some(b=>overlaps(o,b,x,y))||
+    frames.some(b=>frameSide(b,x+o.w/2,y+o.h/2,o.w/2+3,o.h/2+3)==='crossing')||
+    lines.some(a=>crossesLabel(a,x,y,o.w,o.h));
+
+  // Reserve good positions before a displaced label can take one.
   for(const [i,o] of labels.entries()){
-    const overlaps=(b,x,y)=>x<b.x+b.w+4&&b.x<x+o.w+4&&y<b.y+b.h&&b.y<y+o.h;
-    const options=[[o.x,o.y]];
-    const icon=byId.get(o.labelFor)??(labels.length===icons.length?icons[i]:icons.find(b=>overlaps(b,o.x,o.y)));
-    if(icon){
-      const cx=icon.x+(icon.w-o.w)/2,cy=icon.y+(icon.h-o.h)/2;
-      options.push([cx,icon.y+icon.h+6],[cx,icon.y-o.h-6]);
-      // A vertical stack may leave only the space beside the icon, just
-      // above or below the connecting arrow.
-      for(const dy of [0,-34,34,-54,54]){
-        options.push([icon.x+icon.w+10,cy+dy],[icon.x-o.w-10,cy+dy]);
+    if(o.x>=0&&o.y>=0&&o.x+o.w<=width&&o.y+o.h<=height&&!blocked(o,o.x,o.y,arrows)){
+      occupied.push(o);
+      continue;
+    }
+    const icon=byId.get(o.labelFor)??(labels.length===icons.length?icons[i]:icons.find(b=>overlaps(o,b,o.x,o.y)));
+    pending.push({o,icon});
+  }
+  // Fit the least flexible labels first. If nothing fits, retain the original
+  // measured box and text. Never resize or drop a label to make room.
+  pending.sort((a,b)=>b.o.w*b.o.h-a.o.w*a.o.h);
+  for(const {o,icon} of pending){
+    // A scale value can clear a tick by moving perpendicular to its axis.
+    // Do not move it along the scale or send it to a distant free space.
+    const axis=scaleAxis(o);
+    const xs=axis==='x'?[o.x]:labelOffsets(o.x,o.w,width,occupied,'x','w');
+    const ys=axis==='y'?[o.y]:labelOffsets(o.y,o.h,height,occupied,'y','h');
+    // Moving a connector label inside a frame can change what it describes.
+    const side=(b,x,y)=>frameSide(b,x+o.w/2,y+o.h/2);
+    const original=frames.map(b=>side(b,o.x,o.y));
+    // A wide y value can straddle the axis at the left canvas edge.
+    // Allow room to put it on the other side, at exactly the same height.
+    const straddles=axis==='y'&&o.x<vertical.x&&o.x+o.w>vertical.x;
+    let best=Infinity,left=o.x,top=o.y;
+    if(axis==='x')best=o.h/2+30;
+    if(axis==='y')best=(straddles?o.w:o.w/2)+30;
+    for(const y of ys){
+      if(Math.abs(y-o.y)>=best)break;
+      // Cull whole rows of long polylines before testing individual positions.
+      const nearby=arrows.filter(a=>y<=a.y+a.h+10&&y+o.h>=a.y-10);
+      for(const x of xs){
+        let cost=Math.abs(x-o.x)+Math.abs(y-o.y);
+        if(cost>=best)break;
+        if(icon){
+          const dx=Math.abs(x+o.w/2-icon.x-icon.w/2),dy=Math.abs(y+o.h/2-icon.y-icon.h/2);
+          // An explicit owner outweighs the suggested position, a hint does not.
+          cost+=(dx+dy)*(o.labelFor?2:.5);
+        }
+        if(cost>=best||blocked(o,x,y,nearby))continue;
+        if(frames.some((b,i)=>side(b,x,y)!==original[i]))cost+=width+height;
+        if(cost<best){best=cost;left=x;top=y;}
       }
     }
-    for(const dy of [-52,52,-104,104])options.push([o.x,o.y+dy]);
-    for(const [x,y] of options){
-      if(x<0||x+o.w>width||y<0||y+o.h>height)continue;
-      if(occupied.some(b=>overlaps(b,x,y))||arrows.some(a=>crossesLabel(a,x,y,o.w,o.h)))continue;
-      o.x=x;o.y=y;break;
-    }
+    o.x=left;o.y=top;
     occupied.push(o);
   }
 }
