@@ -1,5 +1,6 @@
 // Read and migrate a course library without owning classroom UI or playback.
 import {apiFetch, demo} from './runtime.js';
+import {imageURL} from './krea.js';
 import {art, bounds, title, uid} from './scene.js';
 
 const key = demo?'whitescroll.demo.v1':'whitescroll.classes.v2';
@@ -58,9 +59,12 @@ function validObject(o){
   if(labels.has(o.type)&&typeof o.text!=='string')return false;
   if(o.type==='card'&&(!Number.isInteger(o.index)||o.index<0))return false;
   if(['card','label','followup'].includes(o.type)&&typeof o.detail!=='string')return false;
-  if(o.type==='picture'&&!o.krea?.png&&!/^[a-f0-9]{64}$/.test(o.krea?.id))return false;
+  if(o.type==='picture'||o.type==='art'){
+    if(o.krea?.png)return typeof o.krea.png==='string'&&o.krea.png.startsWith('data:image/png;base64,');
+    if(o.krea?.id)return typeof o.krea.id==='string'&&!!imageURL(o.krea.id);
+    return o.type==='art'&&Object.hasOwn(art,o.name);
+  }
   if(o.type==='vector')return Array.isArray(o.parts)&&o.parts.every(validObject);
-  if(o.type==='art'&&!Object.hasOwn(art,o.name)&&!o.krea?.id&&!o.krea?.png)return false;
   if(o.type==='pen'||o.type==='marker')return Array.isArray(o.points)&&o.points.every(Number.isFinite);
   return true;
 }
@@ -124,7 +128,7 @@ function repairOutline(owner){
       const labels=page?.objects.filter(o=>o.type==='card').map(o=>o.text.replace(/^[\s:：]+/,'')).filter(Boolean)||[];
       const lead=page?.lesson.notes.replace(/^[\s:：]+/,'').split(/[。！？!?]|\.\s/)[0];
       name=[labels.join(' · '),lead,labels[0]].find(s=>s&&s.length<=68&&!placeholder.test(s)&&!used.has(s.toLowerCase()))
-        ||owner.topic.slice(0,60)+' · '+(roles[i]||String(i+1));
+        ||Array.from(owner.topic).slice(0,60).join('')+' · '+(roles[i]||String(i+1));
     }
     used.add(name.toLowerCase());
     if(old!==name&&page){

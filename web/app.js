@@ -222,6 +222,7 @@ function openBook(next){
   cancelAnimationFrame(frame);frame=0;
   state=next;undo=[];redo=[];selected.clear();
   refresh();choose('select');jump(book().offset||0);
+  restoredScroll=scrollArea.scrollTop;
   $('prompt').value='';setMode('chat');
 }
 function remove(ids){
@@ -747,11 +748,15 @@ function beginFollowUp(id,question){
     }
   };
 }
-let scrollFrame;
+let scrollFrame,restoredScroll;
 scrollArea.onscroll=()=>{
   if(scrollFrame)return;
   scrollFrame=requestAnimationFrame(()=>{
     scrollFrame=0;if(drag)return;
+    // Restoring the saved position must not write a migrated or repaired shelf.
+    const restored=scrollArea.scrollTop===restoredScroll;
+    restoredScroll=undefined;
+    if(restored)return;
     closeMenu();
     const mid=scrollArea.scrollTop+scrollArea.clientHeight*.45;
     let i=0;
