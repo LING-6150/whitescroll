@@ -1,3 +1,4 @@
+import {apiFetch, demo} from './runtime.js';
 // Remember applied IDs only. New tabs inherit them, open tabs keep their own choices.
 const textKey='whitescroll.model',pictureKey='whitescroll.image';
 const validModelId=id=>typeof id==='string'&&/^[a-z0-9][a-z0-9._:-]{0,127}$/i.test(id);
@@ -39,7 +40,7 @@ function lastModel(key,id){
   }catch{}
 }
 
-let selection=restoreChoice(textKey),picture=restoreChoice(pictureKey)||{engine:'auto'};
+let selection=demo?null:restoreChoice(textKey),picture=(!demo&&restoreChoice(pictureKey))||{engine:'auto'};
 export function imagePreference(){
   return {...picture};
 }
@@ -117,7 +118,7 @@ function renderUsage({account,requests},name){
 }
 
 async function planRequest(action,id){
-  const response=await fetch('/api/coding-plans',{method:'POST',headers:{
+  const response=await apiFetch('/api/coding-plans',{method:'POST',headers:{
     'Content-Type':'application/json','X-Whitescroll-Settings':'1'},body:JSON.stringify({action,id})});
   const result=await response.json();
   if(!response.ok)throw Error(result.error||'Could not check coding plans.');
@@ -274,7 +275,7 @@ export function openSettings(status,refresh,loginCheck){
       usage.append(element('p','Checking usage…'));
     }
     async function readUsage(providerId){
-      const response=await fetch('/api/model-usage',{headers:{'X-Whitescroll-Provider':providerId},signal});
+      const response=await apiFetch('/api/model-usage',{headers:{'X-Whitescroll-Provider':providerId},signal});
       if(!response.ok)throw Error();
       return response.json();
     }
@@ -409,7 +410,7 @@ export function openSettings(status,refresh,loginCheck){
     listStatus.hidden=false;
     listStatus.textContent='Checking available models…';
     try{
-      const response=await fetch('/api/model-choices',{signal,headers:{
+      const response=await apiFetch('/api/model-choices',{signal,headers:{
         'X-Whitescroll-Provider':id,'X-Whitescroll-Settings':'1'}});
       const result=await response.json();
       if(signal.aborted||closed)return;
@@ -447,7 +448,7 @@ export function openSettings(status,refresh,loginCheck){
     if(spec.key_source&&spec.discovery)loadChoices(id,remembered);
   }
   async function updateKey(payload){
-    const response=await fetch('/api/model-settings',{method:'POST',headers:{'Content-Type':'application/json'},
+    const response=await apiFetch('/api/model-settings',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify(payload)});
     const result=await response.json();
     if(!response.ok)throw Error(result.error);

@@ -1,3 +1,4 @@
+import {apiFetch} from './runtime.js';
 // The browser owns object identity, history and the actual SVG text metrics.
 import {draw, linkPath, resizeFollowUp, uid} from './scene.js';
 import {placeRelative, repair} from './repair.js';
@@ -28,6 +29,7 @@ export function dependents(objects,roots){
 export function withoutObjects(objects,ids){
   return objects.filter(o=>!ids.has(o.id)&&!ids.has(o.a)&&!ids.has(o.b)).map(o=>{
     if(ids.has(o.labelFor))o={...o,labelFor:undefined};
+    // Detached tutor strokes remain private when sharing an editable class.
     if(ids.has(o.sketch))o={...o,sketch:undefined,privateSketch:true};
     if(!o.relations?.some(r=>ids.has(r.other)))return o;
     return {...o,relations:o.relations.filter(r=>!ids.has(r.other))};
@@ -269,7 +271,7 @@ export function propose(objects,name,args){
 export function shareSection(run,stop){
   const session=uid(),abort=new AbortController();
   const send=async(op,extra={})=>{
-    const r=await fetch('/api/board/exchange',{method:'POST',headers:{'Content-Type':'application/json'},
+    const r=await apiFetch('/api/board/exchange',{method:'POST',headers:{'Content-Type':'application/json'},
       signal:op==='close'?undefined:abort.signal,keepalive:op==='close',
       body:JSON.stringify({op,session,...extra})});
     const result=await r.json();

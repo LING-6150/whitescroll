@@ -326,3 +326,14 @@ body:has(.resumeStory[hidden]) .rampResume{display:none}
   #squareEditor footer span{width:100%;margin-bottom:5px}
 }
 #squareLab:has(#squarePad:not([hidden])){width:min(694px,96vw)}
+
+/* The static trial exposes only controls that work without a server. */
+html:not([data-demo]) #demoLabel,
+[data-demo] :is(#newClass,#model,#model+i,#drawMode,#editMode,.listen,.composeStory){display:none}
+[data-demo] #demoLabel{color:#056654;font-size:12px;font-weight:600;margin:0 8px}
+[data-demo] .actions #demoSwitch{width:auto;padding:0 13px;font-size:13px}
+@media(max-width:540px){
+  [data-demo] .actions #demoSwitch{padding:0 8px;font-size:12px}
+  [data-demo] .lesson:has(.rampGuide) :is(.eyebrow,h2){display:none}
+  [data-demo] #demoLabel{font-size:11px;margin:0 3px}
+}

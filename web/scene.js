@@ -1,10 +1,11 @@
+import {apiFetch} from './runtime.js';
 // SVG scene primitives. Only the bundled illustration catalog contains trusted markup.
 import {imageURL} from './krea.js';
 export const ink = '#233239';
 export const uid = () => crypto.randomUUID();
 export const escape = value => String(value).replace(/[&<>"']/g, c =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export const art = await fetch('/art.json').then(r=>r.json());
+export const art = await apiFetch('/art.json').then(r=>r.json());
 const hand = "'Segoe Print','Comic Sans MS',cursive";
 const sans = "'Segoe UI',Arial,sans-serif";
 const measure = document.createElement('canvas').getContext('2d');
@@ -45,7 +46,7 @@ function wrap(value,w,size,font,weight) {
 
 function block(value, x, y, w, h, size, color, font=sans, weight=500) {
   let lines;
-  for (; size >= 8; size--) {
+  for (size=Math.max(8,size); size >= 8; size--) {
     lines=wrap(value,w,size,font,weight);
     if(size===8||lines.length*size*1.32<=h) break;
   }

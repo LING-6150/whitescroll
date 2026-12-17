@@ -1,3 +1,4 @@
+import {apiFetch, demo} from './runtime.js';
 import {bounds, cardIcon, diagram, escape as esc, previewDrawing, intactSquare, squareEquations, starter, title, tutorLabel, uid} from './scene.js';
 import {icon} from './icons.js';
 import {savedGraph, graphNotes} from './square-lab.js';
@@ -6,8 +7,8 @@ import {generate, imageURL, imageSelection, resetImageSelection} from './krea.js
 import {modelHeaders} from './model-settings.js';
 
 const $ = id => document.getElementById(id);
-const key = 'whitescroll.classes.v2';
-const sample = await fetch('/api/example').then(response => response.json());
+const key = demo?'whitescroll.demo.v1':'whitescroll.classes.v2';
+const sample = await apiFetch('/api/example').then(response => response.json());
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 export const inclineDemoTitle='Ramp demo · No model';
@@ -170,11 +171,23 @@ function example() {
           outline:pages.map(p=>p.name), completed:pages.length, state:{index:0,pages}};
 }
 
+const demoInputs=()=>({mass:'2',gravity:'9.8',mu:'0.20',motion:'down'});
+export let firstDemoVisit=false;
 function loadBooks() {
   try {
     const saved = JSON.parse(localStorage.getItem(key));
     if (saved?.books?.length && saved.books[saved.active]) return saved;
   } catch {}
+  if(demo){
+    // The trial never migrates the local application's legacy shelf.
+    firstDemoVisit=true;
+    const incline=demoInputs();
+    const pages=inclineLesson(incline).map((lesson,i)=>
+      lessonPage(lesson,i,inclineDemoTitle,{svg:true,drawing:lesson.drawing}));
+    const ramp={id:uid(),topic:inclineDemoTitle,level:'Intermediate',incline,inclineDemo:true,svgOnly:true,
+      history:[],completed:pages.length,slideCount:pages.length,outline:pages.map(p=>p.name),state:{index:0,pages}};
+    return {active:0,books:[ramp]};
+  }
   const books = [example()];
   try {
     const legacy = JSON.parse(localStorage.getItem('whitescroll.v1'));
@@ -240,7 +253,7 @@ for(const owner of shelf.books){
     if(owner.example)lesson.narrative=sample[lesson.index]?.narrative;
     else if(lesson.index===0){
       try{
-        const starter=await fetch('/api/volcanic-islands').then(r=>r.json());
+        const starter=await apiFetch('/api/volcanic-islands').then(r=>r.json());
         lesson.narrative=starter.lesson.narrative;
       }catch{} // The original notes still work offline.
     }
@@ -328,7 +341,7 @@ async function narrate(story,lang,listen,signal){
       const text=story.frames[i].textContent.trim();
       // Keep only the interrupted cue in memory. A changed cue needs new audio.
       if(story.clip?.text===text&&story.clip.lang===lang)return story.clip;
-      const response=await fetch('/api/speech',{method:'POST',headers:{'Content-Type':'application/json'},
+      const response=await apiFetch('/api/speech',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({text,lang}),signal});
       if(response.status===404)return {error:'Restart Whitescroll to enable Kokoro narration.'};
       if(!response.ok)return {error:(await response.json()).error};
@@ -579,7 +592,7 @@ export async function stream(kind, data, signal, onEvent=()=>{}, {localOnly=fals
   // the server release a cancelled chat without targeting another slide.
   if(kind==='chat'&&!localOnly&&headers['X-Whitescroll-Provider']==='local')
     headers['X-Whitescroll-Interrupt']=interruptId??uid();
-  const response = await fetch('/api/'+kind, {method:'POST',headers,body:JSON.stringify(data),signal});
+  const response = await apiFetch('/api/'+kind, {method:'POST',headers,body:JSON.stringify(data),signal});
   if(localOnly&&response.status===204)return null;
   if (!response.ok) throw Error((await response.json()).error);
   if(kind==='graphic'&&response.headers.get('Content-Type')?.startsWith('application/json'))
@@ -928,9 +941,9 @@ export function classroom(ui) {
         const reverse=document.createElement('button');
         reverse.textContent=book().incline.motion==='down'?'Switch to uphill':'Switch to downhill';
         $('suggestions').replaceChildren(reverse);
-      }else $('suggestions').replaceChildren(...suggestions);
+      }else $('suggestions').replaceChildren(...(demo?[]:suggestions));
       if (!book().history.length)
-        message('tutor',book().inclineDemo?'Demo chat uses local rules. Reverse the motion to draw your prediction.':
+        message('tutor',demo?'Select a force arrow or a term in the equation, then tap its question shortcut.':book().inclineDemo?'Demo chat uses local rules. Reverse the motion to draw your prediction.':
           'What would you like to understand better? I can explain this section or walk through an example.');
     }
     $('messages').scrollTop = $('messages').scrollHeight;
@@ -1023,8 +1036,10 @@ export function classroom(ui) {
       // Only the server knows which drawings can be calculated without a model.
       // Only ask for the slot after a miss, while the same slide is safe to retry.
       let reply,interruptId;
-      if(owner.inclineDemo||background||composing){
+      if(demo||owner.inclineDemo||background||composing){
         reply=await stream('chat',data,signal,onEvent,{localOnly:true});
+        if(!reply&&demo)
+          throw Error('Select a force arrow or an equation and use its question shortcut. Free-form chat needs a model.');
         if(!reply&&owner.inclineDemo)
           throw Error('This demo uses local rules. Open Friction on a ramp in Resources for model questions.');
         if(!reply&&!composing&&background?.id){
@@ -1405,11 +1420,27 @@ export function classroom(ui) {
     if (!creating && ui.busy()) return ui.toast('Finish or stop your current request first.');
     if (!creating&&buildingOwner===book()&&index!==shelf.active) job?.abort();
     ui.save();
+    activateBook(index);
+    ui.save();
+  }
+  function importBook(owner){
+    if(ui.busy()||job||composing)throw Error('Finish or pause the current request before importing.');
+    const unavailable='Browser storage full or unavailable. Free up space and retry.';
+    if(!ui.save())throw Error(unavailable);
+    // Save the entire new shelf atomically before changing the active view or
+    // its undo stack. A failed write leaves the original class in place.
+    const index=shelf.books.length;
+    try{
+      localStorage.setItem(key,JSON.stringify({...shelf,active:index,books:[...shelf.books,owner]}));
+    }catch{throw Error(unavailable);}
+    shelf.books.push(owner);
+    activateBook(index);
+  }
+  function activateBook(index){
     shelf.active = index;
     $('chat').hidden = true;
     lastChat = null;
     ui.open(book().state);
-    ui.save();
     showProgress();
     if(buildingOwner===book()&&autoPreview&&liveSlide.contains(preview)&&!preview.hidden)
       liveSlide.open=true;
@@ -1451,7 +1482,7 @@ export function classroom(ui) {
     const existing=shelf.books.findIndex(b=>b.volcanic);
     if(existing!==-1)return switchBook(existing);
     try{
-      const {topic,level,outline,lesson,image}=await fetch('/api/volcanic-islands').then(r=>r.json());
+      const {topic,level,outline,lesson,image}=await apiFetch('/api/volcanic-islands').then(r=>r.json());
       const page=lessonPage({...lesson,imageId:image},0,topic);
       if(image){
         shelf.imageNames??={};
@@ -1499,7 +1530,7 @@ export function classroom(ui) {
   }
   function openInclineDemo(){
     if(job||ui.busy())return ui.toast('Finish or pause the current request first.');
-    startIncline({mass:'2',gravity:'9.8',mu:'0.20',motion:'down'},true);
+    startIncline(demoInputs(),true);
   }
   inclineForm.oninput=previewIncline;
   inclineForm.onsubmit=e=>{
@@ -1595,6 +1626,6 @@ export function classroom(ui) {
   $('cancelClass').onclick = () => {job?.abort();dialog.close();};
   dialog.oncancel = () => job?.abort();
   showProgress();
-  return {chat,showChat,resetRamp,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,removeBook,openExample,openSquare,openIncline,
+  return {chat,showChat,resetRamp,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,importBook,removeBook,openExample,openSquare,openIncline,
     openInclineDemo,generating:()=>Boolean(job||composing)};
 }

@@ -10,15 +10,7 @@ Whitescroll is a single-user whiteboard with scrollable classes. The tutor uses 
 
 Open **whitescroll-trial.html** in Chrome or Edge. The single file runs locally without a server, model, account or API key. To build it from a checkout, run `python -B -m src.trial` from the project root with Python 3.11 or newer. The output is `tmp/whitescroll-trial.html`. The build contains the browser code, bundled lesson resources and local explanations. It reads no saved classes or account tokens.
 
-The first visit starts **Ramp demo · No model**. Choose **Try ramp** for another attempt. Use **Replay**, interrupt by selecting **Friction**, choose **Why this direction?**, then **Switch to uphill** and draw your prediction. **Library → Resources → Complete the square** opens the second lesson. Select the colored +4 and −4 terms to compare their explanations. Choose **Explore graph** to adjust the vertex with sliders or a handwritten digit. The offline file supports guided questions, silent playback and the parabola editor. Use the local server for Kokoro narration, open-ended tutoring and new charts.
-
-## Share an editable class
-
-1. Open a class and choose **Export → Editable class**. This downloads one `.whitescroll.json` file for all its sections. Check the visible board, ink, pictures, notes and quiz answers before sharing. These are included along with the narrative, cards, chart data and ramp settings.
-2. Send the class file to a student who has Whitescroll or the offline demo. Keep this private repository and its browser code within the intended audience.
-3. Choose **Library → Import class** and select the file. Whitescroll opens an editable copy at the first section. The original stays in the library. The student can edit a note, replay a step, try the ramp prediction again and undo their own changes.
-
-Chat history, on-board tutor replies and sketches, prediction attempts, undo history, account settings and machine configuration stay out of the file. Review any ink detached from replies in older versions, which can look like ordinary pen strokes. Imported classes receive new IDs. A class file is limited to 4 MiB, 100 sections and 5,000 drawing objects including grouped parts. PNGs are included in the file and use browser storage when imported. If storage is full the current class stays open. Export a copy before removing an old class to free space.
+The first visit starts **Ramp demo · No model**. Use **Replay**, interrupt by selecting **Friction**, choose **Why this direction?**, then **Switch to uphill** and draw your prediction. Choose **Try algebra** to compare the colored +4 and −4 terms. Choose **Explore graph** to adjust the vertex with sliders or a handwritten digit. **Try ramp** returns to your ramp class. The offline file supports guided questions, silent playback and the parabola editor. Use the local server for Kokoro narration, open-ended tutoring and new charts.
 
 ### Choosing a runtime
 
@@ -56,6 +48,25 @@ Choose **Explore graph** in the lesson notes. Drag the vertex or use the **h** a
 Choose **Write** next to **h** or **k**. Write a single integer from −5 to 5 on the pad. Leave a gap between the sign and digit. Choose **Lasso** and circle the whole number. Check the suggested value and sign. If the strokes are ambiguous, circle them again or choose a value from the list. **Confirm** updates the graph draft. **Cancel** returns to the graph without changing it.
 
 The browser compares strokes with digit templates, so the pad works with `--no-model`. It can misread unfamiliar handwriting. It supports one signed digit in the slider range. It does not transcribe equations or existing board ink. Only the saved parameters become part of the class.
+
+## Try the static demo
+
+For a web server, build once with Python 3.11 or newer from the project root. Serve only the generated folder. For a file you can open directly, see the [offline demo](#offline-demo).
+
+```sh
+python -B -m src.demo
+python -B -m http.server --bind 127.0.0.1 --directory tmp/demo
+```
+
+Open [the demo](http://127.0.0.1:8000/) or host that folder on a static HTTPS site. Visitors need only a browser. Tap **Friction**, ask why, then reverse the motion and draw a prediction. Choose **Try algebra**, tap **+4**, and explore the parabola. After the first load these interactions work offline in the open tab.
+
+The demo uses bundled English and Chinese explanations and a separate browser library. You can import and export editable classes. Open-ended chat, model generation, voice playback and MCP sharing require the full app.
+
+## Share an editable class
+
+Choose **Export → Save editable class** to download a single `.whitescroll.json` file. In another browser, choose **Library → Import class**, check the title and section count, then choose **Import copy**. The original stays in the library. You can change the ramp direction and try a fresh prediction, or reopen a saved parabola and move the vertex.
+
+The file includes all sections, lesson text, quiz answers, personal notes, ink and the underlying chart data. Review chart points and labels in **Edit graph data** even if you have erased or edited individual marks on the board. Check visible annotations before sharing, especially detached drawings saved in an older version. It omits chat, tutor follow-ups and their sketches, prediction results, undo history, machine settings and credentials. Finish generation before sharing. The file includes completed pictures as PNGs, which count toward the 2 MiB limit. Each file can hold up to 64 sections and 2,000 objects. Review all pictures before sharing. Importing a copy requires free space in the browser's local storage. For a flat copy of one board, use **PNG image** or **SVG vector**.
 
 ## Start and stop
 
