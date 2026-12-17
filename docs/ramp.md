@@ -2,7 +2,7 @@
 
 [Watch or download the recording](ramp.mp4) · [English guide](../README.md) · [中文说明](../README.zh-CN.md)
 
-The recording shows one continuous Chrome session at normal speed, with a visible pointer. The full app runs a local tutor and speech engine. The keyless demo can replay the same problem using its built-in explanations.
+The recording shows one continuous Chrome session at normal speed. Playwright drives the pointer and keyboard. The app sends the selected arrow and the typed question to the running local model. The keyless demo can replay the same problem using its built-in explanations.
 
 ## Follow the lesson · 跟着录屏操作
 
@@ -10,7 +10,7 @@ The recording shows one continuous Chrome session at normal speed, with a visibl
 | --- | --- | --- |
 | 00:00 | Choose **Friction on a ramp** in Resources, create the lesson and choose **Listen**. | 打开普通斜面课，开始朗读。 |
 | 00:12 | A 2 kg block slides downhill on a 30° ramp. Weight points down and the normal force is perpendicular to the ramp. | 木块下滑，重力竖直向下，支持力垂直于斜面。 |
-| 00:24 | Tap the red **Friction** label to interrupt. Type the question below. | 点红色摩擦力标签打断讲解，手动输入问题。 |
+| 00:24 | Tap the red **Friction** label to interrupt. Type the question below. | 点红色摩擦力标签打断讲解，输入下方的问题。 |
 | 00:32 | Check **Tutor · Model** on the board and in Chat. | 板书和聊天区都显示模型回答。摩擦力阻碍相对滑动，所以沿斜面向上。 |
 | 00:39 | Send **改成上滑** and draw an uphill arrow. | 改成上滑，故意把摩擦力画向上坡。 |
 | 00:43 | Compare the dashed prediction with the red downhill correction. | 对照紫色虚线和红色纠正箭头。 |
@@ -34,4 +34,4 @@ Recorded from `4052533` at 1440 × 960 and 30 fps on an Apple M3 with 16 GB unif
 
 These are individual observations. The repeat decoded a new answer with a warm prompt. After the motion changed, the new speech took 5.53 s to start from **Resume**. For a machine without local weights, start with the [static demo](../README.md#try-the-static-demo) or [connect a hosted tutor](../README.md#set-up-the-full-app).
 
-录屏全程原速，语音来自浏览器实际播放的 Kokoro 音频。仅自由追问由本地 Qwen 生成，受力图和预测判定由程序计算。表格第一行为加载模型后首次提问，第二行为录屏中的同题热态追问。两次均为单次观察。改题后需要重新合成语音，本次等待约 5.53 秒。以上数据仅对应这台 Mac，Windows 目标 GPU 的最低配置和性能仍待实测。
+录屏全程原速，鼠标和键盘由 Playwright 控制，语音来自浏览器实际播放的 Kokoro 音频。仅自由追问由本地 Qwen 生成，受力图和预测判定由程序计算。表格第一行为加载模型后首次提问，第二行为录屏中的同题热态追问。两次均为单次观察。改题后需要重新合成语音，本次等待约 5.53 秒。以上数据仅对应这台 Mac，Windows 目标 GPU 的最低配置和性能仍待实测。
