@@ -187,6 +187,8 @@ On the first slide, choose **Listen** to watch the blue weight arrow grow, the g
 
 On the first slide, select the red **Friction** arrow or its label and choose **Why this direction?** Then select the green **Normal** arrow and ask the same question. Friction opposes sliding. The normal force points perpendicular to the ramp, away from the surface. Try **Weight** for the third direction. You can also focus a label with Tab and press Enter or Space. These direction questions work locally in English and Chinese, even with `--no-model`.
 
+With **Friction** selected, ask *Draw the selected friction arrow* or *画出选中的摩擦力箭头*. The board redraws the block and friction arrow using the lesson’s measurements. The arrow points uphill when the block slides downhill and reverses when the block slides uphill. This sketch works in both ramp lessons and carries the **Tutor · Local rule** label.
+
 For other questions, the selected tutor receives the force name, arrow geometry and related card along with the usual lesson context. The saved reply names the force you asked about. Switching targets or leaving the slide cancels an unfinished targeted answer. Choose **Resume** to return to an interrupted explanation.
 
 **New class** also uses measured vectors automatically for a sliding block on a 30° ramp. Try **Friction on a 2 kg wooden block sliding down a 30° ramp with μₖ = 0.20 and g = 9.8 m/s²**. The opening and first force calculation use the same scale and direction rules with the local model or MiniMax. These diagrams replace generated pictures on those slides. When omitted, the worked example assumes the values above. Other slopes, applied forces and static friction need a separate solution.
@@ -559,6 +561,14 @@ $browser = $paths.browser_python
 & $browser -B -m tests.slide_browser
 & $browser -B -m tests.narrative_browser
 & $browser -B -m tests.kokoro_browser
+& $browser -B -m tests.friction_browser
+& $browser -B -m tests.ramp_sketch_browser
+& $browser -B -m tests.ramp_session_browser
+& $browser -B -m tests.lesson_file_browser http://127.0.0.1:8787 --graph
+& $python -B -m src.trial
+& $browser -B -m tests.trial_browser --graph
+& $python -B -m src.demo
+& $browser -B -m tests.issue3_static
 & $browser -B -m tests.guided_browser
 & $browser -B -m tests.illustrated_browser
 ```

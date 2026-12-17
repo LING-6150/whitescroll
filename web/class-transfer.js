@@ -1,10 +1,44 @@
 import {CLASS_FILE_LIMIT, decodeClass, encodeClass} from './class-file.js';
+import {imageURL} from './krea.js';
+import {apiFetch} from './runtime.js';
 
 const $=id=>document.getElementById(id);
 
-export function downloadClass(owner,state,download){
-  const data=encodeClass(owner,state);
-  download(new Blob([data],{type:'application/json'}),'whitescroll.json',owner.topic);
+async function raster(id){
+  const url=imageURL(id);
+  if(!url)throw Error('Invalid local illustration.');
+  const response=await apiFetch(url);
+  if(!response.ok)throw Error('An illustration is missing from the local library.');
+  // Copy visible pixels only, dropping any metadata in the source PNG.
+  const bitmap=await createImageBitmap(await response.blob());
+  try{
+    const canvas=document.createElement('canvas');
+    canvas.width=bitmap.width;
+    canvas.height=bitmap.height;
+    canvas.getContext('2d').drawImage(bitmap,0,0);
+    return canvas.toDataURL('image/png');
+  }finally{bitmap.close();}
+}
+
+export async function downloadClass(owner,state,download){
+  // The library ships one completed volcano example and an optional
+  // ten-section generation plan. Only the actual example is portable.
+  const snapshot={...owner};
+  if(owner.volcanic&&owner.completed===1){
+    delete snapshot.outline;
+    delete snapshot.slideCount;
+  }
+  const pages=state.pages.map(p=>({...p,objects:p.objects.slice()}));
+  let bytes=0;
+  for(const page of pages)for(const [index,o] of page.objects.entries()){
+    if(!o.krea?.id)continue;
+    const png=await raster(o.krea.id);
+    bytes+=png.length;
+    if(bytes>CLASS_FILE_LIMIT)throw Error('Images exceed the 2 MiB class limit.');
+    page.objects[index]={...o,krea:{png}};
+  }
+  const data=encodeClass(snapshot,{...state,pages});
+  download(new Blob([data],{type:'application/json'}),'whitescroll.json',snapshot.topic);
 }
 
 export function classPicker(onImport){
@@ -48,6 +82,13 @@ export function classPicker(onImport){
       const text=await selected.text();
       if(ticket!==read)return;
       const owner=decodeClass(text);
+      for(const page of owner.state.pages)for(const o of page.objects){
+        if(!o.krea)continue;
+        const image=new Image();
+        image.src=o.krea.png;
+        try{await image.decode();}catch{throw Error('Invalid PNG illustration.');}
+        if(ticket!==read)return;
+      }
       const count=owner.state.pages.length;
       $('importTopic').textContent=owner.topic;
       $('importDetails').textContent=owner.level+' · '+count+(count===1?' section':' sections');

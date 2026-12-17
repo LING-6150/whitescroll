@@ -90,6 +90,20 @@ def build(*, single_file=False):
     data = {"/art.json": ART, "/api/resources": LAYOUTS,
             "/api/example": json.loads((RESOURCES / "photosynthesis.json").read_bytes()),
             "answers": list(answers())}
+    for name in ASSETS:
+        source = WEB / name
+        if source.is_symlink():
+            raise ValueError(f"Expected a regular web asset: {name}")
+        content = source.read_bytes()
+        if name == "index.html":
+            if content.count(b'<html lang="en">') != 1:
+                raise ValueError("Cannot mark the static demo in index.html")
+            content = content.replace(b'<html lang="en">', b'<html lang="en" data-demo>')
+        yield name, content
+    yield "demo.json", encode(data)
+
+
+def build():
     TMP.mkdir(exist_ok=True)
     output = TMP / "demo"
     if not single_file:
@@ -103,15 +117,7 @@ def build(*, single_file=False):
     # and generated illustrations cannot become part of the published site.
     with TemporaryDirectory(dir=TMP) as temp:
         site = Path(temp)
-        for name in ASSETS:
-            source = WEB / name
-            if source.is_symlink():
-                raise ValueError(f"Expected a regular web asset: {name}")
-            content = source.read_bytes()
-            if name == "index.html":
-                if content.count(b'<html lang="en">') != 1:
-                    raise ValueError("Cannot mark the static demo in index.html")
-                content = content.replace(b'<html lang="en">', b'<html lang="en" data-demo>')
+        for name, content in assets():
             (site / name).write_bytes(content)
         (site / "demo.json").write_bytes(encode(data))
         if single_file:

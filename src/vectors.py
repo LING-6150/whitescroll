@@ -242,6 +242,71 @@ def vector_bindings(question):
     return commands
 
 
+def selected_ramp(data):
+    """Use the calculator's inputs only if the selected arrow still agrees with them."""
+    inputs = ramp_inputs(data["topic"])
+    if not inputs:
+        return None
+    # ramp_inputs also recognizes incomplete topics using defaults. Require the
+    # actual calculator inputs before drawing conclusions about the motion.
+    topic = ("Friction on a {mass} kg wooden block sliding {motion} a 30° ramp, "
+             "μₖ = {mu}, g = {gravity} m/s².").format(**inputs)
+    if data["topic"] != topic:
+        return None
+    arrow = data["selection"]["objects"][0]
+    label = arrow["label"]
+    if label == "Friction":
+        if not inputs["mu"].strip("0."):
+            return None
+        axis = RAMP["directions"]["1" if inputs["motion"] == "up" else "-1"]["axis"]
+    else:
+        axis = RAMP[label.lower()]
+    x, y, u, v = arrow["points"]
+    dx, dy = u-x, v-y
+    length = math.hypot(dx, dy)
+    if math.hypot(dx/length-axis[0], dy/length-axis[1]) > 1e-3:
+        return None
+    return inputs
+
+
+def _chat_drawing(groups):
+    """Center slide strokes on the wider chat canvas, keeping labels on top."""
+    drawing = []
+    for group in groups:
+        for stroke in group:
+            points = [v if i % 2 else v+250 for i, v in enumerate(stroke["points"])]
+            drawing.append(dict(stroke, points=points))
+    drawing.sort(key=lambda s: {"arrow": 1, "text": 2}.get(s["type"], 0))
+    return drawing
+
+
+def _friction_sketch(data):
+    """Redraw the selected force. A requested arrow direction never sets the block's motion."""
+    if data["selection"]["objects"][0]["label"] != "Friction":
+        return None
+    question = data["question"]
+    chinese = re.fullmatch(r"(?:请)?(?:画出?|绘制)(?:选中的|这个|这支)?(?:滑动)?摩擦力(?:箭头)?[。！]?", question)
+    if not chinese and not re.fullmatch(
+            r"(?:please )?(?:draw|redraw|show|sketch|illustrate) "
+            r"(?:a block on a (?:sloping )?(?:ramp|incline|slope) and show )?"
+            r"(?:(?:the|this) )?(?:selected )?(?:kinetic )?friction(?: force)?(?: arrow)?"
+            r"(?: with an? (?:uphill|downhill) arrow)?"
+            r"(?:[.,]? (?:and )?explain (?:the|its) direction(?: in one sentence)?)?[.!?]?", question, re.I):
+        return None
+    inputs = selected_ramp(data)
+    if not inputs:
+        return None
+    _, (scene, _, friction) = ramp_diagram(inputs, "spotlight")
+    uphill = inputs["motion"] == "up"
+    if chinese:
+        sliding, drag = ("上", "下") if uphill else ("下", "上")
+        answer = f"木块沿斜面向{sliding}滑动，滑动摩擦力阻碍相对滑动，所以沿斜面向{drag}。"
+    else:
+        sliding, drag = ("uphill", "downhill") if uphill else ("downhill", "uphill")
+        answer = f"Kinetic friction points {drag} along the ramp because it opposes the block’s {sliding} motion."
+    return dict(answer=answer, drawing=_chat_drawing([scene, friction]), expand=True)
+
+
 def board_vectors(data):
     question = data["question"].lower()
     if match := _DIRECT.fullmatch(question):
@@ -257,10 +322,9 @@ def board_vectors(data):
         answer = f"Length {length} board units, pointing {bearing}."
         return dict(answer=answer, drawing=[arrow], expand=True)
 
-    # With an arrow selected, "uphill" may describe a force. Leave that
-    # reference to the tutor instead of guessing the block's motion.
+    # Never infer motion from a question about a selected force.
     if "selection" in data:
-        return None
+        return _friction_sketch(data)
     if not re.search(r"\b(draw|show|sketch|illustrate)\b|画|绘制", question):
         return None
     if not re.search(r"\b(forces?|friction|free[- ]body)\b|受力|摩擦", question):
@@ -276,16 +340,9 @@ def board_vectors(data):
         return None
     components = bool(re.search(r"\b(?:net|components?|parallel)\b|合力|分力", question))
     facts, groups = ramp_diagram(inputs, "flow" if components else "spotlight")
-    drawing = []
-    for group in groups:
-        for stroke in group:
-            # Translate the whole diagram into the center of the wider chat canvas.
-            points = [v if i % 2 else v+250 for i, v in enumerate(stroke["points"])]
-            drawing.append(dict(stroke, points=points))
-    drawing.sort(key=lambda s: {"arrow": 1, "text": 2}.get(s["type"], 0))
     answer = (f"On the 30° ramp, a {inputs['mass']} kg block slides {inputs['motion']}hill "
               f"with μₖ = {inputs['mu']} and g = {inputs['gravity']} m/s². "
               f"Weight is {facts['weight']}. The normal force is {facts['normal']}. "
               f"Friction is {facts['friction']}. The net force is {facts['net']}, "
               f"so acceleration is {facts['acceleration']}.")
-    return dict(answer=answer, drawing=drawing, expand=True)
+    return dict(answer=answer, drawing=_chat_drawing(groups), expand=True)

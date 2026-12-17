@@ -4,14 +4,13 @@ from contextlib import closing
 from itertools import chain
 import hashlib
 import json
-import math
 import re
 import threading
 
 from .planner import ALIAS, ART, Busy, clean, completion, encode, generated_json, validate
 from .plots import MAX_LINE_POINTS, board_plot, requests_plot
-from .vectors import (BEARINGS, RAMP, board_vectors, measured_vector, ramp_cues, ramp_diagram,
-                      ramp_inputs, vector_bindings)
+from .vectors import (BEARINGS, board_vectors, measured_vector, ramp_cues, ramp_diagram,
+                      ramp_inputs, selected_ramp, vector_bindings)
 
 
 COUNT = 10  # Earlier saved classes and clients without a slide count.
@@ -509,10 +508,12 @@ def selection_context(selection):
         if previous:
             focus["previousEquation"] = SQUARE_STEPS[previous]["line"]
         if selected["part"] in ("add", "subtract"):
-            # A constant's new value and the change in y are different quantities.
-            focus["verticalChange"] = ("At fixed x, both +4 and -4 together change y by 0. "
-                                       "With only +4 the constant becomes 7, so Δy = 7 - 3 = +4 (up). "
-                                       "With only -4 it becomes -1, so Δy = -1 - 3 = -4 (down).")
+            # Distinguish the constant at x=0 from the minimum at x=2.
+            focus["verticalChange"] = ("Together +4 and -4 leave y unchanged. The original minimum is -1 at x=2. "
+                                       "With only +4 the constant becomes 7, so Δy = 7 - 3 = +4 (up) "
+                                       "and the minimum is -1 + 4 = 3 at x=2. "
+                                       "With only -4 the constant becomes -1, so Δy = -1 - 3 = -4 (down) "
+                                       "and the minimum is -1 - 4 = -5 at x=2.")
         return ("Resolve 'it' and 'this' to the selected line or term before earlier turns. "
                 "Explain the selected part in the context of completing the square.\n" + as_text(focus) + "\n")
     arrow, card = selection["objects"]
@@ -1312,29 +1313,11 @@ def force_explanation(data):
     if not chinese and not re.fullmatch(r"Why does (?:it|this arrow) point (?:this way|in this direction)[?.]?",
                                         question, re.I):
         return None
-    inputs = ramp_inputs(data["topic"])
+    inputs = selected_ramp(data)
     if not inputs:
         return None
-    # ramp_inputs also recognizes incomplete topics using defaults. Require the
-    # actual calculator inputs before drawing conclusions about the motion.
-    topic = ("Friction on a {mass} kg wooden block sliding {motion} a 30° ramp, "
-             "μₖ = {mu}, g = {gravity} m/s².").format(**inputs)
-    if data["topic"] != topic:
-        return None
-    arrow = data["selection"]["objects"][0]
-    label = arrow["label"]
+    label = data["selection"]["objects"][0]["label"]
     uphill = inputs["motion"] == "up"
-    if label == "Friction":
-        if not inputs["mu"].strip("0."):
-            return None
-        axis = RAMP["directions"]["1" if uphill else "-1"]["axis"]
-    else:
-        axis = RAMP[label.lower()]
-    x, y, u, v = arrow["points"]
-    dx, dy = u-x, v-y
-    length = math.hypot(dx, dy)
-    if math.hypot(dx/length-axis[0], dy/length-axis[1]) > 1e-3:
-        return None
 
     if label == "Weight":
         return ("这是重力箭头。地球把木块拉向地心，所以重力始终竖直向下。改变斜面的倾角，也不会改变重力的方向。" if chinese else
