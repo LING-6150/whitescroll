@@ -2,6 +2,7 @@ import {apiFetch, demo} from './runtime.js';
 import {startStroke, moveStroke, strokeObject, dragRect} from './stroke.js';
 import {icon} from './icons.js';
 import {changeRamp} from './ramp-change.js';
+import {boardPoint, createViewport, expanded, leftMargin, zoomAt} from './viewport.js';
 import {exploreSquare, graphNotes} from './square-lab.js';
 import {predictFriction} from './ramp-prediction.js';
 import {dependents, propose, scene, shareSection, withoutObjects} from './board.js';
@@ -385,115 +386,27 @@ function toggleCard(node){
   if(revealed.has(id))revealed.delete(id);else revealed.add(id);
   node.setAttribute('aria-expanded',revealed.has(id));
 }
-function growing(view){
-  if(view.playingLesson)return false;
-  return !!view.draft||view.page.objects.some(o=>o.type==='followup'||o.sketch);
-}
-function expanded(view){
-  if(view.playingLesson)return false;
-  return view.draft?.expand===true||view.page.objects.some(o=>o.sketch||(o.type==='followup'&&o.expand===true));
-}
-function sizeBoard(view){
-  const large=growing(view);
-  view.section.classList.toggle('growing',large);
-  if(!large){view.svg.style.minHeight='';return;}
-  const area=bounds(view.page.objects),d=view.draft;
-  const bottom=Math.max(area.y+area.h,d?d.y+d.h:-Infinity,view.sketchBottom??-Infinity);
-  const room=view.section.classList.contains('expanded')?scrollArea.clientHeight*.4:84;
-  const height=view.camera.y+bottom*view.camera.z+room;
-  view.svg.style.minHeight=Math.ceil(Math.max(view.baseHeight,height))+'px';
-}
-function applyCamera(view) {
-  const {x,y,z}=view.camera;
-  const transform='translate('+x+' '+y+') scale('+z+')';
-  view.layer.setAttribute('transform',transform);
-  view.selection.setAttribute('transform',transform);
-  view.preview?.setAttribute('transform',transform);
-  sizeBoard(view);
-  const spacing=22*z*2**Math.round(Math.log2(1/z));
-  view.svg.style.backgroundPosition=x+'px '+y+'px';
-  view.svg.style.backgroundSize=spacing+'px '+spacing+'px';
-  if(view===activeView){
-    $('scale').textContent=Math.round(100*z)+'%';
-    if(selected.size&&view.selectionZoom!==z)drawSelection();
+const {applyCamera,fitView,fitPage,frameLesson,layoutBoard}=createViewport({
+  scrollArea,current:()=>activeView,jump,
+  onCamera(view){
+    camera=view.camera;
+    autoFit=view.autoFit;
+    $('scale').textContent=Math.round(100*camera.z)+'%';
+    if(selected.size&&view.selectionZoom!==camera.z)drawSelection();
   }
-}
+});
 function position(){
   activeView.camera=camera;
   activeView.autoFit=autoFit;
   applyCamera(activeView);
 }
-const leftMargin=()=>innerWidth<=540?12:innerWidth<=800?65:96;
-function fitView(view){
-  // Measure the slide without the extra writing space. A growing board fits
-  // across the screen and scrolls vertically, even after many questions.
-  view.section.classList.toggle('expanded',expanded(view));
-  // Apply the lesson's sticky surface before measuring its visible height.
-  view.section.classList.toggle('growing',growing(view));
-  view.svg.style.minHeight='';
-  view.baseHeight=view.svg.clientHeight;
-  const scene=view.playingLesson?view.page.objects.filter(o=>o.type!=='followup'&&!o.sketch):view.page.objects;
-  const {w,h,x,y}=bounds(view.draft?[...scene,view.draft]:scene);
-  const left=leftMargin();
-  const width=view.svg.clientWidth-left-14,height=view.baseHeight-20;
-  const large=growing(view);
-  let fitHeight=large?Infinity:height/(h+10);
-  // In landscape the toolbars can leave less room than one equation.
-  // Replay scrolls between lines and needs 8 px clear on each side.
-  if(!large&&view.page.lesson?.completeSquare){
-    for(const o of scene)if(o.layout==='completeSquare'&&o.h>0)
-      fitHeight=Math.min(fitHeight,(scrollArea.clientHeight-16)/o.h);
-  }
-  const z=scene.length||view.draft?Math.max(.08,Math.min(1.24,width/(w+14),fitHeight)):1;
-  view.camera={x:left+width/2-(x+w/2)*z,y:10+Math.max(0,(height-h*z)/2)-y*z,z};
-  view.autoFit=true;
-  if(view===activeView){camera=view.camera;autoFit=true;}
-  applyCamera(view);
-}
-function fitPage(){fitView(activeView);jump();}
-// The tutor's sketches can push the lesson several screens below its diagram.
-// Temporarily fit the original lesson while those replies are hidden by Replay.
-function frameLesson(){
-  const view=activeView;
-  if(!growing(view)||view.draft)return;
-  const previous=view.camera,manual=!view.autoFit;
-  view.playingLesson=true;
-  fitPage();
-  return ()=>{
-    view.playingLesson=false;
-    if(!view.section.isConnected)return;
-    const offset=scrollArea.scrollTop-activeView.section.offsetTop;
-    fitView(view);
-    if(manual){
-      view.camera=previous;
-      view.autoFit=false;
-      if(view===activeView){camera=previous;autoFit=false;}
-      applyCamera(view);
-    }
-    if(view!==activeView)jump(offset);
-  };
-}
-// Width follows the teacher's writing on this slide, including undo and redo.
-function layoutBoard(view){
-  const classes=view.section.classList;
-  const restoreSquare=view.autoFit&&view.page.lesson?.completeSquare&&classes.contains('growing')&&!growing(view);
-  if(restoreSquare||expanded(view)!==classes.contains('expanded'))fitView(view);
-  else sizeBoard(view);
-}
 function zoom(z,x,y){
-  const rect=board.getBoundingClientRect();
-  x=x===undefined?rect.width/2:x-rect.left;
-  if(y===undefined){
-    const pane=scrollArea.getBoundingClientRect();
-    y=(Math.max(rect.top,pane.top)+Math.min(rect.bottom,pane.bottom))/2-rect.top;
-  }else y-=rect.top;
-  z=Math.max(.08,Math.min(z,5));
-  camera.x=x-(x-camera.x)*z/camera.z;camera.y=y-(y-camera.y)*z/camera.z;
-  camera.z=z;autoFit=false;position();
+  zoomAt(board,scrollArea,camera,z,x,y);
+  autoFit=false;
+  position();
 }
 function point(x,y){
-  const rect=board.getBoundingClientRect();
-  return {x:Math.round((x-rect.left-camera.x)/camera.z),y:Math.round((y-rect.top-camera.y)/camera.z)};
+  return boardPoint(board,camera,x,y);
 }
 
 function focusSurface(index){

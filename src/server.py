@@ -40,6 +40,7 @@ PLANS = Plans()
 BOARD = board.BoardChannel()
 STATIC = {"index.html": "text/html", "style.css": "text/css", "app.js": "text/javascript",
           "runtime.js": "text/javascript", "class-file.js": "text/javascript", "class-transfer.js": "text/javascript",
+          "viewport.js": "text/javascript",
           "stroke.js": "text/javascript",
           "model-settings.js": "text/javascript",
           "graphics.js": "text/javascript", "board.js": "text/javascript", "repair.js": "text/javascript",
