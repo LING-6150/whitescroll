@@ -5,9 +5,9 @@ python -B -m src.layout_audit tmp/scenes.json --html tmp/audit.html
 Save structuredContent or its MCP/JSON-RPC wrapper. Accept up to 2 MiB,
 256 scenes and 512 objects per scene. Keep the first 256 findings per scene.
 Print JSON to stdout. An optional new HTML file shows the geometry used for review.
-This is a diagnostic, not a layout validator. Render bounds combine every line
-in one object, including whitespace and nested icon text. With no render data, use the object's frame
-and skip overflow detection. Only check straight arrow shafts, not links or ink.
+Render bounds combine every line in one object, including whitespace and nested
+icon text. With no render data, use the object's frame and skip overflow detection.
+Only straight arrow shafts are checked. Links and ink are omitted.
 """
 import argparse
 from html import escape
@@ -56,13 +56,15 @@ def audit(scene):
         scene = scene.get("structuredContent", scene)
     if not isinstance(scene, dict) or not isinstance(scene.get("objects"), list):
         raise ValueError("Expected wb_get_scene data with objects")
+    name = scene.get("name", "Scene")
+    if not isinstance(name, str):
+        raise ValueError("Expected a plain-text scene name")
     objects = scene["objects"]
     if len(objects) > 512:
         raise ValueError("At most 512 objects per scene")
     canvas = rect(scene.get("canvas"))
     left, top, right, bottom = canvas
     labels, arrows, seen, findings = {}, {}, set(), []
-
     total = 0
 
     def flag(kind, *ids):
@@ -110,7 +112,7 @@ def audit(scene):
         for key, label in labels.items():
             if crosses(segment, label["bounds"]):
                 flag("arrow-through-text", arrow, key)
-    return {"name": str(scene.get("name", "Scene"))[:120], "canvas": canvas, "labels": labels,
+    return {"name": name[:120], "canvas": canvas, "labels": labels,
             "arrows": arrows, "total": total, "findings": findings}
 
 
@@ -119,7 +121,7 @@ def report(results):
 <style>
 body{max-width:900px;margin:2em auto;padding:0 1em;font:16px/1.45 system-ui;color:#163449}
 section{break-inside:avoid;border-top:1px solid #b4c8d5;padding:1em 0;overflow-wrap:anywhere}
-svg{display:block;width:100%;background:#f2f6fa}rect{fill:#fff;stroke:#869baa;stroke-width:2}
+svg{display:block;width:100%;max-height:75vh;background:#f2f6fa}rect{fill:#fff;stroke:#869baa;stroke-width:2}
 text{font:17px system-ui;fill:#163449}.label{fill:#167360;fill-opacity:.16;stroke:#167360}
 .issue{stroke:#cb3a26;fill:#cb3a26;fill-opacity:.20}line{stroke:#305271;stroke-width:3}
 </style><h1>Whitescroll layout audit</h1>
@@ -127,27 +129,33 @@ text{font:17px system-ui;fill:#163449}.label{fill:#167360;fill-opacity:.16;strok
 between lines. Nested SVG icons may distort these bounds. Dashed boxes use the frame
 as an estimate and skip overflow checks.
 Overflow includes browser text compression. Lines show straight arrow shafts only.
-Links, icons and ink are omitted. Captions identify objects, not rendered glyphs.</p>"""
+Links, icons and ink are omitted. Hover over a box for its text and ID.</p>"""
     flagged = sum(bool(item["findings"]) for item in results)
-    yield f'<p><b>{flagged} of {len(results)} scenes need review.</b></p>'
+    yield f'<p><b>Scenes to review · {flagged} / {len(results)}</b></p>'
     for i, result in enumerate(results, 1):
         findings, labels = result["findings"], result["labels"]
         marked = {key for issue in findings for key in issue["ids"]}
         yield f'<section><h2>{i}. {escape(result["name"])}</h2>'
         x, y, u, v = result["canvas"]
         boxes = [result["canvas"], *(label["bounds"] for label in labels.values())]
-        l, t, r, b = zip(*boxes)
-        yield (f'<svg viewBox="{min(l)-24} {min(t)-24} {max(r)-min(l)+48} {max(b)-min(t)+48}">'
+        left, top, right, bottom = zip(*boxes)
+        width, height = max(right)-min(left)+48, max(bottom)-min(top)+48
+        yield (f'<svg viewBox="{min(left)-24} {min(top)-24} {width} {height}">'
                f'<rect x="{x}" y="{y}" width="{u-x}" height="{v-y}"/>')
-        ids = {}
+        ids, captions = {}, []
         for j, (key, label) in enumerate(labels.items(), 1):
             ids[key] = j
             x, y, u, v = label["bounds"]
             dash = 'stroke-dasharray="6 4"' if label["estimated"] else ''
             css = "issue" if key in marked else "label"
             yield (f'<rect class="{css}" x="{x}" y="{y}" width="{u-x}" height="{v-y}" {dash}>'
-                   f'<title>{escape(key)} · {escape(label["text"])}</title></rect>'
-                   f'<text x="{x}" y="{y-4}">{j}</text>')
+                   f'<title>{escape(key)} · {escape(label["text"])}</title></rect>')
+            # Use another corner when two nearly coincident boxes share a caption.
+            for cx, cy in ((x, y-5), (u-10, v+18), (x, v+18), (u-10, y-5)):
+                if all(abs(cx-a) >= 32 or abs(cy-b) >= 20 for a, b in captions):
+                    captions.append((cx, cy))
+                    yield f'<text x="{cx}" y="{cy}">{j}</text>'
+                    break
         for key, (x, y, u, v) in result["arrows"].items():
             css = "issue" if key in marked else ""
             yield (f'<line class="{css}" x1="{x}" y1="{y}" x2="{u}" y2="{v}">'
