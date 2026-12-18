@@ -801,7 +801,7 @@ export function draw(o,byId,live=false){
       return '<svg class="slideIllustration" role="img" aria-label="'+escape(o.description)+
         '" width="'+w+'" height="'+h+'" viewBox="-10 -10 420 420">'+
         '<rect x="-9" y="-9" width="418" height="418" rx="25" fill="#f3f9f6" stroke="#cee4dc" stroke-width="2"/>'+
-        o.parts.map(part=>'<g transform="translate('+part.x+' '+part.y+')">'+render(part)+'</g>').join('')+'</svg>';
+        o.parts.map(part=>'<g'+(live?' data-part-id="'+escape(part.id??'')+'"':'')+' transform="translate('+part.x+' '+part.y+')">'+render(part)+'</g>').join('')+'</svg>';
     }
     case 'node':return '<rect width="'+w+'" height="'+h+'" rx="16" stroke="'+color+'" stroke-width="3" fill="white"/>'+
       block(text,w/2,h/2,w-24,h-12,23,color,sans,600);

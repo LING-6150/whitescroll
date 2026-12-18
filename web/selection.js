@@ -60,3 +60,125 @@ export function paintSelectionMove(d,world,selection){
   }
   for(const link of d.links)d.nodes.get(link.id).innerHTML=linkPath(link,d.byId);
 }
+
+// A vector child belongs to one parent. IDs can repeat in copied vectors or
+// pages. Never use a text node's offset (a matrix row has several of them).
+const clip=(s,n)=>typeof s==='string'?Array.from(s.trim()).slice(0,n).join(''):'';
+function unique(list,id){
+  if(typeof id!=='string'||!id)return;
+  const matches=list.filter(o=>o.id===id);
+  if(matches.length===1)return matches[0];
+}
+function visible(node){
+  if(!node?.isConnected||node.closest('.upcoming'))return false;
+  const style=getComputedStyle(node);
+  return style.visibility==='visible'&&style.display!=='none'&&Number(style.opacity)>0;
+}
+
+export function objectFocus(owner,page,pages,hit,layer){
+  const root=hit.closest('[data-id],[data-link]');
+  if(!root||root.parentNode!==layer)return;
+  const parent=unique(page.objects,root.dataset.id||root.dataset.link);
+  const child=hit.closest('[data-part-id]');
+  const node=child||root;
+  if(!visible(root)||!visible(node))return;
+  if(!parent||unique(pages,page.id)!==page||!owner.id)return {ambiguous:'object'};
+  const item=child?unique(parent.parts||[],child.dataset.partId):parent;
+  // A missing or duplicate child ID still leaves a movable parent.
+  if(!item)return {ambiguous:'part'};
+  const type=item.type;
+  const scope=child?parent.parts:page.objects;
+  const nodes=child?root.querySelectorAll('.slideIllustration > g'):layer.children;
+  const displayed=new Map(Array.from(nodes,n=>[n.dataset.partId||n.dataset.id,n]));
+  // Only explicit, visible links in this namespace can disambiguate a
+  // repeated label. Ungrouping may leave IDs from the old vector behind.
+  const byId=new Map(),labels=new Map();
+  const inScope=o=>child||!o.vectorSource;
+  for(const o of scope){
+    byId.set(o.id,byId.has(o.id)?null:o);
+    if(inScope(o)&&o.labelFor){
+      if(!labels.has(o.labelFor))labels.set(o.labelFor,[]);
+      labels.get(o.labelFor).push(o.id);
+    }
+  }
+  const name=o=>clip(o.text||(!o.krea&&o.name),160);
+  function relations(o){
+    const result=[];
+    function include(id,prefix){
+      const other=byId.get(id);
+      if(!other||other===o||!visible(displayed.get(id)))return;
+      const text=clip(name(other),100);
+      if(text)result.push(prefix+text);
+    }
+    if(inScope(o)&&o.labelFor)include(o.labelFor,'Label for: ');
+    if(inScope(o)&&o.type==='link'){
+      include(o.a,'From: ');
+      include(o.b,'To: ');
+    }
+    for(const id of labels.get(o.id)||[]){
+      if(result.length===4)break;
+      include(id,'Label: ');
+    }
+    return result;
+  }
+  const label=name(item),related=relations(item);
+  const key=text=>text.normalize().replace(/\s+/g,' ');
+  const matches=label?scope.filter(o=>o.type===type&&key(name(o))===key(label)&&visible(displayed.get(o.id))):[];
+  const repeated=matches.length>1;
+  // The ordinal is a local UI cue only. Neither order nor geometry is evidence.
+  let caption=label,unlinked=false;
+  if(repeated){
+    const shared=new Set(matches.filter(o=>o!==item).flatMap(relations).map(key));
+    const binding=related.find(text=>!shared.has(key(text)));
+    unlinked=!binding;
+    caption=label+' · '+(matches.indexOf(item)+1)+'/'+matches.length+' · '+(binding||'No link');
+  }
+  const target={type,label:label||({pen:child?'Line':'Handwriting',marker:'Highlight',picture:'Image',
+    art:'Illustration',vector:'Diagram',link:'Connection'}[type]||type)};
+  const detail=clip(item.detail||item.description,320);
+  if(detail&&item.layout!=='recall'&&!node.querySelector('.answerLines .upcoming'))target.detail=detail;
+  if(related.length)target.related=related;
+  // Snapshot the visible background before pause restores all reveal classes.
+  // Other labels are context only, never an inferred binding or a teaching step.
+  const context=[];
+  if(child&&!repeated){
+    for(const n of nodes){
+      if(n===child||!visible(n))continue;
+      const other=byId.get(n.dataset.partId);
+      if(other?.type==='text'&&other.text)context.push(clip(other.text,100));
+      if(context.length===12)break;
+    }
+  }
+  // Include only a currently spoken, exact reveal cue as background. Never
+  // reconstruct it from estimated timings, regrouped parts or a DOM index.
+  let step;
+  const steps=page.lesson?.steps;
+  if(child&&!repeated&&parent.diagramId&&steps?.length&&steps.at(-1).strokes===scope.length&&
+     steps.every((s,i)=>Number.isInteger(s.strokes)&&s.strokes>=(steps[i-1]?.strokes??0))&&
+     !scope.some(o=>o.step!=null)&&page.objects.filter(o=>o.type==='vector').length===1){
+    const index=scope.indexOf(item);
+    const cue=steps.find(s=>s.strokes>index);
+    const spoken=layer.closest('.section')?.querySelector('.narrative .spoken');
+    if(spoken&&visible(spoken)&&spoken.textContent.trim()===cue?.text?.trim())step=clip(cue.text,320);
+  }
+  let limitation;
+  if(child&&type==='pen')limitation='This line has no reliable label. Please describe what it represents.';
+  else if(type==='pen'||type==='marker')limitation='I can locate this stroke, but cannot read handwriting. Please type what it says.';
+  else if(item.krea||type==='picture')
+    limitation='I can locate the image, but cannot see its pixels. Please describe the part you mean.';
+  else if(!label&&!related.length&&!target.detail)
+    limitation='This object has no reliable label. Please describe what it represents.';
+  else if(unlinked)
+    limitation='Several visible objects share this label. There is no clear link to a specific word or object. Tell me which one it belongs to, or choose Explain term for the general meaning.';
+  return {owner,page,bookId:owner.id,pageId:page.id,objectId:parent.id,partId:child?item.id:null,
+    parent,item,nodes:[node],label:caption||target.label,object:target,step,limitation,
+    concept:unlinked&&!item.krea&&type!=='picture',history:[],
+    context:context.length?'Other visible diagram labels (not linked): '+context.join(' · '):''};
+}
+
+export function sameFocus(focus,owner,page,pages){
+  if(owner!==focus.owner||owner.id!==focus.bookId||page!==focus.page||page.id!==focus.pageId||
+     unique(pages,page.id)!==page||!visible(focus.nodes[0]))return false;
+  const parent=unique(page.objects,focus.objectId);
+  return parent===focus.parent&&(!focus.partId||unique(parent.parts,focus.partId)===focus.item);
+}

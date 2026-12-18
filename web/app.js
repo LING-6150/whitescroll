@@ -3,7 +3,7 @@ import {startStroke, moveStroke, finishStroke, strokeObject, dragRect} from './s
 import {icon} from './icons.js';
 import {changeRamp} from './ramp-change.js';
 import {boardPoint, createViewport, expanded, leftMargin, zoomAt} from './viewport.js';
-import {hitObject, marqueeSelection, moveSelection, paintSelectionMove,
+import {objectFocus, sameFocus, hitObject, marqueeSelection, moveSelection, paintSelectionMove,
         pointerTarget, selectionMarkup} from './selection.js';
 import {beginPinch, capturePointer, isDoubleTap, moveGesture, wheelZoom} from './gestures.js';
 import {exploreSquare, graphNotes} from './square-lab.js';
@@ -305,7 +305,7 @@ function drawAll(){
 // Hit targets live on the displayed SVG only. Both lessons share the
 // selection, pause, cancellation and board revision lifecycle.
 const questionHits=new WeakMap();
-let activeTarget=null,highlightTimer;
+let activeTarget=null,highlightTimer,focusEpoch=0;
 function bindTargets(view){
   const {page,layer}=view;
   for(const node of layer.querySelectorAll('[data-formula-part]')){
@@ -388,6 +388,13 @@ function clearTarget(answered=false){
   if(answered)highlightTimer=setTimeout(removeTargetHighlight,1500);
   else removeTargetHighlight();
   if(!activeTarget)return;
+  if(activeTarget.object){
+    focusEpoch++;
+    for(const turn of $('messages').querySelectorAll('.objectTurn'))turn.remove();
+    for(const node of activeTarget.nodes)node.classList.remove('questionFocus');
+    $('askHere').classList.remove('objectFocus');
+    $('forceName').removeAttribute('title');
+  }
   if(!answered)activeTarget.request?.abort();
   activeTarget=null;
   $('askHere').hidden=true;
@@ -395,14 +402,22 @@ function clearTarget(answered=false){
 }
 function askHere(target){
   if(controller&&!controller.signal.aborted&&!activeTarget?.request)return;
+  if(target===activeTarget&&target.object)return;
   if(activeTarget!==target)clearTarget();
+  if(target.ambiguous)return toast('This selection is ambiguous. Choose a distinct label.');
+  if(target.object){
+    if(!sameFocus(target,book(),current(),state.pages))return;
+    target.epoch=++focusEpoch;
+    $('askHere').classList.add('objectFocus');
+    $('forceName').title=target.label;
+  }
   teacher.pauseReading();
   activeTarget=target;
-  for(const node of target.nodes)node.classList.add('forceTarget');
+  for(const node of target.nodes)node.classList.add(target.object?'questionFocus':'forceTarget');
   $('forceName').textContent=target.label;
-  $('forceName').style.color=target.color;
-  $('askDirection').textContent=target.shortcut||'Why this direction?';
-  $('askDirection').setAttribute('aria-label',target.shortcut||'Why does it point this way?');
+  $('forceName').style.color=target.color||'';
+  $('askDirection').textContent=target.concept?'Explain term':target.object?'Explain':target.shortcut||'Why this direction?';
+  $('askDirection').setAttribute('aria-label',target.concept?'Explain this term in general':target.object?'Explain this object':target.shortcut||'Why does it point this way?');
   $('askHere').hidden=false;
   setMode('chat');
 }
@@ -414,7 +429,7 @@ $('askDirection').onclick=()=>{
   if(!activeTarget||controller)return;
   const draft=$('prompt').value;
   $('prompt').value=$('askDirection').getAttribute('aria-label');
-  $('ask').requestSubmit();
+  submitQuestion('shortcut');
   $('prompt').value=draft;
 };
 
@@ -517,6 +532,7 @@ function focusSurface(index){
 }
 function activate(index){
   if(state.index===index||drag)return;
+  clearTarget();
   state={...state,index};focusSurface(index);navigation();saveSoon(false);
 }
 // The server has a single image worker. Keep the backlog in the saved class
@@ -567,6 +583,7 @@ async function resumeIllustration(page,task,owner,status){
     if(!target())return;
     task.error=error.message;
   }
+  if(activeTarget?.object&&activeTarget.page.objects.some(o=>o.krea===task))clearTarget();
   delete task.scene;
   delete task.jobId;
   persist();
@@ -927,6 +944,7 @@ let lastTap=null;
 function marquee(d,done=false){
   const area=dragRect(d);
   const {ids,moved}=marqueeSelection(objects(),selected,area,d.add,camera.z);
+  if(moved&&activeTarget?.object)clearTarget();
   if(done)selected=ids;
   drawSelection(ids,moved&&!done?area:null);
 }
@@ -939,6 +957,14 @@ function startMove(p,o){
     drawSelection();return toast('This selection includes a locked object.');
   }
   drag=move;
+}
+function questionFocus(hit){
+  // Reuse the original reveal snapshot, history and request epoch only while
+  // the same live object (or part) is still mounted in this page.
+  const node=hit.closest('[data-part-id],[data-id],[data-link]');
+  if(activeTarget?.object&&node===activeTarget.nodes[0]&&sameFocus(activeTarget,book(),current(),state.pages))
+    return activeTarget;
+  return objectFocus(book(),current(),state.pages,hit,world);
 }
 function startGesture(e){
   if(e.button===2)return;
@@ -956,9 +982,12 @@ function startGesture(e){
   }
   if(tool==='select'){
     const target=pointerTarget(e,world);
-    const question=!e.shiftKey&&questionHits.get(target.closest('[data-force],[data-formula-part]'));
-    if(question!==activeTarget)clearTarget();
+    const question=!e.shiftKey&&(questionHits.get(target.closest('[data-force],[data-formula-part]'))||
+      (mode==='chat'&&!demo&&!book().inclineDemo&&questionFocus(target)));
     const o=hit(target,p);
+    // A blank tap deselects board handles without closing an object chat.
+    const blankTap=!o&&!question&&!e.shiftKey&&activeTarget?.object;
+    if(!blankTap&&question!==activeTarget)clearTarget();
     if(o?.type==='link'){
       e.stopPropagation(); // Keep the document's outside-click handler from closing this menu.
       return contextMenu(e);
@@ -978,7 +1007,7 @@ function startGesture(e){
     const twice=isDoubleTap(e,target,o,lastTap);
     lastTap={id:o.id,time:e.timeStamp,x,y};
     if(twice){lastTap=null;editObject(o);return;}
-    if(question&&o.locked){
+    if(question&&(o.locked||question.ambiguous==='object')){
       selected=new Set([o.id]);drawSelection();
       askHere(question);return;
     }
@@ -1039,6 +1068,7 @@ function end(e){
     const p=point(e.clientX,e.clientY),dx=p.x-d.p.x,dy=p.y-d.p.y;
     if(d.question&&!d.moved&&Math.hypot(dx,dy)*camera.z<3){
       selected=new Set([d.o.id]);drawSelection();
+      if(d.o.layout==='recall')toggleCard(current(),d.nodes.get(d.o.id));
       askHere(d.question);
     }else if(dx||dy){
       lastTap=null;
@@ -1068,16 +1098,20 @@ function warnHiddenLinks(layer){
 function contextMenu(e){
   e.preventDefault();if(drag)return;
   const o=hit(pointerTarget(e,world),point(e.clientX,e.clientY));if(!o)return;
-  clearTarget();
   if(o.type==='link'){
     selected.clear();drawSelection();
     const note=find(o.sketch);
+    const focus=!demo&&!book().inclineDemo&&questionFocus(e.target);
+    if(focus!==activeTarget)clearTarget();
     return popup({left:e.clientX,top:e.clientY,bottom:e.clientY},
+      (focus?row('ask','Ask about connection','spark'):'')+
       (note?row('replay','Replay answer','replay'):'')+row('remove','Delete connection','trash'),id=>{
+        if(id==='ask')return askHere(focus);
         if(id==='remove')remove(new Set([o.id]));
         else teacher.replayAnswer(world,note,objects());
       });
   }
+  clearTarget();
   if(!selected.has(o.id))selected=new Set([o.id]);
   drawSelection();
   const heading=selected.size>1?'<h3>'+selected.size+' selected</h3>':o.text!==undefined?row('edit','Edit text','edit'):'';
@@ -1486,12 +1520,15 @@ function setMode(next){
   $('editMode').classList.toggle('active',mode==='edit');
   $('layout').hidden=mode!=='draw';
   const chatHint=demo?'Tap a label to ask why…':book().inclineDemo?'Ask about a force or switch direction…':'Ask a question or request a sketch…';
-  $('prompt').placeholder=mode==='edit'?'Describe an edit to this section…':chat?activeTarget?'Ask about '+activeTarget.label+'…':chatHint:'Describe a diagram, chart or illustration…';
+  const describing=activeTarget?.needsDescription;
+  $('askDirection').hidden=Boolean(describing&&!activeTarget.concept);
+  $('prompt').placeholder=describing?'Your description and question…':mode==='edit'?'Describe an edit to this section…':chat?activeTarget?'Ask about '+activeTarget.label+'…':chatHint:'Describe a diagram, chart or illustration…';
   if(!controller)$('send').title=mode==='edit'?'Preview board edit':chat?askTitle():'Draw a diagram';
   promptHint();
   if(!chat)$('chat').hidden=true;
 }
 const teacher=classroom({clearTarget,page:current,state:()=>state,frameLesson,save:persist,transaction,markDirty,offerSlide,toast,open:openBook,beginFollowUp,checkImageLogin,diagramPreview,
+  confirmDescription:focus=>submitQuestion('confirm',focus),
   append:appendSection,prepare:illustrate,chatMode:()=>setMode('chat'),busy:()=>Boolean(controller)});
 classPicker(async (owner,confirmed)=>{
   if(drag)throw Error('Finish the current gesture before importing.');
@@ -1597,13 +1634,17 @@ async function reverseRamp(requested,prompt){
   persist();
 }
 
-$('ask').onsubmit=async e=>{
-  e.preventDefault();closeMenu();
+$('ask').onsubmit=e=>{e.preventDefault();return submitQuestion();};
+async function submitQuestion(action,focus){
+  const confirming=action==='confirm';
+  if(confirming&&(controller||mode!=='chat'||focus!==activeTarget||!focus.needsDescription))return;
+  closeMenu();
   if(controller){controller.abort();return;}
-  const prompt=$('prompt').value.trim();
+  // Confirmation uses the original message, never an unsent draft.
+  const prompt=confirming?focus.unanswered:$('prompt').value.trim();
   if(!prompt){$('prompt').focus();return;}
   const origin=current(),requestMode=mode,target=activeTarget;
-  if(requestMode==='chat'&&book().incline){
+  if(requestMode==='chat'&&!target?.object&&book().incline){
     const motion=motionRequest(prompt);
     if(motion)return reverseRamp(motion,prompt);
   }
@@ -1623,13 +1664,26 @@ $('ask').onsubmit=async e=>{
     if(requestMode==='edit'){
       await editBoard(prompt,controller.signal);
     }else if(requestMode==='chat'){
-      $('prompt').value='';
+      if(!confirming)$('prompt').value='';
       if(target){
         target.request=controller;
         $('askDirection').disabled=true;
       }
-      await teacher.chat(prompt,controller.signal,target?questionSelection(target):undefined);
-      if(target&&target===activeTarget)clearTarget(true);
+      if(target?.object){
+        const requestId=uid();
+        target.requestId=requestId;
+        const valid=()=>target===activeTarget&&target.epoch===focusEpoch&&target.requestId===requestId&&
+          sameFocus(target,book(),current(),state.pages);
+        if(!valid()){
+          clearTarget();
+          if(!confirming)$('prompt').value=prompt;
+          return toast('Selection changed. Select the object again.');
+        }
+        await teacher.askObject(prompt,controller.signal,target,requestId,valid,action);
+      }else{
+        await teacher.chat(prompt,controller.signal,target?questionSelection(target):undefined);
+        if(target&&target===activeTarget)clearTarget(true);
+      }
     }else{
       const context=includeContext?excerpt([origin.name,...origin.objects.map(o=>[o.text,o.detail].filter(Boolean).join(' '))].join(' '),600):'';
       $('progress').hidden=false;$('progress').textContent='Planning your diagram…';
@@ -1651,7 +1705,7 @@ $('ask').onsubmit=async e=>{
     }
   }catch(err){
     if(target&&target!==activeTarget)return;
-    if(requestMode==='chat'&&!$('prompt').value)$('prompt').value=prompt;
+    if(requestMode==='chat'&&!confirming&&!$('prompt').value)$('prompt').value=prompt;
     toast(err.name==='AbortError'?'Request cancelled':err.message);
   }finally{
     if(target){
@@ -1662,7 +1716,7 @@ $('ask').onsubmit=async e=>{
     $('editMode').disabled=false;
     $('send').title=mode==='edit'?'Preview board edit':mode==='chat'?askTitle():'Draw a diagram';controller=null;teacher.updatePlayback();ping();
   }
-};
+}
 $('prompt').oninput=promptHint;
 document.querySelectorAll('[data-icon]').forEach(b=>{
   b.insertAdjacentHTML('afterbegin',icon(b.dataset.icon,b.id==='saved'?18:20));
