@@ -610,25 +610,55 @@ export function classroom(ui) {
     }
   };
 
+  function offerDescriptionUpdate(answer,focus){
+    const update=document.createElement('button');
+    update.type='button';
+    update.textContent='Update description';
+    update.onclick=()=>{
+      if(ui.busy()||!update.isConnected)return;
+      // Keep the transcript visible, but retire the old premise for the model.
+      focus.history.length=0;
+      focus.description=undefined;
+      focus.unanswered=undefined;
+      focus.needsDescription=true;
+      update.remove();
+      ui.chatMode();
+      $('prompt').focus();
+    };
+    answer.after(update);
+  }
+
   // Object turns belong to this selection only. They never enter the lesson,
   // its shared history or the drawing stream.
-  async function askObject(question,signal,focus,requestId,valid){
+  async function askObject(question,signal,focus,requestId,valid,shortcut){
     const {owner,object,history,context,limitation}=focus;
     const page=excerpt(focus.page.name,110);
     showChat();
-    const student=message('student',question,page+' · '+focus.label);
-    const answer=message('tutor',limitation||'Thinking…');
+    // Never turn a duplicate's ordinal, neighboring labels, or a visual
+    // placeholder into evidence. A description lives only on this focus.
+    const concept=focus.concept&&shortcut;
+    const describing=focus.needsDescription&&!shortcut&&question!==focus.unanswered;
+    const description=describing?question:focus.description;
+    const basis=concept?'concept':description?'student':undefined;
+    const clarify=limitation&&!basis;
+    const student=message('student',question,page+' · '+focus.label+(describing?' · Your description':''));
+    const answer=message('tutor',clarify?limitation+' Send your description and question together below.':'Thinking…');
     const label=answer.previousElementSibling;
     student.parentElement.classList.add('objectTurn');
     answer.parentElement.classList.add('objectTurn');
-    if(limitation){
+    if(clarify){
       label.textContent='Selection';
+      focus.needsDescription=true;
+      focus.unanswered=question;
+      ui.chatMode();
       return;
     }
     let delivered=false;
     try{
-      const data={topic:owner.topic,level:owner.level,page,outline:'',context,history,question,board:true,
-        selection:{kind:'object',requestId,objects:[object],step:focus.step}};
+      const selected=basis?{type:object.type,label:object.label}:object;
+      const data={topic:owner.topic,level:owner.level,page,outline:'',history:concept?[]:history,question,board:true,
+        context:concept?'':description||context,
+        selection:{kind:'object',requestId,objects:[selected],step:basis?undefined:focus.step,basis}};
       let interruptId;
       if(background?.id&&!composing){
         interruptId=background.id;
@@ -642,7 +672,13 @@ export function classroom(ui) {
       if(reply.requestId!==requestId)throw Error('Reply did not match this selection. Ask again.');
       const text=reply.result.answer?.trim();
       if(!text)throw Error('No answer returned. Try again.');
-      label.textContent=tutorLabel(reply.source);
+      label.textContent=tutorLabel(reply.source)+(concept?' · General meaning':description?' · Based on your text':'');
+      if(describing){
+        focus.description=description;
+        focus.needsDescription=false;
+        offerDescriptionUpdate(answer,focus);
+        ui.chatMode();
+      }
       answer.textContent=text;
       history.push({page,question,answer:excerpt(text,2500)});
       delivered=true;

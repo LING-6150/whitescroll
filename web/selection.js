@@ -88,24 +88,49 @@ export function objectFocus(owner,page,pages,hit,layer){
   const scope=child?parent.parts:page.objects;
   const nodes=child?root.querySelectorAll('.slideIllustration > g'):layer.children;
   const displayed=new Map(Array.from(nodes,n=>[n.dataset.partId||n.dataset.id,n]));
-  const related=[];
-  function include(id,prefix){
-    const other=unique(scope,id);
-    if(!other||!visible(displayed.get(id)))return;
-    const name=clip(other.text||(!other.krea&&other.name),100);
-    if(name&&related.length<4)related.push(prefix+name);
-  }
-  // Ungrouping assigns fresh IDs but can leave references in the old
-  // vector's namespace. A matching top-level ID is not evidence of a link.
+  // Only explicit, visible links in this namespace can disambiguate a
+  // repeated label. Ungrouping may leave IDs from the old vector behind.
+  const byId=new Map(),labels=new Map();
   const inScope=o=>child||!o.vectorSource;
-  if(inScope(item)&&item.labelFor)include(item.labelFor,'Label for: ');
-  if(inScope(item)&&type==='link'){
-    include(item.a,'From: ');
-    include(item.b,'To: ');
+  for(const o of scope){
+    byId.set(o.id,byId.has(o.id)?null:o);
+    if(inScope(o)&&o.labelFor){
+      if(!labels.has(o.labelFor))labels.set(o.labelFor,[]);
+      labels.get(o.labelFor).push(o.id);
+    }
   }
-  for(const o of scope)if(inScope(o)&&o.labelFor===item.id)include(o.id,'Label: ');
-
-  const label=clip(item.text||(!item.krea&&item.name),160);
+  const name=o=>clip(o.text||(!o.krea&&o.name),160);
+  function relations(o){
+    const result=[];
+    function include(id,prefix){
+      const other=byId.get(id);
+      if(!other||other===o||!visible(displayed.get(id)))return;
+      const text=clip(name(other),100);
+      if(text)result.push(prefix+text);
+    }
+    if(inScope(o)&&o.labelFor)include(o.labelFor,'Label for: ');
+    if(inScope(o)&&o.type==='link'){
+      include(o.a,'From: ');
+      include(o.b,'To: ');
+    }
+    for(const id of labels.get(o.id)||[]){
+      if(result.length===4)break;
+      include(id,'Label: ');
+    }
+    return result;
+  }
+  const label=name(item),related=relations(item);
+  const key=text=>text.normalize().replace(/\s+/g,' ');
+  const matches=label?scope.filter(o=>o.type===type&&key(name(o))===key(label)&&visible(displayed.get(o.id))):[];
+  const repeated=matches.length>1;
+  // The ordinal is a local UI cue only. Neither order nor geometry is evidence.
+  let caption=label,unlinked=false;
+  if(repeated){
+    const shared=new Set(matches.filter(o=>o!==item).flatMap(relations).map(key));
+    const binding=related.find(text=>!shared.has(key(text)));
+    unlinked=!binding;
+    caption=label+' · '+(matches.indexOf(item)+1)+'/'+matches.length+' · '+(binding||'No link');
+  }
   const target={type,label:label||({pen:child?'Line':'Handwriting',marker:'Highlight',picture:'Image',
     art:'Illustration',vector:'Diagram',link:'Connection'}[type]||type)};
   const detail=clip(item.detail||item.description,320);
@@ -114,10 +139,10 @@ export function objectFocus(owner,page,pages,hit,layer){
   // Snapshot the visible background before pause restores all reveal classes.
   // Other labels are context only, never an inferred binding or a teaching step.
   const context=[];
-  if(child){
+  if(child&&!repeated){
     for(const n of nodes){
       if(n===child||!visible(n))continue;
-      const other=unique(scope,n.dataset.partId);
+      const other=byId.get(n.dataset.partId);
       if(other?.type==='text'&&other.text)context.push(clip(other.text,100));
       if(context.length===12)break;
     }
@@ -126,7 +151,7 @@ export function objectFocus(owner,page,pages,hit,layer){
   // reconstruct it from estimated timings, regrouped parts or a DOM index.
   let step;
   const steps=page.lesson?.steps;
-  if(child&&parent.diagramId&&steps?.length&&steps.at(-1).strokes===scope.length&&
+  if(child&&!repeated&&parent.diagramId&&steps?.length&&steps.at(-1).strokes===scope.length&&
      steps.every((s,i)=>Number.isInteger(s.strokes)&&s.strokes>=(steps[i-1]?.strokes??0))&&
      !scope.some(o=>o.step!=null)&&page.objects.filter(o=>o.type==='vector').length===1){
     const index=scope.indexOf(item);
@@ -137,12 +162,15 @@ export function objectFocus(owner,page,pages,hit,layer){
   let limitation;
   if(child&&type==='pen')limitation='This line has no reliable label. Please describe what it represents.';
   else if(type==='pen'||type==='marker')limitation='I can locate this stroke, but cannot read handwriting. Please type what it says.';
-  else if(!label&&!related.length&&!target.detail)
-    limitation='This object has no reliable label. Please describe what it represents.';
   else if(item.krea||type==='picture')
     limitation='I can locate the image, but cannot see its pixels. Please describe the part you mean.';
+  else if(!label&&!related.length&&!target.detail)
+    limitation='This object has no reliable label. Please describe what it represents.';
+  else if(unlinked)
+    limitation='Several visible objects share this label. There is no clear link to a specific word or object. Tell me which one it belongs to, or choose Explain term for the general meaning.';
   return {owner,page,bookId:owner.id,pageId:page.id,objectId:parent.id,partId:child?item.id:null,
-    parent,item,nodes:[node],label:target.label,object:target,step,limitation,history:[],
+    parent,item,nodes:[node],label:caption||target.label,object:target,step,limitation,
+    concept:unlinked&&!item.krea&&type!=='picture',history:[],
     context:context.length?'Other visible diagram labels (not linked): '+context.join(' · '):''};
 }
 

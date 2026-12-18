@@ -415,8 +415,8 @@ function askHere(target){
   for(const node of target.nodes)node.classList.add(target.object?'questionFocus':'forceTarget');
   $('forceName').textContent=target.label;
   $('forceName').style.color=target.color||'';
-  $('askDirection').textContent=target.object?'Explain':target.shortcut||'Why this direction?';
-  $('askDirection').setAttribute('aria-label',target.object?'Explain this object':target.shortcut||'Why does it point this way?');
+  $('askDirection').textContent=target.concept?'Explain term':target.object?'Explain':target.shortcut||'Why this direction?';
+  $('askDirection').setAttribute('aria-label',target.concept?'Explain this term in general':target.object?'Explain this object':target.shortcut||'Why does it point this way?');
   $('askHere').hidden=false;
   setMode('chat');
 }
@@ -428,7 +428,7 @@ $('askDirection').onclick=()=>{
   if(!activeTarget||controller)return;
   const draft=$('prompt').value;
   $('prompt').value=$('askDirection').getAttribute('aria-label');
-  $('ask').requestSubmit();
+  submitQuestion(true);
   $('prompt').value=draft;
 };
 
@@ -1507,7 +1507,9 @@ function setMode(next){
   $('editMode').classList.toggle('active',mode==='edit');
   $('layout').hidden=mode!=='draw';
   const chatHint=demo?'Tap a label to ask why…':book().inclineDemo?'Ask about a force or switch direction…':'Ask a question or request a sketch…';
-  $('prompt').placeholder=mode==='edit'?'Describe an edit to this section…':chat?activeTarget?'Ask about '+activeTarget.label+'…':chatHint:'Describe a diagram, chart or illustration…';
+  const describing=activeTarget?.needsDescription;
+  $('askDirection').hidden=Boolean(describing&&!activeTarget.concept);
+  $('prompt').placeholder=describing?'Your description and question…':mode==='edit'?'Describe an edit to this section…':chat?activeTarget?'Ask about '+activeTarget.label+'…':chatHint:'Describe a diagram, chart or illustration…';
   if(!controller)$('send').title=mode==='edit'?'Preview board edit':chat?askTitle():'Draw a diagram';
   promptHint();
   if(!chat)$('chat').hidden=true;
@@ -1618,8 +1620,9 @@ async function reverseRamp(requested,prompt){
   persist();
 }
 
-$('ask').onsubmit=async e=>{
-  e.preventDefault();closeMenu();
+$('ask').onsubmit=e=>{e.preventDefault();return submitQuestion(false);};
+async function submitQuestion(shortcut){
+  closeMenu();
   if(controller){controller.abort();return;}
   const prompt=$('prompt').value.trim();
   if(!prompt){$('prompt').focus();return;}
@@ -1659,7 +1662,7 @@ $('ask').onsubmit=async e=>{
           $('prompt').value=prompt;
           return toast('Selection changed. Select the object again.');
         }
-        await teacher.askObject(prompt,controller.signal,target,requestId,valid);
+        await teacher.askObject(prompt,controller.signal,target,requestId,valid,shortcut);
       }else{
         await teacher.chat(prompt,controller.signal,target?questionSelection(target):undefined);
         if(target&&target===activeTarget)clearTarget(true);
@@ -1696,7 +1699,7 @@ $('ask').onsubmit=async e=>{
     $('editMode').disabled=false;
     $('send').title=mode==='edit'?'Preview board edit':mode==='chat'?askTitle():'Draw a diagram';controller=null;teacher.updatePlayback();ping();
   }
-};
+}
 $('prompt').oninput=promptHint;
 document.querySelectorAll('[data-icon]').forEach(b=>{
   b.insertAdjacentHTML('afterbegin',icon(b.dataset.icon,b.id==='saved'?18:20));

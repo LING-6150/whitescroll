@@ -106,7 +106,7 @@ def object_question(data):
 def normalize_object(value):
     request_id = value.get("requestId")
     objects = value.get("objects")
-    if (value.keys() - {"kind", "requestId", "objects", "step"}
+    if (value.keys() - {"kind", "requestId", "objects", "step", "basis"}
             or not isinstance(request_id, str)
             or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", request_id, re.I)
             or not isinstance(objects, list) or len(objects) != 1 or not isinstance(objects[0], dict)):
@@ -123,6 +123,10 @@ def normalize_object(value):
             raise ValueError("Expected up to four related labels.")
         selected["related"] = [clean(label, 120) for label in related]
     result = {"kind": "object", "requestId": request_id, "objects": [selected]}
+    if "basis" in value:
+        if value["basis"] not in ("concept", "student") or "step" in value or selected.keys() - {"type", "label"}:
+            raise ValueError("Invalid source for the object question.")
+        result["basis"] = value["basis"]
     if "step" in value:
         result["step"] = clean(value["step"], 320)
     return result
@@ -185,6 +189,8 @@ def normalize_request(kind, data):
         if kind != "chat" or data.get("board") is not True:
             raise ValueError("Selections require board chat.")
         base["selection"] = normalize_selection(data["selection"])
+        if base["selection"].get("basis") == "student":
+            clean(data.get("context"), 600)
     if kind == "outline":
         return base
     if kind == "lesson":

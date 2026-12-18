@@ -117,7 +117,7 @@ body:has(#chat:not([hidden])) .lesson{visibility:hidden}
 #messages>div{margin:14px 0}
 #messages .student{background:#ecf7f2;border-radius:14px 14px 3px 14px;margin-left:15px;padding:10px 12px 6px}
 #suggestions{display:flex;gap:5px;flex-wrap:wrap;padding-top:10px}
-#suggestions button{font-size:12px;color:var(--green);height:30px;border-radius:9px;border:1px solid #c8e1d7;padding:0 9px}
+#suggestions button,#messages .objectTurn button{font-size:12px;color:var(--green);height:30px;border-radius:9px;border:1px solid #c8e1d7;padding:0 9px}
 .options svg{width:16px;height:16px}
 #hint{font-size:12px;color:#687c75}
 #send svg{width:21px;height:21px}
