@@ -2,7 +2,7 @@
 import json
 import re
 
-from .drawing_commands import slide_drawing, step_drawing
+from .drawing_commands import slide_drawing, step_drawings
 from .lesson_validation import lesson_text
 from .planner import ART
 
@@ -12,7 +12,9 @@ SLIDE_FIELD = re.compile(
     r'|"(items|steps)"\s*:\s*\[')
 CARD_START = re.compile(r'\[\s*("(?:[^"\\]|\\.)*")\s*,\s*"((?:[^"\\]|\\.)*)')
 STEP_START = re.compile(r'\s*,?\s*\{')
-STEP_VALUE = re.compile(r'\s*,?\s*"(say|label|fact|icon|add)"\s*:\s*"((?:[^"\\]|\\.)*)("?)')
+STEP_VALUE = re.compile(r'\s*,?\s*"(say|label|fact|icon)"\s*:\s*"((?:[^"\\]|\\.)*)("?)')
+STEP_ADD = re.compile(r'\s*,?\s*"add"\s*:\s*')
+STEP_END = re.compile(r'\s*\}')
 DECODER = json.JSONDecoder()
 
 
@@ -55,23 +57,52 @@ def card_events(text, start, sent):
                "icon": icon if isinstance(icon, str) and icon in ART else None}
 
 
-def step_events(text, start, sent, svg):
-    """Preview the sentence, card and validated strokes of each step in order."""
-    strokes = []
-    for index in range(3):
+def _step_rows(text, start):
+    """Collect preview fields up to the current token, but only budget closed rows."""
+    rows, additions = [], []
+    for _ in range(3):
         row = STEP_START.match(text, start)
         if not row:
-            return
+            break
         start = row.end()
+        fields = []
+        rows.append(fields)
+        addition = None
+        while True:
+            if match := STEP_VALUE.match(text, start):
+                fields.append(match)
+                start = match.end()
+                if not match[3]:
+                    return rows, additions, False
+            elif match := STEP_ADD.match(text, start):
+                try:
+                    addition, start = DECODER.raw_decode(text, match.end())
+                except json.JSONDecodeError:
+                    return rows, additions, False
+            else:
+                break
+        end = STEP_END.match(text, start)
+        if not end:
+            return rows, additions, False
+        start = end.end()
+        additions.append(addition)
+    return rows, additions, text[start:].lstrip().startswith("]")
+
+
+def step_events(text, start, sent, svg):
+    """Preview the sentence, card and validated strokes of each step in order."""
+    rows, additions, complete = _step_rows(text, start)
+    groups = step_drawings(additions, complete=complete) if svg else None
+    strokes = []
+    for index, fields in enumerate(rows):
         values = {}
-        while match := STEP_VALUE.match(text, start):
-            start = match.end()
+        for match in fields:
             field, value, closed = match.groups()
             try:
                 value = json.loads('"' + value + '"')
                 value.encode()
                 values[field] = value
-                key = (index, field, start)
+                key = (index, field, match.end())
                 if field == "say" and key not in sent and value.strip(" :："):
                     story = lesson_text(value, 178)
                     sent.add(key)
@@ -85,21 +116,17 @@ def step_events(text, start, sent, svg):
                     sent.add(index)
                     yield dict(event="card", index=index, label=label, detail=detail,
                                icon=value if value in ART else None)
-                elif field == "add" and svg:
-                    if not closed:
-                        value = value[:max(0, value.rfind("|"), value.rfind("\n"))]
-                    strokes.extend(step_drawing(value, bool(strokes)))
-                    if strokes and ("strokes", len(strokes)) not in sent:
-                        sent.add(("strokes", len(strokes)))
-                        yield dict(event="drawing", index=index, drawing=list(strokes))
             except ValueError:
                 return  # Wait for a complete escape or the final validation error.
-            if not closed:
-                return
-        end = re.match(r"\s*\}", text[start:])
-        if not end:
-            return
-        start += end.end()
+        if svg:
+            group = next(groups, None)
+            if group is None:
+                return  # Pending row or leading labels. Keep later cards unsent.
+            strokes.extend(group)
+            key = ("strokes", len(strokes))
+            if group and key not in sent:
+                sent.add(key)
+                yield dict(event="drawing", index=index, drawing=list(strokes))
 
 
 def slide_events(text, sent, *, svg=False, guided=False):

@@ -19,10 +19,14 @@
   "cloud": {
     "w": 120,
     "h": 85,
-    "svg": "<path d=\"M22 72C-2 69 0 39 21 36Q22 20 40 22C53-5 93 5 92 33C119 28 125 69 98 71Q60 74 22 72Z\" fill=\"#e9f1fa\"/> <path d=\"M7 52Q18 67 33 64C55 66 81 64 94 62Q111 61 114 47Q121 71 93 71L22 72Q7 70 7 52\" fill=\"#c9dff3\"/> <path d=\"M22 72C-2 69 0 39 21 36Q22 20 40 22C53-5 93 5 92 33C119 28 125 69 98 71Q58 75 22 72Z M40 22l-2 7M92 33l-1 8\" stroke-linecap=\"round\" fill=\"none\" stroke=\"#4c698b\" stroke-width=\"3\"/> <text x=\"58\" y=\"57\" fill=\"#384f6d\" font-family=\"Segoe Print, sans-serif\" font-weight=\"bold\" font-size=\"26\" text-anchor=\"middle\">CO₂</text>",
-    "name": "Carbon dioxide",
-    "group": "Life science",
+    "svg": "<path d=\"M22 72C-2 69 0 39 21 36Q22 20 40 22C53-5 93 5 92 33C119 28 125 69 98 71Q60 74 22 72Z\" fill=\"#e9f1fa\"/> <path d=\"M7 52Q18 67 33 64C55 66 81 64 94 62Q111 61 114 47Q121 71 93 71L22 72Q7 70 7 52\" fill=\"#c9dff3\"/> <path d=\"M22 72C-2 69 0 39 21 36Q22 20 40 22C53-5 93 5 92 33C119 28 125 69 98 71Q58 75 22 72Z M40 22l-2 7M92 33l-1 8\" stroke-linecap=\"round\" fill=\"none\" stroke=\"#4c698b\" stroke-width=\"3\"/>",
+    "name": "Cloud",
+    "group": "Earth & space",
     "tags": [
+      "cloud",
+      "clouds",
+      "云朵",
+      "云层",
       "carbon dioxide",
       "co₂",
       "co2",

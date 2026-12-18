@@ -197,6 +197,52 @@ function labelOffsets(start,size,limit,occupied,axis,extent){
   return [...stops].filter(p=>p>=0&&p<=limit-size).sort((a,b)=>Math.abs(a-start)-Math.abs(b-start));
 }
 
+function squareFrame({type,w,h,points:p}){
+  if(!w||w!==h)return false;
+  if(type==='box')return true;
+  // A pen can continue into dividers after tracing the four sides.
+  if(type!=='pen'||!p||p.length<10||p[8]!==p[0]||p[9]!==p[1])return false;
+  const corners=new Set();
+  for(let i=0;i<8;i+=2){
+    if(![0,w].includes(p[i])||![0,h].includes(p[i+1]))return false;
+    if(p[i]!==p[i+2]&&p[i+1]!==p[i+3])return false;
+    corners.add(p[i]+','+p[i+1]);
+  }
+  return corners.size===4;
+}
+
+const numericCell=/^[+−-]?\d+(?:\.\d+)?$/;
+// Grouped numeric rows derive their layout from geometry.
+function numericGridRows(parts){
+  const rows=new Map(),labels=[];
+  for(const o of parts){
+    if(o.type!=='text'||o.labelFor||typeof o.text!=='string')continue;
+    const cells=o.text.trim().split(/\s+/);
+    if(cells.length>1&&cells.every(s=>numericCell.test(s)))
+      labels.push({o,cells,x:o.x+o.w/2,y:o.y+o.h/2});
+  }
+  if(labels.length<2)return rows;
+  const icons=parts.filter(o=>o.type==='art');
+  for(const frame of parts.filter(squareFrame)){
+    const inside=labels.filter(({x,y})=>Math.abs(x-frame.x-frame.w/2)<=1&&y>frame.y&&y<frame.y+frame.h);
+    const n=inside.length;
+    if(n<2)continue;
+    const step=frame.w/n;
+    inside.sort((a,b)=>a.y-b.y);
+    if(!inside.every(({cells,y},i)=>cells.length===n&&Math.abs(y-frame.y-(i+.5)*step)<=1))continue;
+    // An illustration between rows must not collapse the columns.
+    if(icons.some(icon=>icon.x<frame.x+frame.w&&frame.x<icon.x+icon.w&&
+        inside.some(({o})=>icon.y<o.y+o.h&&o.y<icon.y+icon.h)))continue;
+    for(const {o,cells} of inside)rows.set(o,{cells,step,left:frame.x-o.x});
+  }
+  return rows;
+}
+
+function gridRow(o,{cells,step,left}){
+  const size=Math.min(o.size||19,step*.65);
+  return cells.map((s,i)=>line(s,left+(i+.5)*step,o.h/2+size*.33,size,o.color,step*.85,sans)).join('');
+}
+
 // Only explicit owners persist. Older sketches use these hints for initial placement.
 function placeSketchLabels(items,width,height){
   const labels=items.filter(o=>o.type==='text');
@@ -233,14 +279,54 @@ function placeSketchLabels(items,width,height){
     }
   }
   const frames=items.filter(o=>o.type==='box'||o.type==='circle');
-  const occupied=[...icons],pending=[];
+  const grid=width===400&&height===400?numericGridRows(items):new Map();
+  // Reserve the visible row, including the first and last cells, as one part.
+  for(const [o,{left,step,cells}] of grid){
+    o.x+=left;
+    o.w=step*cells.length;
+  }
+  const occupied=[...icons,...grid.keys()],pending=[];
   const overlaps=(o,b,x,y)=>x<b.x+b.w+4&&b.x<x+o.w+4&&y<b.y+b.h&&b.y<y+o.h;
   const blocked=(o,x,y,lines)=>occupied.some(b=>overlaps(o,b,x,y))||
     frames.some(b=>frameSide(b,x+o.w/2,y+o.h/2,o.w/2+3,o.h/2+3)==='crossing')||
     lines.some(a=>crossesLabel(a,x,y,o.w,o.h));
+  // Rows, columns, trees and sequences rely on reading order. Two labels stay
+  // apart along the axis that separated them most. On the other axis, a moved
+  // label keeps its center on the same side if the labels were apart there too.
+  const origin=new Map(labels.map(o=>[o,[o.x,o.y]]));
+  const orderBounds=o=>{
+    const [u,v]=origin.get(o);
+    let left=0,right=width-o.w,top=0,bottom=height-o.h;
+    for(const p of labels){
+      if(p===o)continue;
+      const [s,t]=origin.get(p);
+      const gx=Math.max(s-u-o.w,u-s-p.w),gy=Math.max(t-v-o.h,v-t-p.h);
+      if(gx>=0){
+        const mid=p.x+(p.w-o.w)/2;
+        if(u<s)right=Math.min(right,gx>=gy?p.x-o.w:mid);
+        else left=Math.max(left,gx>=gy?p.x+p.w:mid);
+      }
+      if(gy>=0){
+        const mid=p.y+(p.h-o.h)/2;
+        if(v<t)bottom=Math.min(bottom,gy>gx?p.y-o.h:mid);
+        else top=Math.max(top,gy>gx?p.y+p.h:mid);
+      }
+    }
+    return (x,y)=>x<left||x>right||y<top||y>bottom;
+  };
+  // Axes, connectors and boundaries divide the sketch. Do not carry a label across one.
+  const turn=(a,b,c,d,e,f)=>Math.sign((c-a)*(f-b)-(d-b)*(e-a));
+  const jumps=(o,x,y)=>{
+    const u=o.x+o.w/2,v=o.y+o.h/2,s=x+o.w/2,t=y+o.h/2;
+    return arrows.some(a=>{
+      const p=a.x+a.ax,q=a.y+a.ay,r=a.x+a.bx,z=a.y+a.by;
+      return turn(p,q,r,z,u,v)*turn(p,q,r,z,s,t)<0&&turn(u,v,s,t,p,q)*turn(u,v,s,t,r,z)<0;
+    });
+  };
 
   // Reserve good positions before a displaced label can take one.
   for(const [i,o] of labels.entries()){
+    if(grid.has(o))continue;
     if(o.x>=0&&o.y>=0&&o.x+o.w<=width&&o.y+o.h<=height&&!blocked(o,o.x,o.y,arrows)){
       occupied.push(o);
       continue;
@@ -260,6 +346,10 @@ function placeSketchLabels(items,width,height){
     // Moving a connector label inside a frame can change what it describes.
     const side=(b,x,y)=>frameSide(b,x+o.w/2,y+o.h/2);
     const original=frames.map(b=>side(b,o.x,o.y));
+    // Leaving a frame, passing a label or crossing a line changes the reading.
+    // Let a hidden label escape its frame if no clear position exists there.
+    const reorders=orderBounds(o);
+    const crowded=labels.some(p=>p!==o&&overlaps(o,p,o.x,o.y))||icons.some(p=>overlaps(o,p,o.x,o.y));
     // A wide y value can straddle the axis at the left canvas edge.
     // Allow room to put it on the other side, at exactly the same height.
     const straddles=axis==='y'&&o.x<vertical.x&&o.x+o.w>vertical.x;
@@ -279,7 +369,10 @@ function placeSketchLabels(items,width,height){
           cost+=(dx+dy)*(o.labelFor?2:.5);
         }
         if(cost>=best||blocked(o,x,y,nearby))continue;
-        if(frames.some((b,i)=>side(b,x,y)!==original[i]))cost+=width+height;
+        const changedFrame=frames.some((b,i)=>side(b,x,y)!==original[i]);
+        const changes=Number(changedFrame)+Number(reorders(x,y))+Number(jumps(o,x,y));
+        if(changes&&!crowded)continue;
+        cost+=changes*(width+height);
         if(cost<best){best=cost;left=x;top=y;}
       }
     }
@@ -506,12 +599,19 @@ export function arrangements(objects,layouts){
 // Expand the illustration's -10 -10 420 420 viewBox into editable board
 // coordinates. Retain the reveal step even if a later edit removes a stroke.
 export function ungroupVector(vector,steps,keepIds=false){
-  const scale=vector.w/420;
+  const scale=vector.w/420,grid=numericGridRows(vector.parts);
   return vector.parts.map((part,i)=>{
     const exact=steps?.findIndex(s=>i<s.strokes)??-1;
     const step=exact>=0?exact:part.step??Math.round(i*((steps?.length||1)-1)/Math.max(1,vector.parts.length-1));
     const o={...part,id:keepIds?part.id:uid(),vectorSource:vector.diagramId||vector.id,vectorStep:step,
       x:vector.x+(part.x+10)*scale,y:vector.y+(part.y+10)*scale,w:part.w*scale,h:part.h*scale};
+    // Retain the row spacing once the containing frame is no longer available.
+    const row=grid.get(part);
+    if(row){
+      o.x+=row.left*scale;
+      o.w=row.step*row.cells.length*scale;
+      o.gridColumns=row.cells.length;
+    }
     if(part.points)o.points=part.points.map(p=>p*scale);
     for(const key of ['ax','ay','bx','by','size','weight'])if(key in part)o[key]=part[key]*scale;
     return o;
@@ -695,11 +795,14 @@ export function draw(o,byId,live=false){
       '" height="'+h+'" preserveAspectRatio="xMidYMid meet" href="'+escape(o.krea.png||imageURL(o.krea.id))+'"/>';
   }
   switch(o.type){
-    case 'vector':
+    case 'vector':{
+      const grid=numericGridRows(o.parts);
+      const render=part=>grid.has(part)?gridRow(part,grid.get(part)):draw(part);
       return '<svg class="slideIllustration" role="img" aria-label="'+escape(o.description)+
         '" width="'+w+'" height="'+h+'" viewBox="-10 -10 420 420">'+
         '<rect x="-9" y="-9" width="418" height="418" rx="25" fill="#f3f9f6" stroke="#cee4dc" stroke-width="2"/>'+
-        o.parts.map(part=>'<g transform="translate('+part.x+' '+part.y+')">'+draw(part)+'</g>').join('')+'</svg>';
+        o.parts.map(part=>'<g transform="translate('+part.x+' '+part.y+')">'+render(part)+'</g>').join('')+'</svg>';
+    }
     case 'node':return '<rect width="'+w+'" height="'+h+'" rx="16" stroke="'+color+'" stroke-width="3" fill="white"/>'+
       block(text,w/2,h/2,w-24,h-12,23,color,sans,600);
     case 'bar':return '<rect width="'+w+'" height="'+h+'" fill="'+color+'"/>';
@@ -771,7 +874,14 @@ export function draw(o,byId,live=false){
       block(text,w/2,h/2,w-36,h-15,26,color,hand,700);
     case 'note':return '<g transform="scale('+w/200+' '+h/180+')"><path fill="#ffed9d" d="M0 0H200V151L171 180H0Z"/><path fill="#e8c75b" d="M171 180V151H200Z"/></g>'+
       block(text,w/2,h/2-5,w-22,h-44,22,color,hand);
-    case 'text':return block(text,w/2,h/2,w,h,o.size||27,color,o.size?sans:o.sketch?writingFont:hand,600);
+    case 'text':{
+      if(o.gridColumns){
+        const cells=text.trim().split(/\s+/);
+        if(cells.length===o.gridColumns&&cells.every(n=>numericCell.test(n)))
+          return gridRow(o,{cells,step:w/cells.length,left:0});
+      }
+      return block(text,w/2,h/2,w,h,o.size||27,color,o.size?sans:o.sketch?writingFont:hand,600);
+    }
     default:return strokePath(o);
   }
 }

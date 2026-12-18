@@ -113,8 +113,10 @@ Use 3 to {SLIDE_STROKES} commands separated by | in at most 480 characters."""
 STEP_SVG = """
 In each "add" string write 1-4 commands separated by | for ONE shared
 illustration. Draw only what this sentence adds. Keep earlier shapes in place.
-For example, draw an object in step one, then an arrow and the next object in step two.
-Use at most 158 characters per step. No markup or separate drawing field."""
+If a sentence introduces a visible object, draw its shape in that step before
+labeling it. Use at most 158 characters per step. Fit complete shapes first,
+using one line with multiple point pairs for a continuous path. Omit optional
+labels if space runs out. No markup or separate drawing field."""
 
 VECTOR_RULE = """For a measured arrow, always use vector color startX startY length direction.
 Copy the requested length and direction, never estimate the endpoint. Use board units,
