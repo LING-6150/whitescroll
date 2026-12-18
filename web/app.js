@@ -1805,8 +1805,20 @@ document.querySelectorAll('[data-icon]').forEach(b=>{
 layoutButton();openBook(state);ping();
 if(shelfError)saveFailure(shelfError);
 if(demo){
+  $('demoLabel').textContent='Local rules · No AI';
+  // The mobile answer view hides chat and its motion shortcut.
+  const predict=document.createElement('button');
+  predict.id='demoPredict';
+  predict.type='button';
+  predict.textContent='Predict friction';
+  predict.setAttribute('aria-haspopup','dialog');
+  predict.onclick=()=>{
+    if(!controller&&!drag&&book().inclineDemo)activeView.section.querySelector('.reverseRamp')?.click();
+  };
+  $('hint').after(predict);
   $('demoSwitch').hidden=false;
   $('demoSwitch').onclick=()=>{
+    $('toast').hidden=true;
     const ramp=isAlgebra(book());
     const last=ramp?shelf.lastRamp:shelf.lastAlgebra;
     const matches=owner=>ramp?owner.inclineDemo:isAlgebra(owner);
@@ -1817,6 +1829,24 @@ if(demo){
     else teacher.openSquare();
   };
   if(firstDemoVisit){
+    // Use the existing force binding even before the animated label appears.
+    // Resolve it on each click because edits can replace the SVG nodes.
+    const intro=activeView,guide=intro.section.querySelector('.rampGuide');
+    const friction='[data-force="Friction"][data-force-part="label"]';
+    if(guide&&intro.layer.querySelector(friction)){
+      guide.innerHTML='<button type="button" class="demoFriction">Friction</button>'+
+        '<span>Start here, then choose <b>Why this direction?</b></span>';
+      guide.querySelector('button').onclick=()=>{
+        if(controller||drag)return;
+        const target=questionHits.get(intro.layer.querySelector(friction));
+        if(!target)return toast('Restore the original ramp to ask about friction.');
+        const index=state.pages.indexOf(intro.page);
+        if(index<0||target.page.id!==intro.page.id)return;
+        activate(index);
+        askHere(target);
+        $('askDirection').focus({preventScroll:true});
+      };
+    }
     if(!shelfError)persist();
     if(!document.hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
       teacher.storyControl($('scroll').querySelector('.replay'));

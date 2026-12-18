@@ -1,0 +1,34 @@
+/* Keep the first question reachable while the ramp is being drawn. */
+.rampGuide:has(.demoFriction){display:flex;align-items:center;gap:12px}
+.rampGuide .demoFriction{
+  min-height:44px;padding:0 14px;color:#af3029;background:#fff1eb;
+  border:1px solid #efb6a6;border-radius:11px;font-size:15px;font-weight:650
+}
+.rampGuide .demoFriction:hover{background:#ffe5da}
+.rampGuide .demoFriction:before{content:'↖' / '';font-size:20px}
+#askHere #askDirection{background:var(--green);color:white;border-color:var(--green);font-weight:600}
+#askHere #askDirection:hover{background:#056251}
+#demoPredict{display:none}
+
+/* On narrow screens answers are written on the board instead of in the
+   chat panel. Keep the same prediction action within reach of the answer. */
+@media(max-width:980px){
+  body:has(#board [data-type="followup"]):has(#board + .lesson .rampGuide):has(#chat[hidden]):has(#askHere[hidden]) #demoPredict{
+    display:inline-flex;margin-left:auto;background:#e4f6ed;color:#056658;
+    font-weight:600;height:36px;padding:0 10px
+  }
+  #send{flex-shrink:0}
+  #askHere #askDirection{height:38px;padding:0 9px}
+  #askHere #clearForce{min-width:36px;height:38px}
+}
+@media(max-width:360px){
+  #ask .options #demoPredict{padding:0 5px;font-size:11px}
+  #ask #demoLabel{font-size:10px;margin:0}
+}
+/* Keep the drawing controls clear of the taller question shortcut. */
+@media(max-width:800px){
+  body:has(#askHere:not([hidden])) :is(#history,#zoom){bottom:154px}
+}
+@media(max-width:540px){
+  body:has(#askHere:not([hidden])) #tools{bottom:200px}
+}

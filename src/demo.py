@@ -13,7 +13,7 @@ from .vectors import RAMP
 
 WEB = ROOT / "web"
 ASSETS = (
-    "index.html", "style.css", "app.js", "runtime.js", "demo-data.js",
+    "index.html", "style.css", "app.js", "runtime.js", "demo-data.js", "demo-start.css",
     "viewport.js", "selection.js", "gestures.js",
     "stroke.js",
     "board.js", "graphics.js", "icons.js", "repair.js", "scene.js",
@@ -110,7 +110,8 @@ def assets():
             notice = (ROOT / "LICENSE").read_bytes().strip()
             if content.count(b"</head>") != 1 or b"--" in notice:
                 raise ValueError("Cannot embed the code license in index.html")
-            content = content.replace(b"</head>", b"<!-- Whitescroll\n" + notice +
+            content = content.replace(b"</head>", b'<link rel="stylesheet" href="demo-start.css">\n'
+                                      b"<!-- Whitescroll\n" + notice +
                                       b"\n-->\n</head>")
         yield name, content
     yield "demo.json", encode(data)
