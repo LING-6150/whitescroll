@@ -197,6 +197,47 @@ function labelOffsets(start,size,limit,occupied,axis,extent){
   return [...stops].filter(p=>p>=0&&p<=limit-size).sort((a,b)=>Math.abs(a-start)-Math.abs(b-start));
 }
 
+function squareFrame({type,w,h,points:p}){
+  if(!w||w!==h)return false;
+  if(type==='box')return true;
+  // A pen can continue into dividers after tracing the four sides.
+  if(type!=='pen'||!p||p.length<10||p[8]!==p[0]||p[9]!==p[1])return false;
+  const corners=new Set();
+  for(let i=0;i<8;i+=2){
+    if(![0,w].includes(p[i])||![0,h].includes(p[i+1]))return false;
+    if(p[i]!==p[i+2]&&p[i+1]!==p[i+3])return false;
+    corners.add(p[i]+','+p[i+1]);
+  }
+  return corners.size===4;
+}
+
+// Derive complete grids from geometry so saved parts need no layout metadata.
+function numericGridRows(parts){
+  const rows=new Map(),labels=[];
+  for(const o of parts){
+    if(o.type!=='text'||o.labelFor||typeof o.text!=='string')continue;
+    const cells=o.text.trim().split(/\s+/);
+    if(cells.length>1&&cells.every(s=>/^[+−-]?\d+(?:\.\d+)?$/.test(s)))
+      labels.push({o,cells,x:o.x+o.w/2,y:o.y+o.h/2});
+  }
+  if(labels.length<2)return rows;
+  for(const frame of parts.filter(squareFrame)){
+    const inside=labels.filter(({x,y})=>Math.abs(x-frame.x-frame.w/2)<=1&&y>frame.y&&y<frame.y+frame.h);
+    const n=inside.length;
+    if(n<2)continue;
+    const step=frame.w/n;
+    inside.sort((a,b)=>a.y-b.y);
+    if(inside.every(({cells,y},i)=>cells.length===n&&Math.abs(y-frame.y-(i+.5)*step)<=1))
+      for(const {o,cells} of inside)rows.set(o,{cells,step,left:frame.x-o.x});
+  }
+  return rows;
+}
+
+function gridRow(o,{cells,step,left}){
+  const size=Math.min(o.size||19,step*.65);
+  return cells.map((s,i)=>line(s,left+(i+.5)*step,o.h/2+size*.33,size,o.color,step*.85,sans)).join('');
+}
+
 // Only explicit owners persist. Older sketches use these hints for initial placement.
 function placeSketchLabels(items,width,height){
   const labels=items.filter(o=>o.type==='text');
@@ -233,7 +274,13 @@ function placeSketchLabels(items,width,height){
     }
   }
   const frames=items.filter(o=>o.type==='box'||o.type==='circle');
-  const occupied=[...icons],pending=[];
+  const grid=width===400&&height===400?numericGridRows(items):new Map();
+  // Reserve the visible row, including the first and last cells, as one part.
+  for(const [o,{left,step,cells}] of grid){
+    o.x+=left;
+    o.w=step*cells.length;
+  }
+  const occupied=[...icons,...grid.keys()],pending=[];
   const overlaps=(o,b,x,y)=>x<b.x+b.w+4&&b.x<x+o.w+4&&y<b.y+b.h&&b.y<y+o.h;
   const blocked=(o,x,y,lines)=>occupied.some(b=>overlaps(o,b,x,y))||
     frames.some(b=>frameSide(b,x+o.w/2,y+o.h/2,o.w/2+3,o.h/2+3)==='crossing')||
@@ -242,20 +289,25 @@ function placeSketchLabels(items,width,height){
   // apart along the axis that separated them most. On the other axis, a moved
   // label keeps its center on the same side if the labels were apart there too.
   const origin=new Map(labels.map(o=>[o,[o.x,o.y]]));
-  const reorders=(o,x,y)=>{
+  const orderBounds=o=>{
     const [u,v]=origin.get(o);
-    return labels.some(p=>{
-      if(p===o)return false;
+    let left=0,right=width-o.w,top=0,bottom=height-o.h;
+    for(const p of labels){
+      if(p===o)continue;
       const [s,t]=origin.get(p);
-      const gap=(a,size,b,extent)=>Math.max(b-a-size,a-b-extent);
-      const gx=gap(u,o.w,s,p.w),gy=gap(v,o.h,t,p.h);
-      const apart=(a,size,b,extent,c,d)=>a<b?c+size<=d:d+extent<=c;
-      const side=(a,size,b,extent,c,d)=>(a-b)*(c+size/2-d-extent/2)>0;
-      const across=[u,o.w,s,p.w,x,p.x],down=[v,o.h,t,p.h,y,p.y];
-      if(Math.max(gx,gy)<0)return false;
-      const [main,other,gOther]=gx>=gy?[across,down,gy]:[down,across,gx];
-      return !apart(...main)||gOther>=0&&!side(...other);
-    });
+      const gx=Math.max(s-u-o.w,u-s-p.w),gy=Math.max(t-v-o.h,v-t-p.h);
+      if(gx>=0){
+        const mid=p.x+(p.w-o.w)/2;
+        if(u<s)right=Math.min(right,gx>=gy?p.x-o.w:mid);
+        else left=Math.max(left,gx>=gy?p.x+p.w:mid);
+      }
+      if(gy>=0){
+        const mid=p.y+(p.h-o.h)/2;
+        if(v<t)bottom=Math.min(bottom,gy>gx?p.y-o.h:mid);
+        else top=Math.max(top,gy>gx?p.y+p.h:mid);
+      }
+    }
+    return (x,y)=>x<left||x>right||y<top||y>bottom;
   };
   // Axes, connectors and boundaries divide the sketch. Do not carry a label across one.
   const turn=(a,b,c,d,e,f)=>Math.sign((c-a)*(f-b)-(d-b)*(e-a));
@@ -269,6 +321,7 @@ function placeSketchLabels(items,width,height){
 
   // Reserve good positions before a displaced label can take one.
   for(const [i,o] of labels.entries()){
+    if(grid.has(o))continue;
     if(o.x>=0&&o.y>=0&&o.x+o.w<=width&&o.y+o.h<=height&&!blocked(o,o.x,o.y,arrows)){
       occupied.push(o);
       continue;
@@ -290,6 +343,7 @@ function placeSketchLabels(items,width,height){
     const original=frames.map(b=>side(b,o.x,o.y));
     // Leaving a frame, passing a label or crossing a line changes the reading.
     // Overlapping text is worse, so only then allow it, at a cost.
+    const reorders=orderBounds(o);
     const crowded=labels.some(p=>p!==o&&overlaps(o,p,o.x,o.y));
     // A wide y value can straddle the axis at the left canvas edge.
     // Allow room to put it on the other side, at exactly the same height.
@@ -310,7 +364,8 @@ function placeSketchLabels(items,width,height){
           cost+=(dx+dy)*(o.labelFor?2:.5);
         }
         if(cost>=best||blocked(o,x,y,nearby))continue;
-        const changes=frames.some((b,i)=>side(b,x,y)!==original[i])+reorders(o,x,y)+jumps(o,x,y);
+        const changedFrame=frames.some((b,i)=>side(b,x,y)!==original[i]);
+        const changes=Number(changedFrame)+Number(reorders(x,y))+Number(jumps(o,x,y));
         if(changes&&!crowded)continue;
         cost+=changes*(width+height);
         if(cost<best){best=cost;left=x;top=y;}
@@ -728,11 +783,14 @@ export function draw(o,byId,live=false){
       '" height="'+h+'" preserveAspectRatio="xMidYMid meet" href="'+escape(o.krea.png||imageURL(o.krea.id))+'"/>';
   }
   switch(o.type){
-    case 'vector':
+    case 'vector':{
+      const grid=numericGridRows(o.parts);
+      const render=part=>grid.has(part)?gridRow(part,grid.get(part)):draw(part);
       return '<svg class="slideIllustration" role="img" aria-label="'+escape(o.description)+
         '" width="'+w+'" height="'+h+'" viewBox="-10 -10 420 420">'+
         '<rect x="-9" y="-9" width="418" height="418" rx="25" fill="#f3f9f6" stroke="#cee4dc" stroke-width="2"/>'+
-        o.parts.map(part=>'<g transform="translate('+part.x+' '+part.y+')">'+draw(part)+'</g>').join('')+'</svg>';
+        o.parts.map(part=>'<g transform="translate('+part.x+' '+part.y+')">'+render(part)+'</g>').join('')+'</svg>';
+    }
     case 'node':return '<rect width="'+w+'" height="'+h+'" rx="16" stroke="'+color+'" stroke-width="3" fill="white"/>'+
       block(text,w/2,h/2,w-24,h-12,23,color,sans,600);
     case 'bar':return '<rect width="'+w+'" height="'+h+'" fill="'+color+'"/>';
