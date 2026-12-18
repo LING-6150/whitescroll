@@ -211,17 +211,22 @@ function squareFrame({type,w,h,points:p}){
   return corners.size===4;
 }
 
-// Derive complete grids from geometry so saved parts need no layout metadata.
+const numericCell=/^[+−-]?\d+(?:\.\d+)?$/;
+// Grouped numeric rows derive their layout from geometry.
 function numericGridRows(parts){
   const rows=new Map(),labels=[];
   for(const o of parts){
     if(o.type!=='text'||o.labelFor||typeof o.text!=='string')continue;
     const cells=o.text.trim().split(/\s+/);
-    if(cells.length>1&&cells.every(s=>/^[+−-]?\d+(?:\.\d+)?$/.test(s)))
+    if(cells.length>1&&cells.every(s=>numericCell.test(s)))
       labels.push({o,cells,x:o.x+o.w/2,y:o.y+o.h/2});
   }
   if(labels.length<2)return rows;
+  const icons=parts.filter(o=>o.type==='art');
   for(const frame of parts.filter(squareFrame)){
+    // A grid cannot reserve a full row through an existing illustration.
+    if(icons.some(o=>o.x<frame.x+frame.w&&frame.x<o.x+o.w&&
+                     o.y<frame.y+frame.h&&frame.y<o.y+o.h))continue;
     const inside=labels.filter(({x,y})=>Math.abs(x-frame.x-frame.w/2)<=1&&y>frame.y&&y<frame.y+frame.h);
     const n=inside.length;
     if(n<2)continue;
@@ -342,9 +347,9 @@ function placeSketchLabels(items,width,height){
     const side=(b,x,y)=>frameSide(b,x+o.w/2,y+o.h/2);
     const original=frames.map(b=>side(b,o.x,o.y));
     // Leaving a frame, passing a label or crossing a line changes the reading.
-    // Overlapping text is worse, so only then allow it, at a cost.
+    // Let a hidden label escape its frame if no clear position exists there.
     const reorders=orderBounds(o);
-    const crowded=labels.some(p=>p!==o&&overlaps(o,p,o.x,o.y));
+    const crowded=labels.some(p=>p!==o&&overlaps(o,p,o.x,o.y))||icons.some(p=>overlaps(o,p,o.x,o.y));
     // A wide y value can straddle the axis at the left canvas edge.
     // Allow room to put it on the other side, at exactly the same height.
     const straddles=axis==='y'&&o.x<vertical.x&&o.x+o.w>vertical.x;
@@ -594,12 +599,19 @@ export function arrangements(objects,layouts){
 // Expand the illustration's -10 -10 420 420 viewBox into editable board
 // coordinates. Retain the reveal step even if a later edit removes a stroke.
 export function ungroupVector(vector,steps,keepIds=false){
-  const scale=vector.w/420;
+  const scale=vector.w/420,grid=numericGridRows(vector.parts);
   return vector.parts.map((part,i)=>{
     const exact=steps?.findIndex(s=>i<s.strokes)??-1;
     const step=exact>=0?exact:part.step??Math.round(i*((steps?.length||1)-1)/Math.max(1,vector.parts.length-1));
     const o={...part,id:keepIds?part.id:uid(),vectorSource:vector.diagramId||vector.id,vectorStep:step,
       x:vector.x+(part.x+10)*scale,y:vector.y+(part.y+10)*scale,w:part.w*scale,h:part.h*scale};
+    // Retain the row spacing once the containing frame is no longer available.
+    const row=grid.get(part);
+    if(row){
+      o.x+=row.left*scale;
+      o.w=row.step*row.cells.length*scale;
+      o.gridColumns=row.cells.length;
+    }
     if(part.points)o.points=part.points.map(p=>p*scale);
     for(const key of ['ax','ay','bx','by','size','weight'])if(key in part)o[key]=part[key]*scale;
     return o;
@@ -862,7 +874,14 @@ export function draw(o,byId,live=false){
       block(text,w/2,h/2,w-36,h-15,26,color,hand,700);
     case 'note':return '<g transform="scale('+w/200+' '+h/180+')"><path fill="#ffed9d" d="M0 0H200V151L171 180H0Z"/><path fill="#e8c75b" d="M171 180V151H200Z"/></g>'+
       block(text,w/2,h/2-5,w-22,h-44,22,color,hand);
-    case 'text':return block(text,w/2,h/2,w,h,o.size||27,color,o.size?sans:o.sketch?writingFont:hand,600);
+    case 'text':{
+      if(o.gridColumns){
+        const cells=text.trim().split(/\s+/);
+        if(cells.length===o.gridColumns&&cells.every(n=>numericCell.test(n)))
+          return gridRow(o,{cells,step:w/cells.length,left:0});
+      }
+      return block(text,w/2,h/2,w,h,o.size||27,color,o.size?sans:o.sketch?writingFont:hand,600);
+    }
     default:return strokePath(o);
   }
 }

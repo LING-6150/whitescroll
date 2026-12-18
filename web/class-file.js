@@ -189,6 +189,7 @@ function shape(o,context,nested){
     case 'title':
     case 'node':
       if(o.size!==undefined)item.size=number(o.size,0.01,128);
+      if(type==='text'&&!nested&&o.gridColumns!==undefined)item.gridColumns=integer(o.gridColumns,64,2);
       break;
     case 'marker':
     case 'pen':
