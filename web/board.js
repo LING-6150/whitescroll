@@ -133,7 +133,7 @@ function editText(o,{text,detail}){
   if(detail!==undefined&&(typeof o.detail!=='string'||detail.length>(o.type==='followup'?5000:210)))
     fail('This detail is unsupported or too long.');
   if(text===o.text&&(detail===undefined||detail===o.detail))return o;
-  const next={...o,text,detail:detail??o.detail};
+  const next=detail===undefined?{...o,text}:{...o,text,detail};
   return o.type==='followup'?resizeFollowUp({...next,source:undefined}):next;
 }
 
@@ -174,6 +174,80 @@ function checkRelations(before,next){
       if(!ok)fail('Cannot preserve '+r.kind+' between '+o.id+' and '+a.id+'.');
     }
   }
+}
+
+// Local Edit is a narrower capability than whole-section Edit or MCP.
+// Keep the allowlist here alongside propose(), including in the offline bundle.
+const editableText=new Set(['text','note']);
+const movable=new Set([...editableText,'box','circle','arrow','pen','marker','picture','art']);
+export function editTarget(page,selected){
+  if(selected.size!==1)fail('Select one independent object to edit.');
+  const [id]=selected,items=page.objects.filter(o=>o.id===id);
+  if(typeof id!=='string'||!id.trim()||id.length>128||items.length!==1)
+    fail('The selected object has no unique ID.');
+  const [o]=items;
+  if(o.locked)fail('Unlock this object before editing it.');
+  const legacyArt=o.type==='art'&&page.objects[page.objects.indexOf(o)-1]?.type==='title';
+  if(!movable.has(o.type)||legacyArt||o.layout||o.gridColumns!=null||o.parts||o.vectorSource!=null||o.vectorStep!=null||
+     o.diagramId!=null||o.step!=null||o.group!=null||o.groupId!=null||o.sketch!=null||
+     o.privateSketch||o.labelFor!=null||o.relations?.length||page.graphic?.ids?.includes(id)||
+     page.objects.some(v=>v.a===id||v.b===id||v.labelFor===id||v.sketch===id||
+       v.diagramId===id||v.vectorSource===id||v.relations?.some(r=>r.other===id)))
+    fail('Only independent objects can be edited. Select plain text or a note to rewrite, or an unconnected shape to move.');
+  if(![o.x,o.y,o.w,o.h].every(Number.isFinite)||o.w<0||o.h<0)fail('Invalid object geometry.');
+  return o;
+}
+
+export function localInstruction(o,prompt){
+  const tools=editableText.has(o.type)?'wb_update_text(target,text) or wb_move(target,dx,dy)':'wb_move(target,dx,dy)';
+  const instruction='Only edit selected target '+JSON.stringify(o.id)+'. Use only '+tools+'. Request: '+prompt;
+  if(instruction.length>600)fail('Shorten the edit request and try again.');
+  return instruction;
+}
+
+function exact(value,keys){
+  return value&&typeof value==='object'&&!Array.isArray(value)&&
+    Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
+}
+
+export function localProposal(page,selected,call){
+  const o=editTarget(page,selected);
+  if(!exact(call,['name','arguments'])||call.arguments?.target!==o.id)
+    fail('The proposed edit does not match your selection.');
+  const {name,arguments:args}=call;
+  let patch,difference;
+  if(name==='wb_update_text'&&editableText.has(o.type)&&exact(args,['target','text'])){
+    if(typeof args.text!=='string'||!args.text.trim()||args.text.length>200)
+      fail('Use non-empty text of up to 200 characters.');
+    // Keep new text portable under the existing class-file restrictions.
+    if(/[\x00-\x08\x0b\x0c\x0e-\x1f\uD800-\uDFFF]/u.test(args.text)||
+       /<\/?(?:svg|script|iframe|img|object|embed|style|image|foreignObject)\b|javascript:|data:(?:image|text)\//i.test(args.text))
+      fail('Use plain text without embedded markup.');
+    patch={text:args.text};
+    difference=JSON.stringify(o.text)+' → '+JSON.stringify(args.text);
+  }else if(name==='wb_move'&&exact(args,['target','dx','dy'])){
+    if(![args.dx,args.dy].every(n=>Number.isFinite(n)&&Math.abs(n)<=1000000))
+      fail('Invalid move distance.');
+    patch={x:o.x+args.dx,y:o.y+args.dy};
+    if(Math.abs(patch.x)>1e6||Math.abs(patch.y)>1e6)fail('Invalid board position.');
+    if((args.dx&&patch.x===o.x)||(args.dy&&patch.y===o.y))fail('Move distance is too small.');
+    difference=(o.text?JSON.stringify(o.text)+' · ':'')+'('+o.x+', '+o.y+') → ('+patch.x+', '+patch.y+')';
+  }else fail('Only a single move or plain text replacement is supported for this selection.');
+
+  // Check every slot, not just changed. propose() is copy-on-write, so
+  // unrelated items must be identical, even for large pictures and pen paths.
+  if(Object.keys(patch).every(k=>o[k]===patch[k]))return null;
+  const expected={...o,...patch},after=JSON.stringify(patch);
+  const proposal=propose(page.objects,name,args);
+  const matches=page.objects.every((item,i)=>{
+    const next=proposal.objects[i];
+    if(item!==o)return next===item;
+    return exact(next,Object.keys(expected))&&Object.keys(expected).every(k=>next[k]===expected[k]);
+  });
+  if(!matches||proposal.objects.length!==page.objects.length||proposal.affectedLinks.length||
+     proposal.changed.length!==1||proposal.changed[0]!==o.id)
+    fail('This edit would affect more than the selected object.');
+  return {proposal,after,summary:'1 object affected · '+o.type+' '+o.id+' · '+difference};
 }
 
 // Produce a complete proposal before touching the application or its undo stack.
