@@ -402,6 +402,7 @@ function clearTarget(answered=false){
 }
 function askHere(target){
   if(controller&&!controller.signal.aborted&&!activeTarget?.request)return;
+  if(target===activeTarget&&target.object)return;
   if(activeTarget!==target)clearTarget();
   if(target.ambiguous)return toast('This selection is ambiguous. Choose a distinct label.');
   if(target.object){
@@ -943,6 +944,7 @@ let lastTap=null;
 function marquee(d,done=false){
   const area=dragRect(d);
   const {ids,moved}=marqueeSelection(objects(),selected,area,d.add,camera.z);
+  if(moved&&activeTarget?.object)clearTarget();
   if(done)selected=ids;
   drawSelection(ids,moved&&!done?area:null);
 }
@@ -955,6 +957,14 @@ function startMove(p,o){
     drawSelection();return toast('This selection includes a locked object.');
   }
   drag=move;
+}
+function questionFocus(hit){
+  // Reuse the original reveal snapshot, history and request epoch only while
+  // the same live object (or part) is still mounted in this page.
+  const node=hit.closest('[data-part-id],[data-id],[data-link]');
+  if(activeTarget?.object&&node===activeTarget.nodes[0]&&sameFocus(activeTarget,book(),current(),state.pages))
+    return activeTarget;
+  return objectFocus(book(),current(),state.pages,hit,world);
 }
 function startGesture(e){
   if(e.button===2)return;
@@ -973,9 +983,11 @@ function startGesture(e){
   if(tool==='select'){
     const target=pointerTarget(e,world);
     const question=!e.shiftKey&&(questionHits.get(target.closest('[data-force],[data-formula-part]'))||
-      (mode==='chat'&&!demo&&!book().inclineDemo&&objectFocus(book(),current(),state.pages,target,world)));
-    if(question!==activeTarget)clearTarget();
+      (mode==='chat'&&!demo&&!book().inclineDemo&&questionFocus(target)));
     const o=hit(target,p);
+    // A blank tap deselects board handles without closing an object chat.
+    const blankTap=!o&&!question&&!e.shiftKey&&activeTarget?.object;
+    if(!blankTap&&question!==activeTarget)clearTarget();
     if(o?.type==='link'){
       e.stopPropagation(); // Keep the document's outside-click handler from closing this menu.
       return contextMenu(e);
@@ -995,7 +1007,7 @@ function startGesture(e){
     const twice=isDoubleTap(e,target,o,lastTap);
     lastTap={id:o.id,time:e.timeStamp,x,y};
     if(twice){lastTap=null;editObject(o);return;}
-    if(question&&(o.locked||question.ambiguous)){
+    if(question&&(o.locked||question.ambiguous==='object')){
       selected=new Set([o.id]);drawSelection();
       askHere(question);return;
     }
@@ -1086,11 +1098,11 @@ function warnHiddenLinks(layer){
 function contextMenu(e){
   e.preventDefault();if(drag)return;
   const o=hit(pointerTarget(e,world),point(e.clientX,e.clientY));if(!o)return;
-  clearTarget();
   if(o.type==='link'){
     selected.clear();drawSelection();
     const note=find(o.sketch);
-    const focus=!demo&&!book().inclineDemo&&objectFocus(book(),current(),state.pages,e.target,world);
+    const focus=!demo&&!book().inclineDemo&&questionFocus(e.target);
+    if(focus!==activeTarget)clearTarget();
     return popup({left:e.clientX,top:e.clientY,bottom:e.clientY},
       (focus?row('ask','Ask about connection','spark'):'')+
       (note?row('replay','Replay answer','replay'):'')+row('remove','Delete connection','trash'),id=>{
@@ -1099,6 +1111,7 @@ function contextMenu(e){
         else teacher.replayAnswer(world,note,objects());
       });
   }
+  clearTarget();
   if(!selected.has(o.id))selected=new Set([o.id]);
   drawSelection();
   const heading=selected.size>1?'<h3>'+selected.size+' selected</h3>':o.text!==undefined?row('edit','Edit text','edit'):'';

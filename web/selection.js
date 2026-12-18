@@ -82,8 +82,10 @@ export function objectFocus(owner,page,pages,hit,layer){
   const child=hit.closest('[data-part-id]');
   const node=child||root;
   if(!visible(root)||!visible(node))return;
-  const item=child?unique(parent?.parts||[],child.dataset.partId):parent;
-  if(!item||!parent||unique(pages,page.id)!==page||!owner.id)return {ambiguous:true};
+  if(!parent||unique(pages,page.id)!==page||!owner.id)return {ambiguous:'object'};
+  const item=child?unique(parent.parts||[],child.dataset.partId):parent;
+  // A missing or duplicate child ID still leaves a movable parent.
+  if(!item)return {ambiguous:'part'};
   const type=item.type;
   const scope=child?parent.parts:page.objects;
   const nodes=child?root.querySelectorAll('.slideIllustration > g'):layer.children;
