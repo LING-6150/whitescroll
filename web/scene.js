@@ -224,16 +224,16 @@ function numericGridRows(parts){
   if(labels.length<2)return rows;
   const icons=parts.filter(o=>o.type==='art');
   for(const frame of parts.filter(squareFrame)){
-    // A grid cannot reserve a full row through an existing illustration.
-    if(icons.some(o=>o.x<frame.x+frame.w&&frame.x<o.x+o.w&&
-                     o.y<frame.y+frame.h&&frame.y<o.y+o.h))continue;
     const inside=labels.filter(({x,y})=>Math.abs(x-frame.x-frame.w/2)<=1&&y>frame.y&&y<frame.y+frame.h);
     const n=inside.length;
     if(n<2)continue;
     const step=frame.w/n;
     inside.sort((a,b)=>a.y-b.y);
-    if(inside.every(({cells,y},i)=>cells.length===n&&Math.abs(y-frame.y-(i+.5)*step)<=1))
-      for(const {o,cells} of inside)rows.set(o,{cells,step,left:frame.x-o.x});
+    if(!inside.every(({cells,y},i)=>cells.length===n&&Math.abs(y-frame.y-(i+.5)*step)<=1))continue;
+    // An illustration between rows must not collapse the columns.
+    if(icons.some(icon=>icon.x<frame.x+frame.w&&frame.x<icon.x+icon.w&&
+        inside.some(({o})=>icon.y<o.y+o.h&&o.y<icon.y+icon.h)))continue;
+    for(const {o,cells} of inside)rows.set(o,{cells,step,left:frame.x-o.x});
   }
   return rows;
 }
