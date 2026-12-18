@@ -8,7 +8,7 @@ import {objectFocus, sameFocus, hitObject, marqueeSelection, moveSelection, pain
 import {beginPinch, capturePointer, isDoubleTap, moveGesture, wheelZoom} from './gestures.js';
 import {exploreSquare, graphNotes} from './square-lab.js';
 import {predictFriction} from './ramp-prediction.js';
-import {dependents, propose, scene, shareSection, withoutObjects} from './board.js';
+import {dependents, editTarget, localInstruction, localProposal, propose, scene, shareSection, withoutObjects} from './board.js';
 import {classPicker, downloadClass} from './class-transfer.js';
 import {library} from './library.js';
 import {generate as renderImage,embedImages,configureImages,engineName,chartRequest,
@@ -33,6 +33,7 @@ let camera={x:0,y:0,z:1};
 let undo=[],redo=[],saveTimer,toastTimer,frame,autoFit=true;
 const page=(name,objects=[])=>({id:uid(),name,objects});
 let state=book().state;
+let editEpoch=0,localEdit=false,linkEpoch;
 let shared,revision,revisionPage;
 const current=()=>state.pages[state.index];
 const objects=()=>current().objects;
@@ -84,13 +85,21 @@ async function transaction(change,confirmed){
         toast('Finish the current interaction before changing classes.');
         return false;
       }
-      function save(changes={}){
+      function save(changes={},candidate=state){
         clearTimeout(saveTimer);
         const offset=activeView?scrollArea.scrollTop-activeView.section.offsetTop:0;
         try{
           if(lockError)throw lockError;
-          saveBooks(state,offset,changes);
+          saveBooks(candidate,offset,changes);
         }catch(error){
+          // saveBooks stages state and scroll on the active book before
+          // writing. A rejected proposal must not leak into the next save.
+          if(candidate!==state){
+            Object.assign(book(),{state,offset});
+            saveFailure(error);
+            $('saveReason').textContent+=' Edit not applied. Submit it again after saving works.';
+            return false;
+          }
           // A rejected import/removal is retried inside its own dialog.
           // Preserve the library-wide warning for pending edits.
           if(!confirmed||dirty)saveFailure(error);
@@ -142,6 +151,7 @@ function snapshot(withRamp){
   return {state,ramp:{incline,outline,history}};
 }
 function restore({state:next,ramp}){
+  editEpoch++;
   state=next;
   if(!ramp)return;
   // An answer can be stale even when the slide text is identical (μₖ = 0).
@@ -220,6 +230,7 @@ function appendSection(p){
   syncSections();navigation();saveSoon();
 }
 function openBook(next){
+  editEpoch++;
   // A page ID is local to its class. Never carry a grant or a view across books.
   stopSharing();
   for(const view of views.values()){
@@ -269,6 +280,10 @@ function duplicate(){
   update([...objects(),...copies]);
 }
 function drawSelection(ids=selected,area=null){
+  if(mode==='edit'){
+    if(selected.size)localEdit=true;
+    promptHint();
+  }
   activeView.selection.innerHTML=selectionMarkup(objects(),ids,area,camera.z);
   activeView.selectionZoom=camera.z;
 }
@@ -441,7 +456,9 @@ function boardCall(name,args,deadline){
   if(drag||activeView.preview||document.querySelector('dialog[open]'))throw Error('Finish the current interaction first.');
   if(args.revision&&args.revision!==boardRevision())throw Error('Section changed. Read the scene again.');
   if(name==='wb_get_scene')return scene(current(),boardRevision(),world,selected);
-  const result=propose(objects(),name,args);
+  return applyProposal(name,args,propose(objects(),name,args),{deadline});
+}
+function applyProposal(name,args,result,{deadline,save}){
   const {objects:list,changed,affectedLinks,movement}=result;
   if(changed.length){
     const page={...current(),objects:list};
@@ -457,8 +474,10 @@ function boardCall(name,args,deadline){
     const patches=new Map();
     for(const id of dirty)patches.set(id,byId.has(id)?element(byId.get(id),byId,true,page):null);
     if(deadline&&Date.now()>deadline)throw Error('Edit expired. Read the scene again.');
+    const next={...state,pages};
+    if(save&&!save({},next))return false;
     clearTarget();teacher.stopReading();
-    record({...state,pages});
+    record(next);
     syncSections();navigation();
     // Keep unrelated SVG nodes alive, including any decoded image and local UI state.
     const nodes=new Map([...world.children].map(n=>[n.dataset.id||n.dataset.link,n]));
@@ -467,7 +486,8 @@ function boardCall(name,args,deadline){
       if(html===null){node?.remove();selected.delete(id);continue;}
       if(node)node.outerHTML=html;else world.insertAdjacentHTML('afterbegin',html);
     }
-    bindTargets(activeView);promptHint();drawSelection();saveSoon();
+    bindTargets(activeView);promptHint();drawSelection();
+    if(!save)saveSoon();
   }
   return {page:current().id,revision:boardRevision(),changed,affectedLinks,movement};
 }
@@ -520,6 +540,7 @@ function point(x,y){
 function focusSurface(index){
   const view=views.get(state.pages[index].id);
   if(view===activeView)return;
+  editEpoch++;
   clearTarget();
   if(activeView){
     selected.clear();activeView.selection.replaceChildren();
@@ -907,6 +928,7 @@ function editObject(o){
   }
 }
 function choose(value){
+  editEpoch++;
   tool=value;for(const v of views.values())v.svg.dataset.mode=tool;selected.clear();closeMenu();
   document.querySelectorAll('[data-tool]').forEach(b=>{
     const active=tool===b.dataset.tool;
@@ -982,6 +1004,7 @@ function startGesture(e){
   }
   if(tool==='select'){
     const target=pointerTarget(e,world);
+    editEpoch++;
     const question=!e.shiftKey&&(questionHits.get(target.closest('[data-force],[data-formula-part]'))||
       (mode==='chat'&&!demo&&!book().inclineDemo&&questionFocus(target)));
     const o=hit(target,p);
@@ -1096,10 +1119,13 @@ function warnHiddenLinks(layer){
   if(layer.querySelector('[data-link]:empty'))toast('A connection is hidden. Move its endpoints farther apart.');
 }
 function contextMenu(e){
+  editEpoch++;
   e.preventDefault();if(drag)return;
   const o=hit(pointerTarget(e,world),point(e.clientX,e.clientY));if(!o)return;
   if(o.type==='link'){
     selected.clear();drawSelection();
+    linkEpoch=editEpoch;
+    if(mode==='edit'){localEdit=true;promptHint();}
     const note=find(o.sketch);
     const focus=!demo&&!book().inclineDemo&&questionFocus(e.target);
     if(focus!==activeTarget)clearTarget();
@@ -1507,11 +1533,29 @@ function drawProgress(signal){
 }
 let mode='chat';
 function promptHint(){
-  $('hint').textContent=mode==='edit'?'Uses section data':mode==='draw'?(includeContext?'Using section text':''):
+  if(mode==='edit'){
+    $('hint').textContent=localEdit?(selected.size===1?'Selected object only':'Select one object'):'Whole section';
+    $('prompt').placeholder=localEdit?'Describe a change to one object…':'Describe an edit to this section…';
+    return;
+  }
+  $('hint').textContent=mode==='draw'?(includeContext?'Using section text':''):
     ($('prompt').value||activeTarget?'':world?.querySelector('[data-formula-part]')?'Tap a line or term to ask':
       world?.querySelector('[data-force]')?'Click a force to ask':state.index===0&&state.pages.length>1?'Scroll down for more':'');
 }
 function setMode(next){
+  if(next==='edit'){
+    // M1 keeps a question reference after a blank tap clears the handles.
+    if(!selected.size&&activeTarget?.object&&activeTarget.parent.type!=='link'&&sameFocus(activeTarget,book(),current(),state.pages)){
+      selected.add(activeTarget.objectId);
+      drawSelection();
+    }
+    localEdit=Boolean(selected.size||activeTarget||linkEpoch===editEpoch);
+  }
+  if(mode!==next){
+    const link=linkEpoch===editEpoch;
+    editEpoch++;
+    if(link&&next==='edit')linkEpoch=editEpoch;
+  }
   if(next!=='chat')clearTarget();
   mode=next;
   const chat=mode==='chat';
@@ -1522,7 +1566,7 @@ function setMode(next){
   const chatHint=demo?'Tap a label to ask why…':book().inclineDemo?'Ask about a force or switch direction…':'Ask a question or request a sketch…';
   const describing=activeTarget?.needsDescription;
   $('askDirection').hidden=Boolean(describing&&!activeTarget.concept);
-  $('prompt').placeholder=describing?'Your description and question…':mode==='edit'?'Describe an edit to this section…':chat?activeTarget?'Ask about '+activeTarget.label+'…':chatHint:'Describe a diagram, chart or illustration…';
+  $('prompt').placeholder=describing?'Your description and question…':chat?activeTarget?'Ask about '+activeTarget.label+'…':chatHint:'Describe a diagram, chart or illustration…';
   if(!controller)$('send').title=mode==='edit'?'Preview board edit':chat?askTitle():'Draw a diagram';
   promptHint();
   if(!chat)$('chat').hidden=true;
@@ -1541,37 +1585,74 @@ classPicker(async (owner,confirmed)=>{
 $('chatMode').onclick=()=>teacher.showChat();
 $('drawMode').onclick=()=>{if(!controller){setMode('draw');$('prompt').focus();}};
 $('editMode').onclick=()=>{if(!controller){setMode('edit');$('prompt').focus();}};
-async function editBoard(prompt,signal){
-  const snapshot=boardCall('wb_get_scene',{});
-  $('progress').hidden=false;$('progress').textContent='Preparing an edit with '+(apiProvider()?.name||'Qwen')+'…';
+// Bind both phases to the same interaction. Undo can restore the exact page
+// reference, and a new selection can have exactly the same IDs.
+function captureEdit(){
+  if(drag||activeView.preview||changingClass||document.querySelector('dialog[open]'))
+    throw Error('Finish the current interaction first.');
+  const owner=book(),page=current(),epoch=editEpoch,revision=boardRevision();
+  const ownerId=owner.id,pageId=page.id,source=JSON.stringify(page);
+  const target=selected.size?editTarget(page,selected):null;
+  if(!target&&linkEpoch===epoch)throw Error('Connections cannot be edited here. Select an independent object.');
+  if(!target&&localEdit)throw Error('Select one object again, or tap Edit with nothing selected for a section edit.');
+  if(target&&(!ownerId||!pageId||state.pages.filter(p=>p.id===pageId).length!==1))
+    throw Error('Cannot identify a unique section.');
+  function check(){
+    if(epoch!==editEpoch||mode!=='edit'||owner!==book()||ownerId!==owner.id||
+       page!==current()||pageId!==page.id||revision!==boardRevision()||drag||activeView.preview||
+       document.querySelector('dialog[open]')||JSON.stringify(page)!==source||
+       (target?editTarget(page,selected)!==target:selected.size))
+      throw Error('The section or selection changed. Request the edit again.');
+  }
+  const snapshot=scene(target?{...page,objects:[target]}:page,revision,world,selected);
   const items=snapshot.objects.map(({render,diagramId,sketch,vectorSource,...o})=>o);
+  return {target,items,check};
+}
+async function editBoard(prompt,signal){
+  const {target,items,check}=captureEdit();
+  const instruction=target?localInstruction(target,prompt):prompt;
+  $('progress').hidden=false;$('progress').textContent='Preparing an edit with '+(apiProvider()?.name||'Qwen')+'…';
   const response=await apiFetch('/api/board/edit',{method:'POST',signal,
-    headers:{'Content-Type':'application/json',...modelHeaders()},body:JSON.stringify({prompt,objects:items})});
+    headers:{'Content-Type':'application/json',...modelHeaders()},body:JSON.stringify({prompt:instruction,objects:items})});
   const call=await response.json();
   if(!response.ok)throw Error(call.error);
   signal.throwIfAborted();
-  if(boardRevision()!==snapshot.revision||drag||document.querySelector('dialog[open]'))
-    throw Error('The section changed. Request the edit again.');
-  const preview=propose(objects(),call.name,call.arguments);
-  if(!preview.changed.length)return toast('No changes needed.');
+  check();
+  const prepare=()=>target?localProposal(current(),selected,call):
+    {proposal:propose(objects(),call.name,call.arguments)};
+  const review=prepare();
+  if(!review?.proposal.changed.length)return toast('No changes needed.');
+  const preview=review.proposal,after=review.after??JSON.stringify(preview.objects);
   const dialog=$('boardEdit');
   const area=bounds(preview.objects);
   const svg=$('editPreview');
   svg.setAttribute('viewBox',[area.x-18,area.y-18,area.w+36,area.h+36].join(' '));
   svg.innerHTML=markup(preview.objects,false,false);
   const n=preview.changed.length;
-  $('editSummary').textContent=n+(n===1?' object':' objects')+' affected'+
-    (preview.movement?' · Total movement '+Number(preview.movement.toFixed(2))+' board units':'');
+  $('editSummary').textContent=review.summary??(n+(n===1?' object':' objects')+' affected'+
+    (preview.movement?' · Total movement '+Number(preview.movement.toFixed(2))+' board units':''));
   dialog.querySelector('details').open=false;
   $('editArgs').textContent=JSON.stringify(call,null,2);
   dialog.returnValue='cancel';
-  dialog.onclose=()=>{
+  dialog.onclose=async()=>{
+    dialog.onclose=null;
     svg.replaceChildren();
     if(dialog.returnValue!=='apply')return;
     try{
-      boardCall(call.name,{...call.arguments,revision:snapshot.revision});
-      if($('prompt').value.trim()===prompt)$('prompt').value='';
-      toast('Edit applied. Use Undo to revert.');
+      // Validate again after waiting for the shelf lock. No await between
+      // checking the visible proposal, saving and recording one undo entry.
+      const saved=await transaction(save=>{
+        check();
+        // Section tools such as wb_connect allocate IDs. Reuse that exact
+        // preview after checking the snapshot instead of allocating twice.
+        const next=target?prepare():review;
+        if(!next||(next.after??JSON.stringify(next.proposal.objects))!==after)
+          throw Error('The proposal changed. Request the edit again.');
+        if(!applyProposal(call.name,call.arguments,next.proposal,{save}))return false;
+        if($('prompt').value.trim()===prompt)$('prompt').value='';
+        return true;
+      });
+      if(saved&&$('saveIssue').hidden)toast('Edit applied. Use Undo to revert.');
     }catch(error){toast(error.message);}
   };
   dialog.showModal();
