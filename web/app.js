@@ -428,7 +428,7 @@ $('askDirection').onclick=()=>{
   if(!activeTarget||controller)return;
   const draft=$('prompt').value;
   $('prompt').value=$('askDirection').getAttribute('aria-label');
-  submitQuestion(true);
+  submitQuestion('shortcut');
   $('prompt').value=draft;
 };
 
@@ -1515,6 +1515,7 @@ function setMode(next){
   if(!chat)$('chat').hidden=true;
 }
 const teacher=classroom({clearTarget,page:current,state:()=>state,frameLesson,save:persist,transaction,markDirty,offerSlide,toast,open:openBook,beginFollowUp,checkImageLogin,diagramPreview,
+  confirmDescription:focus=>submitQuestion('confirm',focus),
   append:appendSection,prepare:illustrate,chatMode:()=>setMode('chat'),busy:()=>Boolean(controller)});
 classPicker(async (owner,confirmed)=>{
   if(drag)throw Error('Finish the current gesture before importing.');
@@ -1620,11 +1621,14 @@ async function reverseRamp(requested,prompt){
   persist();
 }
 
-$('ask').onsubmit=e=>{e.preventDefault();return submitQuestion(false);};
-async function submitQuestion(shortcut){
+$('ask').onsubmit=e=>{e.preventDefault();return submitQuestion();};
+async function submitQuestion(action,focus){
+  const confirming=action==='confirm';
+  if(confirming&&(controller||mode!=='chat'||focus!==activeTarget||!focus.needsDescription))return;
   closeMenu();
   if(controller){controller.abort();return;}
-  const prompt=$('prompt').value.trim();
+  // Confirmation uses the original message, never an unsent draft.
+  const prompt=confirming?focus.unanswered:$('prompt').value.trim();
   if(!prompt){$('prompt').focus();return;}
   const origin=current(),requestMode=mode,target=activeTarget;
   if(requestMode==='chat'&&!target?.object&&book().incline){
@@ -1647,7 +1651,7 @@ async function submitQuestion(shortcut){
     if(requestMode==='edit'){
       await editBoard(prompt,controller.signal);
     }else if(requestMode==='chat'){
-      $('prompt').value='';
+      if(!confirming)$('prompt').value='';
       if(target){
         target.request=controller;
         $('askDirection').disabled=true;
@@ -1659,10 +1663,10 @@ async function submitQuestion(shortcut){
           sameFocus(target,book(),current(),state.pages);
         if(!valid()){
           clearTarget();
-          $('prompt').value=prompt;
+          if(!confirming)$('prompt').value=prompt;
           return toast('Selection changed. Select the object again.');
         }
-        await teacher.askObject(prompt,controller.signal,target,requestId,valid,shortcut);
+        await teacher.askObject(prompt,controller.signal,target,requestId,valid,action);
       }else{
         await teacher.chat(prompt,controller.signal,target?questionSelection(target):undefined);
         if(target&&target===activeTarget)clearTarget(true);
@@ -1688,7 +1692,7 @@ async function submitQuestion(shortcut){
     }
   }catch(err){
     if(target&&target!==activeTarget)return;
-    if(requestMode==='chat'&&!$('prompt').value)$('prompt').value=prompt;
+    if(requestMode==='chat'&&!confirming&&!$('prompt').value)$('prompt').value=prompt;
     toast(err.name==='AbortError'?'Request cancelled':err.message);
   }finally{
     if(target){

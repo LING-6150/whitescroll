@@ -610,6 +610,21 @@ export function classroom(ui) {
     }
   };
 
+  function offerDescriptionConfirmation(answer,focus){
+    const button=document.createElement('button');
+    button.type='button';
+    button.textContent='Use my message as description';
+    button.onclick=async()=>{
+      if(!button.isConnected||ui.busy()||focus.confirmButton!==button)return;
+      button.disabled=true;
+      try{await ui.confirmDescription(focus);}
+      finally{button.disabled=false;}
+    };
+    focus.confirmButton=button;
+    answer.after(button);
+    $('messages').scrollTop=$('messages').scrollHeight;
+  }
+
   function offerDescriptionUpdate(answer,focus){
     const update=document.createElement('button');
     update.type='button';
@@ -630,26 +645,29 @@ export function classroom(ui) {
 
   // Object turns belong to this selection only. They never enter the lesson,
   // its shared history or the drawing stream.
-  async function askObject(question,signal,focus,requestId,valid,shortcut){
+  async function askObject(question,signal,focus,requestId,valid,action){
     const {owner,object,history,context,limitation}=focus;
     const page=excerpt(focus.page.name,110);
     showChat();
     // Never turn a duplicate's ordinal, neighboring labels, or a visual
     // placeholder into evidence. A description lives only on this focus.
+    const shortcut=action==='shortcut',confirmed=action==='confirm';
     const concept=focus.concept&&shortcut;
-    const describing=focus.needsDescription&&!shortcut&&question!==focus.unanswered;
+    const describing=focus.needsDescription&&!shortcut&&(confirmed||question!==focus.unanswered);
     const description=describing?question:focus.description;
     const basis=concept?'concept':description?'student':undefined;
     const clarify=limitation&&!basis;
-    const student=message('student',question,page+' · '+focus.label+(describing?' · Your description':''));
+    const student=confirmed?null:message('student',question,page+' · '+focus.label+(describing?' · Your description':''));
     const answer=message('tutor',clarify?limitation+' Send your description and question together below.':'Thinking…');
     const label=answer.previousElementSibling;
-    student.parentElement.classList.add('objectTurn');
+    student?.parentElement.classList.add('objectTurn');
     answer.parentElement.classList.add('objectTurn');
     if(clarify){
       label.textContent='Selection';
       focus.needsDescription=true;
       focus.unanswered=question;
+      focus.confirmButton?.remove();
+      if(!shortcut)offerDescriptionConfirmation(answer,focus);
       ui.chatMode();
       return;
     }
@@ -674,6 +692,9 @@ export function classroom(ui) {
       if(!text)throw Error('No answer returned. Try again.');
       label.textContent=tutorLabel(reply.source)+(concept?' · General meaning':description?' · Based on your text':'');
       if(describing){
+        focus.confirmButton?.remove();
+        focus.confirmButton=undefined;
+        focus.unanswered=undefined;
         focus.description=description;
         focus.needsDescription=false;
         offerDescriptionUpdate(answer,focus);
@@ -686,7 +707,7 @@ export function classroom(ui) {
       $('messages').scrollTop=$('messages').scrollHeight;
     }finally{
       if(!delivered){
-        student.parentElement?.remove();
+        student?.parentElement?.remove();
         answer.parentElement?.remove();
       }
     }
