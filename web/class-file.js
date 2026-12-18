@@ -294,6 +294,7 @@ function lessonData(source){
     let strokes=0;
     lesson.steps=list(source.steps,24,1).map(s=>{
       const step={text:text(record(s).text,4096)};
+      if(s.drawingOmitted!==undefined)step.drawingOmitted=flag(s.drawingOmitted);
       if(s.strokes!==undefined)step.strokes=strokes=integer(s.strokes,64,strokes);
       return step;
     });

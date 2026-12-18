@@ -197,6 +197,18 @@ function labelOffsets(start,size,limit,occupied,axis,extent){
   return [...stops].filter(p=>p>=0&&p<=limit-size).sort((a,b)=>Math.abs(a-start)-Math.abs(b-start));
 }
 
+function regionSide(b,x,y){
+  if(b.type!=='pen')return frameSide(b,x,y);
+  const p=b.points;
+  x-=b.x;y-=b.y;
+  let inside=false;
+  for(let i=2;i<p.length;i+=2){
+    const ax=p[i-2],ay=p[i-1],bx=p[i],by=p[i+1];
+    if((ay>y)!==(by>y)&&x<ax+(y-ay)*(bx-ax)/(by-ay))inside=!inside;
+  }
+  return inside?'inside':'outside';
+}
+
 function squareFrame({type,w,h,points:p}){
   if(!w||w!==h)return false;
   if(type==='box')return true;
@@ -279,7 +291,12 @@ function placeSketchLabels(items,width,height){
     }
   }
   const frames=items.filter(o=>o.type==='box'||o.type==='circle');
-  const grid=width===400&&height===400?numericGridRows(items):new Map();
+  const slide=width===400&&height===400;
+  // Segment crossings alone miss moves through a vertex or along an edge.
+  // Closed slide paths also have an inside, even when drawn as a polyline.
+  const regions=slide?frames.concat(lines.filter(({points:p})=>
+    p.length>=8&&p[0]===p.at(-2)&&p[1]===p.at(-1))):frames;
+  const grid=slide?numericGridRows(items):new Map();
   // Reserve the visible row, including the first and last cells, as one part.
   for(const [o,{left,step,cells}] of grid){
     o.x+=left;
@@ -324,6 +341,23 @@ function placeSketchLabels(items,width,height){
     });
   };
 
+  // A wrapped caption can obscure the next line in a narrow vertical stack.
+  // Use spare width inside its box without moving its center or covering a
+  // neighbor in an adjacent column.
+  if(slide)for(const o of labels){
+    if(o.h!==48||grid.has(o)||o.labelFor)continue;
+    const x=o.x+o.w/2,y=o.y+o.h/2;
+    if(!labels.some(p=>p!==o&&p.x+p.w/2===x&&overlaps(o,p,o.x,o.y)))continue;
+    measure.font='600 '+o.size+'px '+sans;
+    const w=measure.measureText(o.text).width+16,h=30;
+    if(!frames.some(b=>b.type==='box'&&frameSide(b,x,y,w/2+3,h/2+3)==='inside'))continue;
+    const wider={x:x-w/2,y:y-h/2,w,h};
+    if(blocked(wider,wider.x,wider.y,arrows)||labels.some(p=>p!==o&&p.x+p.w/2!==x&&
+      overlaps(wider,p,wider.x,wider.y)))continue;
+    Object.assign(o,wider);
+    origin.set(o,[o.x,o.y]);
+  }
+
   // Reserve good positions before a displaced label can take one.
   for(const [i,o] of labels.entries()){
     if(grid.has(o))continue;
@@ -344,12 +378,20 @@ function placeSketchLabels(items,width,height){
     const xs=axis==='x'?[o.x]:labelOffsets(o.x,o.w,width,occupied,'x','w');
     const ys=axis==='y'?[o.y]:labelOffsets(o.y,o.h,height,occupied,'y','h');
     // Moving a connector label inside a frame can change what it describes.
-    const side=(b,x,y)=>frameSide(b,x+o.w/2,y+o.h/2);
-    const original=frames.map(b=>side(b,o.x,o.y));
+    const side=(b,x,y)=>regionSide(b,x+o.w/2,y+o.h/2);
+    const original=regions.map(b=>side(b,o.x,o.y));
     // Leaving a frame, passing a label or crossing a line changes the reading.
-    // Let a hidden label escape its frame if no clear position exists there.
+    // A slide caption may identify a branch or enclosed region. Prefer its
+    // original position to a clear but unrelated space elsewhere on the slide.
+    const local=slide&&!o.labelFor&&!axis;
+    // A caption covered by an icon must be able to clear the icon's edge.
+    // Keep the region and reading-order checks even for that longer move.
+    const onIcon=icons.some(b=>overlaps(o,b,o.x,o.y));
+    // Allow a full row plus the same clearance used by labelOffsets, even
+    // for two wrapped captions that start at essentially the same center.
+    const reach=local&&!onIcon?Math.max(o.size*2,o.h+6):Infinity;
     const reorders=orderBounds(o);
-    const crowded=labels.some(p=>p!==o&&overlaps(o,p,o.x,o.y))||icons.some(p=>overlaps(o,p,o.x,o.y));
+    const crowded=labels.some(p=>p!==o&&overlaps(o,p,o.x,o.y))||onIcon;
     // A wide y value can straddle the axis at the left canvas edge.
     // Allow room to put it on the other side, at exactly the same height.
     const straddles=axis==='y'&&o.x<vertical.x&&o.x+o.w>vertical.x;
@@ -362,16 +404,16 @@ function placeSketchLabels(items,width,height){
       const nearby=arrows.filter(a=>y<=a.y+a.h+10&&y+o.h>=a.y-10);
       for(const x of xs){
         let cost=Math.abs(x-o.x)+Math.abs(y-o.y);
-        if(cost>=best)break;
+        if(cost>=best||cost>reach)break;
         if(icon){
           const dx=Math.abs(x+o.w/2-icon.x-icon.w/2),dy=Math.abs(y+o.h/2-icon.y-icon.h/2);
           // An explicit owner outweighs the suggested position, a hint does not.
           cost+=(dx+dy)*(o.labelFor?2:.5);
         }
         if(cost>=best||blocked(o,x,y,nearby))continue;
-        const changedFrame=frames.some((b,i)=>side(b,x,y)!==original[i]);
+        const changedFrame=regions.some((b,i)=>side(b,x,y)!==original[i]);
         const changes=Number(changedFrame)+Number(reorders(x,y))+Number(jumps(o,x,y));
-        if(changes&&!crowded)continue;
+        if(changes&&(local||!crowded))continue;
         cost+=changes*(width+height);
         if(cost<best){best=cost;left=x;top=y;}
       }
