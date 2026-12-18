@@ -444,6 +444,7 @@ export function classroom(ui) {
       signal.throwIfAborted();
       const text=result.answer.trim();
       if(!text)throw Error('No narrative returned. Try again.');
+      if(page===ui.page())ui.clearTarget();
       page.lesson.narrative=text;
       passage.textContent=text;
       passage.hidden=false;
@@ -608,6 +609,52 @@ export function classroom(ui) {
       $('ask').requestSubmit();
     }
   };
+
+  // Object turns belong to this selection only. They never enter the lesson,
+  // its shared history or the drawing stream.
+  async function askObject(question,signal,focus,requestId,valid){
+    const {owner,object,history,context,limitation}=focus;
+    const page=excerpt(focus.page.name,110);
+    showChat();
+    const student=message('student',question,page+' · '+focus.label);
+    const answer=message('tutor',limitation||'Thinking…');
+    const label=answer.previousElementSibling;
+    student.parentElement.classList.add('objectTurn');
+    answer.parentElement.classList.add('objectTurn');
+    if(limitation){
+      label.textContent='Selection';
+      return;
+    }
+    let delivered=false;
+    try{
+      const data={topic:owner.topic,level:owner.level,page,outline:'',context,history,question,board:true,
+        selection:{kind:'object',requestId,objects:[object],step:focus.step}};
+      let interruptId;
+      if(background?.id&&!composing){
+        interruptId=background.id;
+        background.yielding=true;
+      }else if(background||composing)await waitForLesson(signal);
+      signal.throwIfAborted();
+      if(!valid())return;
+      const reply=await stream('chat',data,signal,()=>{},{interruptId});
+      signal.throwIfAborted();
+      if(!valid())return;
+      if(reply.requestId!==requestId)throw Error('Reply did not match this selection. Ask again.');
+      const text=reply.result.answer?.trim();
+      if(!text)throw Error('No answer returned. Try again.');
+      label.textContent=tutorLabel(reply.source);
+      answer.textContent=text;
+      history.push({page,question,answer:excerpt(text,2500)});
+      delivered=true;
+      if(history.length>4)history.shift();
+      $('messages').scrollTop=$('messages').scrollHeight;
+    }finally{
+      if(!delivered){
+        student.parentElement?.remove();
+        answer.parentElement?.remove();
+      }
+    }
+  }
 
   async function chat(question, signal, selection) {
     const owner = book(), page = ui.page();
@@ -1273,6 +1320,6 @@ export function classroom(ui) {
   $('cancelClass').onclick = () => {job?.abort();dialog.close();};
   dialog.oncancel = () => job?.abort();
   showProgress();
-  return {chat,showChat,resetRamp,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,importBook,removeBook,openExample,openSquare,openIncline,
+  return {askObject,chat,showChat,resetRamp,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,importBook,removeBook,openExample,openSquare,openIncline,
     openInclineDemo,generating:()=>Boolean(job||composing)};
 }

@@ -13,7 +13,7 @@ from .lesson_prompts import (
     PLOT_GRAMMAR, VECTOR_STAGES, VECTORS_PER_STAGE, api_instructions, request_for,
 )
 from .lesson_questions import question_groups, question_match
-from .lesson_validation import COUNT, SlideError, parse_page, slide_count, titles, unpack_steps
+from .lesson_validation import COUNT, SlideError, object_question, parse_page, slide_count, titles, unpack_steps
 from .planner import ART, Busy, completion, encode, generated_json
 from .plots import board_plot
 from .vectors import board_vectors, ramp_cues, ramp_diagram, selected_ramp, vector_bindings
@@ -290,7 +290,7 @@ def generate_sketch(stream, first, *, plot_question="", bindings=()):
     return {"answer":answer, "expand":True, "drawing":drawing}
 
 
-def generate_reply(stream, board, *, plot_question="", bindings=()):
+def generate_reply(stream, board, *, plot_question="", bindings=(), text_only=False):
     """Read the teacher's optional first tag without streaming it to the student."""
     answer = pending = ""
     layout = {}
@@ -305,10 +305,12 @@ def generate_reply(stream, board, *, plot_question="", bindings=()):
             if any(tag.startswith(start) and tag != start for tag in ("[EXPAND]", "[KEEP]", "[DRAW]")):
                 continue
             if start.startswith("[DRAW]"):
+                if text_only:
+                    raise ValueError("Expected a text answer about the selected object.")
                 return (yield from generate_sketch(stream, pending[6:], plot_question=plot_question, bindings=bindings))
             if plot_question:
                 raise PlotError("The tutor returned text without a plot. Try specifying the curve or points.")
-            layout["expand"] = start.startswith("[EXPAND]")
+            layout["expand"] = not text_only and start.startswith("[EXPAND]")
             token = re.sub(r"^\[(?:EXPAND|KEEP)\]\s*", "", pending, flags=re.I)
         if not answer:
             token = token.lstrip()
@@ -414,7 +416,7 @@ def done_event(data, result):
 
 def local_chat(data):
     """Return the complete board event sequence, or None if a tutor is needed."""
-    if not data.get("board"):
+    if not data.get("board") or object_question(data):
         return None
     if "selection" in data:
         selected = data["selection"]["objects"][0]
@@ -524,9 +526,11 @@ class Classroom:
             elif kind == "chat":
                 plot_question = data["question"] if request.get("grammar") == PLOT_GRAMMAR else ""
                 with closing(complete(request)) as stream:
-                    bindings = vector_bindings(data["question"]) if data.get("board") and not plot_question else ()
+                    text_only = object_question(data)
+                    can_bind = data.get("board") and not text_only and not plot_question
+                    bindings = vector_bindings(data["question"]) if can_bind else ()
                     result = yield from generate_reply(stream, data.get("board"), plot_question=plot_question,
-                                                       bindings=bindings)
+                                                       bindings=bindings, text_only=text_only)
             else:
                 text = ""
                 stage, sent = "", set()

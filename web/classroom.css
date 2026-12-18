@@ -340,3 +340,10 @@ html:not([data-demo]) #demoLabel,
   [data-demo] .lesson:has(.rampGuide) :is(.eyebrow,h2){display:none}
   [data-demo] #demoLabel{font-size:11px;margin:0 3px}
 }
+#askHere.objectFocus{flex-wrap:nowrap}
+#askHere.objectFocus span{min-width:0}
+.objectFocus #forceName{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#board .questionFocus{filter:drop-shadow(0 0 3px #00b792)}
+#board .questionFocus text{paint-order:stroke;stroke:#ffe596;stroke-width:3px}
+body:has(#askHere.objectFocus) #suggestions{display:none}
+#askHere.objectFocus button{flex-shrink:0}

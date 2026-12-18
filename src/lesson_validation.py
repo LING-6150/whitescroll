@@ -93,8 +93,45 @@ SQUARE_STEPS = {
 }
 
 
+OBJECT_TYPES = (
+    "art", "text", "box", "circle", "arrow", "pen", "marker", "note", "bar", "dot", "node",
+    "link", "curve", "title", "label", "equation", "hub", "vector", "card", "picture", "followup",
+)
+
+
+def object_question(data):
+    return data.get("selection", {}).get("kind") == "object"
+
+
+def normalize_object(value):
+    request_id = value.get("requestId")
+    objects = value.get("objects")
+    if (value.keys() - {"kind", "requestId", "objects", "step"}
+            or not isinstance(request_id, str)
+            or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", request_id, re.I)
+            or not isinstance(objects, list) or len(objects) != 1 or not isinstance(objects[0], dict)):
+        raise ValueError("Invalid object selection.")
+    obj = objects[0]
+    if obj.keys() - {"type", "label", "detail", "related"} or obj.get("type") not in OBJECT_TYPES:
+        raise ValueError("Invalid selected object.")
+    selected = {"type": obj["type"], "label": clean(obj.get("label"), 160)}
+    if "detail" in obj:
+        selected["detail"] = clean(obj["detail"], 320, True)
+    if "related" in obj:
+        related = obj["related"]
+        if not isinstance(related, list) or len(related) > 4:
+            raise ValueError("Expected up to four related labels.")
+        selected["related"] = [clean(label, 120) for label in related]
+    result = {"kind": "object", "requestId": request_id, "objects": [selected]}
+    if "step" in value:
+        result["step"] = clean(value["step"], 320)
+    return result
+
+
 def normalize_selection(value):
-    """Accept a known algebra selection or a force arrow with its teaching card."""
+    """Keep ordinary object references separate from the two guided selections."""
+    if isinstance(value, dict) and value.get("kind") == "object":
+        return normalize_object(value)
     if not isinstance(value, dict) or value.keys() != {
             "pageId", "stepId", "selectedIds", "revision", "requestId", "objects"}:
         raise ValueError("Invalid board selection.")

@@ -60,3 +60,95 @@ export function paintSelectionMove(d,world,selection){
   }
   for(const link of d.links)d.nodes.get(link.id).innerHTML=linkPath(link,d.byId);
 }
+
+// A vector child belongs to one parent. IDs can repeat in copied vectors or
+// pages. Never use a text node's offset (a matrix row has several of them).
+const clip=(s,n)=>typeof s==='string'?Array.from(s.trim()).slice(0,n).join(''):'';
+function unique(list,id){
+  if(typeof id!=='string'||!id)return;
+  const matches=list.filter(o=>o.id===id);
+  if(matches.length===1)return matches[0];
+}
+function visible(node){
+  if(!node?.isConnected||node.closest('.upcoming'))return false;
+  const style=getComputedStyle(node);
+  return style.visibility==='visible'&&style.display!=='none'&&Number(style.opacity)>0;
+}
+
+export function objectFocus(owner,page,pages,hit,layer){
+  const root=hit.closest('[data-id],[data-link]');
+  if(!root||root.parentNode!==layer)return;
+  const parent=unique(page.objects,root.dataset.id||root.dataset.link);
+  const child=hit.closest('[data-part-id]');
+  const node=child||root;
+  if(!visible(root)||!visible(node))return;
+  const item=child?unique(parent?.parts||[],child.dataset.partId):parent;
+  if(!item||!parent||unique(pages,page.id)!==page||!owner.id)return {ambiguous:true};
+  const type=item.type;
+  const scope=child?parent.parts:page.objects;
+  const nodes=child?root.querySelectorAll('.slideIllustration > g'):layer.children;
+  const displayed=new Map(Array.from(nodes,n=>[n.dataset.partId||n.dataset.id,n]));
+  const related=[];
+  function include(id,prefix){
+    const other=unique(scope,id);
+    if(!other||!visible(displayed.get(id)))return;
+    const name=clip(other.text||(!other.krea&&other.name),100);
+    if(name&&related.length<4)related.push(prefix+name);
+  }
+  // Ungrouping assigns fresh IDs but can leave references in the old
+  // vector's namespace. A matching top-level ID is not evidence of a link.
+  const inScope=o=>child||!o.vectorSource;
+  if(inScope(item)&&item.labelFor)include(item.labelFor,'Label for: ');
+  if(inScope(item)&&type==='link'){
+    include(item.a,'From: ');
+    include(item.b,'To: ');
+  }
+  for(const o of scope)if(inScope(o)&&o.labelFor===item.id)include(o.id,'Label: ');
+
+  const label=clip(item.text||(!item.krea&&item.name),160);
+  const target={type,label:label||({pen:child?'Line':'Handwriting',marker:'Highlight',picture:'Image',
+    art:'Illustration',vector:'Diagram',link:'Connection'}[type]||type)};
+  const detail=clip(item.detail||item.description,320);
+  if(detail&&item.layout!=='recall'&&!node.querySelector('.answerLines .upcoming'))target.detail=detail;
+  if(related.length)target.related=related;
+  // Snapshot the visible background before pause restores all reveal classes.
+  // Other labels are context only, never an inferred binding or a teaching step.
+  const context=[];
+  if(child){
+    for(const n of nodes){
+      if(n===child||!visible(n))continue;
+      const other=unique(scope,n.dataset.partId);
+      if(other?.type==='text'&&other.text)context.push(clip(other.text,100));
+      if(context.length===12)break;
+    }
+  }
+  // Include only a currently spoken, exact reveal cue as background. Never
+  // reconstruct it from estimated timings, regrouped parts or a DOM index.
+  let step;
+  const steps=page.lesson?.steps;
+  if(child&&parent.diagramId&&steps?.length&&steps.at(-1).strokes===scope.length&&
+     steps.every((s,i)=>Number.isInteger(s.strokes)&&s.strokes>=(steps[i-1]?.strokes??0))&&
+     !scope.some(o=>o.step!=null)&&page.objects.filter(o=>o.type==='vector').length===1){
+    const index=scope.indexOf(item);
+    const cue=steps.find(s=>s.strokes>index);
+    const spoken=layer.closest('.section')?.querySelector('.narrative .spoken');
+    if(spoken&&visible(spoken)&&spoken.textContent.trim()===cue?.text?.trim())step=clip(cue.text,320);
+  }
+  let limitation;
+  if(child&&type==='pen')limitation='This line has no reliable label. Please describe what it represents.';
+  else if(type==='pen'||type==='marker')limitation='I can locate this stroke, but cannot read handwriting. Please type what it says.';
+  else if(!label&&!related.length&&!target.detail)
+    limitation='This object has no reliable label. Please describe what it represents.';
+  else if(item.krea||type==='picture')
+    limitation='I can locate the image, but cannot see its pixels. Please describe the part you mean.';
+  return {owner,page,bookId:owner.id,pageId:page.id,objectId:parent.id,partId:child?item.id:null,
+    parent,item,nodes:[node],label:target.label,object:target,step,limitation,history:[],
+    context:context.length?'Other visible diagram labels (not linked): '+context.join(' · '):''};
+}
+
+export function sameFocus(focus,owner,page,pages){
+  if(owner!==focus.owner||owner.id!==focus.bookId||page!==focus.page||page.id!==focus.pageId||
+     unique(pages,page.id)!==page||!visible(focus.nodes[0]))return false;
+  const parent=unique(page.objects,focus.objectId);
+  return parent===focus.parent&&(!focus.partId||unique(parent.parts,focus.partId)===focus.item);
+}
