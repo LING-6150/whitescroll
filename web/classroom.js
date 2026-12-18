@@ -217,6 +217,7 @@ export function notesHTML(p, topic) {
   const n = String(lesson.index+1).padStart(2,'0');
   const motion=lesson.index===0&&book().incline?.motion;
   const guess=lesson.prediction;
+  const missing=lesson.steps?.flatMap((step,i)=>step.drawingOmitted?[i+1]:[]);
   const illustration=p.objects.find(o=>o.type==='art'&&o.krea)?.krea;
   return '<aside class="lesson"><div class="eyebrow"><b>'+n+'</b><span>'+esc(topic)+'</span></div>'+
     '<h2>'+esc(p.name)+'</h2>'+
@@ -243,6 +244,8 @@ export function notesHTML(p, topic) {
     '<p class="summaryText"'+(lesson.narrative?' hidden':'')+'>'+esc(lesson.notes)+'</p>'+
     (lesson.completeSquare?'<div class="squarePreview">'+graphNotes(p)+'</div>':'')+
     illustrationStatus(illustration)+
+    (missing?.length?'<p class="drawingNotice">Drawing omitted during generation for '+
+      (missing.length===1?'step ':'steps ')+missing.join(', ')+'.</p>':'')+
     (lesson.imageError?'<p class="renderState" role="status">'+esc(lesson.imageError)+' Using the diagram.</p>':'')+
     (lesson.example?'<div class="worked"><h3>Worked example</h3><p>'+esc(lesson.example)+'</p></div>':'')+
     '<div class="check"><h3>'+icon('check',16)+' Quick check</h3><p>'+esc(lesson.question)+'</p>'+

@@ -2,7 +2,7 @@
 import json
 import re
 
-from .drawing_commands import INKS, SLIDE_STROKES
+from .drawing_commands import INKS, SLIDE_CHARS, SLIDE_STROKES, STEP_CHARS, STEP_STROKES
 from .lesson_validation import LEVELS, MAX_SLIDES, MIN_SLIDES, SEQUENCES, SQUARE_STEPS, object_question
 from .planner import ALIAS, ART, encode
 from .plots import requests_plot
@@ -59,8 +59,8 @@ concrete example for abstract topics. Omit lettering, numbers, captions and labe
 When guided is true, write steps instead of items and narrative. Each step is an object.
 say: one spoken sentence. label: short card title. fact: precise 5-10 word explanation.
 icon: icon ID. If svg is true, add: drawing commands for this step. Tell one connected story
-across the steps, one sentence per card, about 40 words total. Introduce the card
-in its sentence before drawing it. In recall, ask without giving the answer away.
+across the steps, one sentence per card, about 40 words total. Match each sentence to its card.
+Introduce named elements when they appear, never preview a later step. In recall, ask without giving the answer away.
 Otherwise write items as [short label, precise 5-10 word fact, icon ID] and a separate
 narrative of 3-4 sentences (about 45 words). Use distinct subject
 terms. Follow the picture's order. Compare: one item per case, left then right. E.g.
@@ -129,13 +129,16 @@ End with drawing, a single JSON string describing a small SVG illustration of th
 assigned view. Draw the subject visually, without repeating the cards. No markup.
 Use 3 to {SLIDE_STROKES} commands separated by | in at most 480 characters."""
 
-STEP_SVG = """
-In each "add" string write 1-4 commands separated by | for ONE shared
-illustration. Draw only what this sentence adds. Keep earlier shapes in place.
-If a sentence introduces a visible object, draw its shape in that step before
-labeling it. Use at most 158 characters per step. Fit complete shapes first,
-using one line with multiple point pairs for a continuous path. Omit optional
-labels if space runs out. No markup or separate drawing field."""
+STEP_SVG = f"""
+Plan ONE shared illustration across all steps before writing. Budget at most
+{SLIDE_STROKES} commands and {SLIDE_CHARS} characters total including separators. Each "add" has
+1-{STEP_STROKES} commands separated by | and at most {STEP_CHARS} characters. Reserve room for
+all required shapes and connections first. Use one line with multiple point
+pairs for a continuous path. Drop optional details before required labels.
+Keep earlier strokes visible. Each sentence should explain its own additions
+using the visible drawing. Draw each named object when first mentioned,
+before labeling it. If space is tight, simplify drawing and sentence together.
+No markup or separate drawing field."""
 
 VECTOR_RULE = """For a measured arrow, always use vector color startX startY length direction.
 Copy the requested length and direction, never estimate the endpoint. Use board units,

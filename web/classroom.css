@@ -215,7 +215,7 @@ body:has(#chat:not([hidden])) .lesson{visibility:hidden}
 .worked{margin:16px 0 0;border-left:3px solid #db9b32;padding:0 0 0 12px}
 .worked h3{margin:0 0 4px;color:#865810;font-size:14px}
 .worked p{font-size:14px}
-.lesson .renderState{font-size:12px;color:#087966;margin:9px 0}
+.lesson .renderState,.lesson .drawingNotice{font-size:12px;color:#087966;margin:9px 0}
 .lesson .viewPicture{padding:0 6px;height:27px;background:#edf8f3}
 #pictureDialog{width:fit-content;padding:10px;max-width:96vw}
 #pictureView{display:block;max-height:86dvh;max-width:88vw;border-radius:10px}

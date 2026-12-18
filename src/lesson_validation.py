@@ -315,7 +315,12 @@ def unpack_steps(raw, svg):
         steps.append(dict(text=text, strokes=0))
     if svg:
         groups = step_drawings([row.get("add") for row in rows], diagnose=True)
-        for step, group in zip(steps, groups):
+        for row, step, group in zip(rows, steps, groups):
+            # Missing or blank additions can be deliberate pauses. Preserve
+            # rejected attempts on their original step, including on cache hits.
+            value = row.get("add")
+            if not group and value is not None and (not isinstance(value, str) or value.strip()):
+                step["drawingOmitted"] = True
             drawing.extend(group)
             step["strokes"] = len(drawing)
     raw["items"] = cards
