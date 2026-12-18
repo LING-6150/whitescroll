@@ -238,6 +238,34 @@ function placeSketchLabels(items,width,height){
   const blocked=(o,x,y,lines)=>occupied.some(b=>overlaps(o,b,x,y))||
     frames.some(b=>frameSide(b,x+o.w/2,y+o.h/2,o.w/2+3,o.h/2+3)==='crossing')||
     lines.some(a=>crossesLabel(a,x,y,o.w,o.h));
+  // Rows, columns, trees and sequences rely on reading order. Two labels stay
+  // apart along the axis that separated them most. On the other axis, a moved
+  // label keeps its center on the same side if the labels were apart there too.
+  const origin=new Map(labels.map(o=>[o,[o.x,o.y]]));
+  const reorders=(o,x,y)=>{
+    const [u,v]=origin.get(o);
+    return labels.some(p=>{
+      if(p===o)return false;
+      const [s,t]=origin.get(p);
+      const gap=(a,size,b,extent)=>Math.max(b-a-size,a-b-extent);
+      const gx=gap(u,o.w,s,p.w),gy=gap(v,o.h,t,p.h);
+      const apart=(a,size,b,extent,c,d)=>a<b?c+size<=d:d+extent<=c;
+      const side=(a,size,b,extent,c,d)=>(a-b)*(c+size/2-d-extent/2)>0;
+      const across=[u,o.w,s,p.w,x,p.x],down=[v,o.h,t,p.h,y,p.y];
+      if(Math.max(gx,gy)<0)return false;
+      const [main,other,gOther]=gx>=gy?[across,down,gy]:[down,across,gx];
+      return !apart(...main)||gOther>=0&&!side(...other);
+    });
+  };
+  // Axes, connectors and boundaries divide the sketch. Do not carry a label across one.
+  const turn=(a,b,c,d,e,f)=>Math.sign((c-a)*(f-b)-(d-b)*(e-a));
+  const jumps=(o,x,y)=>{
+    const u=o.x+o.w/2,v=o.y+o.h/2,s=x+o.w/2,t=y+o.h/2;
+    return arrows.some(a=>{
+      const p=a.x+a.ax,q=a.y+a.ay,r=a.x+a.bx,z=a.y+a.by;
+      return turn(p,q,r,z,u,v)*turn(p,q,r,z,s,t)<0&&turn(u,v,s,t,p,q)*turn(u,v,s,t,r,z)<0;
+    });
+  };
 
   // Reserve good positions before a displaced label can take one.
   for(const [i,o] of labels.entries()){
@@ -260,6 +288,9 @@ function placeSketchLabels(items,width,height){
     // Moving a connector label inside a frame can change what it describes.
     const side=(b,x,y)=>frameSide(b,x+o.w/2,y+o.h/2);
     const original=frames.map(b=>side(b,o.x,o.y));
+    // Leaving a frame, passing a label or crossing a line changes the reading.
+    // Overlapping text is worse, so only then allow it, at a cost.
+    const crowded=labels.some(p=>p!==o&&overlaps(o,p,o.x,o.y));
     // A wide y value can straddle the axis at the left canvas edge.
     // Allow room to put it on the other side, at exactly the same height.
     const straddles=axis==='y'&&o.x<vertical.x&&o.x+o.w>vertical.x;
@@ -279,7 +310,9 @@ function placeSketchLabels(items,width,height){
           cost+=(dx+dy)*(o.labelFor?2:.5);
         }
         if(cost>=best||blocked(o,x,y,nearby))continue;
-        if(frames.some((b,i)=>side(b,x,y)!==original[i]))cost+=width+height;
+        const changes=frames.some((b,i)=>side(b,x,y)!==original[i])+reorders(o,x,y)+jumps(o,x,y);
+        if(changes&&!crowded)continue;
+        cost+=changes*(width+height);
         if(cost<best){best=cost;left=x;top=y;}
       }
     }
