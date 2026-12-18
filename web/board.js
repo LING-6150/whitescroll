@@ -247,6 +247,16 @@ export function localProposal(page,selected,call){
   if(!matches||proposal.objects.length!==page.objects.length||proposal.affectedLinks.length||
      proposal.changed.length!==1||proposal.changed[0]!==o.id)
     fail('This edit would affect more than the selected object.');
+  // Legacy tutor frames derive illustrations from any overlapping shape.
+  // Their stored objects and link lists can stay unchanged as the SVG changes.
+  if(name==='wb_move'&&o.type!=='text'){
+    const frames=page.objects.filter(v=>v.type==='box'&&v.sketch);
+    if(frames.length){
+      const from=index(page.objects),to=index(proposal.objects);
+      if(frames.some(frame=>draw(frame,from)!==draw(frame,to)))
+        fail('This move would change a tutor illustration.');
+    }
+  }
   return {proposal,after,summary:'1 object affected · '+o.type+' '+o.id+' · '+difference};
 }
 

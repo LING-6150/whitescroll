@@ -85,13 +85,21 @@ async function transaction(change,confirmed){
         toast('Finish the current interaction before changing classes.');
         return false;
       }
-      function save(changes={}){
+      function save(changes={},candidate=state){
         clearTimeout(saveTimer);
         const offset=activeView?scrollArea.scrollTop-activeView.section.offsetTop:0;
         try{
           if(lockError)throw lockError;
-          saveBooks(state,offset,changes);
+          saveBooks(candidate,offset,changes);
         }catch(error){
+          // saveBooks stages state and scroll on the active book before
+          // writing. A rejected proposal must not leak into the next save.
+          if(candidate!==state){
+            Object.assign(book(),{state,offset});
+            saveFailure(error);
+            $('saveReason').textContent+=' Edit not applied. Submit it again after saving works.';
+            return false;
+          }
           // A rejected import/removal is retried inside its own dialog.
           // Preserve the library-wide warning for pending edits.
           if(!confirmed||dirty)saveFailure(error);
@@ -448,9 +456,9 @@ function boardCall(name,args,deadline){
   if(drag||activeView.preview||document.querySelector('dialog[open]'))throw Error('Finish the current interaction first.');
   if(args.revision&&args.revision!==boardRevision())throw Error('Section changed. Read the scene again.');
   if(name==='wb_get_scene')return scene(current(),boardRevision(),world,selected);
-  return applyProposal(name,args,propose(objects(),name,args),deadline);
+  return applyProposal(name,args,propose(objects(),name,args),{deadline});
 }
-function applyProposal(name,args,result,deadline){
+function applyProposal(name,args,result,{deadline,save}){
   const {objects:list,changed,affectedLinks,movement}=result;
   if(changed.length){
     const page={...current(),objects:list};
@@ -466,8 +474,10 @@ function applyProposal(name,args,result,deadline){
     const patches=new Map();
     for(const id of dirty)patches.set(id,byId.has(id)?element(byId.get(id),byId,true,page):null);
     if(deadline&&Date.now()>deadline)throw Error('Edit expired. Read the scene again.');
+    const next={...state,pages};
+    if(save&&!save({},next))return false;
     clearTarget();teacher.stopReading();
-    record({...state,pages});
+    record(next);
     syncSections();navigation();
     // Keep unrelated SVG nodes alive, including any decoded image and local UI state.
     const nodes=new Map([...world.children].map(n=>[n.dataset.id||n.dataset.link,n]));
@@ -476,7 +486,8 @@ function applyProposal(name,args,result,deadline){
       if(html===null){node?.remove();selected.delete(id);continue;}
       if(node)node.outerHTML=html;else world.insertAdjacentHTML('afterbegin',html);
     }
-    bindTargets(activeView);promptHint();drawSelection();saveSoon();
+    bindTargets(activeView);promptHint();drawSelection();
+    if(!save)saveSoon();
   }
   return {page:current().id,revision:boardRevision(),changed,affectedLinks,movement};
 }
@@ -1629,7 +1640,7 @@ async function editBoard(prompt,signal){
     if(dialog.returnValue!=='apply')return;
     try{
       // Validate again after waiting for the shelf lock. No await between
-      // checking the visible proposal, recording one undo entry and saving.
+      // checking the visible proposal, saving and recording one undo entry.
       const saved=await transaction(save=>{
         check();
         // Section tools such as wb_connect allocate IDs. Reuse that exact
@@ -1637,9 +1648,9 @@ async function editBoard(prompt,signal){
         const next=target?prepare():review;
         if(!next||(next.after??JSON.stringify(next.proposal.objects))!==after)
           throw Error('The proposal changed. Request the edit again.');
-        applyProposal(call.name,call.arguments,next.proposal);
+        if(!applyProposal(call.name,call.arguments,next.proposal,{save}))return false;
         if($('prompt').value.trim()===prompt)$('prompt').value='';
-        return save();
+        return true;
       });
       if(saved&&$('saveIssue').hidden)toast('Edit applied. Use Undo to revert.');
     }catch(error){toast(error.message);}
