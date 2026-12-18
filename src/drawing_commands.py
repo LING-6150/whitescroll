@@ -31,8 +31,8 @@ def step_drawings(values, *, has_shapes=False, complete=True, diagnose=False):
         group, reason = _parse_drawing(value, recover=True)
         size = len(value) if isinstance(value, str) else 0
         if group and (len(group) > STEP_STROKES or size > STEP_CHARS):
-            if not complete:
-                break  # Keep oversized steps and any dependent labels pending.
+            # Allocation is first come, first served even for oversized rows.
+            # Only leading labels can depend on a later addition.
             reason = reason or "spare_capacity"
         candidates.append((group, size, reason))
 
