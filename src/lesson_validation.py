@@ -1,7 +1,7 @@
 """Validate lesson requests, board selections, and generated slides."""
 import re
 
-from .drawing_commands import step_drawing
+from .drawing_commands import step_drawings
 from .planner import clean, validate
 from .vectors import ramp_inputs
 
@@ -269,9 +269,12 @@ def unpack_steps(raw, svg):
         except ValueError:
             raise SlideError("Invalid step narrative.") from None
         cards.append([row["label"], row["fact"], row["icon"]])
-        if svg:
-            drawing.extend(step_drawing(row.get("add"), bool(drawing)))
-        steps.append(dict(text=text, strokes=len(drawing)))
+        steps.append(dict(text=text, strokes=0))
+    if svg:
+        groups = step_drawings([row.get("add") for row in rows], diagnose=True)
+        for step, group in zip(steps, groups):
+            drawing.extend(group)
+            step["strokes"] = len(drawing)
     raw["items"] = cards
     raw["narrative"] = " ".join(step["text"] for step in steps)
     return steps, drawing

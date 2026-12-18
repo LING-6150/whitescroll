@@ -2,7 +2,7 @@
 import json
 import re
 
-from .drawing_commands import slide_drawing, step_drawing
+from .drawing_commands import slide_drawing, step_drawings
 from .lesson_validation import lesson_text
 from .planner import ART
 
@@ -57,7 +57,7 @@ def card_events(text, start, sent):
 
 def step_events(text, start, sent, svg):
     """Preview the sentence, card and validated strokes of each step in order."""
-    strokes = []
+    additions = []
     for index in range(3):
         row = STEP_START.match(text, start)
         if not row:
@@ -85,13 +85,6 @@ def step_events(text, start, sent, svg):
                     sent.add(index)
                     yield dict(event="card", index=index, label=label, detail=detail,
                                icon=value if value in ART else None)
-                elif field == "add" and svg:
-                    if not closed:
-                        value = value[:max(0, value.rfind("|"), value.rfind("\n"))]
-                    strokes.extend(step_drawing(value, bool(strokes)))
-                    if strokes and ("strokes", len(strokes)) not in sent:
-                        sent.add(("strokes", len(strokes)))
-                        yield dict(event="drawing", index=index, drawing=list(strokes))
             except ValueError:
                 return  # Wait for a complete escape or the final validation error.
             if not closed:
@@ -100,6 +93,18 @@ def step_events(text, start, sent, svg):
         if not end:
             return
         start += end.end()
+        if svg:
+            # A malformed tail can invalidate the entire addition. Commit only
+            # closed rows, using the same allocation as final playback.
+            additions.append(values.get("add"))
+            complete = text[start:].lstrip().startswith("]")
+            strokes = []
+            for i, group in enumerate(step_drawings(additions, complete=complete)):
+                strokes.extend(group)
+                key = ("strokes", len(strokes))
+                if group and key not in sent:
+                    sent.add(key)
+                    yield dict(event="drawing", index=i, drawing=list(strokes))
 
 
 def slide_events(text, sent, *, svg=False, guided=False):

@@ -1,4 +1,5 @@
 """Parse and validate tutor and slide drawing commands before rendering."""
+import logging
 import re
 
 from .planner import ART
@@ -8,29 +9,98 @@ from .vectors import measured_vector
 
 INKS = ("ink", "blue", "green", "orange", "red", "purple")
 SLIDE_STROKES = 12
+SLIDE_CHARS = 480
+STEP_STROKES = 4
+STEP_CHARS = 158
+LOG = logging.getLogger(__name__)
+PAIR = r"\(([0-9]{1,3}),[ \t]*([0-9]{1,3})\)"
+PAIRED_COMMAND = re.compile(
+    rf"[ \t]*(?:(?:line|arrow)[ \t]+[a-z]+(?:[ \t]+{PAIR}){{2,}}"
+    rf"|(?:circle|icon)[ \t]+[a-z0-9_-]+[ \t]+{PAIR}[ \t]+[0-9]{{1,3}})[ \t]*", re.I)
 
 
 def step_drawing(value, has_shapes):
-    if not isinstance(value, str) or len(value) > 158:
-        return []
-    strokes = slide_drawing(value, has_shapes=has_shapes)
-    return strokes if strokes and len(strokes) <= 4 else []
+    """Validate a single addition when there are no other steps to budget for."""
+    return next(step_drawings([value], has_shapes=has_shapes))
+
+
+def step_drawings(values, *, has_shapes=False, complete=True, diagnose=False):
+    """Keep whole additions in order, giving the foundation first use of the budget."""
+    candidates = []
+    for value in values:
+        group, reason = _parse_drawing(value, recover=True)
+        size = len(value) if isinstance(value, str) else 0
+        if group and (len(group) > STEP_STROKES or size > STEP_CHARS):
+            if not complete:
+                break  # Keep oversized steps and any dependent labels pending.
+            reason = reason or "spare_capacity"
+        candidates.append((group, size, reason))
+
+    # Leading labels depend on the first shape. Accept them only if the entire
+    # prefix through that shape is valid and fits, without crossing a gap.
+    labels_allowed = has_shapes
+    if not labels_allowed:
+        prefix_strokes = prefix_chars = 0
+        for group, size, _ in candidates:
+            if not group:
+                break
+            prefix_strokes += len(group)
+            prefix_chars += size
+            if prefix_strokes > SLIDE_STROKES or prefix_chars > SLIDE_CHARS:
+                break
+            if any(s["type"] != "text" for s in group):
+                labels_allowed = True
+                break
+        else:
+            if not complete:
+                return  # A later closed row may still supply the shape.
+
+    remaining_strokes, remaining_chars = SLIDE_STROKES, SLIDE_CHARS
+    for index, (strokes, size, reason) in enumerate(candidates):
+        count = len(strokes)
+        if strokes and not labels_allowed and all(s["type"] == "text" for s in strokes):
+            strokes, reason = [], "text_without_shape"
+        elif strokes and (count > remaining_strokes or size > remaining_chars):
+            strokes, reason = [], "slide_budget"
+        if diagnose and reason:
+            LOG.warning("Guided drawing step=%d action=%s reason=%s chars=%d strokes=%d",
+                        index + 1, "recovered" if strokes else "skipped", reason, size, count)
+        if strokes:
+            remaining_strokes -= count
+            remaining_chars -= size
+            labels_allowed = True
+        yield strokes
 
 
 def slide_drawing(value, *, has_shapes=False):
     """Accept only bounded vector commands. The board can also compose art from cards."""
-    if not isinstance(value, str) or len(value) > 480:
-        return None
+    shapes, _ = _parse_drawing(value)
+    return shapes if shapes and (has_shapes or any(s["type"] != "text" for s in shapes)) else None
+
+
+def _parse_drawing(value, *, recover=False):
+    if not isinstance(value, str):
+        return [], "missing" if value is None else "invalid_type"
+    if len(value) > SLIDE_CHARS:
+        return [], "character_limit"
     lines = [part for part in re.split(r"[|\r\n]", value) if part.strip(" \t")]
-    if not 1 <= len(lines) <= SLIDE_STROKES:
-        return None
+    if not lines:
+        return [], "empty"
+    if len(lines) > SLIDE_STROKES:
+        return [], "command_limit"
     shapes = []
-    for line in lines:
+    reason = None
+    for number, line in enumerate(lines, 1):
         stroke = sketch_stroke(line, width=400)
+        if not stroke and recover and PAIRED_COMMAND.fullmatch(line):
+            # Only unwrap explicit integer coordinate pairs. Never clip, guess
+            # missing fields, rewrite labels or salvage fragments of a path.
+            stroke = sketch_stroke(re.sub(PAIR, r"\1 \2", line), width=400)
+            reason = "coordinate_pairs"
         if not stroke:
-            return None
+            return [], f"invalid_command_{number}"
         shapes.append(stroke)
-    return shapes if has_shapes or any(s["type"] != "text" for s in shapes) else None
+    return shapes, reason
 
 
 SKETCH_REF = re.compile(r"[a-z][a-z0-9]{0,7}")
