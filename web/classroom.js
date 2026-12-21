@@ -321,8 +321,9 @@ function clarificationIdeas(topic){
 
 export function classroom(ui) {
   const dialog = $('classDialog'), buildBar = $('building');
-  const svgOnly=$('svgOnly'),svgKey='whitescroll.svgOnly';
+  const svgOnly=$('svgOnly'),teachAloud=$('teachAloud'),svgKey='whitescroll.svgOnly';
   svgOnly.onchange=()=>{
+    if(!svgOnly.checked)teachAloud.checked=false;
     $('classImageEngine').onchange?.();
     if(!svgOnly.checked)ui.checkImageLogin();
   };
@@ -466,7 +467,7 @@ export function classroom(ui) {
       panel.querySelector('.replayBar').hidden=false;
     }
   }
-  function storyControl(button,resume){
+  function storyControl(button,resume,automatic=false){
     ui.clearTarget();
     const lesson=button.closest('.lesson');
     const listen=lesson.querySelector('.listen');
@@ -514,7 +515,7 @@ export function classroom(ui) {
       listen.title='Stop reading';
       listen.innerHTML=icon('stop',14)+' Stop';
       if(story.start===0)story.focusEquation();
-      narrate(story,lang,listen,voice.signal).catch(error=>{
+      narrate(story,lang,listen,voice.signal,automatic).catch(error=>{
         if(session===reading){pauseReading();ui.toast(error.message);}
       }).finally(()=>{
         if(session===reading)stopReading();
@@ -838,6 +839,8 @@ export function classroom(ui) {
     }
   }
   const preview=$('slidePreview'), liveSlide=$('liveSlide');
+  // Keep previews off across generation pauses without saving a class preference.
+  const teachingClasses=new WeakSet();
   // Only reopen later previews if the reader explicitly expanded one.
   let autoPreview=false;
   $('buildLabel').onclick=()=>{
@@ -854,33 +857,35 @@ export function classroom(ui) {
     buildBar.querySelector('button').textContent=!active?(owner.completed?'Open':'Show'):(running?'Pause':'Resume');
   }
 
-  function resetPreview(owner,index){
+  function resetPreview(owner,index,teaching){
     delete preview.dataset.started;
     preview.classList.remove('guided');
-    $('previewHeading').textContent=owner.outline[index]||'Slide '+(index+1);
+    $('previewHeading').textContent=teaching?'':owner.outline[index]||'Slide '+(index+1);
     for(const id of ['previewDiagram','previewNotes','previewNarrative','previewRender','previewQuestion','previewExample',
                      'previewPoints','previewDrawing'])$(id).replaceChildren();
     $('previewArt').hidden=true;
     $('previewArt').removeAttribute('src');
     if(index===0)$('classStatus').after(preview);
     else liveSlide.append(preview);
-    preview.hidden=false;
+    preview.hidden=teaching;
     preview.scrollTop=0;
   }
 
-  async function makeSlide(owner, signal, previewSignal){
+  async function makeSlide(owner, signal, previewSignal, teaching){
     const index=owner.completed;
     const images=!owner.svgOnly&&owner.autoArt?(owner.artScope||'spotlight'):'none';
     const request={topic:owner.topic,level:owner.level,outline:owner.outline,index,sequential:true,guided:true,
                    slide_count:owner.slideCount??'auto',images,...storyContext(owner,index)};
     if(owner.svgOnly)request.svg=true;
-    resetPreview(owner,index);
+    resetPreview(owner,index,teaching);
     const step=name=>{
       const status=owner.slideCount?'Slide '+(index+1)+' of '+owner.slideCount+' · '+name:'Choosing class length…';
-      if(!index&&$('classStatus').textContent!==status)$('classStatus').textContent=status;
+      const message=teaching?owner.topic+'\n'+status:status;
+      if(!index&&$('classStatus').textContent!==message)$('classStatus').textContent=message;
       if(!paused&&$('buildLabel').textContent!==status)$('buildLabel').textContent=status;
     };
-    step('Heading');
+    const firstStep=teaching?'Preparing slide':'Heading';
+    step(firstStep);
     let art=null, imageError='';
     const points=$('previewPoints'), review=index===owner.slideCount-1;
     const plan={items:[]}, pace=stepPacer(previewSignal);
@@ -932,13 +937,14 @@ export function classroom(ui) {
     let painting=false;
     function receive(event){
       if(previewSignal.aborted)return;
-      if(index&&!preview.dataset.started&&autoPreview&&!reading&&owner===book()&&!ui.busy()&&$('chat').hidden)
+      if(!teaching&&index&&!preview.dataset.started&&autoPreview&&!reading&&owner===book()&&!ui.busy()&&$('chat').hidden)
         liveSlide.open=true;
       preview.dataset.started='true';
       if(event.event==='slide_count'){
-        if(!index&&validCount(event.count)){owner.slideCount=event.count;step('Heading');}
+        if(!index&&validCount(event.count)){owner.slideCount=event.count;step(firstStep);}
         return;
       }
+      if(teaching)return;
       if(event.event==='scene'){
         // Never retry a slide that already started an image job. If chat
         // raced this scene, the validated result can still launch it below.
@@ -1077,7 +1083,7 @@ export function classroom(ui) {
   }
 
   async function build(owner,controller){
-    const signal=controller.signal;
+    const signal=controller.signal,teaching=teachingClasses.has(owner);
     let error='',retryOpening=false;
     try{
       if(!await ui.save()){
@@ -1093,7 +1099,7 @@ export function classroom(ui) {
         const previewController=new AbortController();
         let slide;
         const previewSignal=AbortSignal.any([signal,previewController.signal]);
-        try{slide=await makeSlide(owner,signal,previewSignal);}
+        try{slide=await makeSlide(owner,signal,previewSignal,teaching);}
         finally{previewController.abort();}
         signal.throwIfAborted();
         liveSlide.open=false;
@@ -1114,7 +1120,8 @@ export function classroom(ui) {
         const opening=owner.completed===1&&dialog.open;
         if(opening)dialog.close();
         ui.markDirty();
-        const saved=opening?await switchBook(shelf.books.indexOf(owner)):await ui.save();
+        const listenJob=teaching?controller:null;
+        const saved=opening?await switchBook(shelf.books.indexOf(owner),listenJob):await ui.save();
         if(!saved){
           // Keep the finished page for retry, even when a stale library
           // prevents switching to the new class.
@@ -1124,7 +1131,7 @@ export function classroom(ui) {
           return;
         }
         signal.throwIfAborted();
-        if(opening&&autoplay&&!reducedMotion.matches&&!document.hidden)
+        if(opening&&!teaching&&autoplay&&!reducedMotion.matches&&!document.hidden)
           storyControl($('scroll').querySelector('.replay'));
         showProgress();
         // Only a newly generated slide can enqueue an illustration. Rendering,
@@ -1154,7 +1161,7 @@ export function classroom(ui) {
         $('editClass').hidden=!retryOpening;
         $('createClass').textContent=retryOpening?'Retry slide':'Create class';
         liveSlide.open=false;
-        preview.hidden=!retryOpening;
+        preview.hidden=teaching||!retryOpening;
         showProgress(error);
       }
     }
@@ -1187,12 +1194,17 @@ export function classroom(ui) {
       liveSlide.open=true;
     return true;
   }
-  function switchBook(index){
+  function switchBook(index,listenJob){
     const target=shelf.books[index];
     return ui.transaction(save=>{
       if(ui.busy())return ui.toast('Finish or stop your current request first.');
       const active=shelf.books.indexOf(target);
-      return active>=0&&activateBook(save,{active});
+      if(active<0||!activateBook(save,{active}))return false;
+      // Stage Listen before the shelf lock releases and the new board can paint.
+      if(listenJob&&job===listenJob&&!listenJob.signal.aborted&&!document.hidden&&
+         buildingOwner===target&&book()===target&&ui.page()===target.state.pages[0])
+        storyControl($('scroll').querySelector('.listen'),null,true);
+      return true;
     });
   }
   function addBook(owner,extra={}){
@@ -1248,6 +1260,7 @@ export function classroom(ui) {
     }catch{ui.toast('The volcanic islands example could not be opened.');}
   }
   function showSetup(){
+    teachAloud.checked=false;
     $('classStatus').textContent='Your current work will stay in Library.';
     $('classSetup').hidden=false;
     $('editClass').hidden=true;
@@ -1336,8 +1349,10 @@ export function classroom(ui) {
     const svg=svgOnly.checked;
     try{localStorage.setItem(svgKey,String(svg));}catch{}
     const {engine,imageModel}=svg?{}:imageSelection($('classImageEngine'));
-    start({id:uid(),topic,level:$('level').value,svgOnly:svg,autoArt:!svg&&$('autoArt').checked&&!$('autoArt').disabled,
-      artScope:$('artScope').value,imageEngine:engine,imageModel,outline:[],history:[],completed:0});
+    const owner={id:uid(),topic,level:$('level').value,svgOnly:svg,autoArt:!svg&&$('autoArt').checked&&!$('autoArt').disabled,
+      artScope:$('artScope').value,imageEngine:engine,imageModel,outline:[],history:[],completed:0};
+    if(svg&&teachAloud.checked)teachingClasses.add(owner);
+    start(owner);
   }
   function checkRefinement(){
     const value=refined.value.trim();

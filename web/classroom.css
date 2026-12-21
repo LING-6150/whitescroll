@@ -161,6 +161,7 @@ body:has(#chat:not([hidden])) .lesson{visibility:hidden}
 .imageOption input{accent-color:var(--green)}
 #svgHelp{display:block;margin:3px 0 0 23px;font-size:13px;line-height:1.4;color:#536462}
 #classSetup:has(#svgOnly:checked) :is([for="autoArt"],#classArt){display:none}
+#classSetup:has(#svgOnly:not(:checked)) [for="teachAloud"]{display:none}
 #classEngine{margin:6px 0;color:#61726b;font-size:13px}
 #classForm:has(#hideClass:not([hidden])) #createClass{display:none}
 #classStatus{white-space:pre-line;overflow-wrap:anywhere}

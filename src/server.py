@@ -49,7 +49,7 @@ STATIC = {"index.html": "text/html", "style.css": "text/css", "app.js": "text/ja
           "square-ink.js": "text/javascript", "square-ink.css": "text/css",
           "narration.js": "text/javascript", "lesson-playback.js": "text/javascript",
           "lesson-stream.js": "text/javascript",
-          "force-playback.js": "text/javascript",
+          "force-playback.js": "text/javascript", "vector-playback.js": "text/javascript",
           "ramp-change.js": "text/javascript", "ramp-prediction.js": "text/javascript",
           "library.js": "text/javascript", "library.css": "text/css", "krea.js": "text/javascript",
           "shelf.js": "text/javascript",

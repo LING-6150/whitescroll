@@ -15,7 +15,7 @@ export function readingTime(text,lang){
 
 export const listenTitle='Read aloud with Kokoro on this computer';
 
-export async function narrate(story,lang,listen,signal){
+export async function narrate(story,lang,listen,signal,automatic=false){
   // Open audio during the click, before waiting for local inference.
   const context=new AudioContext();
   let source;
@@ -46,6 +46,8 @@ export async function narrate(story,lang,listen,signal){
     const clip=await pending;
     const {buffer,error}=clip;
     signal.throwIfAborted();
+    // Generating the first clip can outlast a foreground tab.
+    if(automatic&&i===story.start&&document.hidden)return;
     if(error)throw Error(error);
     listen.removeAttribute('aria-busy');
     story.clip=clip;
