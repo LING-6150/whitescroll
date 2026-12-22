@@ -146,6 +146,7 @@ function shape(o,context,nested){
     item.a=context.endpoint(o.a,o.b);
     item.b=context.endpoint(o.b,o.a);
     item.arrow=flag(o.arrow);
+    if(o.label!==undefined)item.label=text(o.label,24);
     if(o.editable!==undefined)item.editable=flag(o.editable);
     if(o.via!==undefined){
       item.via=pairs(o.via,8,0);
@@ -277,7 +278,26 @@ function graphData(source,title){
     for(const edge of list(source.edges,24)){
       const source=nodes.get(record(edge).source),target=nodes.get(edge.target);
       check(source&&target&&source!==target&&!graph.edges.some(e=>e.source===source&&e.target===target));
-      graph.edges.push({source,target});
+      const link={source,target};
+      if(edge.label!==undefined)link.label=text(edge.label,24);
+      graph.edges.push(link);
+    }
+    if(source.checks!==undefined){
+      const rules=['split','merge','parallel','return','choice','retry','blockage','ordered'];
+      graph.checks=list(source.checks,rules.length,1).map(k=>choice(k,rules));
+      check(new Set(graph.checks).size===graph.checks.length);
+    }
+    if(source.blocked!==undefined){
+      graph.blocked=list(source.blocked,12,1).map(id=>nodes.get(id));
+      check(graph.blocked.every(Boolean)&&new Set(graph.blocked).size===graph.blocked.length);
+    }
+    if(graph.checks?.includes('blockage'))check(graph.blocked);
+    if(source.paths!==undefined){
+      graph.paths=list(source.paths,24,1).map(path=>{
+        const ids=list(path,25,2).map(id=>nodes.get(id));
+        check(ids.every((id,i)=>id&&(!i||graph.edges.some(e=>e.source===ids[i-1]&&e.target===id))));
+        return ids;
+      });
     }
   }
   return graph;

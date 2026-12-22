@@ -735,6 +735,10 @@ export function classroom(ui) {
         ' a 30° ramp, μₖ = '+decimal(mu)+', g = '+decimal(gravity)+' m/s².';
     }
     if(selection)data.selection=selection;
+    else if(!demo&&!owner.inclineDemo){
+      data.visuals=true;
+      if(owner.incline)data.rampMotion=owner.incline.motion;
+    }
     const graph=savedGraph(page);
     if(graph)data.squareGraph={h:graph.h,k:graph.k};
     const heading=selection?selection.objects[0].label+' · '+question:question;
@@ -803,6 +807,11 @@ export function classroom(ui) {
       if(selection&&requestId!==selection.requestId)throw Error('Reply did not match this selection. Ask again.');
       if(!result.answer?.trim())throw Error('No answer returned. Try again.');
       target.textContent = result.answer;
+      if(data.visuals&&(result.graphic||result.image||result.motion)){
+        writing.cancel();
+        if(owner!==book()||ui.page()!==page)throw Error('Page changed. Submit again to review the proposal.');
+        return result;
+      }
       if(curve){
         await addStroke(curve,source);
         signal.throwIfAborted();

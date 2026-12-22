@@ -14,8 +14,8 @@ from .lesson_prompts import (
 )
 from .lesson_questions import question_groups, question_match
 from .lesson_validation import COUNT, SlideError, object_question, parse_page, slide_count, titles, unpack_steps
-from .planner import ART, Busy, completion, encode, generated_json
-from .plots import board_plot
+from .planner import ART, Busy, completion, encode, generated_json, visual_plan
+from .plots import board_plot, calculated_plot
 from .vectors import board_vectors, ramp_cues, ramp_diagram, selected_ramp, vector_bindings
 
 # Preserve existing imports from classroom, including the server's prefix builders
@@ -290,7 +290,8 @@ def generate_sketch(stream, first, *, plot_question="", bindings=()):
     return {"answer":answer, "expand":True, "drawing":drawing}
 
 
-def generate_reply(stream, board, *, plot_question="", bindings=(), text_only=False):
+def generate_reply(stream, board, *, plot_question="", bindings=(), text_only=False,
+                   visuals=False, ramp_motion=None):
     """Read the teacher's optional first tag without streaming it to the student."""
     answer = pending = ""
     layout = {}
@@ -302,8 +303,24 @@ def generate_reply(stream, board, *, plot_question="", bindings=(), text_only=Fa
             start = pending.upper()
             # A tag can arrive a character at a time. Untagged answers keep
             # the current width, including replies from other text providers.
-            if any(tag.startswith(start) and tag != start for tag in ("[EXPAND]", "[KEEP]", "[DRAW]")):
+            if any(tag.startswith(start) and tag != start for tag in ("[EXPAND]", "[KEEP]", "[DRAW]", "[VISUAL]")):
                 continue
+            if start.startswith("[VISUAL]"):
+                if not visuals or text_only:
+                    raise ValueError("Visual operations are disabled here.")
+                value = generated_json(pending[8:] + "".join(t for t, _ in stream))
+                if isinstance(value, dict) and "function" in value:
+                    result = calculated_plot(value)
+                    yield {"event": "delta", "text": result["answer"], "expand": True}
+                    for index, stroke in enumerate(result["drawing"]):
+                        yield {"event": "stroke", "stroke": stroke,
+                               "curve": index == 0 and stroke["type"] == "line"}
+                    return result
+                if ramp_motion and isinstance(value, dict) and set(value) == {"motion"}:
+                    if value["motion"] not in ("up", "down"):
+                        raise ValueError("Unknown motion.")
+                    return {"answer": "Review the new direction.", **value}
+                return {"answer": "Review the proposed drawing before adding it to the board.", **visual_plan(value)}
             if start.startswith("[DRAW]"):
                 if text_only:
                     raise ValueError("Expected a text answer about the selected object.")
@@ -416,7 +433,8 @@ def done_event(data, result):
 
 def local_chat(data):
     """Return the complete board event sequence, or None if a tutor is needed."""
-    if not data.get("board") or object_question(data):
+    # In visual mode the model selects operations, including calculated sketches.
+    if data.get("visuals") or not data.get("board") or object_question(data):
         return None
     if "selection" in data:
         selected = data["selection"]["objects"][0]
@@ -527,10 +545,12 @@ class Classroom:
                 plot_question = data["question"] if request.get("grammar") == PLOT_GRAMMAR else ""
                 with closing(complete(request)) as stream:
                     text_only = object_question(data)
-                    can_bind = data.get("board") and not text_only and not plot_question
+                    can_bind = data.get("board") and not text_only and not plot_question and not data.get("visuals")
                     bindings = vector_bindings(data["question"]) if can_bind else ()
                     result = yield from generate_reply(stream, data.get("board"), plot_question=plot_question,
-                                                       bindings=bindings, text_only=text_only)
+                                                       bindings=bindings, text_only=text_only,
+                                                       visuals=data.get("visuals", False),
+                                                       ramp_motion=data.get("rampMotion"))
             else:
                 text = ""
                 stage, sent = "", set()

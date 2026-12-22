@@ -5,6 +5,7 @@ import math
 import re
 import unicodedata
 
+from . import graph_rules
 from .planner import clean, obj
 
 COLORS = {"blue": "#246cba", "green": "#087563", "orange": "#c46214",
@@ -34,9 +35,23 @@ POINT = {"type": "array", "minItems": 2, "maxItems": 2,
 CHART = _graph(["points"], type={"type": "string", "enum": list(CHARTS)},
                points=_array(POINT, 1, MAX_POINTS), xLabel=_text(48), yLabel=_text(48),
                showValues={"type": "boolean"})
+CHECKS = {
+    "split": "Use two different destinations from the same node.",
+    "merge": "Use two different sources leading to the same node.",
+    "parallel": "Show two branches from one node meeting again at a different node.",
+    "return": "Connect the return path to the original node.",
+    "choice": "Give two outgoing edges at one decision different condition labels.",
+    "retry": "Label both exits at the decision. One must return to it and the other must leave the loop.",
+    "blockage": "Identify the blocked nodes by ID. Arrows require an open route from inlet to outlet.",
+    "ordered": "Number each leg from 1 in sequence. Each leg must start where the previous one ended.",
+}
+EDGE = {**obj(source=_text(32), target=_text(32), label=_text(24)), "required": ["source", "target"]}
 NETWORK = _graph(["nodes", "edges"], layout={"type": "string", "enum": list(LAYOUTS)},
                  nodes=_array(obj(id=_text(32), label=_text(48)), 1, MAX_NODES),
-                 edges=_array(obj(source=_text(32), target=_text(32)), 0, MAX_EDGES))
+                 edges=_array(EDGE, 0, MAX_EDGES),
+                 blocked={**_array(_text(32), 1, MAX_NODES), "uniqueItems": True},
+                 checks={**_array({"type": "string", "enum": list(CHECKS)}, 1, len(CHECKS)), "uniqueItems": True},
+                 paths=_array(_array(_text(32), 2, MAX_EDGES+1), 1, MAX_EDGES))
 GRAPH = {"oneOf": [CHART, NETWORK]}
 INPUT = {**obj(graph=GRAPH, instruction=_text(600)), "required": [], "minProperties": 1}
 
@@ -61,7 +76,7 @@ def _choice(graph, key, options, default):
     return value
 
 
-def _chart(graph, instruction, draft):
+def _chart(graph, draft):
     points = graph["points"]
     if not isinstance(points, list) or not 1 <= len(points) <= MAX_POINTS:
         raise ValueError(f"Supply 1–{MAX_POINTS} points.")
@@ -75,12 +90,6 @@ def _chart(graph, instruction, draft):
     if any(isinstance(x, str) != category for x, _ in pairs):
         raise ValueError("Use either numbers or category names for all x values.")
     kind = _choice(graph, "type", CHARTS, "bar" if category else "line" if len(pairs) > 1 else "scatter")
-    if re.search(r"\bscatter(?:plot)?\b|散点", instruction):
-        kind = "scatter"
-    elif re.search(r"\bbars?\b|条形图|柱状图", instruction):
-        kind = "bar"
-    elif re.search(r"\bline(?:s|chart)?\b|折线", instruction):
-        kind = "line"
     if kind == "line" and len(pairs) < 2 and not draft:
         raise ValueError("A line needs at least two points.")
     if kind == "scatter" and category:
@@ -91,10 +100,6 @@ def _chart(graph, instruction, draft):
     show = graph.get("showValues", kind == "bar")
     if type(show) is not bool:
         raise ValueError("showValues must be a boolean.")
-    if re.search(r"\b(?:hide|without|no) (?:the )?(?:values?|data labels)\b|隐藏数值", instruction):
-        show = False
-    elif re.search(r"\b(?:show|label|with) (?:the )?(?:values?|data labels)\b|显示数值", instruction):
-        show = True
     labels = {k: _label(graph[k], 48) for k in ("xLabel", "yLabel") if k in graph}
     return dict(type=kind, points=pairs, showValues=show, **labels)
 
@@ -117,7 +122,146 @@ def _layers(nodes, edges):
     return ranks
 
 
-def _network(graph, instruction):
+class GraphError(ValueError):
+    """Only static, user-facing topology diagnostics may pass through the model boundary."""
+
+
+def _route_edges(paths):
+    """Expand complete physical routes once. Keep the original walks for edit validation."""
+    if not isinstance(paths, list) or not 1 <= len(paths) <= MAX_EDGES:
+        raise GraphError("Supply 1–24 complete routes.")
+    edges = {}
+    ends = None
+    for path in paths:
+        if not isinstance(path, list) or not 2 <= len(path) <= MAX_NODES:
+            raise GraphError("Supply 2–12 node IDs for each route.")
+        ids = [_label(node, 32) for node in path]
+        if len(set(ids)) != len(ids):
+            raise GraphError("Use explicit edges for routes that revisit a node.")
+        if ends and ends != (ids[0], ids[-1]):
+            raise GraphError("Complete routes must share an inlet and an outlet.")
+        ends = ids[0], ids[-1]
+        for pair in zip(ids, ids[1:]):
+            edges[pair] = dict(source=pair[0], target=pair[1])
+    return list(edges.values())
+
+
+def model_graph(value):
+    """Normalize the model's typed intent without consulting the request text."""
+    if not isinstance(value, dict):
+        raise GraphError("The model did not return graph data.")
+    graph = value.copy()
+    if "nodes" in graph:
+        if "paths" in graph and "edges" not in graph:
+            graph["edges"] = _route_edges(graph["paths"])
+            nodes = graph["nodes"]
+            if not isinstance(nodes, list) or not all(isinstance(n, dict) and isinstance(n.get("id"), str)
+                                                       for n in nodes):
+                raise GraphError("Each route component needs a node ID.")
+            used = {key for edge in graph["edges"] for key in edge.values()}
+            if used != {node["id"] for node in nodes} or not _layers(nodes, graph["edges"]):
+                raise GraphError("Routes must cover the declared nodes and form an acyclic network.")
+        if not graph.get("edges"):
+            raise GraphError("The model supplied no directed connections.")
+        # Require an explicit decision, including an empty list for an open network.
+        if not isinstance(graph.get("checks"), list) or not isinstance(graph.get("blocked"), list):
+            raise GraphError("The model must declare network checks and blocked node IDs.")
+        for key in ("checks", "blocked"):
+            if not graph[key]:
+                del graph[key]
+    return render(graph)
+
+
+def _requirements(graph, ids, edges):
+    """Check the directed relation before layout. IDs are local to this graph."""
+    result = {}
+    if "blocked" in graph:
+        blocked = graph["blocked"]
+        if not isinstance(blocked, list) or not 1 <= len(blocked) <= MAX_NODES:
+            raise GraphError("Supply an array of blocked node IDs.")
+        blocked = [_label(k, 32) for k in blocked]
+        if len(set(blocked)) != len(blocked) or not set(blocked) <= set(ids):
+            raise GraphError("Use distinct existing node IDs for the blockages.")
+        result["blocked"] = blocked
+    if "paths" in graph:
+        paths = graph["paths"]
+        if not isinstance(paths, list) or not 1 <= len(paths) <= MAX_EDGES:
+            raise GraphError("Supply 1–24 required paths.")
+        result["paths"] = []
+        for i, path in enumerate(paths, 1):
+            if not isinstance(path, list) or not 2 <= len(path) <= MAX_EDGES+1:
+                raise GraphError("Each required path needs 2–25 node IDs in order.")
+            path = [_label(k, 32) for k in path]
+            for j, pair in enumerate(zip(path, path[1:]), 1):
+                if pair not in edges:
+                    raise GraphError(f"Required path {i} is missing its directed edge at step {j}.")
+            result["paths"].append(path)
+    if "checks" not in graph:
+        return result
+    checks = graph["checks"]
+    if (not isinstance(checks, list) or not 1 <= len(checks) <= len(CHECKS)
+            or any(not isinstance(c, str) or c not in CHECKS for c in checks) or len(set(checks)) != len(checks)):
+        raise GraphError("Choose distinct graph checks from " + ", ".join(CHECKS) + ".")
+    result["checks"] = checks.copy()
+    reach = graph_rules.closure(ids, edges)
+    reverse = {(b, a) for a, b in edges}
+    found = set()
+    if "blocked" in result:
+        found.add("blockage")
+    if "ordered" in checks:
+        # The edge list is unordered. Leg numbers, not insertion order, determine the walk.
+        legs = {}
+        for pair, label in edges.items():
+            numbers = re.findall(r"[0-9]+", label)
+            if len(numbers) != 1 or int(numbers[0]) in legs:
+                raise GraphError(CHECKS["ordered"])
+            legs[int(numbers[0])] = pair
+        if (legs and sorted(legs) == list(range(1, len(legs)+1))
+                and all(legs[i][1] == legs[i+1][0] for i in range(1, len(legs)))):
+            found.add("ordered")
+    if any((s, s) in reach for s in ids):
+        found.add("return")
+    for s in ids:
+        for a in ids:
+            for b in ids:
+                if graph_rules.fork(reverse, s, a, b):
+                    found.add("merge")
+                if not graph_rules.fork(edges, s, a, b):
+                    continue
+                found.add("split")
+                x, y = edges[s, a].casefold(), edges[s, b].casefold()
+                if graph_rules.choice(edges, s, a, b, x, y):
+                    found.add("choice")
+                if graph_rules.retry(edges, reach, s, a, b, x, y):
+                    found.add("retry")
+                if "parallel" in checks and "parallel" not in found and a < b:
+                    left = graph_rules.closure(ids, edges, (s, b))
+                    right = graph_rules.closure(ids, edges, (s, a))
+                    if any(graph_rules.parallel(edges, s, a, b, t, left, right) for t in ids):
+                        found.add("parallel")
+    for check in checks:
+        if check not in found:
+            raise GraphError(CHECKS[check])
+    return result
+
+
+def _active_edges(graph):
+    """Acyclic flow only. Never infer sources, sinks or current in a closed circuit."""
+    edges = {(e["source"], e["target"]) for e in graph["edges"]}
+    if "blocked" not in graph:
+        return edges
+    ids = [n["id"] for n in graph["nodes"]]
+    starts = set(ids) - {b for _, b in edges}
+    ends = set(ids) - {a for a, _ in edges}
+    if len(starts) != 1 or len(ends) != 1 or not edges or not _layers(graph["nodes"], graph["edges"]):
+        raise GraphError("Blocked flow needs an acyclic graph with one inlet and one outlet.")
+    usable = {(a, b) for a, b in edges if graph_rules.usable(edges, graph["blocked"], a, b)}
+    reach = graph_rules.closure(ids, usable)
+    s, t = starts.pop(), ends.pop()
+    return {(a, b) for a, b in usable if graph_rules.active(usable, reach, s, a, b, t)}
+
+
+def _network(graph):
     nodes, edges = graph["nodes"], graph["edges"]
     if not isinstance(nodes, list) or not 1 <= len(nodes) <= MAX_NODES:
         raise ValueError(f"Supply 1–{MAX_NODES} nodes.")
@@ -131,43 +275,37 @@ def _network(graph, instruction):
         if key in labels:
             raise ValueError("Use a unique id for each node.")
         labels[key] = _label(node["label"], 48)
-    links = []
+    links, relation = [], {}
     for edge in edges:
-        if not isinstance(edge, dict) or set(edge) != {"source", "target"}:
+        if not isinstance(edge, dict) or set(edge) - {"label"} != {"source", "target"}:
             raise ValueError("Each edge needs a source and a target.")
         link = {key: _label(edge[key], 32) for key in ("source", "target")}
         if any(key not in labels for key in link.values()):
             raise ValueError("Edge endpoints must match node IDs.")
-        if link["source"] == link["target"] or link in links:
+        pair = link["source"], link["target"]
+        if pair[0] == pair[1] or pair in relation:
             raise ValueError("Remove self-loops and duplicate directed edges.")
+        if "label" in edge:
+            link["label"] = _label(edge["label"], 24)
+        relation[pair] = link.get("label", "")
         links.append(link)
+    requirements = _requirements(graph, list(labels), relation)
     nodes = [dict(id=k, label=v) for k, v in labels.items()]
     layout = _choice(graph, "layout", LAYOUTS, "horizontal")
-    if re.search(r"\b(?:circular|circle|radial)\b|环形|圆形", instruction):
-        layout = "circular"
-    elif re.search(r"\bvertical(?:ly)?\b|top[ -]to[ -]bottom|竖向|纵向", instruction):
-        layout = "vertical"
-    elif re.search(r"\bhorizontal(?:ly)?\b|left[ -]to[ -]right|横向", instruction):
-        layout = "horizontal"
     if not _layers(nodes, links):
         layout = "circular"
-    return dict(nodes=nodes, edges=links, layout=layout)
+    return dict(nodes=nodes, edges=links, layout=layout, **requirements)
 
 
-def normalize(graph, instruction="", *, draft=False):
-    """Apply presentation hints without letting a model rewrite supplied graph data."""
+def normalize(graph, *, draft=False):
+    """Check graph data and explicit presentation fields without interpreting prose."""
     if not isinstance(graph, dict):
         raise ValueError("Expected a graph object.")
     schema = CHART if "points" in graph else NETWORK
     if graph.keys() - schema["properties"].keys() or set(schema["required"]) - graph.keys():
         raise ValueError("Supply chart points or nodes and edges. Check the graph fields.")
-    hint = instruction.casefold()
     color = _choice(graph, "color", tuple(COLORS), "blue")
-    for name, zh in zip(COLORS, "蓝绿橙红紫"):
-        if re.search(rf"\b{name}\b|{zh}色", hint):
-            color = name
-            break
-    data = _chart(graph, hint, draft) if schema is CHART else _network(graph, hint)
+    data = _chart(graph, draft) if schema is CHART else _network(graph)
     default = {"bar": "Bar chart", "line": "Line chart", "scatter": "Scatter plot"}
     title = _label(graph.get("title", default.get(data.get("type"), "Directed graph")), 110)
     return dict(title=title, color=color, **data)
@@ -177,7 +315,17 @@ def validate_request(data):
     if not isinstance(data, dict) or not data or data.keys() - INPUT["properties"].keys():
         raise ValueError("Supply a graph, an instruction, or both.")
     instruction = clean(data["instruction"], 600) if "instruction" in data else ""
+    if "graph" in data and instruction:
+        # Refuse malformed data before requesting any style inference.
+        normalize(data["graph"])
     return dict(data, instruction=instruction)
+
+
+def apply_style(graph, changes):
+    allowed = {"color", "type", "showValues"} if "points" in graph else {"color", "layout"}
+    if not isinstance(changes, dict) or not changes or changes.keys() - allowed:
+        raise GraphError("Specify a supported chart or diagram style, or edit the graph data directly.")
+    return {**graph, **changes}
 
 
 INK, MUTED = "#20393d", "#50666c"
@@ -282,8 +430,9 @@ def _chart_marks(graph):
 
 def _positions(graph):
     nodes, edges = graph["nodes"], graph["edges"]
+    labeled = any("label" in e for e in edges)
     if graph["layout"] == "circular":
-        radius = max(1, len(nodes)/7)
+        radius = max(1, len(nodes)/7) * (1.36 if labeled else 1)
         for i, node in enumerate(nodes):
             angle = 2*math.pi*i/len(nodes) - math.pi/2
             yield node["id"], 380*radius*math.cos(angle), 198*radius*math.sin(angle)
@@ -294,9 +443,13 @@ def _positions(graph):
         for j, key in enumerate(rank):
             offset = j-(len(rank)-1)/2
             if vertical:
-                yield key, offset*272, i*168
+                yield key, offset*272, i*(216 if labeled else 168)
             else:
-                yield key, i*max(314, 720/max(1, len(ranks)-1)), offset*148
+                yield key, i*max(428 if labeled else 314, 720/max(1, len(ranks)-1)), offset*148
+
+
+def _node_caption(node, graph):
+    return ("× " if node["id"] in graph.get("blocked", ()) else "") + node["label"]
 
 
 def _network_marks(graph):
@@ -311,8 +464,11 @@ def _network_marks(graph):
               for key, (x, y) in positions.items()}
     marks = [_text_mark(graph["title"], width/2, 47, width-20, 36, kind="title")]
     for node in nodes:
-        marks.append(_text_mark(node["label"], *coords[node["id"]], 208, 23,
-                                COLORS[graph["color"]], kind="node", height=80))
+        tint = "red" if node["id"] in graph.get("blocked", ()) else graph["color"]
+        marks.append(_text_mark(_node_caption(node, graph), *coords[node["id"]], 208, 23,
+                                COLORS[tint], kind="node", height=80))
+    pairs = {(e["source"], e["target"]) for e in graph["edges"]}
+    active = _active_edges(graph)
     for edge in graph["edges"]:
         a, b = edge["source"], edge["target"]
         ax, ay = coords[a]
@@ -322,15 +478,37 @@ def _network_marks(graph):
         # in a cycle use separate lanes so neither arrowhead is hidden.
         via = []
         if graph["layout"] == "horizontal" and any(ax < x < bx for x, _ in coords.values()):
-            via = [(ax+143, ay), (ax+143, 120), (bx-143, 120), (bx-143, by)]
-        elif graph["layout"] == "vertical" and dy > 200:
-            via = [(ax, ay+79), (8, ay+79), (8, by-79), (bx, by-79)]
-        elif {"source": b, "target": a} in graph["edges"]:
+            lane = height+108 if ay > by else 120
+            via = [(ax+143, ay), (ax+143, lane), (bx, lane)]
+        elif graph["layout"] == "vertical" and any(ay < y < by for _, y in coords.values()):
+            lane = width-8 if ax > bx else 8
+            via = [(ax, ay+79), (lane, ay+79), (lane, by)]
+        elif (b, a) in pairs:
             length = math.hypot(dx, dy)
-            via = [((ax+bx)/2-45*dy/length, (ay+by)/2+45*dx/length)]
+            via = [((ax+bx)/2-64*dy/length, (ay+by)/2+64*dx/length)]
         marks.append(dict(type="link", a=indices[a], b=indices[b], color=MUTED,
                           via=[v for pair in via for v in pair]))
+        if "label" in edge:
+            marks[-1]["label"] = edge["label"]
+        if (a, b) not in active:
+            marks[-1].update(arrow=False, color="#899b9e")
     return width, height+120, marks
+
+
+def _check_links(graph, marks):
+    """Validate the projection back to semantic IDs, independent of node position."""
+    ids = [n["id"] for n in graph["nodes"]]
+    for mark in marks:
+        if mark["type"] == "link" and any(type(mark.get(k)) is not int or not 0 <= mark[k] < len(ids)
+                                          for k in ("a", "b")):
+            raise GraphError("A drawn link has an invalid endpoint.")
+    nodes = [m["text"] for m in marks if m["type"] == "node"]
+    expected = [(e["source"], e["target"], e.get("label")) for e in graph["edges"]]
+    actual = [(ids[m["a"]], ids[m["b"]], m.get("label")) for m in marks if m["type"] == "link"]
+    active = {(ids[m["a"]], ids[m["b"]]) for m in marks if m["type"] == "link" and m.get("arrow", True)}
+    if (nodes != [_node_caption(n, graph) for n in graph["nodes"]] or expected != actual
+            or active != _active_edges(graph)):
+        raise GraphError("The drawing lost a node, direction or condition. Check the graph data.")
 
 
 def _svg_mark(mark, nodes):
@@ -348,11 +526,22 @@ def _svg_mark(mark, nodes):
             start = border(a, *(via[:2] or [b["x"], b["y"]]))
             end = border(b, *(via[-2:] or [a["x"], a["y"]]))
             points = [*start, *via, *end]
-            tip = ' marker-end="url(#arrow)"'
+            tip = ' marker-end="url(#arrow)"' if mark.get("arrow", True) else ' stroke-dasharray="8 7"'
         else:
             points, tip = mark["points"], ""
         path = " ".join(map(str, points))
-        return f'<polyline points="{path}" fill="none" stroke="{color}" stroke-width="{mark.get("weight", 3)}"{tip}/>'
+        svg = f'<polyline points="{path}" fill="none" stroke="{color}" stroke-width="{mark.get("weight", 3)}"{tip}/>'
+        if kind == "link" and "label" in mark:
+            # Use the bend of a return lane, or the middle of the longest segment.
+            if len(via) == 2:
+                x, y = via
+            else:
+                i = max(range(0, len(points)-2, 2),
+                        key=lambda j: math.dist(points[j:j+2], points[j+2:j+4]))
+                x, y = (points[i]+points[i+2])/2, (points[i+1]+points[i+3])/2
+            caption = _text_mark(mark["label"], x, y, 166, 18, INK)
+            svg += '<g paint-order="stroke" stroke="white" stroke-width="8">' + _svg_mark(caption, nodes) + '</g>'
+        return svg
     x, y, w, h = (mark[k] for k in ("x", "y", "w", "h"))
     if kind == "dot":
         return f'<circle cx="{x}" cy="{y}" r="{w/2}" fill="{color}" stroke="white" stroke-width="2"/>'
@@ -401,9 +590,9 @@ def _steps(graph, marks):
         yield frame, f"Plotted {count} of {total} values"
 
 
-def draft_picture(graph, instruction):
+def draft_picture(graph):
     """A model can supply the first point before a line is ready to save."""
-    graph = normalize(graph, instruction, draft=True)
+    graph = normalize(graph, draft=True)
     if "points" in graph:
         x, y = graph["points"][-1]
         kind = "Bar" if graph["type"] == "bar" else "Point"
@@ -417,9 +606,9 @@ def draft_picture(graph, instruction):
     return _render(graph)["svg"], status
 
 
-def render(graph, instruction="", *, preview=None):
+def render(graph, *, preview=None):
     """Return the editable source, board primitives and a standalone SVG."""
-    return _render(normalize(graph, clean(instruction, 600, True)), preview)
+    return _render(normalize(graph), preview)
 
 
 def _render(graph, preview=None):
@@ -428,6 +617,7 @@ def _render(graph, preview=None):
         marks = [_text_mark(graph["title"], width/2, 43, 980, 36, kind="title"), *_chart_marks(graph)]
     else:
         width, height, marks = _network_marks(graph)
+        _check_links(graph, marks)
     nodes = [m for m in marks if m["type"] == "node"]
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -20 {width+40} {height+40}" '
            'font-family="Segoe UI, sans-serif" font-weight="600" text-anchor="middle" '
@@ -455,6 +645,8 @@ MARK = {"oneOf": [
     obj(type={"enum": ["node", "title", "text"]}, text=_text(110), size=COORD, **BOX),
     obj(type={"enum": ["dot", "bar"]}, **BOX),
     obj(type={"const": "line"}, points=_array(COORD, 4, MAX_POINTS*2), weight=COORD, color=TINT),
-    obj(type={"const": "link"}, a=INDEX, b=INDEX, via=_array(COORD, 0, 8), color=TINT),
+    {**obj(type={"const": "link"}, a=INDEX, b=INDEX, via=_array(COORD, 0, 8), color=TINT, label=_text(24),
+           arrow={"type": "boolean"}),
+     "required": ["type", "a", "b", "via", "color"]},
 ]}
 OUTPUT = obj(graph=GRAPH, marks={"type": "array", "items": MARK}, svg={"type": "string"})

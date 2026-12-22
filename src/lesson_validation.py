@@ -179,6 +179,16 @@ def normalize_request(kind, data):
     if not isinstance(data, dict) or data.get("level") not in LEVELS:
         raise ValueError("Choose a class level.")
     base = {"topic": clean(data.get("topic"), 200), "level": data["level"]}
+    if type(data.get("visuals", False)) is not bool:
+        raise ValueError("Use a boolean visual selection option.")
+    if data.get("visuals"):
+        if kind != "chat" or data.get("board") is not True or "selection" in data:
+            raise ValueError("Visual selection requires ordinary board chat.")
+        base["visuals"] = True
+    if "rampMotion" in data:
+        if not base.get("visuals") or data["rampMotion"] not in ("up", "down"):
+            raise ValueError("Invalid ramp motion.")
+        base["rampMotion"] = data["rampMotion"]
     if "squareGraph" in data:
         graph = data["squareGraph"]
         if (kind != "chat" or data.get("board") is not True or not isinstance(graph, dict)
@@ -301,8 +311,12 @@ def parse_page(raw, title, detailed=False, *, image=None):
 def unpack_steps(raw, svg):
     """Keep the existing plan and paragraph, plus exact playback boundaries."""
     rows = raw.pop("steps")
-    if not isinstance(rows, list) or len(rows) not in (2, 3) or "items" in raw:
-        raise SlideError("Invalid lesson steps.")
+    if "items" in raw:
+        raise SlideError("A guided slide cannot supply both steps and separate cards.")
+    if not isinstance(rows, list):
+        raise SlideError("Expected an array of lesson steps.")
+    if len(rows) not in (2, 3):
+        raise SlideError(f"Expected two or three lesson steps. Received {len(rows)}.")
     steps, cards, drawing = [], [], []
     for row in rows:
         if not isinstance(row, dict) or row.keys() - ({"add"} if svg else set()) != {"say", "label", "fact", "icon"}:

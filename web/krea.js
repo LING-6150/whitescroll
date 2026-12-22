@@ -5,10 +5,6 @@ import {imagePreference,imageLoginReady} from './model-settings.js';
 const valid = id=>/^[a-f0-9]{64}$/.test(id);
 const endpoint = '/api/illustrations/';
 export const imageURL = id=>valid(id)?endpoint+id+'.png':'';
-export function chartRequest(text){
-  return /\b(?:(?:bar|column|line|scatter)[ -]?(?:chart|graph|plot)s?|scattergrams?)\b|柱状图|条形图|折线图|散点图/i.test(text)||
-    (/\b(?:charts?|bars (?:for|with|showing))\b/i.test(text)&&/\d/.test(text)&&!/\bflow[ -]chart\b/i.test(text));
-}
 export const engineName = engine=>engine==='codex-plan'?'Codex':engine==='imagegen'?'ImageGen':'Krea2';
 let legacy=false;
 
@@ -51,16 +47,7 @@ export function configureImages(status){
       const hint=document.getElementById(note);
       const ready=!!available[select.value];
       if(id==='imageEngine'){
-        const chart=chartRequest(document.getElementById('imageScene').value);
-        const button=document.getElementById('renderImage');
-        button.disabled=!chart&&!ready;
-        button.textContent=chart?'Open graph editor':'Generate';
-        document.getElementById('imageToGraph').hidden=chart;
-        select.disabled=chart||!enabled;
-        if(chart){
-          hint.textContent='Check the chart data and preview editable marks in the graph editor.';
-          return;
-        }
+        document.getElementById('renderImage').disabled=!ready;
       }
       hint.textContent=select.value==='imagegen'?(ready?(model?model+' · ':'')+'OpenAI receives each scene description. API charges may apply.':''):
         select.value==='krea2'?(ready?'Images render on this computer.':'Krea2 is unavailable. Choose another model. '):'';

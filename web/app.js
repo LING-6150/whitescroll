@@ -11,7 +11,7 @@ import {predictFriction} from './ramp-prediction.js';
 import {dependents, editTarget, localInstruction, localProposal, propose, scene, shareSection, withoutObjects} from './board.js';
 import {classPicker, downloadClass} from './class-transfer.js';
 import {library} from './library.js';
-import {generate as renderImage,embedImages,configureImages,engineName,chartRequest,
+import {generate as renderImage,embedImages,configureImages,engineName,
         imageSelection,resetImageSelection} from './krea.js';
 import {chooseModel,modelHeaders,imagePreference,openSettings,imageLoginLabel} from './model-settings.js';
 import {ink, uid, intactSquare, escape as esc, starter, diagram, draw, illustration, bounds, linkPath, followUp,
@@ -1222,13 +1222,13 @@ $('title').onclick=()=>{
 };
 $('minus').onclick=()=>zoom(camera.z/1.2);$('plus').onclick=()=>zoom(camera.z*1.2);
 $('scale').onclick=()=>zoom(1);$('fit').onclick=fitPage;
-async function graphicEditor(previous,prompt='',autoPreview=false){
+async function graphicEditor(previous,prompt='',prepared){
   const origin=current();
   let editor;
   try{editor=await import('./graphics.js');}
   catch{return toast('Restart Whitescroll to load the graph editor.');}
   const source=previous?{...previous.graph,title:origin.name}:null;
-  editor.openGraphic({source,prompt,autoPreview,save:(graph,items)=>{
+  editor.openGraphic({source,prompt,prepared,save:(graph,items)=>{
     const graphic={graph,ids:items.map(o=>o.id)};
     $('chat').hidden=true;
     if(previous&&current().id===origin.id){
@@ -1264,7 +1264,7 @@ function imageEditor(prompt=''){
   resetImageSelection($('imageEngine'));
   checkImageLogin();
   $('cancelImage').onclick=()=>dialog.close();
-  const toGraph=$('imageToGraph').onclick=()=>{
+  $('imageToGraph').onclick=()=>{
     dialog.close();
     graphicEditor(null,field.value.trim());
   };
@@ -1272,7 +1272,6 @@ function imageEditor(prompt=''){
     e.preventDefault();
     const scene=field.value.trim(),{engine,imageModel}=imageSelection($('imageEngine'));
     if(!scene)return field.focus();
-    if(chartRequest(scene))return toGraph();
     if(!engine)return;
     dialog.close();
     $('chat').hidden=true;
@@ -1657,14 +1656,12 @@ async function editBoard(prompt,signal){
   };
   dialog.showModal();
 }
-// Route explicit changes only. Questions about a hypothetical reversal
-// should still go to the tutor without changing the lesson.
-function motionRequest(text){
-  const phrase=text.trim().replace(/[.!。！]+$/,'');
-  const en=phrase.match(/^(?:please )?(?:switch|change)(?: (?:it|the (?:motion|block)))? to (?:sliding )?(up|down)hill$/i);
-  if(en)return en[1].toLowerCase();
-  const zh=phrase.match(/^(?:请)?(?:把(?:它|木块|物块))?(?:改成|改为|换成|切换到|切换为)(?:向)?([上下])滑(?:动)?$/);
-  if(zh)return zh[1]==='上'?'up':'down';
+async function reviewVisual(proposal,origin,prompt){
+  if(current()!==origin||drag||document.querySelector('dialog[open]'))
+    return toast('The board changed. Submit again to review the proposal.');
+  if(proposal.motion&&book().incline)return reverseRamp(proposal.motion,prompt);
+  if(proposal.image)return imageEditor(prompt);
+  if(proposal.graphic)return graphicEditor(null,prompt,proposal.graphic);
 }
 async function reverseRamp(requested,prompt){
   const owner=book(),motion=owner.incline.motion==='down'?'up':'down';
@@ -1725,18 +1722,7 @@ async function submitQuestion(action,focus){
   const prompt=confirming?focus.unanswered:$('prompt').value.trim();
   if(!prompt){$('prompt').focus();return;}
   const origin=current(),requestMode=mode,target=activeTarget;
-  if(requestMode==='chat'&&!target?.object&&book().incline){
-    const motion=motionRequest(prompt);
-    if(motion)return reverseRamp(motion,prompt);
-  }
   if(requestMode==='chat')teacher.pauseReading();
-  const command=prompt.replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,'');
-  const automatic=(demo||target||requestMode==='edit'||(requestMode==='chat'&&book().inclineDemo))?false:requestMode==='draw'?layout==='auto':
-    /^(?:draw|make|create|generate|plot|show|illustrate|paint|render)\b|^(?:请)?(?:绘制|画|生成|制作)/i.test(command)||
-    /^(?:(?:bar|column|line|scatter)[ -]?(?:chart|graph|plot)|chart|illustration|image|picture) (?:of|for|with|showing)\b/i.test(command);
-  if(automatic&&chartRequest(prompt))return graphicEditor(null,prompt,true);
-  if(automatic&&/^(?:illustrate|paint)\b|\b(?:image|picture|illustration|painting|photo) of\b|^(?:请)?(?:画|生成|绘制).*?(?:插图|图片|照片)/i.test(command))
-    return imageEditor(prompt);
   controller=new AbortController();
   teacher.updatePlayback();
   $('send').innerHTML=icon('stop');$('send').title='Cancel';
@@ -1762,7 +1748,9 @@ async function submitQuestion(action,focus){
         }
         await teacher.askObject(prompt,controller.signal,target,requestId,valid,action);
       }else{
-        await teacher.chat(prompt,controller.signal,target?questionSelection(target):undefined);
+        const proposal=await teacher.chat(prompt,controller.signal,target?questionSelection(target):undefined);
+        controller.signal.throwIfAborted();
+        if(proposal&&!target)return await reviewVisual(proposal,origin,prompt);
         if(target&&target===activeTarget)clearTarget(true);
       }
     }else{
@@ -1770,8 +1758,12 @@ async function submitQuestion(action,focus){
       $('progress').hidden=false;$('progress').textContent='Planning your diagram…';
       await teacher.waitForLesson(controller.signal);
       const preview=drawProgress(controller.signal);
-      const answer=await stream('plan',{layout,context,prompt},controller.signal,
+      const visuals=layout==='auto'&&!demo&&!target;
+      const answer=await stream('plan',{layout,context,prompt,...(visuals?{visuals:true}:{})},controller.signal,
         event=>event.event==='preview'?preview(event.plan):undefined);
+      controller.signal.throwIfAborted();
+      if(visuals&&(answer.plan.graphic||answer.plan.image))
+        return await reviewVisual(answer.plan,origin,prompt);
       await preview(answer.plan);
       controller.signal.throwIfAborted();
       stats=answer.stats;

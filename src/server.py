@@ -366,24 +366,30 @@ class Handler(BaseHTTPRequestHandler):
             send_event(event="preview", svg=svg, status=status)
 
         def show_draft(graph):
+            if "nodes" in graph:
+                return  # A partial network has no validated flow state.
             try:
-                svg, status = graphics.draft_picture(graph, data["instruction"])
+                svg, status = graphics.draft_picture(graph)
             except ValueError:
                 return  # Check the full graph separately before allowing a save.
             preview(svg, status)
 
         try:
             if "graph" in data:
-                result = graphics.render(**data, preview=preview if stream else None)
+                graph = data["graph"]
+                if data["instruction"]:
+                    style = PLANNER.plan_graphic(data["instruction"], remote, style=True)
+                    graph = graphics.apply_style(graph, style)
+                result = graphics.render(graph, preview=preview if stream else None)
             else:
                 graph = PLANNER.plan_graphic(data["instruction"], remote, preview=show_draft if stream else None)
-                result = graphics.render(graph, data["instruction"])
+                result = graphics.model_graph(graph)
             if stream:
                 return send_event(event="done", result=result)
             return self.send(result)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return
-        except (Busy, ModelError) as exc:
+        except (Busy, ModelError, graphics.GraphError) as exc:
             message = str(exc)
         except (ValueError, RuntimeError, OSError, RecursionError) as exc:
             message = (str(exc) if "graph" in data and type(exc) is ValueError else
@@ -444,7 +450,7 @@ class Handler(BaseHTTPRequestHandler):
                 data = payload
             elif kind == "graphic":
                 data = graphics.validate_request(payload)
-                if "graph" in data:
+                if "graph" in data and not data["instruction"]:
                     return self.graphic(data)
             elif kind == "model-settings":
                 CREDENTIALS.update(payload)
@@ -493,7 +499,7 @@ class Handler(BaseHTTPRequestHandler):
             if kind == "speech":
                 return self.send({"error": "Supply up to 600 characters of English or Chinese text."}, 400)
             if kind == "graphic":
-                message = str(exc) if type(exc) is ValueError else "Expected valid graph JSON."
+                message = str(exc) if type(exc) in (ValueError, graphics.GraphError) else "Expected valid graph JSON."
                 return self.send({"error": message}, 400)
             if kind == "model-settings":
                 return self.send({"error": "Check the provider and API key. Remove spaces and line breaks."}, 400)
@@ -570,7 +576,7 @@ class Handler(BaseHTTPRequestHandler):
                 message = f"{name} slide {data['index'] + 1}. {exc} Please retry."
                 self.log_error("%s", message)
             else:
-                message = str(exc) if isinstance(exc, (Busy, ModelError, PlotError)) else (
+                message = str(exc) if isinstance(exc, (Busy, ModelError, PlotError, graphics.GraphError)) else (
                     f"{name} returned an incomplete or invalid response. Please retry.")
                 self.log_error("Plan error: %s", type(exc).__name__)
             self.wfile.write(encode({"event": "error", "error": message}) + b"\n")
@@ -629,10 +635,18 @@ def main():
         finally:
             PLANS.close()
             RENDERER.close()
-            if model and model.poll() is None:
-                model.terminate()
-                model.wait(timeout=10)
-            TOKEN.unlink(missing_ok=True)
+            try:
+                if model and model.poll() is None:
+                    model.terminate()
+                    try:
+                        model.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        # Releasing a large model can take longer than ten seconds.
+                        # TimeoutExpired includes the private process arguments.
+                        model.kill()
+                        model.wait()
+            finally:
+                TOKEN.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ import {placeRelative, repair} from './repair.js';
 export const canvas={x:0,y:0,w:1050,h:640};
 const rigid=new Set(['moves_with','attached_to']);
 const keys=['id','type','x','y','w','h','text','detail','icon','name','layout','diagramId','vectorSource',
-  'sketch','labelFor','a','b','arrow','ax','ay','bx','by','relations','locked'];
+  'sketch','labelFor','a','b','arrow','label','ax','ay','bx','by','relations','locked'];
 const fail=message=>{throw Error(message);};
 const same=(a,b)=>Math.abs(a-b)<1e-7;
 const index=list=>new Map(list.map(o=>[o.id,o]));

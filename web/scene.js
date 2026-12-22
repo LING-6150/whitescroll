@@ -139,17 +139,6 @@ export function starter(){
   ];
 }
 
-// Local matching also works for Draw, library templates and older lessons.
-const terms=Object.entries(art).flatMap(([id,a])=>(a.tags||[]).map(tag=>({id,tag})))
-  .sort((a,b)=>b.tag.length-a.tag.length);
-function matchArt(sources, skip){
-  for(const value of sources){
-    const text=' '+value.toLowerCase().replace(/[^\p{L}\p{N}₂]+/gu,' ')+' ';
-    const match=terms.find(({id,tag})=>!skip?.has(id)&&text.includes(/\p{Script=Han}/u.test(tag)?tag:' '+tag+' '));
-    if(match)return match.id;
-  }
-}
-
 function fittedArt(id,cx,cy,size){
   const picture=illustration(id,0,0,size*Math.min(1,art[id].w/art[id].h));
   picture.x=cx-picture.w/2;picture.y=cy-picture.h/2;
@@ -493,7 +482,7 @@ function conceptArt(items,icons,layout){
   const column=steps||items.length>3;
   const pitch=Math.min(120,360/items.length),row=i=>200+(i-(items.length-1)/2)*pitch;
   const size=column?Math.min(76,pitch-(steps?32:8)):102;
-  const parts=[],used=new Set();
+  const parts=[];
   const positions=items.length===2?[[104,165],[296,165]]:[[200,78],[104,246],[296,246]];
   if(steps){
     const length=pitch-size-10;
@@ -505,10 +494,9 @@ function conceptArt(items,icons,layout){
   items.forEach(({label,detail},i)=>{
     const first=parts.length;
     const [x,y]=column?[82,row(i)]:positions[i];
-    const name=icons?.[i]||matchArt([label,detail],used);
+    const name=icons?.[i];
     if(name&&Object.hasOwn(art,name)){
       parts.push(fittedArt(name,x,y,size));
-      used.add(name);
     }else{
       const r=Math.min(30,size/2);
       parts.push(make('circle',x-r,y-r,2*r,2*r,{color:palette[i][1]}),
@@ -562,7 +550,9 @@ function place(frame,layout,heading,artwork,cards){
 
 export function diagram(plan,topic='',imageId='',icons,{pendingImage,svg,drawing,preview=false}={}){
   const {layout,title:heading,items}=plan;
-  const subjectId=matchArt([heading,...items.map(i=>i.label),...items.map(i=>i.detail),topic]);
+  // Labels and saved notes are content. Only explicit library IDs select artwork.
+  const subjectId=Object.hasOwn(art,plan.art)?plan.art:undefined;
+  icons??=plan.icons;
   const vector=svg&&layout!=='recall';
   const picture=vector||pendingImage||imageURL(imageId);
   const badge=!preview&&subjectId&&!icons?.includes(subjectId);
@@ -585,7 +575,7 @@ export function diagram(plan,topic='',imageId='',icons,{pendingImage,svg,drawing
   }
   const used=new Set(icons?[]:[artwork?.name]);
   const cards=items.map((item,i)=>{
-    const icon=icons?icons[i]:matchArt([item.label,item.detail],used);
+    const icon=icons?.[i];
     const card={type:'card',id:uid(),detail:item.detail,text:item.label};
     if(preview)card.preview=true;
     if(icon&&Object.hasOwn(art,icon)&&!used.has(icon)){
@@ -663,8 +653,30 @@ export function ungroupVector(vector,steps,keepIds=false){
 // A routed graph edge moves with its endpoints. After an individual node
 // moves, use the ordinary live connector instead of stale routing points.
 function waypoints(edge,a,b){
-  if(!edge.via?.length||Math.abs(b.x-a.x-edge.dx)>.01||Math.abs(b.y-a.y-edge.dy)>.01)return [];
+  if(!edge.via?.length)return [];
+  if(Math.abs(b.x-a.x-edge.dx)>.01||Math.abs(b.y-a.y-edge.dy)>.01){
+    // Keep opposite directions in their own lanes when a node moves.
+    if(edge.via.length!==2)return [];
+    const x=a.x+a.w/2,y=a.y+a.h/2,dx=b.x+b.w/2-x,dy=b.y+b.h/2-y;
+    const dist=Math.hypot(dx,dy);
+    if(dist<1)return [];
+    return [x+dx/2-64*dy/dist,y+dy/2+64*dx/dist];
+  }
   return edge.via.map((v,i)=>v+(i%2?a.y:a.x));
+}
+
+function linkLabel(edge,points){
+  if(!edge.label)return '';
+  let [x,y]=points.slice(2,4);
+  if(points.length!==6){
+    let longest=-1;
+    for(let i=0;i<points.length-2;i+=2){
+      const [a,b,c,d]=points.slice(i,i+4),length=Math.hypot(c-a,d-b);
+      if(length>longest){longest=length;x=(a+c)/2;y=(b+d)/2;}
+    }
+  }
+  return '<g paint-order="stroke" stroke="white" stroke-width="8">'+
+    line(edge.label,x,y+6,18,ink,166,sans)+'</g>';
 }
 
 export function port(o){
@@ -687,6 +699,8 @@ export function footprint(o){
 export function linkPath(edge,byId){
   const a=byId.get(edge.a), b=byId.get(edge.b);
   if(!a||!b)return '';
+  const stroke=d=>edge.arrow===false&&edge.via?
+    '<g stroke-dasharray="8 7">'+path(d,edge.color,3)+'</g>':path(d,edge.color,3);
   const via=waypoints(edge,a,b);
   if(via.length){
     const start=(o,px,py)=>{
@@ -697,7 +711,9 @@ export function linkPath(edge,byId){
     const first=start(a,via[0],via[1]),[x,y]=start(b,via.at(-2),via.at(-1));
     const angle=Math.atan2(y-via.at(-1),x-via.at(-2));
     const wing=offset=>[x-14*Math.cos(angle+offset),y-14*Math.sin(angle+offset)];
-    return path('M'+[...first,...via,x,y,...wing(.5)].join(' ')+'M'+[x,y,...wing(-.5)].join(' '),edge.color,3);
+    const points=[...first,...via,x,y];
+    const arrow=edge.arrow===false?'':' '+wing(.5).join(' ')+'M'+[x,y,...wing(-.5)].join(' ');
+    return stroke('M'+points.join(' ')+arrow)+linkLabel(edge,points);
   }
   const [ax,ay]=port(a),[bx,by]=port(b);
   let x=a.x+ax,y=a.y+ay,dx=b.x+bx-x,dy=b.y+by-y;
@@ -709,7 +725,8 @@ export function linkPath(edge,byId){
   if(!Number.isFinite(length)||length<=0)return '';
   x+=dx*border(a);y+=dy*border(a);
   return '<g transform="translate('+x+' '+y+') rotate('+Math.atan2(dy,dx)*180/Math.PI+')">'+
-    path('M0 0 H'+length+(edge.arrow?' m-10 -6 10 6 -10 6':''),edge.color,3)+'</g>';
+    stroke('M0 0 H'+length+(edge.arrow?' m-10 -6 10 6 -10 6':''))+'</g>'+
+    linkLabel(edge,[x,y,x+dx*length,y+dy*length]);
 }
 
 function path(d,color,width){
@@ -733,59 +750,6 @@ export function cardIcon(id,x,y,size){
   const a=art[id];
   return '<svg class="cardIcon" role="img" aria-label="'+escape(a.name)+'" x="'+x+'" y="'+y+
     '" width="'+size+'" height="'+size+'" viewBox="0 0 '+a.w+' '+a.h+'">'+a.svg+'</svg>';
-}
-
-// Older tutor sketches can contain just labeled frames and connectors.
-// Draw missing examples inside those frames at display/export time. Leave
-// the original objects, hand-drawn rectangles and completed diagrams alone.
-function frameContents(box,byId){
-  if(!box.sketch||!byId)return '';
-  const note=byId.get(box.sketch);
-  if(note?.type!=='followup'||box.w<72||box.h<52)return '';
-  const objects=[...byId.values()];
-  const parts=objects.filter(o=>o.sketch===note.id);
-  const inside=o=>o.x+o.w>box.x+5&&o.x<box.x+box.w-5&&o.y+o.h>box.y+5&&o.y<box.y+box.h-5;
-  if(objects.some(o=>o!==box&&o.type!=='text'&&inside(o)))return '';
-  const labels=parts.filter(o=>o.type==='text');
-  const frames=parts.filter(o=>o.type==='box');
-  const distance=(a,b)=>Math.hypot(a.x+a.w/2-b.x-b.w/2,a.y+a.h/2-b.y-b.h/2);
-  const local=labels.filter(l=>!frames.some(f=>distance(l,f)<distance(l,box)));
-  const title=local.map(l=>l.text).join(' ');
-  const subject=[note.text,note.detail,...labels.map(l=>l.text)].join(' ');
-  const rotation=(!title||/\b(?:rope|rotat\w*|query|queries|keys?|q|k)\b|旋转|查询|键/i.test(title))&&
-    /\b(?:rope|rotary|rotat\w*)\b|旋转/i.test(subject)&&
-    /\b(?:query|queries|q)\b|查询/i.test(subject)&&/\b(?:keys?|k)\b|键/i.test(subject);
-  const wave=/\b(?:sine|sinusoidal|cosine)\b|正弦|余弦/i.test(title||subject);
-  if(!rotation&&!wave)return '';
-  // Reserve room for labels already placed in the frame.
-  let top=7,bottom=box.h-7;
-  for(const label of labels.filter(inside)){
-    const y=label.y-box.y;
-    if(y+label.h/2<box.h/2)top=Math.max(top,y+label.h+3);
-    else bottom=Math.min(bottom,y-3);
-  }
-  if(bottom-top<38)return '';
-  const width=box.w-18,height=bottom-top;
-  const panel=(name,body)=>'<svg role="img" aria-label="'+name+'" x="9" y="'+top+
-    '" width="'+width+'" height="'+height+'" viewBox="0 0 200 100">'+body+'</svg>';
-  if(wave){
-    const cycles=/\bhigh\b|高频/i.test(title||subject)?4:1;
-    const fn=/cosine|余弦/i.test(title||subject)?Math.cos:Math.sin;
-    const points=Array.from({length:97},(_,i)=>[4+2*i,50-38*fn(2*Math.PI*cycles*i/96)]);
-    return panel(fn===Math.sin?'Sine wave':'Cosine wave',
-      path('M4 50H196','#96abae',1.8)+path('M'+points.flat().join(' '),sketchColors.blue,3.5));
-  }
-  const query=/\b(?:query|q)\b|查询/i.test(title),key=/\b(?:key|k)\b|键/i.test(title);
-  const vector=(x,degrees,tint)=>{
-    const a=degrees*Math.PI/180;
-    const arrow=(angle,color)=>strokePath({type:'arrow',ax:x,ay:87,
-      bx:x+76*Math.cos(angle),by:87-76*Math.sin(angle),color});
-    return arrow(0,ink)+arrow(a,tint)+path('M'+(x+37)+' 87A37 37 0 0 0 '+
-      (x+37*Math.cos(a))+' '+(87-37*Math.sin(a)),sketchColors.orange,3);
-  };
-  if(query!==key)return panel(query?'Query rotation':'Key rotation',
-    query?vector(62,90,sketchColors.blue):vector(62,30,sketchColors.green));
-  return panel('Query and key rotations',vector(9,90,sketchColors.blue)+vector(114,30,sketchColors.green));
 }
 
 // Keep the printed expression and the tutor's term boundaries together.
@@ -850,7 +814,7 @@ export function draw(o,byId,live=false){
     case 'bar':return '<rect width="'+w+'" height="'+h+'" fill="'+color+'"/>';
     case 'dot':return '<circle cx="'+w/2+'" cy="'+h/2+'" r="'+w/2+'" fill="'+color+'" stroke="white" stroke-width="2"/>';
     case 'followup':return handwriting(o);
-    case 'box':return strokePath(o)+frameContents(o,byId);
+    case 'box':return strokePath(o);
     case 'circle':return '<circle cx="'+w/2+'" cy="'+h/2+'" r="'+w/2+'" stroke="'+color+'" stroke-width="3.6" fill="none"/>';
     case 'art':return '<svg role="img" aria-label="'+escape(art[o.name].name)+'" width="'+w+'" height="'+h+'" viewBox="0 0 '+art[o.name].w+' '+art[o.name].h+'">'+art[o.name].svg+'</svg>';
     case 'curve':return path(o.d,color,3.6);

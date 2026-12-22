@@ -4,7 +4,7 @@ import re
 
 from .drawing_commands import INKS, SLIDE_CHARS, SLIDE_STROKES, STEP_CHARS, STEP_STROKES
 from .lesson_validation import LEVELS, MAX_SLIDES, MIN_SLIDES, SEQUENCES, SQUARE_STEPS, object_question
-from .planner import ALIAS, ART, encode
+from .planner import ALIAS, ART, GRAPHIC_GRAMMAR, GRAPHIC_SYSTEM, encode
 from .plots import requests_plot
 from .vectors import BEARINGS, ramp_diagram, vector_bindings
 
@@ -221,6 +221,29 @@ printable ::= [^\x00-\x1f]
 )
 BOARD_GRAMMAR = (r'''root ::= (("[KEEP]" | "[EXPAND]") "\n" [^\x00]+) | sketch
 ''' + SKETCH_GRAMMAR.replace("MIN", "0"))
+VISUAL_CHOICE = """
+There is one more response tag, [VISUAL]. Use it for requests to draw a data chart, a directed
+network with connections or flow states, or a pictorial image. This takes precedence over [DRAW].
+For explanations or hypothetical questions use [KEEP] or [EXPAND]. For other sketches use [DRAW].
+After [VISUAL] write a newline and exactly one valid JSON object. Stop immediately after its closing
+brace. No explanation, drawing commands, extra tags or Markdown fences. For a pictorial image use {"image":true}.
+For a calculated private function sketch use one of these objects. Set chinese to true for Chinese labels.
+{"function":"square","domain":[-2,2]} for y=x² over an increasing integer interval within [-99,99].
+For a wave over four seconds supply three fields in order. Choose function "sin" for sine (starts at zero)
+or "cos" for cosine (starts at the positive peak). Set cycles to the requested integer from 1 to 8, then
+chinese to a boolean. Verify both the initial value and the number of periods before answering.
+{"function":"rotary","chinese":false} for illustrative rotary position vectors.
+Use [DRAW] for measured arrows. For a chart or network the JSON format is as follows:
+""" + GRAPHIC_SYSTEM
+MOTION_CHOICE = """
+For a direct request to change the ramp motion, use [VISUAL] followed by a newline and
+{"motion":"up"} or {"motion":"down"} for the new direction. For questions about a possible
+change just explain it. Current direction: """
+VISUAL_BOARD_GRAMMAR = (r"""root ::= reply | "[VISUAL]\n" (graphic | "{\"image\":true}" | calculation)
+calculation ::= "{\"function\":\"square\",\"domain\":[" bound "," bound "]}" | "{\"function\":\"" (("sin" | "cos") "\",\"cycles\":" [1-8] | "rotary\"") ",\"chinese\":" gbool "}"
+bound ::= "-"? ("0" | [1-9] [0-9]?)
+""" + BOARD_GRAMMAR.replace("root ::=", "reply ::=", 1) +
+                         GRAPHIC_GRAMMAR.replace("root ::=", "graphic ::=", 1))
 PLOT_GRAMMAR = "root ::= sketch\n" + SKETCH_GRAMMAR.replace("MIN", "1")
 PLOT_INSTRUCTIONS = """
 The student requested a graph. Use [DRAW]. The board renders your strokes directly.
@@ -411,11 +434,19 @@ def request_for(kind, data, detailed=False):
                "temperature": 0.2, "max_tokens": 512}
     if kind == "chat":
         can_draw = data.get("board") and not object_question(data)
-        plot = can_draw and requests_plot(data["question"])
+        plot = can_draw and not data.get("visuals") and requests_plot(data["question"])
         messages = tutor_messages(data, detailed, plot=plot)
         if can_draw:
             request["grammar"] = PLOT_GRAMMAR if plot else BOARD_GRAMMAR
-            if not plot and (bindings := vector_bindings(data["question"])):
+            if data.get("visuals"):
+                messages[-1]["content"] += "\n" + VISUAL_CHOICE
+                request["grammar"] = VISUAL_BOARD_GRAMMAR
+                request["max_tokens"] = 1400
+                if "rampMotion" in data:
+                    messages[-1]["content"] += MOTION_CHOICE + data["rampMotion"]
+                    request["grammar"] = VISUAL_BOARD_GRAMMAR.replace(
+                        "root ::= ", r'root ::= "[VISUAL]\n{\"motion\":\"" ("up" | "down") "\"}" | ', 1)
+            elif not plot and (bindings := vector_bindings(data["question"])):
                 # A local grammar can pin the complete arrow layer. The shared
                 # reader enforces the same values for APIs without grammars.
                 commands = "\n" + "\n".join(bindings)
@@ -490,6 +521,8 @@ def api_instructions(kind, data, detailed):
             shape["example"] = "worked example"
         shape.update(question="question", answer="answer")
         return ("\nOutput only one JSON object with these exact keys, order, layout and array lengths. "
+                f"Use exactly {count} steps. Do not add items, drawing or narrative alongside steps. "
+                "Base the example on the same labeled objects and values shown in this slide. "
                 "Use a quoted icon ID or \"-\". "
                 "Character limits: title 90, spoken sentence 178, label 80, fact 210, notes 12-220, "
                 "scene 360, question and answer 250 each, example 420. Use your own content.\n" + as_text(shape))

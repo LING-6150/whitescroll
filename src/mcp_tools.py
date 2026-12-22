@@ -8,7 +8,7 @@ import json
 from .classroom import (COUNT, INKS, LEVELS, MAX_SLIDES, MIN_SLIDES, SLIDE_STROKES, VECTOR_STAGES,
                         VECTORS_PER_STAGE, normalize_request, titles)
 from .illustrations import ENGINES, image_engine, image_path, validate_request as validate_illustration
-from .planner import INPUT, PORT, SCHEMA, STRING, clean, encode, normalize, obj, validate
+from .planner import INPUT, PORT, SCHEMA, STRING, VISUAL_CARDS, clean, encode, normalize, obj, validate, visual_cards
 from .plots import MAX_LINE_POINTS
 from . import board, graphics
 
@@ -40,6 +40,8 @@ CHAT = optional(
     obj(**SUBJECT["properties"], page=text(110), question=text(600)),
     context=text(1800, 0), outline=text(1100, 0),
     history={"type": "array", "maxItems": 4, "items": TURN},
+    visuals={"type": "boolean", "description": "In board chat allow a graph or image proposal."},
+    rampMotion={"type": "string", "enum": ["up", "down"], "description": "Current direction for a ramp proposal."},
     board={"type": "boolean", "description": "Allow a sketch and board layout suggestions."})
 STROKE = optional(
     obj(type={"type": "string", "enum": ["icon", "circle", "box", "line", "arrow", "text"]},
@@ -55,7 +57,8 @@ PAGE = optional(
 SKETCH_ID = {**text(8), "pattern": "^[a-z][a-z0-9]{0,7}$"}
 SKETCH_LINK = obj(type={"const": "link"}, color=STROKE["properties"]["color"],
                   **{"from": SKETCH_ID, "to": SKETCH_ID})
-REPLY = optional(obj(answer=STRING), expand={"type": "boolean"},
+REPLY = optional(obj(answer=STRING), expand={"type": "boolean"}, graphic=graphics.OUTPUT,
+                 image={"type": "boolean", "const": True}, motion={"type": "string", "enum": ["up", "down"]},
                  drawing={"type": "array", "maxItems": len(VECTOR_STAGES) * VECTORS_PER_STAGE,
                           "items": {"oneOf": [optional(STROKE, id=SKETCH_ID, owner=SKETCH_ID), SKETCH_LINK]},
                           "description": "Reply-local icon IDs connect links (from, to) and text (owner)."})
@@ -101,7 +104,14 @@ def request(path, data=None, *, stream=False):
 
 def plan(args):
     data = normalize(args)
-    return validate(request("plan", data, stream=True), data["layout"])
+    result = request("plan", data, stream=True)
+    if data.get("visuals") and isinstance(result, dict):
+        if set(result) == {"graphic"}:
+            return {"graphic": graphics.render(result["graphic"]["graph"])}
+        if set(result) == {"image"} and result["image"] is True:
+            return {"image": True}
+        return visual_cards(result)
+    return validate(result, data["layout"])
 
 
 def outline(args):
@@ -132,8 +142,8 @@ def chat(args):
 
 def graphic(args):
     data = graphics.validate_request(args)
-    if "graph" in data:
-        return graphics.render(**data)
+    if "graph" in data and not data["instruction"]:
+        return graphics.render(data["graph"])
     return request("graphic", data)
 
 
@@ -178,8 +188,10 @@ class Tool:
             raise ValueError("Unexpected tool arguments. Check the input schema.")
         try:
             result = self.run(args)
-            if (not isinstance(result, dict) or set(self.output_schema["required"]) - result.keys()
-                    or result.keys() - self.output_schema["properties"].keys()):
+            shapes = self.output_schema.get("oneOf", [self.output_schema])
+            if not isinstance(result, dict) or sum(
+                    set(shape["required"]) <= result.keys() <= shape["properties"].keys()
+                    for shape in shapes) != 1:
                 raise ValueError("Unexpected result from Whitescroll.")
             return result
         except (KeyError, TypeError, json.JSONDecodeError, RecursionError):
@@ -187,9 +199,11 @@ class Tool:
 
 
 PROVIDER = " Uses the server's default text model, which may send inputs to a cloud API."
+VISUAL_PLAN = {"type": "object", "oneOf": [
+    VISUAL_CARDS, obj(graphic=graphics.OUTPUT), obj(image={"type": "boolean", "const": True})]}
 TOOLS = {
     "plan_diagram": Tool("Create editable diagram JSON without changing the board." + PROVIDER,
-                         INPUT, SCHEMA, plan),
+                         INPUT, VISUAL_PLAN, plan),
     "validate_diagram": Tool("Check and normalize a diagram locally without inference or board changes.",
                              SCHEMA, SCHEMA, validate),
     "plan_outline": Tool("Plan ten class headings in order." + PROVIDER,
@@ -205,9 +219,12 @@ TOOLS = {
                       "at 30 degrees. Angles increase counterclockwise from right." + PROVIDER,
                       CHAT, REPLY, chat),
     "render_graphic": Tool("Render an editable chart or directed diagram and SVG. Supply graph points as "
-                           "[x,y] pairs or nodes and edges for offline rendering. Optional instruction "
-                           "can specify bar, line, scatter, color, show values or layout. With only "
-                           "instruction, the server's text model may send it to a cloud API.",
+                           "[x,y] pairs or nodes and edges for offline rendering. Edges can carry a label. "
+                           "Graph paths require ordered node IDs. Graph checks can require a split, merge, "
+                           "parallel branches, return, choice, retry, ordered legs or blockage. Supply blocked node IDs "
+                           "on a single-inlet, single-outlet acyclic graph to derive active arrows. Optional instruction "
+                           "uses the server's text model and may go to a cloud API. With graph data, "
+                           "only the style instruction goes to the model.",
                            graphics.INPUT, graphics.OUTPUT, graphic),
     "generate_illustration": Tool("Illustrate a pictorial scene as a PNG. Defaults to ImageGen (sends the "
                                   "scene to OpenAI) when configured, otherwise local Krea2. Choose krea2 "
@@ -237,7 +254,7 @@ NUM = {"type": "number"}
 RECT = obj(x=NUM, y=NUM, w=NUM, h=NUM)
 METRICS = obj(bounds=RECT, minFontSize=NUM, overflow=BOOL)
 OBJECT = optional(obj(id=STRING, type=STRING), **RECT["properties"], text=STRING, detail=STRING,
-                  name=STRING, icon=STRING, layout=STRING, a=STRING, b=STRING, arrow=BOOL,
+                  name=STRING, icon=STRING, layout=STRING, a=STRING, b=STRING, arrow=BOOL, label=text(24),
                   ax=NUM, ay=NUM, bx=NUM, by=NUM, diagramId=STRING, sketch=STRING, vectorSource=STRING, labelFor=STRING,
                   locked=BOOL, render=METRICS, selected=BOOL,
                   relations={"type": "array", "items": obj(kind=STRING, other=STRING)})
