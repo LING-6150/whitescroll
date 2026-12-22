@@ -1,25 +1,29 @@
 # Whitescroll
 
-**A whiteboard you can interrupt.** Tap a force arrow or a term in an equation, ask why, then pick up the lesson where you left off.
+**An AI whiteboard you can interrupt.** Watch the tutor draw a circuit as it explains each voltage drop. Tap **4 Ω** and ask *Why 4 V here?* Read the answer, then choose **Resume** to hear the interrupted sentence again.
 
-[Watch 30 seconds](docs/whitescroll.mp4) · [Try it offline](#try-it-offline) · [Full guide](docs/guide.md) · [简体中文](README.zh-CN.md)
+[Watch the 30-second lesson](docs/ai-lesson.mp4) · [Try it offline](#try-it-offline) · [Set up the full app](#set-up-the-full-app) · [Full guide](docs/guide.md) · [简体中文](README.zh-CN.md)
 
-[![A block slides uphill. A drawn prediction is checked against the friction arrow. A handwritten −2 shifts a parabola, then dragging its vertex updates both equations.](docs/whitescroll.gif)](docs/whitescroll.mp4)
+[![A circuit takes shape on the board. A student selects the 4 Ω label, gets an explanation of the voltage drop and resumes the lesson at the 8 Ω resistor.](docs/ai-lesson.gif)](docs/ai-lesson.mp4)
+
+*Recorded in the full app with a saved lesson and a pre-generated AI reply. Waits are shortened. The silent preview is sped up.* [Bilingual transcript](docs/demo.md)
 
 ## Try it offline
 
-From the repository root, run one command with Python 3.11 or newer. No package install, model download or API key is required.
+Try **friction on a ramp** and **completing the square** with built-in answers in English and Chinese. The offline demo doesn’t include the circuit lesson or live AI chat.
+
+Run this from the repository root with Python 3.11 or newer. No extra packages, models or API keys are required.
 
 ```sh
 python -B -m src.trial
 ```
 
-Open **`tmp/whitescroll-trial.html`** in desktop Chrome. Use `python3` if that’s the name of your Python executable. The file includes both lessons and opens offline.
+Open **`tmp/whitescroll-trial.html`** in desktop Chrome, even offline. Use `python3` if that’s the name of your Python executable.
 
 ### Can you predict the next arrow?
 
-1. Tap **Friction** on the downhill slide and ask `Why does friction point downhill?` The tutor catches the reversed direction and explains why friction points uphill. You can also choose **Why this direction?**
-2. Choose **Switch to uphill**. Draw an arrow uphill from the block or select **Uphill**, then choose **Check prediction**. Compare your dashed arrow with the blue motion arrow. To see why the friction coefficient matters, cancel, reopen **Switch to uphill** and check **No friction**.
+1. As the block slides downhill, tap **Friction** and ask `Why does friction point downhill?` The tutor catches the reversed direction and explains why friction points uphill. You can also choose **Why this direction?**
+2. Choose **Switch to uphill**. Draw an arrow uphill from the block or select **Uphill**, then choose **Check prediction**. Compare your dashed prediction with the red friction arrow. As the block slides uphill, friction points downhill. To see why the friction coefficient matters, cancel, reopen **Switch to uphill** and check **No friction**.
 3. Select **Continue** and **Resume**. Try **Undo** to get the original problem back.
 
 ### Where did the extra 4 come from?
@@ -30,19 +34,30 @@ In the lesson notes, open **Explore graph**. On a phone, scroll down past the eq
 
 For a quick sign check, open **Explore graph → Predict vertex**. Where is the vertex of `y = (x + 3)² − 2`? Pick a point, then choose **Verify on graph**. **Back to graph** returns to your own work.
 
-[Demo transcript](docs/demo.md) · [Host the static demo](docs/guide.md#try-the-static-demo) · [Share an editable class](docs/guide.md#share-an-editable-class)
+[Watch the offline demo](docs/whitescroll.mp4) · [Demo transcript](docs/demo.md#offline-demo) · [Host the static demo](docs/guide.md#try-the-static-demo) · [Share an editable class](docs/guide.md#share-an-editable-class)
 
 ## Set up the full app
 
-The video shows the offline lessons with built-in explanations. Connect a tutor in the full app to ask your own questions or generate a lesson on another topic.
+For a hosted tutor, [check the machine settings](#machine-settings) first. From the repository root, run the check below. If it passes, start the server without loading local Qwen.
+
+```sh
+python -B -m src.server check --no-model
+python -B -m src.server --no-model
+```
+
+Open the address printed in the terminal and choose a provider in **Model settings**. For local inference, follow the [local setup guide](docs/guide.md#local-runtime).
+
+Choose **New class**, enter a topic and pick a level. For a lesson like the one in the video, try *Why does an 8 Ω resistor get twice the voltage of a 4 Ω resistor in a 12 V series circuit?*
+
+Choose **Replay** to watch the board fill in silently or **Listen** for [Kokoro narration](docs/guide.md#take-a-class). Tap a label to ask about it. The tutor gets your selection along with the question. **Resume** restarts the interrupted sentence.
 
 | What you want to do | Where to start |
 | --- | --- |
-| Ask a follow-up about a selected diagram | [Run the full app](docs/guide.md#set-up-the-full-app) and choose [local Qwen](docs/guide.md#local-runtime) or a [hosted model](docs/guide.md#model-settings). |
-| Listen, interrupt and resume | [Set up narration](docs/guide.md#take-a-class) and try the [ramp walkthrough](docs/ramp.md). |
+| Choose a tutor | Use [local Qwen](docs/guide.md#local-runtime) or a [hosted model](docs/guide.md#model-settings). |
+| Try a follow-up | Follow the [ramp walkthrough](docs/ramp.md) to ask why the friction arrow points uphill. |
 | Draw and edit a lesson | [Edit objects](docs/guide.md#draw-and-edit), [plot data](docs/guide.md#charts-and-directed-graphs) or [browse illustrations](docs/guide.md#find-a-resource). |
 
-Classes stay in the current browser. Use one editing tab and [export your work](docs/guide.md#share-an-editable-class) before clearing site data. A hosted tutor receives relevant lesson content and questions. [Check what a class file includes](docs/guide.md#share-an-editable-class) before sharing it.
+Classes stay in the current browser. Use one editing tab and [export your work](docs/guide.md#share-an-editable-class) before clearing site data. A hosted tutor receives relevant lesson content and questions. API charges may apply. [Check what a class file includes](docs/guide.md#share-an-editable-class) before sharing it.
 
 ## Machine settings
 
