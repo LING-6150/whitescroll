@@ -28,6 +28,7 @@
       ]
     },
     "notes": "A leaf brings together materials from two directions. Water travels up from the roots through thin tubes. Carbon dioxide diffuses in from the air. The same open pores also allow water vapor to escape, so a plant must balance gas exchange with water loss.",
+    "cardCues": [2, 2, 1],
     "narrative": "Our carbon atom drifts up to the leaf as part of a carbon dioxide molecule. Look for the tiny openings called stomata. While the gas slips in, water rises from the roots through the xylem. Now imagine a hot, dry afternoon. The same openings that admit carbon dioxide also let water escape.",
     "question": "What might happen to sugar production if a leaf closes its pores during a drought?",
     "answer": "It usually slows. Closing the pores conserves water but restricts the entry of carbon dioxide."
@@ -50,6 +51,7 @@
       ]
     },
     "notes": "Zoom in from a leaf to one of its green cells. It contains chloroplasts, each with stacks of membrane sacs surrounded by fluid. The membranes transform light into temporary chemical energy. Enzymes in the fluid use that energy to turn carbon dioxide into larger molecules.",
+    "cardCues": [2, 3],
     "narrative": "Follow that carbon dioxide into a green cell and find a chloroplast. Think of it as a workshop with two work areas. The stacked thylakoids catch light. In the fluid around them, the stroma, enzymes use the energy from that first step to build molecules containing our carbon atom.",
     "question": "Where would you look for the light-absorbing pigments?",
     "answer": "In the thylakoid membranes. They contain chlorophyll and other pigments organized around reaction centers."
@@ -76,6 +78,7 @@
       ]
     },
     "notes": "A pigment can absorb only certain wavelengths of light. Chlorophyll absorbs red and blue light more strongly than green, which is why much of the light reaching your eyes from a leaf looks green. Captured energy drives electron transfer in a photosystem.",
+    "cardCues": [1, 2, 2],
     "narrative": "Leave our carbon atom waiting in the stroma for a moment. A beam of sunlight hits chlorophyll in a thylakoid. Follow the three steps as the pigment absorbs light, an electron gains energy, and another molecule accepts it. The leaf can now put that energy to work.",
     "question": "Why can a red lamp still support photosynthesis in a green leaf?",
     "answer": "The green appearance comes from light that leaves the leaf. Chlorophyll readily absorbs red light."
@@ -102,6 +105,7 @@
       ]
     },
     "notes": "An oxygen molecule leaving a leaf was once part of water. Scientists traced this by supplying water containing a heavier oxygen isotope. The label appeared in the oxygen gas released by the plant. This tells us which input supplies the oxygen we breathe.",
+    "cardCues": [2, 3, 3],
     "narrative": "The electron has moved on. How does the leaf replace it? Watch what happens to water at the first step of the diagram. Splitting water supplies electrons, and oxygen atoms pair up to form a gas. The oxygen leaving our oak came from the water that travelled up its trunk.",
     "question": "If only the oxygen in water is labeled, which gas should carry the label out of the leaf?",
     "answer": "Oxygen gas. Splitting water supplies the atoms that join to form O₂."
@@ -123,6 +127,7 @@
       ]
     },
     "notes": "As electrons move along a chain of proteins, protons accumulate inside the thylakoid. Their return through ATP synthase powers ATP production, much like water flowing through a turbine. A second photosystem energizes electrons again so they can help form NADPH.",
+    "cardCues": [2, 3],
     "narrative": "The moving electrons help build up protons inside the thylakoid. Picture water collecting behind a dam. As protons flow back through a tiny molecular machine, it makes ATP. Look at the other carrier, NADPH. It brings the electrons that help turn our waiting carbon dioxide into part of a sugar.",
     "question": "Why does making sugar require both carriers?",
     "answer": "ATP powers chemical changes, while NADPH supplies the electrons needed to reduce carbon compounds."
@@ -149,6 +154,7 @@
       ]
     },
     "notes": "A small share of G3P exits the cycle and can be used to build sugar. The rest must replenish the carbon acceptor, RuBP. Three incoming carbon dioxide molecules allow the cycle to export one net three-carbon G3P while restoring its starting materials.",
+    "cardCues": [0, 1, 1],
     "narrative": "Back in the stroma, our carbon atom finally joins a larger molecule. Trace the Calvin cycle around to the regeneration step. Some of the three-carbon product can leave to help make sugars. If the leaf kept all of it, the cycle would run out of the molecules that catch more carbon dioxide.",
     "question": "Why would exporting all the G3P stop the cycle?",
     "answer": "There would be no material left to regenerate RuBP. Without that acceptor, the next carbon dioxide molecule could not enter the cycle."
@@ -175,6 +181,7 @@
       ]
     },
     "notes": "Count only the carbon atoms. Each CO₂ contributes one. Two net G3P molecules contain three carbons each, enough for a six-carbon sugar. The familiar overall equation summarizes many reactions. A chloroplast does not make glucose in a single step.",
+    "cardCues": [1, 3, 4],
     "narrative": "Let’s count the carbon that can leave the cycle. Put down a counter for our atom, then add five more from five other carbon dioxide molecules. Split those six counters into two groups of three. Each group represents the carbon in one G3P. Together they supply enough carbon for one glucose molecule.",
     "question": "How many CO₂ molecules supply the carbon for three glucose molecules?",
     "answer": "Eighteen. Each glucose contains six carbon atoms, so three require three times six incoming carbon atoms."
@@ -201,6 +208,7 @@
       ]
     },
     "notes": "Imagine a greenhouse where doubling the lamp brightness barely changes sugar production. Light may already be abundant. Test a different factor by changing only the carbon dioxide level and keeping light, temperature and water constant. A faster rate suggests a carbon supply limit.",
+    "cardCues": [0, 2, 4],
     "narrative": "Move the young oak into a greenhouse and turn up the lamps. What if sugar production barely changes? Find carbon dioxide on the diagram. If too little reaches the leaf, more light alone can’t solve the shortage. Keep the lamps steady and test what happens when more carbon dioxide is available.",
     "question": "Why change one factor at a time?",
     "answer": "It makes it possible to connect the change in rate to the factor you tested."
@@ -227,6 +235,7 @@
       ]
     },
     "notes": "Return to the growing tree. Its wood contains carbon once carried by the air. Light powered the reactions that captured it. Some sugar became cellulose, some went into storage, and some fueled respiration. Plant cells respire both day and night.",
+    "cardCues": [0, 1, 3],
     "narrative": "Return to the pot where we planted the acorn. Our carbon atom could now be locked in a new ring of wood. Other carbon atoms took different paths through the tree. Before you turn over the cards, tell the story of one atom from the air to its destination in the oak.",
     "question": "A plant spends a night in darkness. How can it still obtain energy for growth?",
     "answer": "It can break down stored carbohydrates and use cellular respiration to make ATP. Light is required for the light reactions, but respiration can continue in darkness."

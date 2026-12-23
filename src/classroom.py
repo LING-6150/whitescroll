@@ -74,7 +74,7 @@ def generate_slide(request, data, complete, detailed, remote=None):
     if data.get("ramp"):
         facts, groups = ramp_diagram(data["ramp"], data["layout"])
         cues = ramp_cues(data["ramp"], data["layout"], facts, bool(re.search(r"[\u4e00-\u9fff]", data["topic"])))
-    for attempt in range(2):
+    for attempt in range(1 if data.get("sceneVersion") else 2):
         measured = []
         text, sent, title = "", set(), data["focus"]
         needs_label = False
@@ -192,15 +192,17 @@ def generate_slide(request, data, complete, detailed, remote=None):
                         if isinstance(row, dict):
                             row.pop("add", None)
             if data.get("guided") and "steps" in raw:
-                steps, drawing = unpack_steps(raw, data.get("svg"))
+                steps, drawing = unpack_steps(raw, data.get("svg"), references=bool(data.get("sceneVersion")))
             else:
                 drawing = slide_drawing(raw.pop("drawing", None)) if data.get("svg") else None
             cards = raw.get("items")
             expected = 2 if data["layout"] == "compare" else 3
             if not isinstance(cards, list):
                 raise SlideError("Missing or invalid slide graphics list.")
-            if len(cards) != expected:
-                raise SlideError(f"Expected {expected} diagram cards. Received {len(cards)}.")
+            flexible = steps and not groups and data["layout"] != "compare"
+            if not (2 <= len(cards) <= 6 if flexible else len(cards) == expected):
+                required = "2 to 6" if flexible else str(expected)
+                raise SlideError(f"Expected {required} diagram cards. Received {len(cards)}.")
             if not all(
                     isinstance(c, list) and len(c) == 3 and isinstance(c[2], str)
                     and (c[2] == "-" or c[2] in ART) for c in cards):
@@ -213,7 +215,46 @@ def generate_slide(request, data, complete, detailed, remote=None):
                     steps = [dict(text=detail, strokes=sum(map(len, groups[:i+1])))
                              for i, (_, detail) in enumerate(cues)]
             raw["items"] = [c[:2] for c in cards]
-            page = parse_page(raw, title, require_example, image=data["illustrate"])
+            study = cue = None
+            if data.get("priorStudy") and data.get("svg") and (not steps or "study" not in raw):
+                raise SlideError("Continue the previous study or explain the change of diagram.")
+            if steps and data.get("sceneVersion"):
+                for i, step in enumerate(steps):
+                    step["stepId"] = f'{data["index"]+1}.{i+1}'
+                if data.get("svg") and isinstance(raw.get("study"), dict) and raw["study"].get("op") == "sketch":
+                    spec = raw.pop("study")
+                    if (spec.get("args") != {} or spec.get("base") != data.get("priorStudy", {}).get("version", 0)
+                            or data.get("priorStudy") and not clean(spec.get("reason"), 110)):
+                        raise SlideError("Invalid change to a freehand study.")
+                if data.get("svg") and "study" in raw:
+                    from .study import transition, worked_cards
+                    try:
+                        study, drawing, facts = transition(raw.pop("study"), data.get("priorStudy"),
+                                                           data["index"], steps)
+                    except (ValueError, TypeError, ArithmeticError) as exc:
+                        raise SlideError("Invalid study. " + str(exc)) from None
+                    for step in steps:
+                        step.pop("drawingOmitted", None)
+                    if facts:
+                        raw["example"], require_example = facts, True
+                    if data["layout"] == "timeline" and (readings := worked_cards(study, steps)):
+                        raw["items"] = readings
+                        cards = [[*card, "-"] for card in readings]
+                if data["layout"] == "recall" and data.get("priorStudy", {}).get("op") == "secant":
+                    from .figures import secant
+                    raw["example"], require_example = secant(data["priorStudy"]["args"])[1], True
+                if data["illustrate"] and "imageCue" in raw:
+                    cue = raw.pop("imageCue")
+                    if (not isinstance(cue, dict) or set(cue) != {"first", "containsAnswer"}
+                            or type(cue["first"]) is not int or not 0 <= cue["first"] < len(steps)
+                            or type(cue["containsAnswer"]) is not bool):
+                        raise SlideError("Invalid illustration step.")
+            page = parse_page(raw, title, require_example, image=data["illustrate"],
+                              review_steps=steps if data.get("sceneVersion") else None)
+            if study:
+                page["study"] = study
+            if cue:
+                page["imageCue"] = cue
             if steps:
                 page["steps"] = steps
             if drawing:
@@ -506,11 +547,16 @@ class Classroom:
     def generate_with_model(self, kind, data, remote=None, *, job=None):
         detailed = self.detailed or remote is not None
         request = request_for(kind, data, detailed)
+        automatic = kind == "chat" and data.get("visuals") and not object_question(data)
         if remote:
-            request["messages"][0]["content"] += api_instructions(kind, data, detailed)
-            if kind == "lesson":
+            if not data.get("sceneVersion") or data.get("ramp"):
+                request["messages"][0]["content"] += api_instructions(kind, data, detailed)
+            if kind == "lesson" or automatic:
                 request["json_object"] = True
-        key = hashlib.sha256(encode([remote.identity if remote else None, request])).digest()
+        # Earlier headings still govern duplicate-title validation even when
+        # checked diagram history replaces them in the model input.
+        headings = data["outline"] if data.get("checkedLines") else None
+        key = hashlib.sha256(encode([remote.identity if remote else None, request, headings])).digest()
         if kind != "chat":
             with self.lock:
                 hit = self.cache.get(key)
@@ -541,6 +587,13 @@ class Classroom:
                 result = yield from generate_outline(request, complete)
             elif kind == "lesson" and data.get("sequential"):
                 result = yield from generate_slide(request, data, complete, detailed, remote)
+            elif automatic:
+                from .operations import generate
+                result, corrections = generate(request, complete, chat=True, ramp="rampMotion" in data)
+                if "expand" in result:
+                    yield {"event": "delta", "text": result["answer"], "expand": result["expand"]}
+                    for stroke in result.get("drawing", []):
+                        yield {"event": "stroke", "stroke": stroke}
             elif kind == "chat":
                 plot_question = data["question"] if request.get("grammar") == PLOT_GRAMMAR else ""
                 with closing(complete(request)) as stream:
@@ -593,4 +646,7 @@ class Classroom:
             if job.background:
                 yield {"event": "interrupted"}
             return
-        yield done_event(data, result)
+        event = done_event(data, result)
+        if automatic:
+            event["corrections"] = corrections
+        yield event

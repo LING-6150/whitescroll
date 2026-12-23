@@ -414,7 +414,7 @@ class Handler(BaseHTTPRequestHandler):
         kind = self.path.split("/")[-1]
         try:
             size = int(self.headers.get("Content-Length", -1))
-            limit = 4194304 if kind == "exchange" else 65536 if kind in ("chat", "graphic", "call", "edit") else 16384
+            limit = 4194304 if kind == "exchange" else 65536 if kind in ("chat", "graphic", "call", "edit", "lesson") else 16384
             if not 0 < size <= limit:
                 raise ValueError("Invalid request size")
             payload = json.loads(self.rfile.read(size))

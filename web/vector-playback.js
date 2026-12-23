@@ -144,8 +144,13 @@ export function createVectorPlayback(steps,staged){
     const duration=durationMs/1000,text=steps[i].text;
     const current=timed.filter(s=>s.when===i);
     const parts=current.filter(s=>s.part).map(s=>s.part);
-    const times=beats(text,parts,buffer,duration);
-    const cardAt=question(text)?duration:Math.max(0,times.at(-1)??0,duration-.42);
+    // Versioned lessons specify reveal boundaries and holds. No wording or
+    // colour inference is needed to place the marks on the audio timeline.
+    const guided=steps[i].stepId!==undefined;
+    const hold=guided?steps[i].hold:question(text);
+    const times=guided?parts.map((_,j)=>hold?duration:duration*.72*j/parts.length):
+      beats(text,parts,buffer,duration);
+    const cardAt=hold?duration:Math.max(0,times.at(-1)??0,duration-.42);
     let k=0;
     queue=current.map(({node,part})=>({node,part,at:part?times[k++]:cardAt}));
     function tick(){

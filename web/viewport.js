@@ -62,11 +62,22 @@ export function createViewport({scrollArea,current,onCamera,jump}){
     view.section.classList.toggle('growing',growing(view));
     view.svg.style.minHeight='';
     view.baseHeight=view.svg.clientHeight;
-    const scene=view.playingLesson?view.page.objects.filter(o=>o.type!=='followup'&&!o.sketch):view.page.objects;
-    const {w,h,x,y}=bounds(view.draft?[...scene,view.draft]:scene);
+    const scene=view.playingLesson?view.page.objects.filter(o=>o.type!=='followup'&&!o.sketch&&!o.privateSketch):view.page.objects;
+    let {w,h,x,y}=bounds(view.draft?[...scene,view.draft]:scene);
     const left=leftMargin();
     const width=view.svg.clientWidth-left-14,height=view.baseHeight-20;
     const large=growing(view);
+    // Reframe the projection only. Hit testing, pen and selection share this transform.
+    const primary=view.playingLesson&&!view.wholeLesson&&scene.find(o=>
+      (o.type==='vector'||o.type==='art'&&o.krea)&&!o.privateSketch);
+    const focus=!!primary&&(view.svg.clientHeight>scrollArea.clientHeight||Math.min(width/(w+14),height/(h+10))*primary.w*19/420<14);
+    view.section.classList.toggle('followFigure',focus);
+    if(focus||view.focusFigure)for(const node of view.layer.children)
+      node.classList.toggle('focusFigure',focus&&node.dataset.id===primary.id);
+    view.focusFigure=focus;
+    if(focus){
+      ({x,y,w,h}=primary);
+    }
     let fitHeight=large?Infinity:height/(h+10);
     // In landscape the toolbars can leave less room than one equation.
     // Replay scrolls between lines and needs 8 px clear on each side.
@@ -80,18 +91,30 @@ export function createViewport({scrollArea,current,onCamera,jump}){
     applyCamera(view);
   }
 
-  function fitPage(){fitView(current());jump();}
+  function fitPage(){
+    const view=current();
+    if(view.playingLesson)view.wholeLesson=!view.wholeLesson;
+    fitView(view);
+    jump();
+  }
 
   // The tutor's sketches can push the lesson several screens below its diagram.
   // Temporarily fit the original lesson while those replies are hidden by Replay.
   function frameLesson(){
     const view=current();
-    if(!growing(view)||view.draft)return;
-    const previous=view.camera,manual=!view.autoFit;
+    if(view.draft||(!growing(view)&&!view.page.objects.some(o=>
+      o.type==='vector'||o.type==='art'&&o.krea)))return;
+    const previous={...view.camera},manual=!view.autoFit;
     view.playingLesson=true;
-    fitPage();
+    if(!view.page.lesson?.completeSquare&&view.page.objects.some(o=>o.type==='vector'||o.type==='art'&&o.krea))
+      view.section.classList.add("figureReplay");
+    view.wholeLesson=false;
+    fitView(view);
+    jump();
     return ()=>{
       view.playingLesson=false;
+      view.section.classList.remove("figureReplay");
+      view.wholeLesson=false;
       if(!view.section.isConnected)return;
       const offset=scrollArea.scrollTop-current().section.offsetTop;
       fitView(view);

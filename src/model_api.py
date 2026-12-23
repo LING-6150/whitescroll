@@ -243,6 +243,11 @@ class RemoteModel:
         fields = {"items", "notes", "narrative", "question", "answer", "example"}
         if data.get("guided"):
             fields.add("steps")
+            if data.get("sceneVersion"):
+                if data.get("svg"):
+                    fields.add("study")
+                if data["illustrate"]:
+                    fields.add("imageCue")
         if data["illustrate"]:
             fields.add("scene")
         if data.get("svg"):
@@ -259,7 +264,7 @@ class RemoteModel:
         steps = slide.get("steps")
         if isinstance(steps, list):
             for step in steps:
-                if isinstance(step, dict):
+                if isinstance(step, dict) and ("label" in step or "fact" in step):
                     if not isinstance(step.get("icon"), str) or step["icon"] not in ART:
                         step["icon"] = "-"
         cards = slide.get("items")

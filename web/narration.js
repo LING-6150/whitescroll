@@ -50,6 +50,7 @@ export async function narrate(story,lang,listen,signal,automatic=false){
     if(automatic&&i===story.start&&document.hidden)return;
     if(error)throw Error(error);
     listen.removeAttribute('aria-busy');
+    if(i===story.start)performance.mark("whitescroll.lesson.audioReady");
     story.clip=clip;
     source=context.createBufferSource();
     source.buffer=buffer;
@@ -59,6 +60,7 @@ export async function narrate(story,lang,listen,signal,automatic=false){
     // Start the pen on the audio clock after layout and decoding are done.
     const start=context.currentTime;
     source.start(start);
+    if(i===story.start)performance.mark("whitescroll.lesson.audioStart");
     story.force?.show(i,buffer.duration*1000,()=>(context.currentTime-start)*1000,buffer);
     // Prepare just the next cue. A failed prefetch should let this one finish.
     if(i+1<story.end)pending=load(i+1);

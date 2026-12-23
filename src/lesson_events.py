@@ -60,7 +60,7 @@ def card_events(text, start, sent):
 def _step_rows(text, start):
     """Collect preview fields up to the current token, but only budget closed rows."""
     rows, additions = [], []
-    for _ in range(3):
+    for _ in range(6):
         row = STEP_START.match(text, start)
         if not row:
             break

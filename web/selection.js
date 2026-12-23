@@ -93,7 +93,7 @@ export function objectFocus(owner,page,pages,hit,layer){
   // Only explicit, visible links in this namespace can disambiguate a
   // repeated label. Ungrouping may leave IDs from the old vector behind.
   const byId=new Map(),labels=new Map();
-  const inScope=o=>child||!o.vectorSource;
+  const inScope=o=>child||!o.vectorSource||o.entityId||o.labelFor&&scope.some(p=>p.id===o.labelFor&&p.entityId);
   for(const o of scope){
     byId.set(o.id,byId.has(o.id)?null:o);
     if(inScope(o)&&o.labelFor){

@@ -1,0 +1,456 @@
+"""Small deterministic coordinate and text drawings. No evaluation of model code."""
+from fractions import Fraction
+from math import isfinite
+from typing import NamedTuple
+from .planner import clean
+from .graph_rules import compatible
+from .history_rules import quadratic_line
+
+PALETTE = ("blue", "orange", "green", "purple", "red")
+
+
+class InvalidFigure(ValueError):
+    """Only allow static diagnostics and validated numeric indices out of the model boundary."""
+
+
+def require(ok, reason):
+    if not ok:
+        raise InvalidFigure(reason)
+
+
+def fields(args, required, optional=""):
+    keys = set(required.split())
+    require(isinstance(args, dict) and keys <= args.keys() <= keys | set(optional.split()),
+            "Expected fields " + required + (", optional " + optional if optional else "") + ".")
+
+
+def array(value, lo, hi):
+    require(isinstance(value, list) and lo <= len(value) <= hi, f"Expected an array of {lo}–{hi} values.")
+    return value
+
+
+def number(x):
+    require(type(x) in (float, int) and -1000000 <= x <= 1000000, "Use finite numbers within ±1000000.")
+    return Fraction(str(x))
+
+
+def flag(value):
+    require(type(value) is bool, "Expected a boolean.")
+    return value
+
+
+def index(x, n):
+    require(type(x) is int and 0 <= x < n, f"Expected a zero-based index below {n}.")
+    return x
+
+
+def fmt(x):
+    display = float(x)
+    require(isfinite(display) and (not x or display != 0), "Number is outside display precision.")
+    return f"{display:.8g}"
+
+
+def mark(kind, color, *points, **extra):
+    require(2 <= len(points) <= 194 and all(isfinite(v) and 0 <= v <= (400 if i % 2 else 900)
+                                           for i, v in enumerate(points)), "Geometry is outside the board.")
+    return dict(type=kind, color=color, points=[round(float(v), 3) for v in points], **extra)
+
+
+def text(x, y, caption, color="ink", **extra):
+    return mark("text", color, x, y, text=clean(caption, 48), **extra)
+
+
+def line(color, *points):
+    return mark("line", color, *points)
+
+
+class QuadraticStudy(NamedTuple):
+    fixed: str
+    moving: str
+    coefficients: tuple[Fraction, Fraction, Fraction]
+    anchor: Fraction
+    lines: list[tuple[Fraction, Fraction, Fraction]]
+    tangent: tuple[Fraction, Fraction] | None
+    domain: tuple[Fraction, Fraction]
+
+    def value(self, x):
+        a, b, c = self.coefficients
+        return (a*x+b)*x+c
+
+
+def secant_data(args):
+    fields(args, "coefficients anchor samples tangent", "domain names")
+    fixed, moving = (clean(n, 4) for n in array(args.get("names", ["A", "B"]), 2, 2))
+    require(fixed != moving, "Use different names for the anchor and moving point.")
+    a, b, c = map(number, array(args["coefficients"], 3, 3))
+    anchor = number(args["anchor"])
+    samples = list(map(number, array(args["samples"], 1, 4)))
+    require(len(set(samples)) == len(samples), "Provide distinct sample coordinates.")
+    tangent = flag(args["tangent"])
+    xs = [anchor, *samples]
+    if "domain" in args:
+        low, high = map(number, array(args["domain"], 2, 2))
+        require(low <= min(xs) <= max(xs) <= high and low < high, "Point outside the function domain.")
+    else:
+        low, high = min(xs)-1, max(xs)+1
+
+    lines = [(x, *quadratic_line(a, b, c, anchor, x)) for x in samples if x != anchor]
+    require(lines or tangent, "Coincident points have no secant. Specify a supported tangent.")
+    return QuadraticStudy(fixed, moving, (a,b,c), anchor, lines,
+                          quadratic_line(a, b, c, anchor, anchor) if tangent else None, (low,high))
+
+
+def secant(args, *, square=False):
+    study = secant_data(args)
+    fixed, moving, (a,b,_), anchor, lines, tangent, (low,high) = study
+    f = study.value
+    values = [f(low), f(high)]
+    if a and low <= -b/(2*a) <= high:
+        values.append(f(-b/(2*a)))
+    ymin, ymax = min(values), max(values)
+    if ymin == ymax:
+        ymin, ymax = ymin-1, ymax+1
+
+    # Keep scale captions clear of the axes in both the wide and square views.
+    left, right, top, bottom = (72, 370, 28, 174) if square else (94, 560, 46, 334)
+
+    def xy(x, y):
+        return left+(right-left)*(x-low)/(high-low), bottom-(bottom-top)*(y-ymin)/(ymax-ymin)
+
+    def caption(row, label, color, **extra):
+        x, y = (200, 234+27*row) if square else (727, 42+58*row)
+        return text(x, y, label, color, **extra)
+
+    drawing = [mark("arrow", "ink", left, bottom, right+20, bottom),
+               mark("arrow", "ink", left, bottom, left, top-18),
+               text(left, bottom+23, fmt(low)), text(right, bottom+23, fmt(high)),
+               text(left/2-2, top, fmt(ymax)), text(left/2-2, bottom, fmt(ymin))]
+    curve = [low+(high-low)*i/80 for i in range(81)]
+    drawing.append(line("ink", *(v for x in curve for v in xy(x, f(x)))))
+    drawing.append(mark("circle", "blue", *xy(anchor, f(anchor)), 7, id="anchor"))
+    drawing.append(caption(0, f"{fixed} ({fmt(anchor)}, {fmt(f(anchor))})", "blue", owner="anchor"))
+    facts = [f"{fixed}({fmt(anchor)}, {fmt(f(anchor))})"]
+    for i, (x, slope, _) in enumerate(lines):
+        color = ("orange", "purple", "red", "green")[i]
+        key = "p"+str(i)
+        drawing.extend([line(color, *xy(anchor, f(anchor)), *xy(x, f(x))),
+                        mark("circle", color, *xy(x, f(x)), 6, id=key),
+                        caption(i+1, f"{moving}({fmt(x)}, {fmt(f(x))})  m={fmt(slope)}", color, owner=key)])
+        facts.append(f"{moving}({fmt(x)}, {fmt(f(x))}), m = {fmt(slope)}")
+    if tangent:
+        derivative, _ = tangent
+        ends = [low, high]
+        if derivative:
+            x_left, x_right = sorted(anchor+(y-f(anchor))/derivative for y in (ymin, ymax))
+            ends = [max(low, x_left), min(high, x_right)]
+        require(ends[0] < ends[1], "Extend the domain to show the tangent.")
+        drawing.append(line("blue", *(v for x in ends for v in xy(x, f(anchor)+derivative*(x-anchor)))))
+        drawing.append(caption(len(lines)+1, f"f′({fmt(anchor)}) = {fmt(derivative)}", "blue"))
+        facts.append(f"f′({fmt(anchor)}) = {fmt(derivative)}")
+    return drawing, ". ".join(facts)+"."
+
+
+def interval(args):
+    fields(args, "lower upper includeLower includeUpper")
+    a, b = number(args["lower"]), number(args["upper"])
+    left, right = flag(args["includeLower"]), flag(args["includeUpper"])
+    require(a < b, "Supply increasing interval bounds.")
+    result = [line("ink", 64, 214, 836, 214), line("blue", 222, 214, 678, 214)]
+    for x, v, included in [(210, a, left), (690, b, right)]:
+        result.extend([mark("circle", "blue", x, 214, 12), text(x, 268, fmt(v))])
+        if included:
+            result.extend(mark("circle", "blue", x, 214, r) for r in (2, 5, 8, 11))
+    caption = ("[" if left else "(")+fmt(a)+", "+fmt(b)+("]" if right else ")")
+    return [*result, text(450, 116, caption, "blue")], caption
+
+
+def series(args):
+    fields(args, "lines", "intersection units")
+    data = []
+    for row in array(args["lines"], 1, 3):
+        fields(row, "name points")
+        pairs = [tuple(map(number, array(p, 2, 2))) for p in array(row["points"], 2, 16)]
+        require(all(p[0] < q[0] for p, q in zip(pairs, pairs[1:])), "Series x must increase.")
+        data.append((clean(row["name"], 16), pairs))
+    xs, ys = zip(*(p for _, pairs in data for p in pairs))
+    xmin, xmax, ymin, ymax = min(xs), max(xs), min(ys), max(ys)
+    if ymin == ymax:
+        ymin, ymax = ymin-1, ymax+1
+
+    def xy(p):
+        x, y = p
+        return 100+680*(x-xmin)/(xmax-xmin), 327-220*(y-ymin)/(ymax-ymin)
+
+    out = [mark("arrow", "ink", 85, 340, 826, 340), mark("arrow", "ink", 85, 340, 85, 72),
+           text(99, 368, fmt(xmin)), text(780, 368, fmt(xmax)), text(43, 103, fmt(ymax)),
+           text(43, 314, fmt(ymin))]
+    if "units" in args:
+        ux, uy = array(args["units"], 2, 2)
+        out += [text(845, 368, clean(ux, 8)), text(45, 50, clean(uy, 8))]
+    for i, (name, pairs) in enumerate(data):
+        color = PALETTE[i]
+        out += [text(160+i*277, 36, name, color), line(color, *(v for p in pairs for v in xy(p)))]
+        for p in pairs:
+            x, y = xy(p)
+            out.append(mark("circle", color, x, y, 5))
+            if len(data) == 1:
+                out.append(text(x, y-29, f"({fmt(p[0])}, {fmt(p[1])})", color))
+    if not flag(args.get("intersection", False)):
+        return out, ""
+    require(len(data) == 2, "A crossing requires two series.")
+    hits = set()
+    (_, points), (_, other) = data
+    for (x, y), (u, v) in zip(points, points[1:]):
+        m = (v-y)/(u-x)
+        for (a, b), (c, d) in zip(other, other[1:]):
+            n = (d-b)/(c-a)
+            if m == n:
+                require(b-n*a != y-m*x or min(c, u) <= max(x, a), "Segments overlap.")
+                if b-n*a == y-m*x and min(c,u) == max(x,a):
+                    t = max(x,a)
+                    hits.add((t, y+m*(t-x)))
+                continue
+            t = (b-n*a-y+m*x)/(m-n)
+            if max(x, a) <= t <= min(u, c):
+                hits.add((t, y+m*(t-x)))
+    require(len(hits) == 1, "A unique crossing is required.")
+    hit = hits.pop()
+    x, y = xy(hit)
+    caption = f"({fmt(hit[0])}, {fmt(hit[1])})"
+    out += [mark("circle", "red", x, y, 10), text(x, y-44, caption, "red")]
+    return out, caption
+
+
+def shares(args):
+    fields(args, "groups")
+    out, labels = [], []
+    for i, group in enumerate(array(args["groups"], 1, 4)):
+        name, part, total = array(group, 3, 3)
+        part, total = number(part), number(total)
+        require(0 <= part <= total and total > 0, "The part must be within the positive total.")
+        percent = fmt(100*part/total)+"%"
+        y = 35+i*96
+        out += [text(122, y+20, clean(name, 12)), mark("box", "ink", 250, y, 435, 44),
+                text(794, y+20, percent, PALETTE[i])]
+        if part:
+            out.append(mark("box", PALETTE[i], 250, y, 435*part/total, 44))
+        labels.append(f"{name} {percent}")
+    return out, ", ".join(labels)
+
+
+def projection(args):
+    fields(args, "point axis value", "name")
+    x, y = map(number, array(args["point"], 2, 2))
+    v = number(args["value"])
+    axis = args["axis"]
+    require(axis in ("x", "y"), "Specify the fixed axis.")
+    vertical = axis == "x"
+    foot = (v, y) if vertical else (x, v)
+    distance = abs(x-v if vertical else y-v)
+    require(distance, "The point already lies on the line.")
+    sign = (1 if x > v else -1) if vertical else (-1 if y > v else 1)
+    def p(u, w):
+        return (450+sign*w, 205+u) if vertical else (450+u, 205+sign*w)
+    desc = f"({fmt(foot[0])}, {fmt(foot[1])})"
+    name = clean(args.get("name", "P"), 8)
+    return [line("ink", *p(-174, 0), *p(174, 0)), line("blue", *p(0, 0), *p(0, 144)),
+            line("red", *p(20, 0), *p(20, 20), *p(0, 20)), mark("circle","blue",*p(0,144),6),
+            text(*p(-109, 148), f"{name}({fmt(x)}, {fmt(y)})","blue"), text(*p(72, 80), fmt(distance)),
+            text(*p(-54, -42), desc), text(*p(137, -48), f"{axis}={fmt(v)}")], desc+" · "+fmt(distance)
+
+
+def sequence(args):
+    fields(args, "actors messages")
+    actors = array(args["actors"], 2, 2)
+    messages = array(args["messages"], 1, 5)
+    out = []
+    for x, name in zip([160, 740], actors):
+        out.extend([text(x, 30, clean(name, 16)), line("ink", x, 61, x, 382)])
+    for i, row in enumerate(messages):
+        sender, label = array(row, 2, 2)
+        a, b = [(160, 740), (740, 160)][index(sender, 2)]
+        y = 105+i*67
+        out.extend([mark("arrow", PALETTE[sender], a, y, b, y),
+                    text(450, y-24, clean(label, 22), PALETTE[sender])])
+    return out, ""
+
+
+def annotation(args, *, square=False):
+    """Lay out complete tokens before projecting any spans or pointer endpoints."""
+    fields(args, "tokens spans", "links pointers")
+    require(("links" in args) != ("pointers" in args), "Supply pointers between token indices.")
+    tokens = array(args["tokens"], 1, 32)
+    spans = array(args["spans"], 1, 10)
+    pointers = array(args.get("links", args.get("pointers")), 0, 4)
+    board = 400 if square else 900
+    available = board-60
+
+    def width(s):
+        return 12+sum((22 if square else 29) if ord(c)>255 else (13 if square else 18) for c in s)
+
+    rows = [[]]
+    lengths = [0]
+    for token in tokens:
+        require(isinstance(token, str) and token.isprintable() and 0 < len(token) <= 32,
+                "Provide exact printable text fragments.")
+        w = width(token)
+        require(w <= available, "Split long tokens at a word boundary.")
+        if lengths[-1]+w > available:
+            rows.append([])
+            lengths.append(0)
+        rows[-1].append((token, w))
+        lengths[-1] += w
+    require(len(rows) <= (3 if square else 2), "Split this passage into shorter clauses.")
+
+    height = 400/len(rows)
+    first = min(180, height*.44)
+    out, cells = [], []
+    for row, words in enumerate(rows):
+        x = (board-lengths[row])/2
+        for token,w in words:
+            if token.strip():
+                out.append(text(x+w/2, first+row*height, token, id=f"t{len(cells)}", cell=w))
+            cells.append((x,x+w,row))
+            x += w
+    ends = [len(out)]
+    anchors, reserved = [], []
+    for i, span in enumerate(spans):
+        a,b,label = array(span,3,3)
+        start, end = index(a,len(cells)), index(b,len(cells))
+        require(start <= end and ''.join(tokens[start:end+1]).strip(), "Span needs a nonempty source range.")
+        label = clean(label,18)
+        caption = min(board-20, width(label))
+        runs = []
+        for row in range(cells[start][2], cells[end][2]+1):
+            section = [(l,r) for l,r,k in cells[start:end+1] if k == row]
+            runs.append((section[0][0],section[-1][1],row))
+        longest = max(runs,key=lambda box: box[1]-box[0])
+        anchors.append(longest)
+        color = PALETTE[i % len(PALETTE)]
+        for run in runs:
+            x, right, row = run
+            center = max(caption/2,min(board-caption/2,(x+right)/2))
+            l,r = (min(x,center-caption/2),max(right,center+caption/2)) if run==longest else (x,right)
+            used = {n for k,n,u,v in reserved if k==row and u<r and l<v}
+            level = next((n for n in range(3) if n not in used),None)
+            require(level is not None, "Too many nested brackets.")
+            y = first+row*height+(22+39*level if square else 32+53*level)
+            require(y+(34 if square else 40) <= (row+1)*height, "Separate crowded annotations into steps.")
+            reserved.append((row,level,l,r))
+            out.append(line(color,x,y-9,x,y,right,y,right,y-9))
+            if run==longest:
+                out.append(text(center,y+(16 if square else 21),label,color,cell=caption))
+        ends.append(len(out))
+
+    targets = cells if "pointers" in args else anchors
+    for i,pair in enumerate(pointers):
+        a,b = (index(v,len(targets)) for v in array(pair,2,2))
+        if "pointers" in args:
+            require(tokens[a].strip() and tokens[b].strip(), "Pointers must target visible tokens.")
+        (l,r,source),(u,v,dest) = targets[a],targets[b]
+        x,target = (l+r)/2,(u+v)/2
+        require(source != dest or x != target, "Select distinct pointer endpoints.")
+        lift = min(first-7,(39+8*i) if square else (57+14*i))
+        top, bottom = first+source*height, first+dest*height
+        route = [x,top-16,x,top-lift]
+        if source != dest:
+            lane = 6+i*6
+            route.extend([lane,top-lift,lane,bottom-lift])
+        color = ("purple","green","orange","blue")[i]
+        out.extend([line(color,*route,target,bottom-lift),
+                    mark("arrow",color,target,bottom-lift,target,bottom-16)])
+        ends.append(len(out))
+    return out, ends
+
+
+def annotate(args):
+    return annotation(args)[0], ""
+
+
+def piecewise(args):
+    """Horizontal segments with independently checked inclusion at each boundary."""
+    fields(args, "segments", "units domain")
+    rows = []
+    for segment in array(args["segments"], 1, 5):
+        a, b, value, start, end = array(segment, 5, 5)
+        a, b, value = map(number, (a, b, value))
+        require(a < b and (not rows or rows[-1][1] <= a), "Order intervals without overlapping.")
+        if rows:
+            require(compatible(rows[-1][1] == a, rows[-1][-1], flag(start)),
+                    "A boundary cannot have two values. Check inclusions against the requested inequalities.")
+        rows.append((a, b, value, flag(start), flag(end)))
+    lo, hi = rows[0][0], rows[-1][1]
+    if "domain" in args:
+        low, high, left, right = array(args["domain"], 4, 4)
+        require((number(low), number(high), flag(left), flag(right)) == (lo, hi, rows[0][3], rows[-1][4]),
+                "Endpoint membership must agree with the supplied domain.")
+        require(all(a[1] == b[0] and a[4] != b[3] for a,b in zip(rows, rows[1:])),
+                "Intervals must cover each internal boundary exactly once.")
+    minimum, maximum = min(0, *(v for _, _, v, _, _ in rows)), max(0, *(v for _, _, v, _, _ in rows))
+    units = array(args.get("units", ["x", "y"]), 2, 2)
+    out = [mark("arrow", "ink", 100, 342, 825, 342), mark("arrow", "ink", 100, 342, 100, 30),
+           text(825, 378, clean(units[0], 8)), text(55, 30, clean(units[1], 8))]
+    labels, heights = set(), set()
+    for a, b, v, start, end in rows:
+        left, right = (130+600*(k-lo)/(hi-lo) for k in (a,b))
+        y = 307-238*(v-minimum)/(maximum-minimum or 1)
+        require(right-left > 42, "Adjacent boundaries are too close to display.")
+        out.append(line("blue", left+10, y, right-10, y))
+        if v not in heights:
+            out.append(text(54, y, fmt(v)))
+            heights.add(v)
+        for pos, value, closed in [(left, a, start), (right, b, end)]:
+            if value not in labels:
+                out.extend([line("ink", pos, 338, pos, 346), text(pos, 372, fmt(value))])
+                labels.add(value)
+            for r in ((2, 5, 8, 10) if closed else (10,)):
+                out.append(mark("circle", "blue", pos, y, r))
+    return out, ""
+
+
+def displacement(args):
+    fields(args, "start changes", "unit")
+    unit = clean(args.get("unit", ""), 6, True)
+    levels = [number(args["start"])]
+    for change in array(args["changes"], 1, 5):
+        levels.append(levels[-1]+number(change))
+    lo, hi = min(0, *levels), max(0, *levels)
+    require(lo < hi, "The scale requires two distinct levels.")
+
+    def y(v):
+        return 340-282*(v-lo)/(hi-lo)
+
+    out = [mark("arrow", "ink", 122, 372, 122, 24), line("ink", 106, y(0), 820, y(0))]
+    for value in sorted(set([0, *levels])):
+        out += [line("ink", 112, y(value), 130, y(value)), text(61, y(value), fmt(value)+unit)]
+    for i, (a, b) in enumerate(zip(levels, levels[1:])):
+        x = 190+115*i
+        color = PALETTE[i]
+        if a != b:
+            out.extend([mark("arrow", color, x, y(a), x, y(b)),
+                        text(x+46, (y(a)+y(b))/2, ("+" if b>a else "")+fmt(b-a), color)])
+        out.append(line(color, x, y(b), x+115, y(b)))
+    out.append(text(802, y(levels[-1])-27, fmt(levels[-1])+unit, "red"))
+    return out, fmt(levels[-1])+unit
+
+
+def inset(args):
+    fields(args, "width height margin", "unit")
+    width, height, d = (number(args[k]) for k in ("width", "height", "margin"))
+    require(0 < 2*d < min(width, height), "The margin must leave a positive inner rectangle.")
+    unit = clean(args.get("unit",""), 6, True)
+    scale = min(650/width, 306/height)
+    w, h, offset = width*scale, height*scale, d*scale
+    require(offset >= 4 and w-2*offset > 110 and h-2*offset > 80, "Insufficient space for inner labels.")
+    a, b = width-2*d, height-2*d
+    x, y = 450-w/2, 210-h/2
+    caption = fmt(a*b)+unit+("²" if unit else "")
+    return [mark("box","ink",x,y,w,h), mark("box","green",x+offset,y+offset,w-2*offset,h-2*offset),
+            text(450,y-25,fmt(width)+unit), text(x-48,210,fmt(height)+unit),
+            text(450,210,f"{fmt(a)}{unit} × {fmt(b)}{unit}", "green"),
+            text(450,250,caption,"green"), line("blue",x+w-offset,210,x+w,210),
+            text(x+w+50,210,fmt(d)+unit,"blue")], caption
+
+
+FIGURES = {f.__name__: f for f in (secant, interval, series, shares, projection, piecewise, displacement, inset,
+                                    sequence, annotate)}

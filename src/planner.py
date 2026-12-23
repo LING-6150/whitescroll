@@ -12,6 +12,7 @@ import time
 from urllib.request import Request, build_opener, ProxyHandler
 
 from .settings import ROOT, CONFIG
+from . import operation_spec
 
 TMP = ROOT / "tmp"
 CACHES = ROOT / "caches"
@@ -56,7 +57,7 @@ SCHEMA = obj(layout={"type": "string", "enum": list(LAYOUTS)}, title=STRING,
 INPUT = {
     **obj(prompt={"type": "string", "minLength": 1, "maxLength": 600},
           layout={"enum": ["auto", *LAYOUTS], "type": "string"},
-          visuals={"type": "boolean", "description": "With auto layout allow a graph or an image suggestion."},
+          visuals={"type": "boolean", "description": "With auto layout allow an editable drawing, a graph or an image suggestion."},
           context={"type": "string", "maxLength": 600}),
     "required": ["prompt"]
 }
@@ -119,17 +120,15 @@ def validate(plan, requested="auto"):
     return plan
 
 
-def grammar(layout, *, visuals=False):
+def grammar(layout):
     # Keep delimiters out of free text so a missed quote cannot swallow the next card.
     alternatives = []
-    suffix = r' "]" (",\"art\":" icon)? (",\"icons\":[" icon ("," icon){1,5} "]")? "}"' if visuals else ' "]}"'
+    suffix = ' "]}"'
     for kind in LAYOUTS if layout == "auto" else [layout]:
         rest = {"compare": '"," pair', "cycle": '("," pair){2,5}'}.get(kind, '("," pair){1,5}')
         alternatives.append(json.dumps('{"layout":"' + kind + '","title":') +
                             r' title ",\"items\":[" pair ' + rest + suffix)
     root = 'root ::= ' + ' | '.join(alternatives)
-    if visuals:
-        root += '\nicon ::= ' + ' | '.join(json.dumps(json.dumps(name)) for name in ('-', *ART))
     return root + r'''
 pair ::= "[" label "," detail "]"
 title ::= "\"" char{1,75} "\""
@@ -298,27 +297,8 @@ gchar ::= [^\x00-\x1f\x22\x5c]
 '''
 
 
-VISUAL_SYSTEM = """You plan one editable whiteboard. Read the user prompt in any language and choose
-ONE output shape by the user's goal. Respond with only a single compact JSON object.
-For connections, decisions, dependencies, routes or flow use the directed graph shape below.
-For data charts use the chart shape. For an explicitly requested pictorial image return {"image":true}.
-For summaries, explanations, comparison cards or knowledge organization return a card plan:
-{"layout":"flow","title":"Topic","items":[["Label","Brief fact"],["Label","Brief fact"]]}
-Use 2 to 6 pairs, exactly two for compare, at least three for cycle. Each pair has two strings.
-Use only the following layout IDs. For a list of facts choose table.
-The subject of a summary is not a request to draw its connections.
-Card layouts: """ + ", ".join(LAYOUTS) + """
-Optional fields after items: art (one icon ID for the whole subject) and icons (one ID per card in order).
-Use only these exact IDs or "-" for no illustration: """ + " ".join(ART) + """
-Choose based on what must be shown, even if the same topic can be taught several ways.
-Use context as reference only. Write in the user's language. The chart and graph formats follow.
-""" + GRAPHIC_SYSTEM
-
-# Share the graph grammar with the explicit graph editor. Card and graph rules have
-# different length bounds, so keep their nonterminal names separate.
-VISUAL_GRAMMAR = (r'root ::= cards | graphic | "{\"image\":true}"' + "\n" +
-                  grammar("auto", visuals=True).replace("root ::=", "cards ::=", 1) +
-                  GRAPHIC_GRAMMAR.replace("root ::=", "graphic ::=", 1))
+VISUAL_SYSTEM = operation_spec.system(ART)
+VISUAL_GRAMMAR = operation_spec.grammar()
 VISUAL_VERSION = hashlib.sha256(encode([VISUAL_SYSTEM, VISUAL_GRAMMAR])).hexdigest()[:12]
 
 
@@ -444,49 +424,60 @@ class Planner:
                 self.prefixes.activate("draw")
             raw, timings = "", {}
             seen, first, first_card = -1, None, None
-            if remote:
+            if visuals:
+                from .operations import generate
+
+                def tick(token, timing):
+                    nonlocal first
+                    timings.update(timing)
+                    if token and first is None:
+                        first = elapsed()
+
                 request = model_request(data)
-                if visuals:
+                if remote:
                     request["json_object"] = True
-                else:
+                complete = remote.complete if remote else lambda req: completion(req, self.key)
+                plan, corrections = generate(request, complete, tick=tick)
+            else:
+                if remote:
+                    request = model_request(data)
                     request["messages"][0]["content"] += (
                         "\nReturn only the JSON object. Use exactly 2 pairs for compare, 3–6 for cycle, "
                         "2–6 otherwise. Keep the field order shown above.")
-                stream = remote.complete(request)
-            else:
-                stream = chunks(data, self.key)
-            with closing(stream):
-                for token, timing in stream:
-                    timings.update(timing)
-                    if not token:
-                        continue
-                    if first is None:
-                        first = elapsed()
-                    raw += token
-                    if (seen < 0 and '"' in token) or "]" in token:
-                        draft = preview(raw)
-                        if draft and len(draft["items"]) > seen:
-                            seen = len(draft["items"])
-                            if seen and first_card is None:
-                                first_card = elapsed()
-                            yield {"event": "preview", "plan": draft}
-            plan = generated_json(raw)
-            if visuals and isinstance(plan, dict) and "items" not in plan:
-                plan = visual_plan(plan)
-            else:
+                    stream = remote.complete(request)
+                else:
+                    stream = chunks(data, self.key)
+                with closing(stream):
+                    for token, timing in stream:
+                        timings.update(timing)
+                        if not token:
+                            continue
+                        if first is None:
+                            first = elapsed()
+                        raw += token
+                        if (seen < 0 and '"' in token) or "]" in token:
+                            draft = preview(raw)
+                            if draft and len(draft["items"]) > seen:
+                                seen = len(draft["items"])
+                                if seen and first_card is None:
+                                    first_card = elapsed()
+                                yield {"event": "preview", "plan": draft}
+                plan = generated_json(raw)
                 if not isinstance(plan, dict) or not isinstance(plan.get("items"), list):
                     raise ValueError("Invalid pairs")
                 if all(isinstance(pair, list) and len(pair) == 2 for pair in plan["items"]):
                     plan["items"] = [dict(zip(("label", "detail"), pair)) for pair in plan["items"]]
-                elif not visuals:
+                else:
                     raise ValueError("Invalid pairs")
-                plan = visual_cards(plan) if visuals else validate(plan, data["layout"])
+                plan = validate(plan, data["layout"])
             with self.lock:
                 self.cache[identity] = plan
                 if len(self.cache) > 64:
                     self.cache.popitem(last=False)
             stats = {k: timings.get(k) for k in ("cache_n", "prompt_n", "prompt_ms",
                                                  "predicted_n", "predicted_per_second")}
+            if visuals:
+                stats["corrections"] = corrections
             yield {"event": "done", "plan": plan, "stats": dict(
                 stats, source=remote.provider if remote else "qwen", first_ms=first, card_ms=first_card, ms=elapsed())}
         finally:

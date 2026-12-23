@@ -27,6 +27,10 @@ def parallel(edges, s, a, b, t, left, right):
     return (fork(edges, s, a, b) and (t not in (s, a, b) and ((a, t) in left and (b, t) in right)))
 
 
+def compatible(touch, previous_closed, next_closed):
+    return not (touch and (previous_closed and next_closed))
+
+
 def usable(edges, blocked, a, b):
     return ((a, b) in edges and not (a in blocked or b in blocked))
 

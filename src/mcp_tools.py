@@ -5,11 +5,12 @@ from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
 import json
 
-from .classroom import (COUNT, INKS, LEVELS, MAX_SLIDES, MIN_SLIDES, SLIDE_STROKES, VECTOR_STAGES,
-                        VECTORS_PER_STAGE, normalize_request, titles)
+from .classroom import (COUNT, INKS, LEVELS, MAX_SLIDES, MIN_SLIDES,
+                        normalize_request, titles)
 from .illustrations import ENGINES, image_engine, image_path, validate_request as validate_illustration
 from .planner import INPUT, PORT, SCHEMA, STRING, VISUAL_CARDS, clean, encode, normalize, obj, validate, visual_cards
 from .plots import MAX_LINE_POINTS
+from .operations import MAX_MARKS, validate_drawing
 from . import board, graphics
 
 CANCELLED = ContextVar("mcp_cancelled", default=None)
@@ -48,20 +49,38 @@ STROKE = optional(
         points={"type": "array", "minItems": 2, "maxItems": 2 * MAX_LINE_POINTS,
                 "items": {"type": "number", "minimum": 0, "maximum": 900}}),
     name=STRING, color={"type": "string", "enum": list(INKS)}, text=text(48))
-PAGE = optional(
-    obj(plan=SCHEMA, notes=STRING, narrative=STRING, question=STRING, answer=STRING),
-    slide_count=SLIDES, example=STRING, scene=STRING,
-    drawing={"type": "array", "maxItems": SLIDE_STROKES, "items": STROKE,
-             "description": "Validated vector strokes for a 400 by 400 SVG, origin at top left."},
-    icons={"type": "array", "items": {"type": ["string", "null"]}})
 SKETCH_ID = {**text(8), "pattern": "^[a-z][a-z0-9]{0,7}$"}
 SKETCH_LINK = obj(type={"const": "link"}, color=STROKE["properties"]["color"],
                   **{"from": SKETCH_ID, "to": SKETCH_ID})
+SKETCH = {"type": "array", "minItems": 1, "maxItems": MAX_MARKS,
+          "items": {"oneOf": [optional(STROKE, id=SKETCH_ID, owner=SKETCH_ID,
+                                      cell={"type":"number", "exclusiveMinimum":0, "maximum":900}), SKETCH_LINK]},
+          "description": "Local IDs bind links (from, to) and labels (owner) on a 900 by 400 board."}
+STUDY = obj(version=SLIDES | {"minimum": 1}, op={"enum": ["secant", "flow", "circuit", "annotate"]},
+            args={"type": "object", "maxProperties": 8})
+PAST_STEP = obj(stepId=text(8), strokes={"type": "integer", "minimum": 0, "maximum": MAX_MARKS}, cue=text(36))
+PAST_PAGE = optional(obj(steps={"type": "array", "minItems": 2, "maxItems": 6, "items": PAST_STEP}), study=STUDY)
+LESSON = optional(LESSON, guided={"type": "boolean"}, sceneVersion={"type": "integer", "const": 1},
+                  priorStudy=STUDY,
+                  stepHistory={"type": "array", "items": PAST_PAGE, "maxItems": MAX_SLIDES - 1,
+                               "description": "All earlier guided pages in order. Copy step IDs, cumulative strokes, "
+                                              "short public cues and any studies. Repeat the last study as priorStudy."})
+STEP = optional(obj(text=text(178), strokes={"type": "integer", "minimum": 0, "maximum": MAX_MARKS}),
+                stepId=text(8), card={"type": ["integer","null"], "minimum": 0, "maximum": 5},
+                drawingOmitted={"type": "boolean"}, hold={"type":"boolean"})
+SLIDE_MARK = SKETCH["items"]["oneOf"][0]
+PAGE = optional(
+    obj(plan=SCHEMA, notes=STRING, narrative=STRING, question=STRING, answer=STRING),
+    slide_count=SLIDES, example=STRING, scene=STRING, study=STUDY,
+    imageCue=obj(first={"type":"integer","minimum":0,"maximum":5}, containsAnswer={"type":"boolean"}),
+    steps={"type":"array","minItems":2,"maxItems":6,"items":STEP},
+    drawing={"type":"array", "maxItems":MAX_MARKS,
+             "items":{"oneOf":[SLIDE_MARK,optional(SKETCH_LINK,arrow={"type":"boolean"})]},
+             "description":"Validated strokes for a 400 by 400 SVG. Local IDs bind labels and links."},
+    icons={"type":"array","items":{"type":["string","null"]}})
 REPLY = optional(obj(answer=STRING), expand={"type": "boolean"}, graphic=graphics.OUTPUT,
                  image={"type": "boolean", "const": True}, motion={"type": "string", "enum": ["up", "down"]},
-                 drawing={"type": "array", "maxItems": len(VECTOR_STAGES) * VECTORS_PER_STAGE,
-                          "items": {"oneOf": [optional(STROKE, id=SKETCH_ID, owner=SKETCH_ID), SKETCH_LINK]},
-                          "description": "Reply-local icon IDs connect links (from, to) and text (owner)."})
+                 drawing=SKETCH)
 IMAGE_ID = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
 JOB = optional(obj(id=IMAGE_ID, state={"type": "string", "enum": ["queued", "rendering", "ready"]}),
                uri=STRING, cached={"type": "boolean"})
@@ -110,6 +129,8 @@ def plan(args):
             return {"graphic": graphics.render(result["graphic"]["graph"])}
         if set(result) == {"image"} and result["image"] is True:
             return {"image": True}
+        if set(result) == {"title", "drawing"}:
+            return dict(title=clean(result["title"], 110), drawing=validate_drawing(result["drawing"]))
         return visual_cards(result)
     return validate(result, data["layout"])
 
@@ -200,7 +221,7 @@ class Tool:
 
 PROVIDER = " Uses the server's default text model, which may send inputs to a cloud API."
 VISUAL_PLAN = {"type": "object", "oneOf": [
-    VISUAL_CARDS, obj(graphic=graphics.OUTPUT), obj(image={"type": "boolean", "const": True})]}
+    VISUAL_CARDS, obj(title=text(110), drawing=SKETCH), obj(graphic=graphics.OUTPUT), obj(image={"type": "boolean", "const": True})]}
 TOOLS = {
     "plan_diagram": Tool("Create editable diagram JSON without changing the board." + PROVIDER,
                          INPUT, VISUAL_PLAN, plan),

@@ -262,7 +262,7 @@ function placeSketchLabels(items,width,height){
     if(x<horizontal.x||x>horizontal.x+horizontal.w)return 'y';
     return Math.abs(y-horizontal.y)<=Math.abs(x-vertical.x)?'x':'y';
   }
-  const byId=new Map(icons.map(o=>[o.id,o]));
+  const byId=new Map(items.filter(o=>o.type!=='link').map(o=>[o.id,o]));
   for(const edge of items.filter(o=>o.type==='link')){
     const a=byId.get(edge.a),b=byId.get(edge.b);
     const x=a.x+a.w/2,y=a.y+a.h/2,u=b.x+b.w/2,v=b.y+b.h/2;
@@ -426,7 +426,11 @@ export function previewDrawing(strokes){
                parts:sketchParts(strokes,400,1)});
 }
 
-function sketchParts(strokes,width,scale){
+export function publicSketch(plan){
+  return [title(plan.title,0,-115,900),...sketchParts(plan.drawing,900,1)];
+}
+
+function sketchParts(strokes,width,scale,entities){
   const objects=[],subjects=new Map();
   for(const stroke of strokes){
     const {type,color,name,text,points}=stroke;
@@ -434,7 +438,7 @@ function sketchParts(strokes,width,scale){
     if(type==='link'){
       const a=subjects.get(stroke.from),b=subjects.get(stroke.to);
       if(!a||!b||a===b)throw Error('Invalid sketch connection.');
-      objects.push({id:uid(),type,a,b,arrow:true,color:tint,editable:true});
+      objects.push({id:uid(),type,a,b,arrow:stroke.arrow!==false,color:tint,editable:true});
       continue;
     }
     const p=points.map(n=>n*scale);
@@ -443,17 +447,19 @@ function sketchParts(strokes,width,scale){
     if(type==='icon'&&Object.hasOwn(art,name)){
       const r=a/2;
       o=fittedArt(name,Math.max(r,Math.min(width*scale-r,x)),Math.max(r,Math.min(400*scale-r,y)),a);
-      if(stroke.id){
-        if(subjects.has(stroke.id))throw Error('Duplicate sketch icon.');
-        subjects.set(stroke.id,o.id);
-      }
     }else if(type==='text'){
-      const square=width===400,limit=square?172:280;
+      const square=width===400,limit=entities?390:square?172:380;
       measure.font=square?'600 19px '+sans:'600 27px '+writingFont;
       const w=Math.min(limit,measure.measureText(text).width+16);
       const h=square?(w===limit?48:30):(w===limit?68:44);
       o=make('text',Math.max(0,Math.min(width*scale-w,x-w/2)),Math.max(0,Math.min(400*scale-h,y-h/2)),w,h,{text,color:tint});
       if(square)o.size=19;
+      if(stroke.cell){
+        const cell=stroke.cell*scale;
+        measure.font='600 27px '+sans;
+        const size=Math.min(square?19:27,27*(cell-3)/Math.max(1,measure.measureText(text).width));
+        Object.assign(o,{x:x-cell/2,y:y-18,w:cell,h:36,size:Math.max(6,size)});
+      }
       if(stroke.owner){
         o.labelFor=subjects.get(stroke.owner);
         if(!o.labelFor)throw Error('Invalid sketch label.');
@@ -469,9 +475,15 @@ function sketchParts(strokes,width,scale){
         {points:p.map((n,i)=>n-(i%2?v:u))};
       o=make(type==='arrow'?'arrow':'pen',u,v,Math.max(...xs)-u,Math.max(...ys)-v,{...shape,color:tint});
     }else continue;
+    if(stroke.id){
+      if(subjects.has(stroke.id))throw Error('Duplicate sketch subject.');
+      subjects.set(stroke.id,o.id);
+      o.entityId=entities?.get(stroke.id)??uid();
+      entities?.set(stroke.id,o.entityId);
+    }
     objects.push(o);
   }
-  placeSketchLabels(objects,width*scale,400*scale);
+  if(!entities&&!strokes.some(s=>s.cell))placeSketchLabels(objects,width*scale,400*scale);
   return objects;
 }
 
@@ -548,7 +560,7 @@ function place(frame,layout,heading,artwork,cards){
   return [...edges,...nodes];
 }
 
-export function diagram(plan,topic='',imageId='',icons,{pendingImage,svg,drawing,preview=false}={}){
+export function diagram(plan,topic='',imageId='',icons,{pendingImage,svg,drawing,entities,preview=false}={}){
   const {layout,title:heading,items}=plan;
   // Labels and saved notes are content. Only explicit library IDs select artwork.
   const subjectId=Object.hasOwn(art,plan.art)?plan.art:undefined;
@@ -565,7 +577,7 @@ export function diagram(plan,topic='',imageId='',icons,{pendingImage,svg,drawing
   }
   let artwork;
   if(vector){
-    const parts=drawing?.length?sketchParts(drawing,400,1):conceptArt(items,icons,layout);
+    const parts=drawing?.length?sketchParts(drawing,400,1,entities):conceptArt(items,icons,layout);
     artwork=make('vector',0,0,1,1,{parts,description:heading});
   }else if(picture){
     artwork=make('art',0,0,1,1,{krea:pendingImage||{id:imageId},description:heading});
@@ -632,10 +644,14 @@ export function arrangements(objects,layouts){
 // coordinates. Retain the reveal step even if a later edit removes a stroke.
 export function ungroupVector(vector,steps,keepIds=false){
   const scale=vector.w/420,grid=numericGridRows(vector.parts);
+  const ids=new Map(vector.parts.map(p=>[p.id,keepIds?p.id:uid()]));
   return vector.parts.map((part,i)=>{
     const exact=steps?.findIndex(s=>i<s.strokes)??-1;
     const step=exact>=0?exact:part.step??Math.round(i*((steps?.length||1)-1)/Math.max(1,vector.parts.length-1));
-    const o={...part,id:keepIds?part.id:uid(),vectorSource:vector.diagramId||vector.id,vectorStep:step,
+    const common={...part,id:ids.get(part.id),vectorSource:vector.diagramId||vector.id,vectorStep:step};
+    if(part.type==='link')return {...common,a:ids.get(part.a),b:ids.get(part.b)};
+    if(part.labelFor)common.labelFor=ids.get(part.labelFor);
+    const o={...common,
       x:vector.x+(part.x+10)*scale,y:vector.y+(part.y+10)*scale,w:part.w*scale,h:part.h*scale};
     // Retain the row spacing once the containing frame is no longer available.
     const row=grid.get(part);
@@ -803,11 +819,12 @@ export function draw(o,byId,live=false){
   switch(o.type){
     case 'vector':{
       const grid=numericGridRows(o.parts);
-      const render=part=>grid.has(part)?gridRow(part,grid.get(part)):draw(part);
+      const ids=new Map(o.parts.map(p=>[p.id,p]));
+      const render=part=>part.type==='link'?linkPath(part,ids):grid.has(part)?gridRow(part,grid.get(part)):draw(part);
       return '<svg class="slideIllustration" role="img" aria-label="'+escape(o.description)+
         '" width="'+w+'" height="'+h+'" viewBox="-10 -10 420 420">'+
         '<rect x="-9" y="-9" width="418" height="418" rx="25" fill="#f3f9f6" stroke="#cee4dc" stroke-width="2"/>'+
-        o.parts.map(part=>'<g'+(live?' data-part-id="'+escape(part.id??'')+'"':'')+' transform="translate('+part.x+' '+part.y+')">'+render(part)+'</g>').join('')+'</svg>';
+        o.parts.map(part=>'<g'+(live?' data-part-id="'+escape(part.id??'')+'"':'')+' transform="translate('+(part.x??0)+' '+(part.y??0)+')">'+render(part)+'</g>').join('')+'</svg>';
     }
     case 'node':return '<rect width="'+w+'" height="'+h+'" rx="16" stroke="'+color+'" stroke-width="3" fill="white"/>'+
       block(text,w/2,h/2,w-24,h-12,23,color,sans,600);

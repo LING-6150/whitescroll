@@ -1,0 +1,106 @@
+"""Build one bounded model input from the public steps of this lesson only."""
+from .figures import array, fields, fmt, require, secant_data
+from .history_rules import appendable, quadratic_line
+from .operations import MAX_MARKS
+from .planner import clean, encode
+from .study import playback, secant_ends
+
+
+def _lines(args):
+    study = secant_data(args)
+    distances = [abs(x - study.anchor) for x, _, _ in study.lines]
+    derivative, _ = quadratic_line(*study.coefficients, study.anchor, study.anchor)
+    readings = dict(fixed=[study.fixed, fmt(study.anchor), fmt(study.value(study.anchor))], moving=study.moving,
+                    derivativeAtAnchor=fmt(derivative),
+                    secants=[dict(x=fmt(x), y=fmt(study.value(x)), slope=fmt(m), yIntercept=fmt(q), gap=fmt(gap))
+                             for (x, m, q), gap in zip(study.lines, distances)])
+    if len(distances) > 1:
+        readings["successivelyCloser"] = all(a > b for a, b in zip(distances, distances[1:]))
+    if study.tangent:
+        readings["tangent"] = dict(slope=fmt(study.tangent[0]), yIntercept=fmt(study.tangent[1]))
+    return readings
+
+
+def _events(state, drawing):
+    """Pair whole, visible groups with the mark at which they first appear."""
+    op, args = state["op"], state["args"]
+    if op == "secant":
+        readings = _lines(args)
+        name, x, y = readings["fixed"]
+        labels = [f"{name}({x},{y})"]
+        labels.extend(readings["moving"] + "@" + s["x"] for s in readings["secants"])
+        if "tangent" in readings:
+            labels.append("tangent")
+        ends = secant_ends(len(drawing), "tangent" in readings)
+        yield from zip(ends, labels, strict=True)
+    elif op == "annotate":
+        tokens = args["tokens"]
+        spans = [f"{label}[{a}..{b}]" for a, b, label in args["spans"]]
+        ranges = iter(spans)
+        pointers = iter(args.get("pointers", args.get("links")))
+        targets = [f"t{i}" for i in range(len(tokens))] if "pointers" in args else spans
+        yield 1, "".join(tokens)
+        for i, mark in enumerate(drawing, 1):
+            if mark["type"] == "text" and "id" not in mark:
+                yield i, next(ranges)
+            if mark["type"] == "arrow":
+                a, b = next(pointers)
+                yield i, targets[a] + "→" + targets[b]
+    else:
+        # Include the same blocked markers, circuit readings and active edges
+        # that the learner saw. A physical wire alone does not imply current.
+        for i, mark in enumerate(drawing, 1):
+            if mark["type"] == "text":
+                yield i, mark["owner"] + "=" + mark["text"]
+            if mark["type"] == "link" and mark["arrow"]:
+                yield i, mark["from"] + "→" + mark["to"]
+
+
+def _reveals(state, version, boundaries):
+    drawing = playback(state, version, boundaries=boundaries)
+    groups = list(_events(state, drawing))
+    previous = 0
+    for end in boundaries:
+        yield " ".join(label for mark, label in groups if previous < mark <= end) or "pause"
+        previous = end
+
+
+def _short(value, limit):
+    if len(encode(value)) <= limit:
+        return value
+    # Bound serialized bytes even with CJK, emoji and escaped characters.
+    while len(encode(value + "…")) > limit:
+        value = value[:-1]
+    return value + "…"
+
+
+def summarize(pages, index, svg, prior):
+    array(pages, index, index)
+    result = []
+    for completed, page in enumerate(pages):
+        fields(page, "steps", "study" if svg else "")
+        cues, boundaries = [], []
+        for previous, step in enumerate(array(page["steps"], 2, 6)):
+            fields(step, "stepId strokes cue")
+            key = clean(step["stepId"], 8)
+            version, sep, ordinal = key.partition(".")
+            marks = step["strokes"]
+            require(sep and version.isdecimal() and ordinal.isdecimal()
+                    and step["stepId"] == f"{int(version)}.{int(ordinal)}"
+                    and type(marks) is int and appendable(int(version), completed, int(ordinal), previous,
+                                                         boundaries[-1] if boundaries else 0, marks, MAX_MARKS),
+                    "Out-of-order lesson step or invalid playback boundary.")
+            boundaries.append(marks)
+            cues.append(clean(step["cue"], 36))
+        if "study" in page:
+            cues = list(_reveals(page["study"], completed+1, boundaries))
+        result.append(cues)
+    require((pages[-1].get("study") if pages else None) == prior, "Lesson history and prior study disagree.")
+    if not result:
+        return {}
+    # At most 11 pages × 6 cues. Retain every step in order even for long classes.
+    limit = min(90, 1200 // sum(map(len, result)))
+    context = {"pastSteps": [[_short(cue, limit) for cue in row] for row in result]}
+    if prior and prior["op"] == "secant":
+        context["checkedLines"] = _lines(prior["args"])
+    return context

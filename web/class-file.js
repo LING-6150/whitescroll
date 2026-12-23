@@ -7,8 +7,8 @@ import {inclineLesson} from './classroom.js';
 export const CLASS_FILE_LIMIT=2*1024*1024;
 const format='whitescroll-class',version=1;
 const layouts=['flow','map','cycle','compare','spotlight','table','timeline','recall'];
-const primitives=['art','text','box','circle','arrow','pen'];
-const types=[...primitives,'marker','note','bar','dot','node','link','curve','title','label','equation','hub','vector','card','picture'];
+const primitives=['art','text','box','circle','arrow','pen','link'];
+const types=[...primitives,'marker','note','bar','dot','node','curve','title','label','equation','hub','vector','card','picture'];
 // The only authored path strings are the fixed arrows on the plant diagram.
 const curves=new Set(starter().filter(o=>o.type==='curve').map(o=>o.d));
 
@@ -121,6 +121,13 @@ function shape(o,context,nested){
   const type=o.type;
   check((nested?primitives:types).includes(type),'Unsupported board object in this class.');
   const item={id:context.id(o.id),type};
+  if(o.entityId!==undefined){
+    const entity=key(o.entityId),ids=context.budget.entities;
+    check(!context.entities.has(entity),'Duplicate entity in one view.');
+    context.entities.add(entity);
+    if(!ids.has(entity))ids.set(entity,uid());
+    item.entityId=ids.get(entity);
+  }
   if(o.krea!==undefined||type==='picture'){
     check(!nested&&(type==='art'||type==='picture'));
     item.krea=illustration(o.krea,context.budget);
@@ -240,7 +247,20 @@ function board(objects,budget,nested=false){
     check(old!==self&&byId.has(old)&&!omit.has(old)&&byId.get(old).type!=='link','Invalid board connection.');
     return id(old);
   }
-  const context={budget,id,endpoint,omit};
+  // Ownership is a forest even though the directed connections may contain cycles.
+  const resolved=new Set();
+  for(const o of objects){
+    if(omit.has(o.id))continue;
+    const path=new Set();
+    let node=o;
+    while(node?.labelFor!==undefined&&!resolved.has(node.id)){
+      check(!path.has(node.id),'Cyclic label ownership.');
+      path.add(node.id);
+      node=byId.get(node.labelFor);
+    }
+    for(const key of path)resolved.add(key);
+  }
+  const context={budget,id,endpoint,omit,entities:new Set()};
   const kept=objects.filter(o=>!omit.has(o.id)).map(o=>shape(o,context,nested));
   return {objects:kept,ids};
 }
@@ -312,12 +332,28 @@ function lessonData(source){
   if(source.completeSquare!==undefined)lesson.completeSquare=flag(source.completeSquare);
   if(source.steps!==undefined){
     let strokes=0;
-    lesson.steps=list(source.steps,24,1).map(s=>{
+    let nextCard=0;
+    lesson.steps=list(source.steps,24,1).map((s,i)=>{
       const step={text:text(record(s).text,4096)};
+      if(s.stepId!==undefined){
+        check(s.stepId===(lesson.index+1)+'.'+(i+1),'Out of order lesson step.');
+        step.stepId=s.stepId;
+      }
+      if(s.card!==undefined){
+        check(s.card===null||s.card===nextCard++,'Invalid step card.');
+        step.card=s.card;
+      }
+      if(s.hold!==undefined)step.hold=flag(s.hold);
       if(s.drawingOmitted!==undefined)step.drawingOmitted=flag(s.drawingOmitted);
       if(s.strokes!==undefined)step.strokes=strokes=integer(s.strokes,64,strokes);
       return step;
     });
+  }
+  if(source.cardCues!==undefined)lesson.cardCues=list(source.cardCues,6).map(i=>integer(i,23));
+  if(source.imageCue!==undefined){
+    const cue=record(source.imageCue);
+    check(lesson.steps?.length);
+    lesson.imageCue={first:integer(cue.first,lesson.steps.length-1),containsAnswer:flag(cue.containsAnswer)};
   }
   return lesson;
 }
@@ -351,7 +387,7 @@ function portable(owner,state){
   const pages=record(state).pages;
   check(Array.isArray(pages)&&pages.length&&pages.length<=64,'A class file needs 1 to 64 sections.');
   check(new Set(pages.map(p=>key(record(p).id))).size===pages.length,'Duplicate section ID.');
-  const budget={left:2000,letters:65536,pixels:16*1024*1024};
+  const budget={entities:new Map(),left:2000,letters:65536,pixels:16*1024*1024};
   const book={topic:text(owner.topic,200),level:choice(owner.level,['Beginner','Intermediate','Advanced']),
     state:{index:integer(state.index,pages.length-1),pages:pages.map(p=>section(p,budget))}};
   const lessons=book.state.pages.filter(p=>p.lesson);

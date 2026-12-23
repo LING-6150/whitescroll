@@ -348,3 +348,28 @@ html:not([data-demo]) #demoLabel,
 #board .questionFocus text{paint-order:stroke;stroke:#ffe596;stroke-width:3px}
 body:has(#askHere.objectFocus) #suggestions{display:none}
 #askHere.objectFocus button{flex-shrink:0}
+
+@media(max-width:540px){
+  .section.taught.playingStory:has(.slideIllustration,.layer [data-type=art] image):not(:has(.rampGuide)) .surface{
+    height:min(96vw,var(--paper));
+  }
+}
+.section.followFigure .layer>g:not(.focusFigure){visibility:hidden}
+.section:has(.lesson[data-answer-image]):not(:has(.check details[open])) .layer>[data-type=art]:has(image){visibility:hidden}
+@media(max-width:540px), (max-height:500px) and (orientation:landscape){
+  .figureReplay .lesson{margin-block:0;padding:10px 14px}
+  .figureReplay .lesson>:is(.eyebrow,h2){display:none}
+  .figureReplay .storyBar,.figureReplay .narrative{margin-block:4px}
+  .figureReplay .narrative:has(.spoken)>span:not(.spoken){display:none}
+}
+@media(min-width:700px) and (max-height:500px) and (orientation:landscape){
+  body:has(.figureReplay){--head:0px;--foot:0px}
+  body:has(.figureReplay) header :is(.brand,.actions){display:none}
+  body:has(.figureReplay) header .pages{left:auto;right:0;transform:none;top:0}
+  body:has(.figureReplay) #ask{left:auto;right:10px;bottom:8px;width:40vw;transform:none}
+  body:has(.figureReplay) #zoom{right:43vw;bottom:3px}
+  body:has(.figureReplay) #history{bottom:3px}
+  .section.taught.figureReplay{grid-template-columns:minmax(0,1fr) 42vw;align-items:start}
+  .section.taught.figureReplay .surface{height:calc(100dvh - 48px);align-self:start}
+  .section.taught.figureReplay .lesson{margin:70px 12px 100px 0}
+}

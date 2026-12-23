@@ -255,6 +255,14 @@ The catalog has 50 reusable vector illustrations across seven subject groups. Th
 
 The eight layouts are **Flowchart**, **Mind map**, **Cycle**, **Comparison**, **Spotlight**, **Reference table**, **Timeline** and **Flashcards**. In Select mode, click a flashcard or focus it and press Enter or Space to reveal its answer. Export includes all answers. Generated classes use seven of the layouts. Choose **Cycle** in Draw mode for a repeating process.
 
+### Following an illustration
+
+During replay Whitescroll frames the main illustration when the whole board would make labels small. Use **Fit to content** to switch between the full board and following the illustration. Manual zoom pauses automatic fitting. Replay uses the same object coordinates, so annotations remain attached.
+
+Guided slides support two to six spoken steps. A continuation can share a card with an earlier sentence. A step can hold new marks until the end of its sentence. A ready illustration with an explicit cue appears on the sentence that first needs it. An illustration flagged as an answer stays hidden during replay. Open **Show answer** after playback to see it. Older illustrations without cue information keep their previous timing.
+
+Versioned SVG slides can reuse a quadratic, flow network, simple circuit or annotated sentence. The server checks the preceding page version and derives a new drawing in the same response as the text. Shared class files retain the rendered marks, ownership and playback schedule. The editable generation state stays in the local class. The browser waits for whole-page validation before automatic teaching. Browser performance marks under `whitescroll.lesson.*` record submission, validation, board display, first audio readiness and audio scheduling.
+
 ## Charts and directed graphs
 
 Open **Library → Resources → + Graph** or **Draw → Auto layout → Chart or graph**. Choose **Bars**, **Line** or **Network** to try example data. Change the instruction or JSON, select **Preview**, then **Add to board**. Drag individual elements, double-click labels or export the section as SVG or PNG. Links follow their nodes.
@@ -286,6 +294,12 @@ Send JSON to `POST /api/graphic` on the local board server or use [MCP](#reuse-f
 
 A directed graph can branch, join or form a cycle.
 
+In **Draw → Auto** and ordinary board **Chat**, the model chooses a structured operation. The application checks that operation before adding marks. It can ask for one corrected proposal when validation fails. The second failure stops the request. Transport failures do not trigger a correction. A visual request may therefore use two model calls. Explicit card layouts retain their existing planner.
+
+A freehand or calculated Draw result creates an editable section. Its 900 × 400 drawing uses the same lines, arrows, text, icons and links as a Chat sketch. Each local `id` names one subject. A label references its `owner` and a link references `from` and `to`. These references are distinct from the editable object's browser ID. Chat sketches stay private.
+
+For a quadratic, the server computes points, secant slopes and the tangent from the supplied coefficients. Coincident points never define a secant. Other operations cover number lines, piecewise constant functions, series intersections, projections, displacements, fractions, rectangular insets, message sequences and text spans. Span coordinates use zero-based token indices. The circuit adapter covers one ideal DC source, common leads and a single group of independent branches with positive resistances. It calculates current only when the required values are known. Check that the model chose the correct inputs, direction, endpoints and labels. The validator cannot prove the original request was interpreted correctly.
+
 In **Draw → Auto**, ask for a flowchart with a retry, a split and merge, or a directed graph. Check the generated data in the graph editor before adding it. Choosing a card layout explicitly keeps the card planner. Ordinary **Chat** sketches remain private. A graph proposed in Chat becomes a board section only when you choose **Add to board**.
 
 ```json
@@ -303,7 +317,7 @@ In **Draw → Auto**, ask for a flowchart with a retry, a split and merge, or a 
 | --- | --- |
 | Charts | Use 1–96 `[x,y]` pairs in drawing order. Use finite numbers within ±10¹². For categories, use distinct strings for all x values. Limit categories and bars to 12. Numeric x defaults to a line for two or more points. A single numeric point defaults to scatter. Categories default to bars. |
 | Chart settings | Optional `type` accepts `bar`, `line` or `scatter`. Bars space categories equally. Lines need two points and scatter needs numeric x. Optional `xLabel`, `yLabel` and boolean `showValues` control labels. An instruction can change the type or say “show values” or “hide values”. |
-| Diagrams | Supply 1–12 nodes with unique string IDs and an array of up to 24 directed edges. Each edge must reference two distinct nodes. Omit duplicate edges. Optional `layout` or instruction keywords select `horizontal` (default), `vertical` or `circular`. Cycles always use the circular layout. |
+| Diagrams | Supply 1–12 nodes with unique string IDs and an array of up to 24 directed edges. Each edge must reference two distinct nodes. Omit duplicate edges. The optional `layout` field or the model selects `horizontal` (default), `vertical` or `circular`. Cycles always use the circular layout. |
 | Edge labels | Add a short `label` of up to 24 characters to an edge for a condition or leg number. It follows the link when a node moves. |
 | Required paths | Optional `paths` lists up to 24 walks of 2–25 node IDs each. Every consecutive pair must be a direct edge in that order. IDs can repeat to express a return visit. Other edges are allowed. |
 | Graph checks | Optional `checks` lists distinct structural requirements. See the examples below. |
@@ -327,7 +341,7 @@ For a closed route, keep every connection in `edges` and list the unavailable no
 {"graph":{"nodes":[{"id":"i","label":"Intake"},{"id":"a","label":"Gate A"},{"id":"b","label":"Gate B"},{"id":"o","label":"Outlet"}],"edges":[{"source":"i","target":"a"},{"source":"i","target":"b"},{"source":"a","target":"o"},{"source":"b","target":"o"}],"blocked":["a"],"checks":["parallel","blockage"]}}
 ```
 
-The model selects a format and supplies its data in one response. For a single-inlet, single-outlet network it can supply complete routes. The server derives the union of the directed edges, checking that the routes cover every declared node and share both ends. Saved data contains these edges so the editor can check later changes against the paths. For every network the model declares the required `checks` and `blocked` IDs, even when either list is empty. The editor omits empty lists from the saved JSON. The renderer validates the declared relationships and computes flow locally. The checks cannot detect a mistaken interpretation of the prompt, such as naming the wrong branch. Verify the highlighted components and arrow directions in the preview. Use `paths` to pin specific connections.
+The model supplies the operation and its arguments together. For a single-inlet, single-outlet network it can supply complete routes. The server derives the union of the directed edges, checking that the routes cover every declared node and share both ends. Saved data contains these edges so the editor can check later changes against the paths. For physical routes the model declares blocked IDs. The server derives path and blockage checks. General networks can request additional structural checks. The editor omits empty lists from the saved JSON. The renderer validates the declared relationships and computes flow locally. The checks cannot detect a mistaken interpretation of the prompt, such as naming the wrong branch. Verify the highlighted components and arrow directions in the preview. Use `paths` to pin specific connections.
 
 The default response is a single JSON object. Reuse `graph` for edits, save `svg` as a standalone image, or use `marks` for individual shapes. Positions are in board units with y increasing downward. Text, nodes, bars and dots use centers. Lines use flat coordinate pairs. Links reference zero-based node indices `a` and `b`, with intermediate coordinates in `via`. Whitescroll accepts data only and builds the SVG itself. See [the comparison of local rendering options](../RESEARCH.md#how-local-models-can-generate-graphics).
 
@@ -441,10 +455,10 @@ Use `tools/list` to discover the [tools and their schemas](https://modelcontextp
 
 | Tool | Use |
 | --- | --- |
-| `plan_diagram` | Supply a `prompt` and optional `layout` and `context`. With auto layout, `visuals: true` allows a card plan, a validated `graphic` or an `image: true` suggestion. Auto cards can include an optional `art` ID and a parallel `icons` array of library IDs or `-`. The default remains cards. |
+| `plan_diagram` | Supply a `prompt` and optional `layout` and `context`. With auto layout, `visuals: true` allows a card plan, an editable `title` and `drawing`, a validated `graphic` or an `image: true` suggestion. Auto cards can include an optional `art` ID and a parallel `icons` array of library IDs or `-`. The default remains cards. |
 | `validate_diagram` | Pass the diagram's `layout`, `title` and `items` directly. Works offline. |
 | `plan_outline` | Supply `topic` and `level` for ten headings in `outline`. |
-| `generate_lesson` | Supply `topic`, `level`, zero-based `index` and `outline`. Start with `[]` and append each returned `plan.title`, or pass a complete outline. For an automatic length, send `slide_count: "auto"` on slide zero and reuse the returned count. Use `svg: true` with `images: "none"` to request optional `drawing` strokes in a 400 × 400 square with the origin at the top left. |
+| `generate_lesson` | Supply `topic`, `level`, zero-based `index` and `outline`. Start with `[]` and append each returned `plan.title`, or pass a complete outline. For an automatic length, send `slide_count: "auto"` on slide zero and reuse the returned count. Use `svg: true` with `images: "none"` to request optional `drawing` strokes in a 400 × 400 square with the origin at the top left. Add `guided: true` and `sceneVersion: 1` to request steps with stable IDs. Pass the previous page’s optional `study` unchanged as `priorStudy` on the next SVG request. For full continuity include `stepHistory` as shown below. |
 | `ask_tutor` | Supply `topic`, `level`, `page` and `question`. Optional `board: true` allows a sketch. Add `visuals: true` to let the model choose a private sketch, a calculated plot or a graph or image proposal. An optional `rampMotion` of `up` or `down` enables direction proposals on a ramp lesson. |
 | `render_graphic` | Supply [graph JSON](#charts-and-directed-graphs) with optional edge labels, paths, blockages and checks for offline SVG and editable marks. Any instruction uses the server's default text model. Pasted graph data stays local. |
 | `generate_illustration` | Supply a `scene` and optional `engine`. `imagegen` sends the scene to OpenAI. `krea2` renders locally. Omitting the engine prefers ImageGen when configured. |
@@ -474,7 +488,7 @@ For [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/ba
 ```jsonl
 {"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
-{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"generate_lesson","arguments":{"topic":"Forest canopy","level":"Beginner","index":0,"outline":[],"slide_count":"auto","svg":true,"images":"none"}}}
+{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"generate_lesson","arguments":{"topic":"Forest canopy","level":"Beginner","index":0,"outline":[],"slide_count":"auto","svg":true,"images":"none","guided":true,"sceneVersion":1}}}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"plan_diagram","arguments":{"prompt":"Explain the stages of germination","layout":"flow"}}}
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"ask_tutor","arguments":{"topic":"Waves","level":"Beginner","page":"Frequency","question":"Plot a low frequency sine wave","board":true}}}
 {"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"ask_tutor","arguments":{"topic":"Vectors","level":"Intermediate","page":"Angles","question":"Draw an arrow of length 87.5 at 30 degrees","board":true}}}
@@ -487,13 +501,25 @@ Clients using [the earlier handshake](https://modelcontextprotocol.io/specificat
 
 ```jsonl
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"plan_diagram","arguments":{"prompt":"Explain the stages of germination","layout":"flow"}}}
-{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"generate_lesson","arguments":{"topic":"Forest canopy","level":"Beginner","index":0,"outline":[],"slide_count":"auto","svg":true,"images":"none"}}}
+{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"generate_lesson","arguments":{"topic":"Forest canopy","level":"Beginner","index":0,"outline":[],"slide_count":"auto","svg":true,"images":"none","guided":true,"sceneVersion":1}}}
 {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"ask_tutor","arguments":{"topic":"Waves","level":"Beginner","page":"Frequency","question":"Plot a low frequency sine wave","board":true}}}
 {"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"ask_tutor","arguments":{"topic":"Vectors","level":"Intermediate","page":"Angles","question":"Draw an arrow of length 87.5 at 30 degrees","board":true}}}
 {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"render_graphic","arguments":{"graph":{"points":[["A",3],["B",6]],"type":"bar","color":"green"}}}}
 {"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"generate_illustration","arguments":{"scene":"Sea turtle above a coral reef","engine":"imagegen"}}}
 {"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"render_graphic","arguments":{"instruction":"Draw a bar chart of apples 8, pears 3 and plums 6."}}}
 ```
+
+The browser includes every committed guided step from the current class when stable step IDs are available. MCP clients can do the same by supplying `stepHistory` on each continuation. For example, after a first page with two spoken steps and no marks, the next call could use these arguments.
+
+```json
+{"topic":"Forest canopy","level":"Beginner","index":1,"outline":["Layers of a forest"],"slide_count":4,"svg":true,"images":"none","guided":true,"sceneVersion":1,"stepHistory":[{"steps":[{"stepId":"1.1","strokes":0,"cue":"Light at the treetops"},{"stepId":"1.2","strokes":0,"cue":"Shade beneath the canopy"}]}]}
+```
+
+Copy the original step IDs and cumulative stroke counts from the response. Use the public card label or a short spoken excerpt (up to 36 characters) for each cue. Include the returned `study` alongside `steps` on each page that has one. Also copy the immediately preceding page’s study to `priorStudy` when present. Send exactly `index` pages, excluding inserted boards, chat, edits and draft steps. Omit `stepHistory` for legacy lessons without stable IDs.
+
+The server summarizes the steps in playback order within a fixed byte budget. It rebuilds quadratic point names, active connections, blocked nodes, sentence spans and arrows from the supplied diagram data. For a quadratic study it replaces earlier headings and prose excerpts with calculated slopes, vertical intercepts and distances from the anchor. It retains the assigned heading and future outline.
+
+When the model chooses an approach to the tangent, Whitescroll starts at the proposed moving point and halves the horizontal gap twice. The returned `study` uses the normal `secant` format with the three sample coordinates and a tangent. Explicit comparisons keep their own coordinates. On a worked timeline with one sample per spoken card, the server computes the fraction and slope on each card from the displayed points. The history records whether the samples actually get closer. These checks cannot establish that the model chose the intended inputs or that every spoken sentence is accurate. The summary travels with the existing slide request, including when you select a cloud model.
 
 Check for a JSON-RPC `error` or `result.isError` before using a reply. Successful calls return JSON text in `result.content[0].text` and the same object in `result.structuredContent` from revision 2025-06-18 onward. Paste diagram JSON into **Library → Resources → Paste diagram JSON**. For a layout resource, use `result.contents[0].text`.
 
@@ -531,15 +557,17 @@ Failed validation leaves the page unchanged. For placement failures with `isErro
 
 The local `tests/` and `tmp/` directories are ignored by Git. On a fresh checkout, use the [static demo](#try-the-static-demo) to exercise the two lessons. The `tests.*` commands below require a separate local test suite.
 
-[BoardLayout.lean](../src/BoardLayout.lean) generates the placement table, timeline anchors and directed links in `web/scene.js`. [BoardRepair.lean](../src/BoardRepair.lean) generates the containment and clearance tests in `web/repair.js` and proves the integer checker equivalent to its geometric specification for arbitrary lists of supplied rectangles. The search, obstacle selection, DOM measurements and JS execution are outside that proof. [Incline.lean](../src/Incline.lean) generates the fixed-point calculator, force scale and axes in `web/classroom.js` and `src/vectors.py`. The app runs without Lean installed. After editing a generator, use `--write` for that file at the project root. Use `--check` to verify the proofs and compare the generated sections with the application code. Tested with Lean 4.22.0.
+[BoardLayout.lean](../src/BoardLayout.lean) generates the placement table, timeline anchors and directed links in `web/scene.js`. [BoardRepair.lean](../src/BoardRepair.lean) generates the containment and clearance tests in `web/repair.js` and proves the integer checker equivalent to its geometric specification for arbitrary lists of supplied rectangles. The search, obstacle selection, DOM measurements and JS execution are outside that proof. [Incline.lean](../src/Incline.lean) generates the fixed-point calculator, force scale and axes in `web/classroom.js` and `src/vectors.py`. [LessonHistory.lean](../src/LessonHistory.lean) generates the step order and stroke bounds check and the quadratic line equations in `src/history_rules.py`. Its proofs cover consecutive indices, nondecreasing stroke counts, both points on the secant and the tangent formula. The approach operation also verifies that each midpoint halves the signed gap. The app runs without Lean installed. After editing a generator, use `--write` for that file at the project root. Use `--check` to verify the proofs and compare the generated sections with the application code. Tested with Lean 4.22.0.
 
 ```powershell
 lean --run src/BoardLayout.lean --write
 lean --run src/DirectedGraph.lean --write
+lean --run src/LessonHistory.lean --write
 lean --run src/BoardRepair.lean --write
 lean --run src/Incline.lean --write
 lean --run src/BoardLayout.lean --check
 lean --run src/DirectedGraph.lean --check
+lean --run src/LessonHistory.lean --check
 lean --run src/BoardRepair.lean --check
 lean --run src/Incline.lean --check
 ```

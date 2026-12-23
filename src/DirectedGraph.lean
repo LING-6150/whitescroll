@@ -135,6 +135,15 @@ theorem parallel_sound (e : Relation) (left right : List Nat) (s a b t : Nat)
   rcases h with ⟨⟨diff, ha, hb⟩, fresh, h1, h2⟩
   exact ⟨diff, ha, hb, fresh.1.1, sound h1, sound h2⟩
 
+-- An exact boundary shared by adjacent pieces may be assigned to at most one.
+def compatible (l : Logic B) (touch previousClosed nextClosed : B) : B :=
+  l.negate (l.both touch (l.both previousClosed nextClosed))
+
+theorem single_value (touch left right : Bool) :
+    compatible truth touch left right = true ↔
+    (touch = true → left = true → right = false) := by
+  cases touch <;> cases left <;> cases right <;> decide
+
 def py : Logic String :=
   ⟨fun a b => "(" ++ a ++ " and " ++ b ++ ")",
    fun a b => "(" ++ a ++ " or " ++ b ++ ")",
@@ -158,6 +167,8 @@ def python : String :=
     retry py "choice(edges, s, a, b, x, y)" "(a, s) in reach" "((b, s) in reach)" ++ "\n\n\n" ++
   "def parallel(edges, s, a, b, t, left, right):\n    return " ++
     parallel py "fork(edges, s, a, b)" "t not in (s, a, b)" "(a, t) in left" "(b, t) in right" ++ "\n\n\n" ++
+  "def compatible(touch, previous_closed, next_closed):\n    return " ++
+    compatible py "touch" "previous_closed" "next_closed" ++ "\n\n\n" ++
   "def usable(edges, blocked, a, b):\n    return " ++
     usable py "(a, b) in edges" "a in blocked" "b in blocked" ++ "\n\n\n" ++
   "def active(usable_edges, reach, s, a, b, t):\n    return " ++

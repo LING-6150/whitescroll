@@ -15,7 +15,7 @@ import {generate as renderImage,embedImages,configureImages,engineName,
         imageSelection,resetImageSelection} from './krea.js';
 import {chooseModel,modelHeaders,imagePreference,openSettings,imageLoginLabel} from './model-settings.js';
 import {ink, uid, intactSquare, escape as esc, starter, diagram, draw, illustration, bounds, linkPath, followUp,
-        resizeFollowUp, tutorSketch, art, arrangements, ungroupVector, inclineForce} from './scene.js';
+        resizeFollowUp, tutorSketch, publicSketch, art, arrangements, ungroupVector, inclineForce} from './scene.js';
 
 import {withShelfLock} from './shelf.js';
 import {book, shelf, firstDemoVisit, excerpt, shelfError, saveBooks, classroom, chatContext, stream, stepPacer, notesHTML, liveImages, illustrationStatus, replayControls} from './classroom.js';
@@ -184,7 +184,8 @@ function history(from,to){
   to.push(snapshot(entry.ramp));restore(entry);selected.clear();
   refresh(false);
   jump(before.id===current().id?offset:0);
-  saveSoon();
+  // Start the locked write before a reload can discard the restored relationships.
+  persist();
 }
 function isAlgebra(owner){
   return owner.state.pages.some(page=>page.lesson?.completeSquare);
@@ -256,6 +257,22 @@ function copyArtwork(o){
   const {krea,...fallback}=o;
   return fallback;
 }
+function copyGroup(list){
+  const ids=new Map(list.map(o=>[o.id,uid()]));
+  const remap=key=>{
+    if(!ids.has(key))ids.set(key,uid());
+    return ids.get(key);
+  };
+  return list.map(source=>{
+    const copy={...copyArtwork(source),id:ids.get(source.id)};
+    if(copy.entityId)copy.entityId=uid();
+    if(copy.parts)copy.parts=copyGroup(copy.parts);
+    for(const key of ['labelFor','a','b','diagramId','vectorSource','sketch'])
+      if(copy[key])copy[key]=remap(copy[key]);
+    if(copy.relations)copy.relations=copy.relations.map(r=>({...r,other:remap(r.other)}));
+    return copy;
+  });
+}
 function duplicate(){
   const ids=new Map([...selected].map(id=>[id,uid()]));
   const copies=[];
@@ -266,8 +283,8 @@ function duplicate(){
     }else if(ids.has(o.id)){
       const copy={...copyArtwork(o),id:ids.get(o.id),x:o.x+24,y:o.y+24};
       if(o.diagramId)copy.diagramId=ids.get(o.diagramId);
-      if(o.type==='vector'&&o.diagramId&&o.diagramId===forceDiagram(current()))
-        copy.parts=o.parts.map(part=>({...part,id:uid()}));
+      if(o.type==='vector')copy.parts=copyGroup(o.parts);
+      if(o.entityId)copy.entityId=uid();
       // A duplicated stroke no longer belongs to the original force diagram.
       if(o.vectorSource&&book().incline&&current().lesson?.index===0)copy.vectorSource=ids.get(o.vectorSource)??copy.id;
       if(o.sketch){copy.sketch=ids.get(o.sketch);copy.privateSketch=true;}
@@ -1212,7 +1229,7 @@ $('title').onclick=()=>{
   if(id==='rename')edit('Rename section',current().name,undefined,renameSection,110,false,true);
   if(id==='duplicate'){
     const name=excerpt(current().name,105)+' copy';
-    insert(page(name,renamed(objects().map(copyArtwork),name)));
+    insert(page(name,renamed(copyGroup(objects()),name)));
   }
   if(id==='clear'){activeView.reply?.abort();selected.clear();change({objects:[],graphic:undefined},true);}
   if(id==='delete'){
@@ -1764,10 +1781,13 @@ async function submitQuestion(action,focus){
       controller.signal.throwIfAborted();
       if(visuals&&(answer.plan.graphic||answer.plan.image))
         return await reviewVisual(answer.plan,origin,prompt);
-      await preview(answer.plan);
+      const sketch=visuals&&answer.plan.drawing;
+      if(sketch&&(current()!==origin||drag||document.querySelector('dialog[open]')))
+        return toast('Board changed. Please draw again.');
+      if(!sketch)await preview(answer.plan);
       controller.signal.throwIfAborted();
       stats=answer.stats;
-      const result=page(answer.plan.title,diagram(answer.plan));
+      const result=page(answer.plan.title,sketch?publicSketch(answer.plan):diagram(answer.plan));
       if(current()!==origin||drag||$('dialog').open){
         appendSection(result);toast('Diagram added in section '+state.pages.length);
       }else{

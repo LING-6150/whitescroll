@@ -179,6 +179,8 @@ def normalize_request(kind, data):
     if not isinstance(data, dict) or data.get("level") not in LEVELS:
         raise ValueError("Choose a class level.")
     base = {"topic": clean(data.get("topic"), 200), "level": data["level"]}
+    if "stepHistory" in data and (kind != "lesson" or data.get("sequential") is not True):
+        raise ValueError("Step history requires a sequential lesson.")
     if type(data.get("visuals", False)) is not bool:
         raise ValueError("Use a boolean visual selection option.")
     if data.get("visuals"):
@@ -227,6 +229,15 @@ def normalize_request(kind, data):
                 raise ValueError("Use a boolean guided option.")
             if data.get("guided"):
                 base["guided"] = True
+            if "sceneVersion" in data:
+                if not data.get("guided") or type(data["sceneVersion"]) is not int or data["sceneVersion"] != 1:
+                    raise ValueError("Expected guided scene version 1.")
+                base["sceneVersion"] = 1
+            if "priorStudy" in data:
+                if not base.get("sceneVersion") or data.get("svg") is not True:
+                    raise ValueError("A prior study requires guided SVG scenes.")
+                from .study import snapshot
+                base["priorStudy"] = snapshot(data["priorStudy"], index)
             svg = data.get("svg", False)
             images = data.get("images", "none" if svg else "visual")
             if type(svg) is not bool or svg and images != "none":
@@ -235,7 +246,12 @@ def normalize_request(kind, data):
                 raise ValueError("Unknown illustration setting.")
             illustrate = (images == "all" or (images == "visual" and role in ILLUSTRATED)
                           or (images == "spotlight" and layout == "spotlight"))
-            # Carry only two short excerpts, independent of how long the class has been running.
+            if "stepHistory" in data:
+                if not base.get("sceneVersion"):
+                    raise ValueError("Step history requires guided scene version 1.")
+                from .lesson_history import summarize
+                base.update(summarize(data["stepHistory"], index, svg, base.get("priorStudy")))
+            # Keep the opening and previous notes for narrative continuity and older clients.
             opening = clean(data.get("opening", ""), 240, True) if index else ""
             previous = clean(data.get("previous", ""), 220, True) if index else ""
             # Leave the final self-test free of visual hints to the answers.
@@ -271,7 +287,7 @@ def lesson_text(value, limit):
     return clean(clean(value, limit).lstrip(":： "), limit)
 
 
-def parse_page(raw, title, detailed=False, *, image=None):
+def parse_page(raw, title, detailed=False, *, image=None, review_steps=None):
     limits = {"notes": 220, "narrative": 540, "question": 250, "answer": 250}
     if detailed:
         limits["example"] = 420
@@ -301,34 +317,50 @@ def parse_page(raw, title, detailed=False, *, image=None):
             page[field] = lesson_text(raw[field], limit)
         except ValueError:
             raise SlideError(f"Invalid or oversized slide {field}.") from None
-    if len(page["notes"]) < 12 or len(page["narrative"]) < 40:
+    # Concise spoken review questions need less space than an explanation.
+    # Require substantive individual cues before using the shorter minimum.
+    compact_review = (raw["layout"] == "recall" and review_steps
+                      and all(len(step["text"]) >= 6 for step in review_steps))
+    if len(page["notes"]) < 12 or len(page["narrative"]) < (24 if compact_review else 40):
         raise SlideError("Slide notes or narrative are too short.")
     if page["question"].casefold() == "question?" or page["answer"].casefold() == "answer":
         raise SlideError("The quiz contains a placeholder.")
     return page
 
 
-def unpack_steps(raw, svg):
+def unpack_steps(raw, svg, *, references=False):
     """Keep the existing plan and paragraph, plus exact playback boundaries."""
     rows = raw.pop("steps")
     if "items" in raw:
         raise SlideError("A guided slide cannot supply both steps and separate cards.")
     if not isinstance(rows, list):
         raise SlideError("Expected an array of lesson steps.")
-    if len(rows) not in (2, 3):
-        raise SlideError(f"Expected two or three lesson steps. Received {len(rows)}.")
+    if not 2 <= len(rows) <= 6:
+        raise SlideError(f"Expected two to six lesson steps. Received {len(rows)}.")
     steps, cards, drawing = [], [], []
+    mapping = []
     for row in rows:
-        if not isinstance(row, dict) or row.keys() - ({"add"} if svg else set()) != {"say", "label", "fact", "icon"}:
+        hold = row.pop("hold", False) if references and isinstance(row, dict) else False
+        if type(hold) is not bool:
+            raise SlideError("Expected a boolean reveal delay.")
+        if not isinstance(row, dict) or row.keys() - ({"add"} if svg else set()) not in (
+                {"say"}, {"say", "label", "fact", "icon"}):
             raise SlideError("Incomplete lesson step.")
         try:
             text = lesson_text(row["say"], 178)
         except ValueError:
             raise SlideError("Invalid step narrative.") from None
-        cards.append([row["label"], row["fact"], row["icon"]])
-        steps.append(dict(text=text, strokes=0))
-    if svg:
-        groups = step_drawings([row.get("add") for row in rows], diagnose=True)
+        mapping.append(len(cards) if "label" in row else None)
+        if "label" in row:
+            cards.append([row["label"], row["fact"], row["icon"]])
+        steps.append(dict(text=text, strokes=0, **({"hold": True} if hold else {})))
+    if len(cards) < len(rows):
+        for step, card in zip(steps, mapping):
+            step["card"] = card
+    # Measured studies supply their own geometry after unpacking. Omitting
+    # every freehand field is expected and does not signal a dropped mark.
+    if svg and any("add" in row for row in rows):
+        groups = step_drawings([row.get("add") for row in rows], diagnose=True, references=references)
         for row, step, group in zip(rows, steps, groups):
             # Missing or blank additions can be deliberate pauses. Preserve
             # rejected attempts on their original step, including on cache hits.

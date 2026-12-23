@@ -163,10 +163,18 @@ export function stepPacer(signal){
 }
 
 export function lessonPage(result, index, topic, picture) {
-  const {plan, notes, narrative, question, answer, example, steps} = result;
+  const {plan, notes, narrative, question, answer, example, steps, study, imageCue} = result;
+  if(study&&!picture?.entities)picture={...picture,svg:true,drawing:result.drawing,entities:new Map()};
   const objects=plan?diagram(plan,topic,result.imageId,result.icons,picture):starter();
+  // Keep the published headings separate from later whiteboard edits and tutor exchanges.
+  const stepCues=steps?.map((step,i)=>{
+    const card=step.card===undefined?i:step.card;
+    return excerpt((card!==null&&plan?.items?.[card]?.label)||step.text,36);
+  });
   return {id:uid(), name:plan?.title || result.title, objects,
-          lesson:{index, notes, narrative, question, answer, example, steps}};
+          lesson:{index, notes, narrative, question, answer, example, steps,
+            ...(stepCues?{stepCues}:{}),
+            ...(result.cardCues?{cardCues:result.cardCues}:{}),...(study?{study,entities:[...picture.entities]}:{}),...(imageCue?{imageCue}:{})}};
 }
 
 function example() {
@@ -191,7 +199,21 @@ export {shelf,book,saveBooks,shelfError};
 
 // Only shorten the context sent to the tutor, never the editable source.
 // The API counts code points, so a request must not end halfway through a pair.
-export const excerpt=(value,limit)=>Array.from(value).slice(0,limit).join('');
+export function excerpt(value,limit){return Array.from(value).slice(0,limit).join('');}
+
+export function stepHistory(owner,index){
+  if(!index)return;
+  const pages=[];
+  for(let i=0;i<index;i++){
+    const lesson=owner.state?.pages.find(p=>p.lesson?.index===i)?.lesson;
+    // An older saved class may have no stable IDs. Preserve its excerpt-only protocol.
+    if(!lesson?.steps?.length||lesson.steps.some(step=>!step.stepId))return;
+    const steps=lesson.steps.map(({stepId,strokes,text},j)=>
+      ({stepId,strokes,cue:lesson.stepCues?.[j]||excerpt(text,36)}));
+    pages.push({steps,...(owner.svgOnly&&lesson.study?{study:lesson.study}:{})});
+  }
+  return pages;
+}
 
 // Lesson indices survive inserted drawings, renames and a paused class.
 function storyContext(owner,index){
@@ -219,7 +241,7 @@ export function notesHTML(p, topic) {
   const guess=lesson.prediction;
   const missing=lesson.steps?.flatMap((step,i)=>step.drawingOmitted?[i+1]:[]);
   const illustration=p.objects.find(o=>o.type==='art'&&o.krea)?.krea;
-  return '<aside class="lesson"><div class="eyebrow"><b>'+n+'</b><span>'+esc(topic)+'</span></div>'+
+  return '<aside class="lesson"'+(lesson.imageCue?.containsAnswer?' data-answer-image':'')+'><div class="eyebrow"><b>'+n+'</b><span>'+esc(topic)+'</span></div>'+
     '<h2>'+esc(p.name)+'</h2>'+
     (lesson.completeSquare?'<p class="formulaGuide">'+(intactSquare(p.objects)?
       'Tap a line or a colored term to pause and ask why.':
@@ -883,9 +905,19 @@ export function classroom(ui) {
   async function makeSlide(owner, signal, previewSignal, teaching){
     const index=owner.completed;
     const images=!owner.svgOnly&&owner.autoArt?(owner.artScope||'spotlight'):'none';
-    const request={topic:owner.topic,level:owner.level,outline:owner.outline,index,sequential:true,guided:true,
+    performance.mark("whitescroll.lesson.submit");
+    const request={topic:owner.topic,level:owner.level,outline:owner.outline,index,sequential:true,guided:true,sceneVersion:1,
                    slide_count:owner.slideCount??'auto',images,...storyContext(owner,index)};
-    if(owner.svgOnly)request.svg=true;
+    const prior=()=>owner.state?.pages.find(p=>p.lesson?.index===index-1)?.lesson;
+    const source=prior();
+    const baseline=source?.study;
+    const history=stepHistory(owner,index);
+    if(history)request.stepHistory=history;
+    const submitted=JSON.stringify(history);
+    if(owner.svgOnly){
+      request.svg=true;
+      if(source?.study)request.priorStudy=source.study;
+    }
     resetPreview(owner,index,teaching);
     const step=name=>{
       const status=owner.slideCount?'Slide '+(index+1)+' of '+owner.slideCount+' · '+name:'Choosing class length…';
@@ -997,7 +1029,7 @@ export function classroom(ui) {
         }
         case 'notes':
           if(!readyForImage&&preview.clientHeight&&preview.classList.contains('guided'))await pace(550);
-          readyForImage=true;
+          if(!request.sceneVersion)readyForImage=true;
           showImage();
           $('previewNotes').textContent=event.text;step('Summary');break;
         case 'narrative': $('previewNarrative').textContent=event.text;step('Narrative');break;
@@ -1045,10 +1077,13 @@ export function classroom(ui) {
           return null;
         }
         ({result,cached}=response);
+        performance.mark("whitescroll.lesson.validated");
       }
       finally{background=null;}
     }
     signal.throwIfAborted();
+    if(submitted!==JSON.stringify(stepHistory(owner,index)))
+      throw Error('The earlier steps changed. Resume to rebuild this slide.');
     if(!index){
       // A cache hit has no preview events. Older servers omitted the count entirely.
       owner.slideCount=result.slide_count??owner.slideCount??legacyCount;
@@ -1057,10 +1092,12 @@ export function classroom(ui) {
     // The server only sends done after validation. Cached and local results
     // already have all their steps, so play them on the committed board.
     const autoplay=!index&&(owner.incline||cached===true)&&result.steps?.length>0;
-    readyForImage=true;
+    readyForImage=!result.imageCue?.containsAnswer;
     showImage();
     if(owner.svgOnly||result.drawing?.length){
-      return {page:lessonPage(result,index,owner.topic,{svg:true,drawing:result.drawing}),autoplay};
+      if(request.priorStudy&&prior()?.study!==baseline)throw Error('The previous diagram changed. Resume to rebuild this slide.');
+      const entities=result.study?new Map(source?.study?.op===result.study.op?source.entities:[]):undefined;
+      return {page:lessonPage(result,index,owner.topic,{svg:true,drawing:result.drawing,entities}),autoplay};
     }
     if(!art&&images!=='none'&&(result.scene||images==='all'||result.plan.layout==='spotlight')){
       const scene=result.scene||excerpt([owner.topic,result.plan.title,result.notes].join('. '),600);
@@ -1140,6 +1177,7 @@ export function classroom(ui) {
           return;
         }
         signal.throwIfAborted();
+        if(opening)requestAnimationFrame(()=>performance.mark("whitescroll.lesson.board"));
         if(opening&&!teaching&&autoplay&&!reducedMotion.matches&&!document.hidden)
           storyControl($('scroll').querySelector('.replay'));
         showProgress();

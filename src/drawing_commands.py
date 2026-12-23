@@ -24,11 +24,11 @@ def step_drawing(value, has_shapes):
     return next(step_drawings([value], has_shapes=has_shapes))
 
 
-def step_drawings(values, *, has_shapes=False, complete=True, diagnose=False):
+def step_drawings(values, *, has_shapes=False, complete=True, diagnose=False, references=False):
     """Keep whole additions in order, giving the foundation first use of the budget."""
     candidates = []
     for value in values:
-        group, reason = _parse_drawing(value, recover=True)
+        group, reason = _parse_drawing(value, recover=True, references=references)
         size = len(value) if isinstance(value, str) else 0
         if group and (len(group) > STEP_STROKES or size > STEP_CHARS):
             # Allocation is first come, first served even for oversized rows.
@@ -56,12 +56,21 @@ def step_drawings(values, *, has_shapes=False, complete=True, diagnose=False):
                 return  # A later closed row may still supply the shape.
 
     remaining_strokes, remaining_chars = SLIDE_STROKES, SLIDE_CHARS
+    subjects = set()
     for index, (strokes, size, reason) in enumerate(candidates):
         count = len(strokes)
         if strokes and not labels_allowed and all(s["type"] == "text" for s in strokes):
             strokes, reason = [], "text_without_shape"
         elif strokes and (count > remaining_strokes or size > remaining_chars):
             strokes, reason = [], "slide_budget"
+        if references:
+            for stroke in strokes:
+                if "id" in stroke:
+                    if stroke["id"] in subjects:
+                        raise ValueError("Duplicate illustration ID.")
+                    subjects.add(stroke["id"])
+                if any(stroke[key] not in subjects for key in ("owner", "from", "to") if key in stroke):
+                    raise ValueError("Illustration references an undeclared object.")
         if diagnose and reason:
             LOG.warning("Guided drawing step=%d action=%s reason=%s chars=%d strokes=%d",
                         index + 1, "recovered" if strokes else "skipped", reason, size, count)
@@ -78,7 +87,7 @@ def slide_drawing(value, *, has_shapes=False):
     return shapes if shapes and (has_shapes or any(s["type"] != "text" for s in shapes)) else None
 
 
-def _parse_drawing(value, *, recover=False):
+def _parse_drawing(value, *, recover=False, references=False):
     if not isinstance(value, str):
         return [], "missing" if value is None else "invalid_type"
     if len(value) > SLIDE_CHARS:
@@ -91,7 +100,7 @@ def _parse_drawing(value, *, recover=False):
     shapes = []
     reason = None
     for number, line in enumerate(lines, 1):
-        stroke = sketch_stroke(line, width=400)
+        stroke = sketch_stroke(line, width=400, references=references)
         if not stroke and recover and PAIRED_COMMAND.fullmatch(line):
             # Only unwrap explicit integer coordinate pairs. Never clip, guess
             # missing fields, rewrite labels or salvage fragments of a path.
@@ -106,7 +115,7 @@ def _parse_drawing(value, *, recover=False):
 SKETCH_REF = re.compile(r"[a-z][a-z0-9]{0,7}")
 
 
-def sketch_stroke(line, *, width=900):
+def sketch_stroke(line, *, width=900, references=False):
     """Accept only bounded primitives. Never send model markup to the renderer."""
     if not isinstance(line, str) or len(line) > 12 + 8 * MAX_LINE_POINTS:
         return None
@@ -114,7 +123,8 @@ def sketch_stroke(line, *, width=900):
     if re.search(r"[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]", line):
         return None
     fields = line.split()
-    if width == 900 and len(fields) == 4 and fields[0].lower() == "link":
+    named = references or width == 900
+    if named and len(fields) == 4 and fields[0].lower() == "link":
         _, color, a, b = fields
         color = color.lower()
         if color in INKS and SKETCH_REF.fullmatch(a) and SKETCH_REF.fullmatch(b) and a != b:
@@ -124,9 +134,9 @@ def sketch_stroke(line, *, width=900):
         return None
     kind, style = fields[0].lower(), fields[1].lower()
     ref = None
-    if width == 900 and kind == "icon" and len(fields) == 6:
+    if named and kind == "icon" and len(fields) == 6:
         ref = fields.pop()
-    elif width == 900 and kind == "label" and len(fields) >= 6:
+    elif named and kind == "label" and len(fields) >= 6:
         ref = fields.pop(2)
         kind = "text"
     if ref is not None and not SKETCH_REF.fullmatch(ref):
