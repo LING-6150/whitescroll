@@ -58,9 +58,9 @@ button.active,button.active:hover:not(:disabled){color:#007662;background:#dcf4e
 #ask{bottom:var(--pad);left:50%;transform:translateX(-50%);width:min(610px,calc(100vw - 460px));min-width:360px;flex-direction:column;align-items:stretch;border-radius:21px;padding:12px 13px 11px 17px;gap:8px;box-shadow:0 6px 26px #253b3b0c,0 2px 6px #253b3b09;border-color:#d9e1df}
 #ask:focus-within{border-color:#56ac9a;box-shadow:0 4px 22px #133f3512}
 .entry,.options{display:flex;align-items:center}
-.entry{gap:11px;height:32px;color:var(--green)}
+.entry{gap:11px;min-height:32px;color:var(--green)}
 .entry svg{width:23px;height:23px}
-#prompt{width:100%;outline:0;border:none;color:#243637;font-size:16px;letter-spacing:-.2px;background:transparent}
+#prompt{width:100%;field-sizing:content;min-height:24px;max-height:96px;line-height:24px;resize:none;margin:0;padding:0;outline:0;border:none;color:#243637;font-size:16px;letter-spacing:-.2px;background:transparent}
 #prompt::placeholder{color:#838d94}
 .options{color:#546262;font-size:12px;gap:1px}
 .options button{height:28px;padding:0 5px;gap:6px}

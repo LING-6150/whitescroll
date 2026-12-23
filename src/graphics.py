@@ -6,7 +6,7 @@ import re
 import unicodedata
 
 from . import graph_rules
-from .planner import clean, obj
+from .planner import obj, verbatim
 
 COLORS = {"blue": "#246cba", "green": "#087563", "orange": "#c46214",
           "red": "#bd443a", "purple": "#8051b3"}
@@ -41,11 +41,12 @@ CHECKS = {
     "parallel": "Show two branches from one node meeting again at a different node.",
     "return": "Connect the return path to the original node.",
     "choice": "Give two outgoing edges at one decision different condition labels.",
-    "retry": "Label both exits at the decision. One must return to it and the other must leave the loop.",
+    "retry": "Label both exits at the decision. Exactly one successor may reach the decision again.",
     "blockage": "Identify the blocked nodes by ID. Arrows require an open route from inlet to outlet.",
     "ordered": "Number each leg from 1 in sequence. Each leg must start where the previous one ended.",
 }
-EDGE = {**obj(source=_text(32), target=_text(32), label=_text(24)), "required": ["source", "target"]}
+EDGE = {**obj(source=_text(32), target=_text(32), label=_text(24)), "required": ["source", "target"],
+        "description": "Each directed pair is unique. A self-loop needs a label naming the event that keeps the state."}
 NETWORK = _graph(["nodes", "edges"], layout={"type": "string", "enum": list(LAYOUTS)},
                  nodes=_array(obj(id=_text(32), label=_text(48)), 1, MAX_NODES),
                  edges=_array(EDGE, 0, MAX_EDGES),
@@ -57,8 +58,8 @@ INPUT = {**obj(graph=GRAPH, instruction=_text(600)), "required": [], "minPropert
 
 
 def _label(value, limit):
-    value = clean(value, limit)
-    if not value.isprintable():
+    value = verbatim(value, limit)
+    if any(not c.isprintable() and c not in "\t\r\n" and unicodedata.category(c) != "Zs" for c in value):
         raise ValueError("Use printable text for graph labels.")
     return value
 
@@ -234,7 +235,7 @@ def _requirements(graph, ids, edges):
                     found.add("choice")
                 if graph_rules.retry(edges, reach, s, a, b, x, y):
                     found.add("retry")
-                if "parallel" in checks and "parallel" not in found and a < b:
+                if "parallel" in checks and "parallel" not in found and a < b and s not in (a, b):
                     left = graph_rules.closure(ids, edges, (s, b))
                     right = graph_rules.closure(ids, edges, (s, a))
                     if any(graph_rules.parallel(edges, s, a, b, t, left, right) for t in ids):
@@ -283,8 +284,13 @@ def _network(graph):
         if any(key not in labels for key in link.values()):
             raise ValueError("Edge endpoints must match node IDs.")
         pair = link["source"], link["target"]
-        if pair[0] == pair[1] or pair in relation:
-            raise ValueError("Remove self-loops and duplicate directed edges.")
+        if pair in relation:
+            raise GraphError("Use each directed pair only once.")
+        if pair[0] == pair[1]:
+            if "blocked" in graph:
+                raise GraphError("Blocked flow must be acyclic and cannot include a self-loop.")
+            if not isinstance(edge.get("label"), str) or not edge["label"].strip():
+                raise GraphError("Label a self-loop with the event that keeps the current state.")
         if "label" in edge:
             link["label"] = _label(edge["label"], 24)
         relation[pair] = link.get("label", "")
@@ -314,7 +320,7 @@ def normalize(graph, *, draft=False):
 def validate_request(data):
     if not isinstance(data, dict) or not data or data.keys() - INPUT["properties"].keys():
         raise ValueError("Supply a graph, an instruction, or both.")
-    instruction = clean(data["instruction"], 600) if "instruction" in data else ""
+    instruction = verbatim(data["instruction"], 600) if "instruction" in data else ""
     if "graph" in data and instruction:
         # Refuse malformed data before requesting any style inference.
         normalize(data["graph"])
@@ -433,6 +439,10 @@ def _positions(graph):
     labeled = any("label" in e for e in edges)
     if graph["layout"] == "circular":
         radius = max(1, len(nodes)/7) * (1.36 if labeled else 1)
+        # Two states share one vertical axis. The loop needs room outside
+        # the pair, while the only labels between them sit side by side.
+        if len(nodes) == 2 and any(e["source"] == e["target"] for e in edges):
+            radius = .8
         for i, node in enumerate(nodes):
             angle = 2*math.pi*i/len(nodes) - math.pi/2
             yield node["id"], 380*radius*math.cos(angle), 198*radius*math.sin(angle)
@@ -458,16 +468,23 @@ def _network_marks(graph):
     indices = {node["id"]: i for i, node in enumerate(nodes)}
     xs, ys = zip(*positions.values())
     width = max(720, max(xs)-min(xs)+248)
-    height = max(300, max(ys)-min(ys)+104)
+    pairs = {(e["source"], e["target"]) for e in graph["edges"]}
+    # A loop faces out from the circular layout. Reserve the label's height
+    # above or below the node, including on a single-state diagram.
+    mid_y = (min(ys)+max(ys))/2
+    loops = {key: -1 if y <= mid_y else 1
+             for key, (_, y) in positions.items() if (key, key) in pairs}
+    top = min(y-(164 if loops.get(key) == -1 else 52) for key, (_, y) in positions.items())
+    bottom = max(y+(164 if loops.get(key) == 1 else 52) for key, (_, y) in positions.items())
+    height = max(300, bottom-top)
     coords = {key: (round(x+(width-max(xs)-min(xs))/2, 2),
-                    round(120+y+(height-max(ys)-min(ys))/2, 2))
+                    round(120+y+(height-bottom-top)/2, 2))
               for key, (x, y) in positions.items()}
     marks = [_text_mark(graph["title"], width/2, 47, width-20, 36, kind="title")]
     for node in nodes:
         tint = "red" if node["id"] in graph.get("blocked", ()) else graph["color"]
         marks.append(_text_mark(_node_caption(node, graph), *coords[node["id"]], 208, 23,
                                 COLORS[tint], kind="node", height=80))
-    pairs = {(e["source"], e["target"]) for e in graph["edges"]}
     active = _active_edges(graph)
     for edge in graph["edges"]:
         a, b = edge["source"], edge["target"]
@@ -477,7 +494,11 @@ def _network_marks(graph):
         # Route skip connections around intermediate ranks. Opposite arrows
         # in a cycle use separate lanes so neither arrowhead is hidden.
         via = []
-        if graph["layout"] == "horizontal" and any(ax < x < bx for x, _ in coords.values()):
+        if a == b:
+            # Same-endpoint links use two cubic controls. Their midpoint anchors the label.
+            lane = ay+loops[a]*144
+            via = [(ax-126, lane), (ax+126, lane)]
+        elif graph["layout"] == "horizontal" and any(ax < x < bx for x, _ in coords.values()):
             lane = height+108 if ay > by else 120
             via = [(ax+143, ay), (ax+143, lane), (bx, lane)]
         elif graph["layout"] == "vertical" and any(ay < y < by for _, y in coords.values()):
@@ -485,7 +506,8 @@ def _network_marks(graph):
             via = [(ax, ay+79), (lane, ay+79), (lane, by)]
         elif (b, a) in pairs:
             length = math.hypot(dx, dy)
-            via = [((ax+bx)/2-64*dy/length, (ay+by)/2+64*dx/length)]
+            offset = 100 if "label" in edge else 64
+            via = [((ax+bx)/2-offset*dy/length, (ay+by)/2+offset*dx/length)]
         marks.append(dict(type="link", a=indices[a], b=indices[b], color=MUTED,
                           via=[v for pair in via for v in pair]))
         if "label" in edge:
@@ -529,11 +551,17 @@ def _svg_mark(mark, nodes):
             tip = ' marker-end="url(#arrow)"' if mark.get("arrow", True) else ' stroke-dasharray="8 7"'
         else:
             points, tip = mark["points"], ""
-        path = " ".join(map(str, points))
-        svg = f'<polyline points="{path}" fill="none" stroke="{color}" stroke-width="{mark.get("weight", 3)}"{tip}/>'
+        loop = kind == "link" and mark["a"] == mark["b"]
+        if loop:
+            shape = f'path d="M{start[0]} {start[1]} C{" ".join(map(str, points[2:]))}"'
+        else:
+            shape = f'polyline points="{" ".join(map(str, points))}"'
+        svg = f'<{shape} fill="none" stroke="{color}" stroke-width="{mark.get("weight", 3)}"{tip}/>'
         if kind == "link" and "label" in mark:
             # Use the bend of a return lane, or the middle of the longest segment.
-            if len(via) == 2:
+            if loop:
+                x, y = (via[0]+via[2])/2, via[1]
+            elif len(via) == 2:
                 x, y = via
             else:
                 i = max(range(0, len(points)-2, 2),
@@ -647,6 +675,8 @@ MARK = {"oneOf": [
     obj(type={"const": "line"}, points=_array(COORD, 4, MAX_POINTS*2), weight=COORD, color=TINT),
     {**obj(type={"const": "link"}, a=INDEX, b=INDEX, via=_array(COORD, 0, 8), color=TINT, label=_text(24),
            arrow={"type": "boolean"}),
+     "description": "When a equals b, via holds two cubic Bézier control points [x1,y1,x2,y2]. "
+                    "Other links use via as polyline waypoints.",
      "required": ["type", "a", "b", "via", "color"]},
 ]}
 OUTPUT = obj(graph=GRAPH, marks={"type": "array", "items": MARK}, svg={"type": "string"})

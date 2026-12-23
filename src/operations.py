@@ -2,19 +2,25 @@
 from contextlib import closing, nullcontext
 import json
 
-from . import graphics
+from . import constructions, graphics, optics, vectors
 from .drawing_commands import INKS, SKETCH_REF, sketch_stroke
 from .figures import FIGURES, InvalidFigure, array, fields, flag, fmt, number, require
-from .planner import ART, clean, generated_json, visual_cards, visual_plan
+from .planner import ART, clean, generated_json, verbatim, visual_cards
 from .plots import calculated_plot
 
 MAX_MARKS = 64
+RELATIONSHIPS = ("network", "flow", "circuit")
+GEOMETRY = {name: FIGURES[name] for name in
+            ("series", "piecewise", "interval", "displacement", "shares", "inset", "projection")}
+GEOMETRY.update(plane=constructions.plane, attachments=constructions.attachments)
 
 
 def _circuit(args, paths, labels, closed):
     """Only independent series branches across one ideal source have a known current here."""
     positive, negative = paths[0][0], paths[0][-1]
-    require(all(len(set(p)) == len(p) for p in paths), "Circuit routes cannot repeat components.")
+    require(all(len(set(p)) == len(p) for p in paths),
+            "Circuit routes cannot repeat components. Use two distinct supply terminal IDs. Start each "
+            "route at positive and stop at negative. Reuse junction IDs across routes only.")
     parts = set().union(*(set(p[1:-1]) for p in paths))
     require(positive != negative and not {positive,negative}.intersection(closed),
             "The two terminals must be distinct and available.")
@@ -66,12 +72,13 @@ def _circuit(args, paths, labels, closed):
 
 def network(op, title, args):
     if op == "network":
-        fields(args, "labels links checks", "layout")
+        fields(args, "labels links checks", "layout split merge")
     else:
-        fields(args, "labels routes blocked", "parallel" + (" volts ohms loads" if op == "circuit" else ""))
-    require(isinstance(args["labels"], dict) and 2 <= len(args["labels"]) <= graphics.MAX_NODES,
-            "Supply a label map for 2–12 distinct node IDs.")
-    labels = {clean(k, 32): clean(v, 48) for k, v in args["labels"].items()}
+        fields(args, "labels routes blocked", "parallel split merge" + (" volts ohms loads" if op == "circuit" else ""))
+    minimum = 1 if op == "network" else 2
+    require(isinstance(args["labels"], dict) and minimum <= len(args["labels"]) <= graphics.MAX_NODES,
+            f"Supply a label map for {minimum}–{graphics.MAX_NODES} distinct node IDs.")
+    labels = {verbatim(k, 32): verbatim(v, 48) for k, v in args["labels"].items()}
     require(len(labels) == len(args["labels"]), "Node IDs must be unique.")
     graph = dict(title=title, blocked=[])
     if op == "network":
@@ -79,6 +86,9 @@ def network(op, title, args):
         for link in array(args["links"], 1, graphics.MAX_EDGES):
             a, b, *condition = array(link, 2, 3)
             edges.append(dict(source=a, target=b, **({"label": condition[0]} if condition else {})))
+        pairs = [(e["source"], e["target"]) for e in edges]
+        require(all(isinstance(k, str) and k in labels for pair in pairs for k in pair),
+                "Edge endpoints must match node IDs.")
         graph.update(edges=edges, checks=args["checks"], layout=args.get("layout", "horizontal"))
     else:
         routes = array(args["routes"], 1, graphics.MAX_EDGES)
@@ -90,14 +100,87 @@ def network(op, title, args):
                 require(isinstance(key, str) and key in labels, "A route refers to an undeclared node ID.")
                 used.add(key)
         require(used == labels.keys(), "Every labeled node must occur in a complete physical route.")
+        pairs = [(a, b) for path in routes for a, b in zip(path, path[1:])]
         checks = ["blockage"] if blocked else []
         if flag(args.get("parallel", False)):
             checks.append("parallel")
         if op == "circuit":
             _circuit(args, routes, labels, blocked)
         graph.update(paths=routes, checks=checks, blocked=blocked)
+    # A named junction must be the node where the wires actually meet.
+    # Shared route segments and self-loops cannot supply a second branch.
+    for role in ("split", "merge"):
+        if role in args:
+            key = args[role]
+            neighbors = {b if role == "split" else a for a, b in pairs
+                         if a != b and (a if role == "split" else b) == key}
+            if len(neighbors) < 2:
+                direction = "outgoing" if role == "split" else "incoming"
+                raise graphics.GraphError(f"The declared {role} must have two distinct {direction} connections.")
     graph["nodes"] = [dict(id=k, label=v) for k, v in labels.items()]
     return graphics.model_graph(graph)
+
+
+def render_relationships(value):
+    """The same local execution boundary for structured tools and operation JSON."""
+    fields(value, "op title args")
+    require(value["op"] in RELATIONSHIPS, "Choose network, flow or circuit.")
+    return network(value["op"], verbatim(value["title"], 110), value["args"])
+
+
+def render_shadow(value):
+    fields(value, "op title args")
+    require(value["op"] == "shadow", "Choose the shadow operation.")
+    return dict(title=verbatim(value["title"], 110), drawing=validate_drawing(optics.shadow(value["args"])))
+
+
+def render_geometry(value):
+    fields(value, "op title args")
+    require(isinstance(value["op"], str) and value["op"] in GEOMETRY, "Choose a geometry operation.")
+    return _figure(value["title"], *GEOMETRY[value["op"]](value["args"]))
+
+
+def _figure(title, drawing, facts=""):
+    result = dict(title=verbatim(title, 110), drawing=validate_drawing(drawing))
+    if facts:
+        result["answer"] = facts
+    return result
+
+
+def render_plot(value):
+    fields(value, "op title args")
+    op, args = value["op"], value["args"]
+    title = verbatim(value["title"], 110)
+    if op == "chart":
+        fields(args, "type points", "color xLabel yLabel showValues")
+        return {"graphic": graphics.model_graph(dict(args, title=title))}
+    if op == "secant":
+        return _figure(title, *FIGURES[op](args))
+    if op == "vectors":
+        fields(args, "arrows")
+        drawing = []
+        for item in array(args["arrows"], 1, 8):
+            fields(item, "origin length angle color")
+            color = item["color"]
+            require(color in INKS, "Choose a supported vector color.")
+            origin = tuple(float(number(x)) for x in array(item["origin"], 2, 2))
+            length = float(number(item["length"]))
+            arrow = vectors.angled_vector(color, origin, length, number(item["angle"]))
+            require(arrow is not None, "A positive vector must fit inside the board.")
+            drawing.append(arrow)
+        return _figure(title, drawing)
+    if op == "wave":
+        fields(args, "function initial cycles", "chinese")
+        options = dict(args)
+        require(args["function"] in ("sin", "cos") and
+                number(options.pop("initial")) == int(args["function"] == "cos"),
+                "Check the function against its value at zero.")
+    else:
+        require(op in ("square", "rotary"), "Choose a plot operation.")
+        fields(args, "domain" if op == "square" else "", "chinese" if op == "rotary" else "")
+        options = dict(args, function=op)
+    plot = calculated_plot(options)
+    return _figure(title, plot["drawing"], plot["answer"])
 
 
 def validate_drawing(drawing):
@@ -161,95 +244,100 @@ def sketch(args):
     return sorted(drawing, key=lambda s: "owner" in s) + links
 
 
-def execute(value, *, chat=False, ramp=False):
+def compose_reply(value):
     fields(value, "op title args")
     op, args = value["op"], value["args"]
-    title = clean(value["title"], 110)
-    require(isinstance(op, str) and isinstance(args, dict), "Use an operation name and an argument object.")
-    if op == "answer" and chat:
+    verbatim(value["title"], 110)
+    if op == "answer":
         fields(args, "answer", "expand")
         return dict(answer=clean(args["answer"], 2500), expand=flag(args.get("expand", False)))
-    if op == "motion" and chat and ramp:
-        fields(args, "motion")
-        require(args["motion"] in ("up", "down"), "Invalid direction.")
-        return dict(answer="Review the new direction.", motion=args["motion"])
-    if op == "cards" and not chat:
-        fields(args, "layout items", "art icons")
-        items = [dict(zip(("label", "detail"), array(row, 2, 2))) for row in array(args["items"], 2, 6)]
-        return visual_cards(dict(args, title=title, items=items))
+    require(op == "motion", "Choose answer or motion.")
+    fields(args, "motion")
+    require(args["motion"] in ("up", "down"), "Invalid direction.")
+    return dict(answer="Review the new direction.", motion=args["motion"])
+
+
+def compose_cards(value):
+    fields(value, "op title args")
+    require(value["op"] == "cards", "Choose cards.")
+    args = value["args"]
+    fields(args, "layout items", "art icons")
+    items = [dict(zip(("label", "detail"), array(row, 2, 2))) for row in array(args["items"], 2, 6)]
+    return visual_cards(dict(args, title=value["title"], items=items))
+
+
+def compose_board(value):
+    """Validate non-calculation proposals without access to the live board."""
+    fields(value, "op title args")
+    op, args = value["op"], value["args"]
+    title = verbatim(value["title"], 110)
     if op == "image":
         fields(args, "")
-        plan = {"image": True}
-    elif op in ("flow", "network", "circuit"):
-        plan = {"graphic": network(op, title, args)}
-    elif op == "chart":
-        fields(args, "type points", "color xLabel yLabel showValues")
-        plan = {"graphic": graphics.model_graph(dict(args, title=title))}
-    else:
-        facts = ""
-        if op in ("wave", "square", "rotary"):
-            options = dict(args)
-            if op == "wave":
-                fields(args, "function initial cycles", "chinese")
-                require(args["function"] in ("sin", "cos") and
-                        number(options.pop("initial")) == int(args["function"] == "cos"),
-                        "Check the function against its value at zero.")
-            else:
-                require("function" not in options, "Do not override the selected function.")
-                options["function"] = op
-            plot = calculated_plot(options)
-            drawing, facts = plot["drawing"], plot["answer"]
-        elif op == "sketch":
-            drawing = sketch(args)
-        elif op in FIGURES:
-            drawing, facts = FIGURES[op](args)
-        else:
-            raise InvalidFigure("Choose a supported operation for this entry point.")
-        validate_drawing(drawing)
+        return {"image": True}
+    if op == "sketch":
+        return _figure(title, sketch(args))
+    require(op in ("sequence", "annotate"), "Choose a non-calculation operation.")
+    return _figure(title, *FIGURES[op](args))
+
+
+def execute(value, *, chat=False, ramp=False, trace=None):
+    """Both model transports call the same allowlisted MCP handlers as stdio."""
+    from .mcp_tools import OPERATION_TOOLS, TOOLS
+
+    fields(value, "op title args")
+    op = value["op"]
+    require(isinstance(op, str) and op in OPERATION_TOOLS and
+            (op != "cards" or not chat) and (op != "answer" or chat) and
+            (op != "motion" or chat and ramp), "Choose a supported operation for this entry point.")
+    name = OPERATION_TOOLS[op]
+    result = TOOLS[name].call(value)
+    if trace is not None:
+        trace.update(tool=name, operation=op)
+    if op == "calculate":
         if chat:
-            return dict(answer=facts or title, expand=True, drawing=drawing)
-        return dict(title=title, drawing=drawing)
-    if chat:
-        return dict(answer="Review the proposed drawing before adding it to the board.", **plan)
-    return plan
+            return dict(answer="\n".join([*result["steps"], result["answer"]]), expand=False)
+        lines = result["steps"]
+        require(all(len(s) <= 48 for s in [*lines, result["answer"]]),
+                "Calculation is too long for the board.")
+        marks = [dict(type="line", color="ink", points=[132,315,768,315])]
+        for i, line in enumerate(lines):
+            marks.append(dict(type="text", color="ink", text=line, cell=720,
+                              points=[450, 25+(i+0.5)*280/len(lines)]))
+        marks.append(dict(type="text", color="blue", text=result["answer"], cell=720, points=[450,355]))
+        return _figure(value["title"], marks)
+    if op in RELATIONSHIPS:
+        result = {"graphic": result}
+    if "drawing" in result:
+        if chat:
+            return dict(answer=result.get("answer", result["title"]), expand=True, drawing=result["drawing"])
+        return dict(title=result["title"], drawing=result["drawing"])
+    if chat and "answer" not in result:
+        return dict(answer="Review the proposed drawing before adding it to the board.", **result)
+    return result
 
 
-def _decode(raw, chat, ramp):
-    value = generated_json(raw)
-    if isinstance(value, dict) and "op" in value:
-        return execute(value, chat=chat, ramp=ramp)
-    # Accept previous-format clients during a rolling restart.
-    if not chat and isinstance(value, dict) and isinstance(value.get("items"), list):
-        if all(isinstance(row, list) and len(row) == 2 for row in value["items"]):
-            value["items"] = [dict(zip(("label", "detail"), row)) for row in value["items"]]
-        return visual_cards(value)
-    plan = visual_plan(value)
-    return dict(answer="Review the proposed drawing before adding it to the board.", **plan) if chat else plan
-
-
-def generate(request, complete, *, chat=False, ramp=False, tick=None):
+def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None):
     """At most one fresh proposal after a validation failure. Never retry transport failures."""
+    if request.get("json_object"):
+        # Only automatic Draw and board Chat can request these local renderers.
+        request = dict(request, visual_tools="chat" if chat else "draw")
     for attempt in range(2):
         pieces = []
+        native = False
         stream = complete(request)
         with closing(stream) if hasattr(stream, "close") else nullcontext():
             for token, timing in stream:
+                native |= bool(timing.get("native_tool"))
                 if tick:
                     tick(token, timing)
                 if token:
                     pieces.append(token)
         raw = "".join(pieces)
         try:
-            # Older local servers and saved test streams can still send board tags.
-            if chat and raw.lstrip().startswith(("[VISUAL]", "[DRAW]", "[EXPAND]", "[KEEP]")):
-                from .classroom import generate_reply
-                reader = generate_reply(iter([(raw, {})]), True, visuals=True, ramp_motion=ramp)
-                while True:
-                    try:
-                        next(reader)
-                    except StopIteration as done:
-                        return done.value, attempt
-            return _decode(raw, chat, ramp), attempt
+            result = execute(generated_json(raw), chat=chat, ramp=ramp, trace=trace)
+            if trace is not None:
+                trace["transport"] = "native" if native else "structured"
+            return result, attempt
         except (ValueError, TypeError, RecursionError, ArithmeticError) as exc:
             if isinstance(exc, (graphics.GraphError, InvalidFigure)):
                 reason = str(exc)

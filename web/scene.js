@@ -676,7 +676,8 @@ function waypoints(edge,a,b){
     const x=a.x+a.w/2,y=a.y+a.h/2,dx=b.x+b.w/2-x,dy=b.y+b.h/2-y;
     const dist=Math.hypot(dx,dy);
     if(dist<1)return [];
-    return [x+dx/2-64*dy/dist,y+dy/2+64*dx/dist];
+    const offset=edge.label?100:64;
+    return [x+dx/2-offset*dy/dist,y+dy/2+offset*dx/dist];
   }
   return edge.via.map((v,i)=>v+(i%2?a.y:a.x));
 }
@@ -727,8 +728,12 @@ export function linkPath(edge,byId){
     const first=start(a,via[0],via[1]),[x,y]=start(b,via.at(-2),via.at(-1));
     const angle=Math.atan2(y-via.at(-1),x-via.at(-2));
     const wing=offset=>[x-14*Math.cos(angle+offset),y-14*Math.sin(angle+offset)];
+    const arrow=edge.arrow===false?'':'L'+wing(.5).join(' ')+'M'+[x,y,...wing(-.5)].join(' ');
+    if(a===b){
+      const curve='M'+first.join(' ')+' C'+[...via,x,y].join(' ');
+      return stroke(curve+arrow)+linkLabel(edge,[...first,(via[0]+via[2])/2,via[1],x,y]);
+    }
     const points=[...first,...via,x,y];
-    const arrow=edge.arrow===false?'':' '+wing(.5).join(' ')+'M'+[x,y,...wing(-.5)].join(' ');
     return stroke('M'+points.join(' ')+arrow)+linkLabel(edge,points);
   }
   const [ax,ay]=port(a),[bx,by]=port(b);
@@ -921,6 +926,9 @@ export function bounds(objs){
     const start=byId.get(o.a),end=byId.get(o.b);
     if(!start||!end)continue;
     const points=waypoints(o,start,end);
+    if(start===end&&points.length===4){
+      y=Math.min(y,points[1]-16);b=Math.max(b,points[1]+16);
+    }
     for(let i=0;i<points.length;i+=2){
       x=Math.min(x,points[i]);y=Math.min(y,points[i+1]);r=Math.max(r,points[i]);b=Math.max(b,points[i+1]);
     }

@@ -589,7 +589,8 @@ class Classroom:
                 result = yield from generate_slide(request, data, complete, detailed, remote)
             elif automatic:
                 from .operations import generate
-                result, corrections = generate(request, complete, chat=True, ramp="rampMotion" in data)
+                trace = {}
+                result, corrections = generate(request, complete, chat=True, ramp="rampMotion" in data, trace=trace)
                 if "expand" in result:
                     yield {"event": "delta", "text": result["answer"], "expand": result["expand"]}
                     for stroke in result.get("drawing", []):
@@ -648,5 +649,5 @@ class Classroom:
             return
         event = done_event(data, result)
         if automatic:
-            event["corrections"] = corrections
+            event.update(corrections=corrections, **trace)
         yield event

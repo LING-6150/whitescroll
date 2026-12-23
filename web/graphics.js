@@ -78,7 +78,7 @@ export function openGraphic({source,prompt,prepared,save}){
   async function render(){
     reset();
     const input=instruction.value.trim(),raw=data.value.trim(),payload={};
-    if(input)payload.instruction=input;
+    if(input)payload.instruction=instruction.value;
     const request=pending=new AbortController();
     try{
       if(raw)payload.graph=JSON.parse(raw);

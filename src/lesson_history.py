@@ -76,12 +76,12 @@ def _short(value, limit):
 
 def summarize(pages, index, svg, prior):
     array(pages, index, index)
-    result = []
+    result, edits = [], {}
     for completed, page in enumerate(pages):
         fields(page, "steps", "study" if svg else "")
         cues, boundaries = [], []
         for previous, step in enumerate(array(page["steps"], 2, 6)):
-            fields(step, "stepId strokes cue")
+            fields(step, "stepId strokes cue", "edited")
             key = clean(step["stepId"], 8)
             version, sep, ordinal = key.partition(".")
             marks = step["strokes"]
@@ -92,15 +92,43 @@ def summarize(pages, index, svg, prior):
                     "Out-of-order lesson step or invalid playback boundary.")
             boundaries.append(marks)
             cues.append(clean(step["cue"], 36))
+            if "edited" in step:
+                require(step["edited"] is True, "Only mark changed public cues as edited.")
+                if "study" in page:
+                    # Preserve the correction separately. Prose cannot change
+                    # the model-independent measurements in a typed study.
+                    edits[key] = cues[-1]
         if "study" in page:
             cues = list(_reveals(page["study"], completed+1, boundaries))
         result.append(cues)
     require((pages[-1].get("study") if pages else None) == prior, "Lesson history and prior study disagree.")
     if not result:
         return {}
-    # At most 11 pages × 6 cues. Retain every step in order even for long classes.
+    # Up to 12 pages including the current one in chat. Retain every step in order.
     limit = min(90, 1200 // sum(map(len, result)))
     context = {"pastSteps": [[_short(cue, limit) for cue in row] for row in result]}
+    if edits:
+        context["editedCues"] = {k: _short(v, min(120, 900 // len(edits))) for k, v in edits.items()}
     if prior and prior["op"] == "secant":
         context["checkedLines"] = _lines(prior["args"])
     return context
+
+
+def tutor_history(pages, index, maximum):
+    """Only complete public pages through the current page can be replayed.
+
+    A partially revealed page is omitted. Its visible prose may be supplied
+    as ordinary context, but a previous page's study is never promoted.
+    """
+    require(type(index) is int and 0 <= index < maximum, "Invalid current lesson index.")
+    array(pages, max(1, index), index + 1)
+    last = pages[-1]
+    require(isinstance(last, dict), "Expected a guided page.")
+    study = last.get("study")
+    summary = summarize(pages, len(pages), True, study)
+    summary["currentPage"] = index + 1
+    if len(pages) == index:
+        summary.pop("checkedLines", None)
+    elif study:
+        summary["currentStudy"] = study
+    return summary

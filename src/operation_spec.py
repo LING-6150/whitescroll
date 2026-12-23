@@ -4,41 +4,81 @@ import json
 # The grammar controls the envelope. Semantic bounds are enforced by the same
 # dispatcher for providers with and without constrained decoding.
 OPERATIONS = {
-    "flow": """physical network. args: routes (list of COMPLETE paths of short string IDs, same inlet
+    "calculate": """numerical answer or arithmetic working. args: steps (1–8 ordered objects with
+kind, left, right) and optional unit (short label only). kind is add, subtract, multiply, divide,
+power (integer exponent −12 to 12), or percent (left percent of right). Each operand is a supplied
+number or the string r1 for the first result, r2 for the second, etc. Never supply precomputed answers.
+Use the original operands and one step for each operation. The tool computes all intermediate values.""",
+    "vectors": """measured arrows. args: arrows array of {origin:[x,y],length,angle,color}.
+Use a 900 by 400 board, y increasing downwards. Angle is in degrees counterclockwise from right.
+Copy lengths exactly. The tool calculates endpoints. Colors ink, blue, green, orange, red, purple.""",
+    "shadow": """side view of a full shadow or eclipse from an extended light source. Three aligned
+bodies in light order. args: source, blocker, receiver, umbra (short display labels up to 16 characters
+each in the user's language), surface ("sphere" for a round receiver, "screen" for a flat one).
+For the two bounding rays supply just these five fields. Add penumbra (label) only to show partial
+shadow as well. The renderer computes tangents and shadow footprints. Use a schematic by default.
+Only for explicit dimensions give geometry with all five positive values in one unit: sourceRadius,
+blockerRadius, receiverRadius (screen half-height), sourceDistance and receiverDistance (both center
+distances from blocker). Never invent measurements. Off-axis and annular configurations are unsupported.""",
+    "flow": """acyclic physical transport only. For process diagrams and returns use network.
+args: routes (list of COMPLETE paths of short string IDs, same inlet
 and outlet, including idle branches), labels (ID to displayed name), blocked (unavailable IDs NOW,
 [] if all open), optional parallel (boolean). A closed component is an existing ID, never add a
 node for a condition. Reuse IDs at junctions. Include all routes in physical order.""",
-    "circuit": """one ideal DC source with parallel or series branches. Same fields as flow. Each route
-goes from positive to negative terminal, with a separate ID per load or switch. Optional volts and
+    "circuit": """one ideal DC source with parallel or series branches. Same fields as flow. Give the
+supply two DIFFERENT terminal IDs. Every complete route starts at the positive terminal and ends at
+the negative terminal. Never repeat an ID on one route. Reuse the same split and merge IDs across
+parallel routes. Use a separate ID per load or switch. Optional volts and
 ohms (ID to positive resistance). ALWAYS specify loads (list of load IDs). Shared junctions
 are allowed before splitting and after merging. Use this operation for current flow. Do not guess ratings.""",
     "network": """directed relationships. args: labels (ID to name), links (list of [fromID,toID]
 or [fromID,toID,short condition]), checks (default []), optional layout horizontal/vertical/circular.
+For an event that keeps the current state, use [id,id,condition] on that state. Only include
+requested states. Each directed pair is unique. A self-loop always needs a condition.
 Use only relevant checks: split, merge, parallel (one common start AND one common end), return
-(cycle), choice (distinct exit labels), retry (a decision with labeled exit and return edge).
+(cycle, including a self-loop), choice (distinct exit labels), retry (one labeled branch can
+return to the decision and the other cannot). A reversible transition alone does not imply retry.
 Use ordered ONLY for a single continuous walk with every link labeled by consecutive leg number.
 Keep checks empty for arbitrary associations. Preserve exact direction.""",
     "chart": """args: type bar/line/scatter, points as [x,y] pairs, optional xLabel, yLabel, color,
 showValues. Copy measurements exactly.""",
     "wave": """args: function sin or cos, initial (numeric unit value at time zero), cycles (1–8
 whole cycles over four seconds), optional chinese boolean. Determine starting value independently.""",
-    "square": "args: domain [integer lower,integer upper] for a square function.",
+    "square": """graph the parabola y = x². args: domain [integer lower,integer upper].
+For the curve alone use square, which needs no extra sample points.""",
     "rotary": "rotary position vectors. args: optional chinese boolean.",
-    "secant": """quadratic or linear graph. args: coefficients [a,b,c] in descending powers,
+    "secant": """only for a requested secant, slope, derivative or tangent to a quadratic or linear
+function. Never invent a secant for a plain curve. args: coefficients [a,b,c] in descending powers,
 anchor (x coordinate), samples (array of 1–4 x coordinates), tangent (boolean). Optional domain
 [low,high] and names [anchorName,movingName] defaulting to A and B. Do not calculate y or slopes. Use for varying sample points and derivatives.""",
     "interval": """number line. args: lower, upper (numbers), includeLower, includeUpper (booleans).""",
+    "plane": """Cartesian points and paths on numbered axes, equal scale. args: points (map of short
+names to [x,y]), optional origin (label), paths (list of lists of point names, repeat first to close).
+Optional construct list of {kind,name,refs} defining new named points. refs are existing names in order:
+midpoint [A,B], foot [point,A,B] onto line AB, intersection [A,B,C,D] of lines AB and CD.
+Use up to 8 points total. Never estimate constructed coordinates.""",
+    "attachments": """side view of objects suspended from a horizontal rail, beam or bar. args: anchors
+array of {position,items}. Use position "left", "center" or "right" for named positions, or a
+fraction from 0 to 1 for measured positions. One station per position, including the pivot.
+items lists short labels top to bottom, each hanging from the one before it. Optional pivot
+{position,label} marks a support. Keep nested attachments together at the same position.""",
     "series": """shared axes. args: lines as array of {name,points:[[x,y],...]}, one to three series
-with increasing x. Optional units [xUnit,yUnit], intersection true to compute a crossing of two lines.""",
+with increasing x. For constant-rate motion between specified positions use {name,initial,rate,target}
+instead, starting at time zero. Use the same reference point for all positions and a signed rate.
+Optional units [xUnit,yUnit], intersection true to calculate and mark where two series meet.""",
     "piecewise": """step function. args: segments array of [low,high,yValue,includeLow,includeHigh]
 with boolean endpoint flags in increasing order. Verify to which interval each exact boundary belongs.
 includeLow means equality at the LEFT endpoint. includeHigh means equality at the RIGHT endpoint.
 If a continuous domain is specified, first copy it as domain [low,high,includeLow,includeHigh]. Optional units [xUnit,yUnit].""",
-    "displacement": "vertical scale. args: start, changes (ordered list of signed offsets), optional unit.",
+    "displacement": """vertical scale. args: signed start relative to zero, moves (ordered array of
+{direction,distance}), optional unit. Copy each movement's direction as up or down and give a
+positive magnitude. For a pause use hold with distance 0. Only when the input already gives signed
+offsets may you supply changes (array of signed numbers) instead of moves.""",
     "inset": "nested rectangles. args: width, height, margin (uniform inward offset), optional unit.",
     "shares": """aligned fraction bars. args: groups (array of [label,part,total]).""",
     "projection": """perpendicular to horizontal or vertical line. args: point [x,y], axis x or y
-(the fixed coordinate of the line), value (number), optional name.""",
+(the fixed coordinate of the line), value (number), name (copy given point's name exactly).
+Only use optional footName for a separately named foot. Compute no coordinates.""",
     "sequence": """time downward between two participants. args: actors [name,name],
 messages array of [sender index 0 or 1,short message] in time order.""",
     "annotate": """annotate original text. args: tokens (array of exact fragments, including spaces
@@ -56,20 +96,34 @@ green, orange, red, purple. Use explicit links for icons. No empty frames as sub
     "image": "explicit request for a pictorial illustration or photo. args: {}.",
 }
 
-RULES = """Choose ONE operation from the user's goal and return only this compact JSON object:
+RULES = """Choose ONE operation from the user's goal. When tools are available, call exactly one
+matching tool with the following arguments and no other text. Otherwise emit only this JSON object
+for the local tool dispatcher:
 {"op":"operation name","title":"brief heading","args":{}}
 Fill args according to the selected operation. Use precisely the field names and JSON types given.
 Use the user's language. No markup. Respect negation, requested time and units. Use context only
 as reference. Use a typed calculation when one is available. In particular, use a geometric operation for
-measurements and a network for directed links. Only use sketch when no other operation covers the task. Use sketch for composite
+measurements and a network for directed links. Use shadow for aligned cast shadows and eclipses.
+Light rays are physical lines, never graph nodes. Only use sketch when no other operation covers the task. Use sketch for composite
 drawings beyond one typed operation. Use compact single-line labels. Verify all values and endpoints. Never add example values.
+For network, flow or circuit, supply split and merge IDs in args when showing junctions. A split is one
+shared ID with multiple outgoing neighbors. A merge is one shared ID with multiple incoming neighbors.
+Reuse those IDs on every branch. If render_relationships is available, call it once with the operation
+object for these three operations. For shadow call render_shadow when available. For plane, attachments,
+series, piecewise, interval, displacement, shares, inset or projection call render_geometry when available.
+For chart, wave, square, rotary, vectors and secant call render_plot. For arithmetic call calculate.
+Every numerical result must come from a tool. Copy given inputs and delegate computations. For a
+requested diagram choose the corresponding rendering tool. Give it a topic title without measurements
+or answers. Do not put calculations in free text, cards, labels or sketch commands. Use compose_board
+for sequence, annotate, sketch and image. If a computation is unsupported or
+missing data, state what is needed without guessing a result.
 """ + "\n".join(f"{op}: {rule}" for op, rule in OPERATIONS.items())
 
-CARDS = """cards: summaries and lists even when the topic has relationships. args: layout
+CARDS = """Draw mode. Use compose_cards for cards: summaries and lists. args: layout
 (flow/map/table/spotlight/timeline/cycle/compare/recall), items (2–6 pairs [label,detail],
 compare exactly two, cycle at least three), optional art and icons (one library ID per pair or "-")."""
-ANSWER = """answer: explanation, question, discussion or insufficient information. args: answer (string),
-optional expand (boolean). Use this for ordinary conversation. For drawing requests use the most
+ANSWER = """Chat mode. Use compose_reply for answer: explanation, question, discussion or insufficient information. args: answer (string),
+optional expand (boolean). Use for non-numerical conversation only. For drawing requests use the most
 precise operation above. A sketch may include a short explanation in its title."""
 
 

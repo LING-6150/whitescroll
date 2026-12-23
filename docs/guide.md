@@ -296,6 +296,10 @@ A directed graph can branch, join or form a cycle.
 
 In **Draw → Auto** and ordinary board **Chat**, the model chooses a structured operation. The application checks that operation before adding marks. It can ask for one corrected proposal when validation fails. The second failure stops the request. Transport failures do not trigger a correction. A visual request may therefore use two model calls. Explicit card layouts retain their existing planner.
 
+Each fresh proposal goes through an offline MCP tool. DeepSeek uses a required native function call with thinking disabled. The adapter rejects plain text, mixed answers and multiple calls. Other model adapters supply a structured operation that selects the same handler. The planner cannot use tools to change the active board, call another model or start an image job. Look for `tool`, `operation` and `transport` in the final HTTP event under `stats` for Draw or at the top level for Chat. A Draw cache hit reports `source: memory` and makes no new call.
+
+The model still chooses the tool, operands and descriptive text. Review the selected inputs and labels for fidelity to the question.
+
 A freehand or calculated Draw result creates an editable section. Its 900 × 400 drawing uses the same lines, arrows, text, icons and links as a Chat sketch. Each local `id` names one subject. A label references its `owner` and a link references `from` and `to`. These references are distinct from the editable object's browser ID. Chat sketches stay private.
 
 For a quadratic, the server computes points, secant slopes and the tangent from the supplied coefficients. Coincident points never define a secant. Other operations cover number lines, piecewise constant functions, series intersections, projections, displacements, fractions, rectangular insets, message sequences and text spans. Span coordinates use zero-based token indices. The circuit adapter covers one ideal DC source, common leads and a single group of independent branches with positive resistances. It calculates current only when the required values are known. Check that the model chose the correct inputs, direction, endpoints and labels. The validator cannot prove the original request was interpreted correctly.
@@ -317,7 +321,8 @@ In **Draw → Auto**, ask for a flowchart with a retry, a split and merge, or a 
 | --- | --- |
 | Charts | Use 1–96 `[x,y]` pairs in drawing order. Use finite numbers within ±10¹². For categories, use distinct strings for all x values. Limit categories and bars to 12. Numeric x defaults to a line for two or more points. A single numeric point defaults to scatter. Categories default to bars. |
 | Chart settings | Optional `type` accepts `bar`, `line` or `scatter`. Bars space categories equally. Lines need two points and scatter needs numeric x. Optional `xLabel`, `yLabel` and boolean `showValues` control labels. An instruction can change the type or say “show values” or “hide values”. |
-| Diagrams | Supply 1–12 nodes with unique string IDs and an array of up to 24 directed edges. Each edge must reference two distinct nodes. Omit duplicate edges. The optional `layout` field or the model selects `horizontal` (default), `vertical` or `circular`. Cycles always use the circular layout. |
+| Diagrams | Supply 1–12 nodes with unique string IDs and up to 24 directed edges. Each ordered pair of existing IDs may appear once. The optional `layout` field or the model selects `horizontal` (default), `vertical` or `circular`. Cycles always use the circular layout. |
+| Self-loops | When an event leaves a state unchanged, use the same ID in `source` and `target` and give the event a nonblank `label`. The curved arrow stays attached when you move the node. Self-loops are unavailable in blocked flow diagrams and physical routes. |
 | Edge labels | Add a short `label` of up to 24 characters to an edge for a condition or leg number. It follows the link when a node moves. |
 | Required paths | Optional `paths` lists up to 24 walks of 2–25 node IDs each. Every consecutive pair must be a direct edge in that order. IDs can repeat to express a return visit. Other edges are allowed. |
 | Graph checks | Optional `checks` lists distinct structural requirements. See the examples below. |
@@ -329,7 +334,7 @@ For example, add `"checks":["split"],"paths":[["a","b"],["a","c"]]` inside the s
 | --- | --- |
 | `split` / `merge` | One node has two distinct successors or two distinct predecessors, respectively. |
 | `parallel` | Two branches from one node reach the same distinct destination. Neither branch may use the original split or the opposite first successor as an intermediate stop. |
-| `return` | At least one node can return to itself along one or more directed edges. |
+| `return` | At least one node can return to itself along one or more directed edges. A labeled self-loop qualifies. |
 | `choice` | Two edges leave the same node for different destinations with distinct nonempty labels, ignoring case. |
 | `retry` | At one labeled choice, one successor can reach the decision again and the other cannot. |
 | `ordered` | Each edge has one unique leg number. Numbers start at 1 and have no gaps. Each leg starts where the previous leg ended. |
@@ -460,6 +465,14 @@ Use `tools/list` to discover the [tools and their schemas](https://modelcontextp
 | `plan_outline` | Supply `topic` and `level` for ten headings in `outline`. |
 | `generate_lesson` | Supply `topic`, `level`, zero-based `index` and `outline`. Start with `[]` and append each returned `plan.title`, or pass a complete outline. For an automatic length, send `slide_count: "auto"` on slide zero and reuse the returned count. Use `svg: true` with `images: "none"` to request optional `drawing` strokes in a 400 × 400 square with the origin at the top left. Add `guided: true` and `sceneVersion: 1` to request steps with stable IDs. Pass the previous page’s optional `study` unchanged as `priorStudy` on the next SVG request. For full continuity include `stepHistory` as shown below. |
 | `ask_tutor` | Supply `topic`, `level`, `page` and `question`. Optional `board: true` allows a sketch. Add `visuals: true` to let the model choose a private sketch, a calculated plot or a graph or image proposal. An optional `rampMotion` of `up` or `down` enables direction proposals on a ramp lesson. |
+| `render_relationships` | Supply a `network`, `flow` or `circuit` operation with its title and arguments. The tool validates typed links or complete routes and renders them offline. Declared split and merge IDs must have at least two distinct outgoing and incoming neighbors respectively. |
+| `render_shadow` | Supply the [aligned source, blocker and receiver](#shadow-diagrams). The tool calculates the rays and returns an editable drawing offline. |
+| `render_geometry` | Pass a [measured diagram](#measured-diagrams) as `op`, `title` and `args`. The tool computes the drawing locally. |
+| `render_plot` | Choose `chart`, `wave`, `square`, `rotary`, `secant` or `vectors`. Charts return a graphic. Other plots return editable marks. |
+| `calculate` | Calculate ordered [arithmetic steps](#arithmetic-and-plots) with exact rational intermediates. |
+| `compose_board` | Validate an image suggestion, message sequence, text annotation or free sketch. |
+| `compose_cards` | Validate Draw cards with a layout and label/detail pairs. |
+| `compose_reply` | Validate a conversational answer or propose a direction change for a ramp. |
 | `render_graphic` | Supply [graph JSON](#charts-and-directed-graphs) with optional edge labels, paths, blockages and checks for offline SVG and editable marks. Any instruction uses the server's default text model. Pasted graph data stays local. |
 | `generate_illustration` | Supply a `scene` and optional `engine`. `imagegen` sends the scene to OpenAI. `krea2` renders locally. Omitting the engine prefers ImageGen when configured. |
 | `illustration_status` | Pass the returned `id` to check progress. Once ready, read the returned `uri` with `resources/read`. |
@@ -523,6 +536,50 @@ When the model chooses an approach to the tangent, Whitescroll starts at the pro
 
 Check for a JSON-RPC `error` or `result.isError` before using a reply. Successful calls return JSON text in `result.content[0].text` and the same object in `result.structuredContent` from revision 2025-06-18 onward. Paste diagram JSON into **Library → Resources → Paste diagram JSON**. For a layout resource, use `result.contents[0].text`.
 
+### Arithmetic and plots
+
+For `calculate`, set `op` to `calculate` and supply a title and one to eight entries in `args.steps`. Each step contains `kind`, `left` and `right`. Use `add`, `subtract`, `multiply`, `divide`, `percent` (left percent of right) or `power` (integer exponents from −12 to 12). An operand is a number within ±10¹² or a previous result such as `"r1"`. An optional `args.unit` labels the final result without converting units. The tool rejects division by zero, forward references and excessively large results. It shows nonterminating values as fractions.
+
+For `render_plot`, use `square` with an integer `domain` for y = x². Use `secant` for a requested slope or tangent with `coefficients`, `anchor`, `samples` and `tangent`. Use `wave` with `function`, `initial` and `cycles` for sine and cosine. Each `vectors` arrow takes a board-space `origin`, positive `length`, `angle` in degrees counterclockwise from right and a `color`. The frame is 900 × 400 and y increases down the board. The tool rejects arrows that would be clipped.
+
+### Measured diagrams
+
+The same operations work through the local `render_geometry` tool and the automatic Draw and board Chat planners. Each call produces a bounded, editable drawing. Supply coordinates in data units. The application computes positions on the board.
+
+| Operation | Arguments |
+| --- | --- |
+| `plane` | Supply a `points` map from names to `[x,y]`. Optional `paths` lists sequences of names. Repeat the first name to close a path. Optional `origin` labels the zero point. Both axes use the same scale. |
+| `projection` | Give a `point`, the fixed `axis` (`x` or `y`), its `value`, and optionally the point's `name`. A separate `footName` labels the perpendicular foot. The drawing shows the distance and right angle. |
+| `attachments` | List `anchors` as `{position,items}`. Positions can be `left`, `center`, `right` or a fraction along the rail from 0 to 1. Each item hangs from the one above it. An optional `pivot` takes `position` and `label`. |
+| `series` | Each of up to three `lines` takes `name` and ordered `points`. For uniform motion starting at time zero, use `name`, `initial`, signed `rate` and final position `target`. Use `intersection: true` for a unique crossing of two finite paths. Optional `units` gives the horizontal and vertical units. |
+| `interval` | Give `lower`, `upper`, `includeLower` and `includeUpper`. |
+| `piecewise` | Each row of `segments` contains the lower bound, upper bound, height and two inclusion flags. An optional `domain` supplies the outer bounds and flags and requires exact coverage. |
+| `displacement` | Give `start`, ordered `moves` and an optional `unit`. Each move has a `direction` of `up` or `down` and a positive `distance`. For `hold` use zero. The tool also accepts signed `changes` in place of `moves`. |
+| `shares` | Supply `groups` as rows of `[name,part,total]` for equal-length bars. |
+| `inset` | Give `width`, `height`, a uniform positive `margin` and an optional `unit`. |
+
+In a plane, use `construct` to define up to four additional points. A midpoint takes two references, a foot takes a point followed by the two points on the line, and an intersection takes two pairs defining lines. Each name must be unique and each reference must already exist. The plane supports eight distinct points in all. The renderer rejects ambiguous intersections, degenerate lines and positions that cannot be distinguished at the drawing scale.
+
+```json
+{"op":"plane","title":"Locate a midpoint","args":{"points":{"A":[-2,1],"B":[4,3]},"construct":[{"kind":"midpoint","name":"M","refs":["A","B"]}]}}
+```
+
+[Geometry.lean](../src/Geometry.lean) proves identities for planar projections, crossings, circle contact, affine scales, subdivisions and inset area. It also checks interval endpoint semantics. It generates [geometry_rules.py](../src/geometry_rules.py), used by [the shared constructions](../src/geometry.py), the measured figures and the shadow renderer. Python resolves names, checks bounds and chooses a scale. Line constructions use rational arithmetic before rendering. The proofs cover the arithmetic identities under their stated assumptions. They do not certify the model's interpretation, the readability of labels or the browser output.
+
+### Shadow diagrams
+
+Use `render_shadow` with `op: "shadow"`, a short `title` and an `args` object. Give the four labels `source`, `blocker`, `receiver` and `umbra` in the intended language, each up to 16 characters. Choose `surface: "sphere"` for a round receiver or `"screen"` for a flat screen perpendicular to the light axis. A purple segment marks the full shadow. Supplying a `penumbra` label adds the two crossing tangents and marks the surrounding partial shadow in green.
+
+Without dimensions the drawing is schematic. To preserve proportions, supply all five positive measurements in `args.geometry` in one unit. Both distances are measured from the center of the blocker. Use the half-height of a screen as its receiver radius.
+
+```json
+{"op":"shadow","title":"Shadow on a curved surface","args":{"source":"Emitter","blocker":"Disk","receiver":"Sphere","surface":"sphere","umbra":"Umbra","geometry":{"sourceRadius":7,"blockerRadius":4,"receiverRadius":11,"sourceDistance":42,"receiverDistance":24}}}
+```
+
+The operation covers a side view with all centers on one axis and a shadow that reaches the receiver. It reports an error for overlapping bodies, missing measurements in a supplied geometry, boundaries that miss the receiver, or features too small to draw. It does not model off-axis or annular eclipses.
+
+[Shadow.lean](../src/Shadow.lean) adds the common tangent, axial shadow margin, flat screen and separation rules to the shared geometry. It generates [the shadow-specific arithmetic](../src/shadow_rules.py). The model chooses the roles. Python selects the roots, scales the scene and checks tangency and first contact again on the rounded coordinates to within 0.005 board units. The proofs assume the specified unit normal and roots.
+
 ### Editing a shared section
 
 Read the scene first and substitute real IDs for the sample IDs. Include the latest `revision` when editing to detect intervening edits. After each successful edit use its returned revision. The result lists changed IDs, affected links and the sum of absolute x and y displacements in board units. No-op calls add no history entry. If an acknowledgement times out, read the scene again before retrying a relative move.
@@ -560,11 +617,15 @@ The local `tests/` and `tmp/` directories are ignored by Git. On a fresh checkou
 [BoardLayout.lean](../src/BoardLayout.lean) generates the placement table, timeline anchors and directed links in `web/scene.js`. [BoardRepair.lean](../src/BoardRepair.lean) generates the containment and clearance tests in `web/repair.js` and proves the integer checker equivalent to its geometric specification for arbitrary lists of supplied rectangles. The search, obstacle selection, DOM measurements and JS execution are outside that proof. [Incline.lean](../src/Incline.lean) generates the fixed-point calculator, force scale and axes in `web/classroom.js` and `src/vectors.py`. [LessonHistory.lean](../src/LessonHistory.lean) generates the step order and stroke bounds check and the quadratic line equations in `src/history_rules.py`. Its proofs cover consecutive indices, nondecreasing stroke counts, both points on the secant and the tangent formula. The approach operation also verifies that each midpoint halves the signed gap. The app runs without Lean installed. After editing a generator, use `--write` for that file at the project root. Use `--check` to verify the proofs and compare the generated sections with the application code. Tested with Lean 4.22.0.
 
 ```powershell
+lean --run src/Geometry.lean --write
+lean --run src/Shadow.lean --write
 lean --run src/BoardLayout.lean --write
 lean --run src/DirectedGraph.lean --write
 lean --run src/LessonHistory.lean --write
 lean --run src/BoardRepair.lean --write
 lean --run src/Incline.lean --write
+lean --run src/Geometry.lean --check
+lean --run src/Shadow.lean --check
 lean --run src/BoardLayout.lean --check
 lean --run src/DirectedGraph.lean --check
 lean --run src/LessonHistory.lean --check

@@ -166,7 +166,7 @@ export function lessonPage(result, index, topic, picture) {
   const {plan, notes, narrative, question, answer, example, steps, study, imageCue} = result;
   if(study&&!picture?.entities)picture={...picture,svg:true,drawing:result.drawing,entities:new Map()};
   const objects=plan?diagram(plan,topic,result.imageId,result.icons,picture):starter();
-  // Keep the published headings separate from later whiteboard edits and tutor exchanges.
+  // Only changes to these public lesson cues belong in subsequent requests.
   const stepCues=steps?.map((step,i)=>{
     const card=step.card===undefined?i:step.card;
     return excerpt((card!==null&&plan?.items?.[card]?.label)||step.text,36);
@@ -201,24 +201,101 @@ export {shelf,book,saveBooks,shelfError};
 // The API counts code points, so a request must not end halfway through a pair.
 export function excerpt(value,limit){return Array.from(value).slice(0,limit).join('');}
 
-export function stepHistory(owner,index){
-  if(!index)return;
-  const pages=[];
-  for(let i=0;i<index;i++){
-    const lesson=owner.state?.pages.find(p=>p.lesson?.index===i)?.lesson;
-    // An older saved class may have no stable IDs. Preserve its excerpt-only protocol.
-    if(!lesson?.steps?.length||lesson.steps.some(step=>!step.stepId))return;
-    const steps=lesson.steps.map(({stepId,strokes,text},j)=>
-      ({stepId,strokes,cue:lesson.stepCues?.[j]||excerpt(text,36)}));
-    pages.push({steps,...(owner.svgOnly&&lesson.study?{study:lesson.study}:{})});
+// Apply only committed changes, on the same immutable page as the edit. This
+// keeps save, undo and redo in sync without a second history or a model call.
+export function refreshLesson(before,page){
+  const lesson=page.lesson;
+  if(!lesson?.steps||before.lesson?.index!==lesson.index)return page;
+  const old=lessonCards(before),now=lessonCards(page);
+  const cues=lesson.stepCues?.slice()??lesson.steps.map(s=>excerpt(s.text,36));
+  let changed=false;
+  const steps=lesson.steps.map((step,i)=>{
+    const index=step.card===undefined?i:step.card;
+    const card=index!==null&&old.find(o=>o.diagramId&&(o.storyIndex??o.index)===index);
+    const next=card&&now.find(o=>o.id===card.id);
+    let cue;
+    if(step.text!==before.lesson.steps?.[i]?.text)cue=step.text;
+    else if(card&&!next)cue=step.text;
+    else if(next&&next.text!==card.text)cue=next.text;
+    else if(next&&next.layout!=='recall'&&next.detail!==card.detail)cue=next.detail||next.text;
+    if(!cue)return step;
+    changed=true;
+    cues[i]=excerpt(cue,36);
+    return {...step,edited:true};
+  });
+  const updated=changed?{...lesson,steps,stepCues:cues}:lesson;
+  if(lesson.study){
+    // A moved/resized illustration retains its internal marks. Detached,
+    // replaced or deleted marks no longer justify the original calculation.
+    const vector=studyVector(before);
+    if(!vector||!page.objects.some(o=>o.id===vector.id&&o.parts===vector.parts)){
+      const {study,entities,...rest}=updated;
+      return {...page,lesson:rest};
+    }
   }
-  return pages;
+  return changed?{...page,lesson:updated}:page;
+}
+
+// Older locally saved classes may already have detached their study before
+// this check was added. Never revive it from a copy or a dangling ID.
+function studyVector(page){
+  const title=page.objects.find(o=>o.type==='title'&&o.diagramId===o.id);
+  const vectors=page.objects.filter(o=>o.type==='vector'&&o.diagramId&&o.diagramId===title?.id);
+  if(vectors.length===1&&vectors[0].parts.length===page.lesson.steps.at(-1)?.strokes)return vectors[0];
+}
+
+function currentStudy(page){
+  return page?.lesson?.study&&studyVector(page)?page.lesson.study:undefined;
+}
+
+export function stepHistory(owner,index,pages=owner.state?.pages){
+  if(!index)return;
+  const history=[];
+  for(let i=0;i<index;i++){
+    const matches=pages?.filter(p=>p.lesson?.index===i);
+    const lesson=matches?.length===1&&matches[0].lesson;
+    // An older saved class may have no stable IDs. Preserve its excerpt-only protocol.
+    if(!lesson?.steps?.length||lesson.steps.some(step=>!step.stepId||!Number.isInteger(step.strokes)))return;
+    const steps=lesson.steps.map(({stepId,strokes,text,edited},j)=>
+      ({stepId,strokes,cue:lesson.stepCues?.[j]||excerpt(text,36),...(edited?{edited:true}:{})}));
+    const study=owner.svgOnly&&currentStudy(matches[0]);
+    history.push({steps,...(study?{study}:{})});
+  }
+  return history;
+}
+
+// Take the prefix before pausing narration removes the reveal classes.
+// A partial vector cannot supply the complete study, even within its last cue.
+export function visibleSteps(section,page){
+  const steps=page.lesson?.steps;
+  if(!steps?.length||!section.classList.contains('playingStory'))return;
+  const cues=section.querySelectorAll('.narrative > [data-step-id]');
+  let shown=0;
+  while(shown<steps.length&&cues[shown]&&!cues[shown].classList.contains('upcoming'))shown++;
+  if(shown<steps.length||section.querySelector('.slideIllustration .upcoming'))return shown;
+}
+
+export function tutorContext(owner,pages,page,shown,context,selected=false){
+  const lesson=page.lesson;
+  if(!lesson?.steps?.length)return {context};
+  const {index,steps}=lesson;
+  const complete=shown===undefined;
+  const history=stepHistory(owner,index+Number(complete),pages);
+  const result=history?{lessonIndex:index,stepHistory:history}:{};
+  if(selected||!complete){
+    // Include only public narration, even for legacy lessons without study
+    // IDs. Never send the quiz key, later steps or a private exchange here.
+    const visible=steps.slice(0,shown??steps.length).map(s=>s.text).join(' ');
+    const labels=selected?context:'';
+    context=excerpt([labels,visible&&'Revealed lesson text: '+visible].filter(Boolean).join(' '),1800);
+  }
+  return {...result,context};
 }
 
 // Lesson indices survive inserted drawings, renames and a paused class.
-function storyContext(owner,index){
+function storyContext(pages,index){
   if(!index)return {};
-  const lessonAt=i=>owner.state.pages.find(p=>p.lesson?.index===i)?.lesson;
+  const lessonAt=i=>pages.find(p=>p.lesson?.index===i)?.lesson;
   const first=lessonAt(0), prior=lessonAt(index-1);
   const opening=excerpt(first?.narrative||first?.notes||'',240);
   return {opening:opening.match(/^.*[.?!。？！](?=\s|$|[^\x00-\x7f])/u)?.[0]||opening,
@@ -445,7 +522,7 @@ export function classroom(ui) {
     const passage=panel.querySelector('.narrative'), summary=panel.querySelector('.summaryText');
     const listen=panel.querySelector('.listen');
     const original=button.innerHTML;
-    const {opening,previous}=storyContext(owner,page.lesson.index);
+    const {opening,previous}=storyContext(ui.state().pages,page.lesson.index);
     const labels=page.objects.filter(o=>o.type==='card').map(o=>[o.text,o.detail].join(' '));
     const context=excerpt([page.lesson.notes,opening&&'Opening: '+opening,previous&&'Previous: '+previous,
                    ...labels,page.lesson.example].filter(Boolean).join('\n'),1800);
@@ -701,7 +778,7 @@ export function classroom(ui) {
     try{
       const selected=basis?{type:object.type,label:object.label}:object;
       const data={topic:owner.topic,level:owner.level,page,outline:'',history:concept?[]:history,question,board:true,
-        context:concept?'':description||context,
+        ...(basis?{context:concept?'':description}:tutorContext(owner,ui.state().pages,focus.page,focus.visibleSteps,context,true)),
         selection:{kind:'object',requestId,objects:[selected],step:basis?undefined:focus.step,basis}};
       let interruptId;
       if(background?.id&&!composing){
@@ -739,14 +816,15 @@ export function classroom(ui) {
     }
   }
 
-  async function chat(question, signal, selection) {
+  async function chat(question, signal, selection, shown) {
     const owner = book(), page = ui.page();
     const pageName = excerpt(page.name,110);
     const titles = ui.state().pages.map(p=>p.name);
     if (owner.outline) titles.push(...owner.outline.slice(owner.completed));
     const outline = excerpt(titles.map((title,i)=>(i+1)+'. '+title).join(' | '),1100);
     const context=excerpt(chatContext(page),1800);
-    const data = {topic:owner.topic,level:owner.level,outline,page:pageName,context,question,board:true,
+    const data = {topic:owner.topic,level:owner.level,outline,page:pageName,question,board:true,
+                  ...(selection?{context}:tutorContext(owner,ui.state().pages,page,shown,context)),
                   history:owner.history.slice(-4).map(turn=>({page:turn.page,question:Array.from(turn.question).slice(0,600).join(''),answer:excerpt(turn.answer,2500)}))};
     if(owner.incline){
       const {mass,gravity,mu,motion}=owner.incline;
@@ -906,17 +984,25 @@ export function classroom(ui) {
     const index=owner.completed;
     const images=!owner.svgOnly&&owner.autoArt?(owner.artScope||'spotlight'):'none';
     performance.mark("whitescroll.lesson.submit");
-    const request={topic:owner.topic,level:owner.level,outline:owner.outline,index,sequential:true,guided:true,sceneVersion:1,
-                   slide_count:owner.slideCount??'auto',images,...storyContext(owner,index)};
-    const prior=()=>owner.state?.pages.find(p=>p.lesson?.index===index-1)?.lesson;
+    // An edit may still be waiting for the debounced shelf write. Read the
+    // live pages both at submission and when committing the response.
+    const pages=()=>owner===book()?ui.state().pages:owner.state?.pages;
+    const material=()=>({
+      ...storyContext(pages(),index),
+      stepHistory:stepHistory(owner,index,pages()),
+      outline:owner.outline.map((name,i)=>i<index?
+        excerpt(pages().find(p=>p.lesson?.index===i)?.name??name,90):name)
+    });
+    const current=material();
+    const request={topic:owner.topic,level:owner.level,index,sequential:true,guided:true,sceneVersion:1,
+                   slide_count:owner.slideCount??'auto',images,...current};
+    const prior=()=>pages()?.find(p=>p.lesson?.index===index-1);
     const source=prior();
-    const baseline=source?.study;
-    const history=stepHistory(owner,index);
-    if(history)request.stepHistory=history;
-    const submitted=JSON.stringify(history);
+    const baseline=currentStudy(source);
+    const submitted=JSON.stringify(current);
     if(owner.svgOnly){
       request.svg=true;
-      if(source?.study)request.priorStudy=source.study;
+      if(baseline)request.priorStudy=baseline;
     }
     resetPreview(owner,index,teaching);
     const step=name=>{
@@ -1082,7 +1168,7 @@ export function classroom(ui) {
       finally{background=null;}
     }
     signal.throwIfAborted();
-    if(submitted!==JSON.stringify(stepHistory(owner,index)))
+    if(submitted!==JSON.stringify(material()))
       throw Error('The earlier steps changed. Resume to rebuild this slide.');
     if(!index){
       // A cache hit has no preview events. Older servers omitted the count entirely.
@@ -1095,8 +1181,8 @@ export function classroom(ui) {
     readyForImage=!result.imageCue?.containsAnswer;
     showImage();
     if(owner.svgOnly||result.drawing?.length){
-      if(request.priorStudy&&prior()?.study!==baseline)throw Error('The previous diagram changed. Resume to rebuild this slide.');
-      const entities=result.study?new Map(source?.study?.op===result.study.op?source.entities:[]):undefined;
+      if(request.priorStudy&&currentStudy(prior())!==baseline)throw Error('The previous diagram changed. Resume to rebuild this slide.');
+      const entities=result.study?new Map(baseline?.op===result.study.op?source.lesson.entities:[]):undefined;
       return {page:lessonPage(result,index,owner.topic,{svg:true,drawing:result.drawing,entities}),autoplay};
     }
     if(!art&&images!=='none'&&(result.scene||images==='all'||result.plan.layout==='spotlight')){

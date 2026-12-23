@@ -2,7 +2,7 @@
 import re
 
 from .drawing_commands import step_drawings
-from .planner import clean, validate
+from .planner import clean, validate, verbatim
 from .vectors import ramp_inputs
 
 
@@ -178,9 +178,12 @@ def normalize_selection(value):
 def normalize_request(kind, data):
     if not isinstance(data, dict) or data.get("level") not in LEVELS:
         raise ValueError("Choose a class level.")
-    base = {"topic": clean(data.get("topic"), 200), "level": data["level"]}
-    if "stepHistory" in data and (kind != "lesson" or data.get("sequential") is not True):
-        raise ValueError("Step history requires a sequential lesson.")
+    topic = verbatim if kind == "chat" else clean
+    base = {"topic": topic(data.get("topic"), 200), "level": data["level"]}
+    if "lessonIndex" in data and (kind != "chat" or "stepHistory" not in data):
+        raise ValueError("A current lesson index requires board chat and its public steps.")
+    if "stepHistory" in data and kind != "chat" and (kind != "lesson" or data.get("sequential") is not True):
+        raise ValueError("Step history requires a guided lesson or board chat.")
     if type(data.get("visuals", False)) is not bool:
         raise ValueError("Use a boolean visual selection option.")
     if data.get("visuals"):
@@ -203,6 +206,11 @@ def normalize_request(kind, data):
         base["selection"] = normalize_selection(data["selection"])
         if base["selection"].get("basis") == "student":
             clean(data.get("context"), 600)
+    if kind == "chat" and "stepHistory" in data:
+        if data.get("board") is not True or base.get("selection", {}).get("basis"):
+            raise ValueError("Only a question about this board can include lesson steps.")
+        from .lesson_history import tutor_history
+        base["lessonState"] = tutor_history(data["stepHistory"], data.get("lessonIndex"), MAX_SLIDES)
     if kind == "outline":
         return base
     if kind == "lesson":
@@ -275,11 +283,11 @@ def normalize_request(kind, data):
     for turn in history:
         if not isinstance(turn, dict):
             raise ValueError("Invalid conversation.")
-        turns.append({k: clean(turn.get(k), n) for k, n in
+        turns.append({k: verbatim(turn.get(k), n) for k, n in
                       (("page", 110), ("question", 600), ("answer", 2500))})
-    return dict(base, board=data.get("board") is True, outline=clean(data.get("outline", ""), 1100, True),
-                page=clean(data.get("page"), 110), context=clean(data.get("context", ""), 1800, True),
-                history=turns, question=clean(data.get("question"), 600))
+    return dict(base, board=data.get("board") is True, outline=verbatim(data.get("outline", ""), 1100, True),
+                page=verbatim(data.get("page"), 110), context=verbatim(data.get("context", ""), 1800, True),
+                history=turns, question=verbatim(data.get("question"), 600))
 
 
 def lesson_text(value, limit):

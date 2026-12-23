@@ -150,8 +150,6 @@ function shape(o,context,nested){
     item.color=o.color;
   }
   if(type==='link'){
-    item.a=context.endpoint(o.a,o.b);
-    item.b=context.endpoint(o.b,o.a);
     item.arrow=flag(o.arrow);
     if(o.label!==undefined)item.label=text(o.label,24);
     if(o.editable!==undefined)item.editable=flag(o.editable);
@@ -159,6 +157,12 @@ function shape(o,context,nested){
       item.via=pairs(o.via,8,0);
       item.dx=number(o.dx);
       item.dy=number(o.dy);
+    }
+    if(o.a===o.b){
+      item.a=item.b=context.loop(o.a,item);
+    }else{
+      item.a=context.endpoint(o.a,o.b);
+      item.b=context.endpoint(o.b,o.a);
     }
     return item;
   }
@@ -247,6 +251,17 @@ function board(objects,budget,nested=false){
     check(old!==self&&byId.has(old)&&!omit.has(old)&&byId.get(old).type!=='link','Invalid board connection.');
     return id(old);
   }
+  // Only a labeled graph arrow may connect a node to itself. Its two
+  // cubic controls straddle the node, both above or both below it.
+  const loops=new Set();
+  function loop(old,edge){
+    const node=byId.get(old),v=edge.via;
+    check(node?.type==='node'&&!loops.has(old)&&edge.arrow&&edge.label&&
+      edge.dx===0&&edge.dy===0&&v?.length===4&&v[0]<0&&v[2]>node.w&&
+      v[1]===v[3]&&(v[1]<0||v[1]>node.h),'Invalid self-loop.');
+    loops.add(old);
+    return endpoint(old);
+  }
   // Ownership is a forest even though the directed connections may contain cycles.
   const resolved=new Set();
   for(const o of objects){
@@ -260,7 +275,7 @@ function board(objects,budget,nested=false){
     }
     for(const key of path)resolved.add(key);
   }
-  const context={budget,id,endpoint,omit,entities:new Set()};
+  const context={budget,id,endpoint,loop,omit,entities:new Set()};
   const kept=objects.filter(o=>!omit.has(o.id)).map(o=>shape(o,context,nested));
   return {objects:kept,ids};
 }
@@ -297,9 +312,10 @@ function graphData(source,title){
     graph.edges=[];
     for(const edge of list(source.edges,24)){
       const source=nodes.get(record(edge).source),target=nodes.get(edge.target);
-      check(source&&target&&source!==target&&!graph.edges.some(e=>e.source===source&&e.target===target));
+      check(source&&target&&!graph.edges.some(e=>e.source===source&&e.target===target));
       const link={source,target};
       if(edge.label!==undefined)link.label=text(edge.label,24);
+      if(source===target)check(link.label,'A self-loop needs a condition label.');
       graph.edges.push(link);
     }
     if(source.checks!==undefined){
@@ -308,6 +324,7 @@ function graphData(source,title){
       check(new Set(graph.checks).size===graph.checks.length);
     }
     if(source.blocked!==undefined){
+      check(graph.edges.every(e=>e.source!==e.target),'Blocked flow cannot include a self-loop.');
       graph.blocked=list(source.blocked,12,1).map(id=>nodes.get(id));
       check(graph.blocked.every(Boolean)&&new Set(graph.blocked).size===graph.blocked.length);
     }

@@ -76,14 +76,19 @@ Available layouts:
 VERSION = hashlib.sha256(encode([SYSTEM, SCHEMA])).hexdigest()[:12]
 
 
-def clean(value, limit, optional=False):
+def verbatim(value, limit, optional=False):
+    """Validate a bounded input without changing the user's text."""
     if not isinstance(value, str) or len(value) > limit:
         raise ValueError(f"Expected text up to {limit} characters.")
     value.encode("utf-8")
-    value = " ".join(value.split())
-    if not optional and not value:
+    if not optional and not value.strip():
         raise ValueError("Text cannot be blank.")
     return value
+
+
+def clean(value, limit, optional=False):
+    """Normalize compact display text, never a user request."""
+    return " ".join(verbatim(value, limit, optional).split())
 
 
 def normalize(data):
@@ -96,8 +101,8 @@ def normalize(data):
     if type(visuals) is not bool or (visuals and layout != "auto"):
         raise ValueError("Visual selection requires auto layout.")
     return {"layout": layout, **({"visuals": True} if visuals else {}),
-            "context": clean(data.get("context", ""), 600, True),
-            "prompt": clean(data.get("prompt"), 600)}
+            "context": verbatim(data.get("context", ""), 600, True),
+            "prompt": verbatim(data.get("prompt"), 600)}
 
 
 def validate(plan, requested="auto"):
@@ -262,10 +267,12 @@ choice = distinct labels on alternative exits. retry = a labeled choice where on
 ordered = every leg has a unique number from 1 and the sequence is continuous.
 blockage = at least one component is unavailable in this snapshot. Include exactly when blocked is nonempty.
 Ignore past or hypothetical obstructions outside the requested snapshot.
-Use 2-12 nodes with unique short ids. Each directed edge connects two distinct existing ids.
+Use 1-12 nodes with unique short ids. Use each directed pair of existing ids at most once.
+When an event keeps the same state, use that id for source and target and label the edge
+with the event. Only add requested states. Physical routes require at least two distinct nodes.
 Reuse the same id at a merge or return. Represent each branch by its own route between the split and merge.
 For a decision attach a short condition to EACH outgoing edge using its optional "label" field (1-24 characters).
-For a retry, one decision exit returns to the earlier step and the other leaves the loop.
+For a retry, one decision exit can return to that decision and the other cannot.
 Keep shared destinations unique. For an ordered trip label edges with leg numbers.
 Always include blocked. Use [] if no component is unavailable. Otherwise keep ALL physical edges, use a
 separate node for each obstruction, and list its ID in blocked. A blocked flow network must be acyclic with
@@ -281,7 +288,7 @@ glayout ::= "\"" ("horizontal" | "vertical" | "circular") "\""
 gchart ::= "\"type\":" ("\"bar\"" | "\"line\"" | "\"scatter\"") (",\"xLabel\":" glabel)? (",\"yLabel\":" glabel)? ",\"points\":[" gpoint ("," gpoint){0,95} "]"
 gpoint ::= "[" (gnumber | gid) "," gnumber "]"
 gnumber ::= "-"? ("0" | [1-9] [0-9]{0,11}) ("." [0-9]{1,12})? ([eE] [+-]? [0-9]{1,2})?
-gnetwork ::= "\"checks\":[" (gcheck ("," gcheck){0,7})? "],\"nodes\":[" gnode ("," gnode){1,11} "]," (gedges "," gblocked ("," gpaths)? | gpaths "," gblocked)
+gnetwork ::= "\"checks\":[" (gcheck ("," gcheck){0,7})? "],\"nodes\":[" gnode ("," gnode){0,11} "]," (gedges "," gblocked ("," gpaths)? | gpaths "," gblocked)
 gblocked ::= "\"blocked\":[" (gid ("," gid){0,11})? "]"
 gedges ::= "\"edges\":[" gedge ("," gedge){0,23} "]"
 gpaths ::= "\"paths\":[" gwalk ("," gwalk){0,23} "]"
@@ -437,7 +444,8 @@ class Planner:
                 if remote:
                     request["json_object"] = True
                 complete = remote.complete if remote else lambda req: completion(req, self.key)
-                plan, corrections = generate(request, complete, tick=tick)
+                trace = {}
+                plan, corrections = generate(request, complete, tick=tick, trace=trace)
             else:
                 if remote:
                     request = model_request(data)
@@ -477,7 +485,7 @@ class Planner:
             stats = {k: timings.get(k) for k in ("cache_n", "prompt_n", "prompt_ms",
                                                  "predicted_n", "predicted_per_second")}
             if visuals:
-                stats["corrections"] = corrections
+                stats.update(corrections=corrections, **trace)
             yield {"event": "done", "plan": plan, "stats": dict(
                 stats, source=remote.provider if remote else "qwen", first_ms=first, card_ms=first_card, ms=elapsed())}
         finally:

@@ -71,13 +71,69 @@ For automatic visual selection, call `plan_diagram` with `{"prompt":"Map the dep
 
 For a guided SVG lesson, call `generate_lesson` with `{"topic":"Reading a quadratic graph","level":"Intermediate","index":0,"outline":[],"slide_count":"auto","svg":true,"images":"none","guided":true,"sceneVersion":1}`. On the next page, increment `index`, append the returned heading to `outline` and reuse `slide_count`. If the result has a `study`, pass it unchanged as `priorStudy`. To include all earlier guided steps, send `stepHistory` in page order. Each entry contains `steps` with the original `stepId`, cumulative `strokes` and a short public `cue` of up to 36 characters, plus that page’s `study` if present. The server checks the order and recalculates supported marks. Use the same arguments with either MCP handshake. See the [protocol and drawing examples](docs/guide.md#reuse-from-an-mcp-client).
 
+For a follow-up, `ask_tutor` also accepts public lesson steps. For example, send `{"topic":"Plant growth","level":"Beginner","board":true,"page":"Seeds","question":"What changed?","lessonIndex":0,"stepHistory":[{"steps":[{"stepId":"1.1","strokes":0,"cue":"Dry seed"},{"stepId":"1.2","strokes":0,"cue":"Seed after watering","edited":true}]}]}`. Use the zero-based lesson index and include every completed page through that page. During a partial reveal, omit the current page and put only revealed material in `context`. If no pages are complete, omit both history fields. The browser refreshes these inputs on each request, including after undo or redo. An edited cue records public wording. It cannot change a computed value. Omit a study when the user has detached or removed the diagram.
+
 
 Use explicit graph fields for offline styles. A text instruction uses the selected model, including when a graph is supplied. Only the instruction goes to the model.
+
+When the relationships are known, call `render_relationships` with `op`, `title` and `args`. It validates the connections and returns the editable graph, marks and SVG locally. Use `network` for directed links, `flow` for complete routes or `circuit` for a DC circuit. Optional `split` and `merge` IDs must match the actual junctions.
+
+```json
+{"op":"flow","title":"Water filters","args":{"labels":{"a":"Inlet","b":"Divider","c":"Filter C","d":"Filter D","e":"Collector","f":"Outlet"},"routes":[["a","b","c","e","f"],["a","b","d","e","f"]],"blocked":[],"parallel":true,"split":"b","merge":"e"}}
+```
+
+Call `calculate` with the original operands and up to eight steps. Use `r1` to reference the first result, `r2` for the second and so on. The tool returns the worked `steps` and final `answer`. This call computes a subtotal and takes a percentage of it.
+
+```json
+{"op":"calculate","title":"Materials allowance","args":{"steps":[{"kind":"add","left":42.5,"right":17.5},{"kind":"percent","left":15,"right":"r1"}],"unit":"kg"}}
+```
+
+Use `render_plot` for [charts, functions and measured arrows](docs/guide.md#arithmetic-and-plots). A vector starts at a board coordinate and its angle increases counterclockwise from the right.
+
+```json
+{"op":"vectors","title":"Displacement","args":{"arrows":[{"origin":[180,260],"length":120,"angle":45,"color":"blue"}]}}
+```
+
+For measured diagrams, call `render_geometry` with the data in the original units. It returns an editable `title` and `drawing` offline and includes an `answer` when the construction yields a numerical summary. Use named points to build new points in dependency order. This example constructs a perpendicular from P to line AB and marks the right angle.
+
+```json
+{"op":"plane","title":"Perpendicular to a line","args":{"points":{"A":[-3,-1],"B":[3,2],"P":[-1,4]},"origin":"O","construct":[{"kind":"foot","name":"H","refs":["P","A","B"]}]}}
+```
+
+See [geometry operations](docs/guide.md#measured-diagrams) for paths, intersections, ordered attachments, intervals, motion and area.
+
+For an aligned shadow diagram, call `render_shadow` with the labels in light order. It returns an editable `title` and `drawing` offline. The two rays graze the source and blocker and end on the receiving surface. Choose `sphere` or `screen`. Add a `penumbra` label for the outer pair of rays. Omit `geometry` for a schematic. See the [geometry options and limits](docs/guide.md#shadow-diagrams).
+
+```json
+{"op":"shadow","title":"Light and shade","args":{"source":"Lamp","blocker":"Ball","receiver":"Wall","surface":"screen","umbra":"Full shadow","penumbra":"Partial shadow"}}
+```
+
+For free-form requests, `plan_diagram` preserves the original prompt and `ask_tutor` preserves the original question, including whitespace. Set `visuals` to `true` for automatic drawings and also set `board` to `true` for tutor drawings. Each fresh DeepSeek proposal must use one native function call. Other model adapters pass a structured operation to the same local MCP tool registry.
+
+For non-calculation proposals, use `compose_board` for a sketch, sequence, annotation or image suggestion, `compose_cards` for Draw summaries, or `compose_reply` for Chat responses. These examples follow that order. The commands leave the active board unchanged.
+
+```json
+{"op":"sequence","title":"Exchange","args":{"actors":["Sender","Receiver"],"messages":[[0,"Request"],[1,"Reply"]]}}
+```
+
+```json
+{"op":"cards","title":"Revision","args":{"layout":"flow","items":[["Read","Identify the argument"],["Review","Check the evidence"]]}}
+```
+
+```json
+{"op":"answer","title":"Clarification","args":{"answer":"Which unit should the graph use?"}}
+```
 
 For an editable decision diagram, call `render_graphic` with the following arguments. The local renderer checks the labeled retry and every consecutive pair in the required path before producing SVG. Removing the return edge makes the call fail.
 
 ```json
 {"graph":{"nodes":[{"id":"a","label":"Draft"},{"id":"b","label":"Review"},{"id":"c","label":"Publish"}],"edges":[{"source":"a","target":"b"},{"source":"b","target":"a","label":"Revise"},{"source":"b","target":"c","label":"Approve"}],"checks":["retry"],"paths":[["a","b","a","b","c"]]}}
+```
+
+For an event that keeps the current state, use the same node ID for both endpoints and label the event. `render_graphic` draws a curved arrow back to that node. Each directed pair can appear once. Physical flow and circuit routes still require distinct nodes.
+
+```json
+{"graph":{"nodes":[{"id":"a","label":"Waiting"},{"id":"b","label":"Ready"}],"edges":[{"source":"a","target":"a","label":"No signal"},{"source":"a","target":"b","label":"Signal received"}],"paths":[["a","a","b"]],"checks":["return","choice"]}}
 ```
 
 [Client examples and tool schemas](docs/guide.md#reuse-from-an-mcp-client) · [Check a board layout](docs/layout-audit.md) · [Development checks](docs/guide.md#development-and-checks) · [Design and measurements](RESEARCH.md)

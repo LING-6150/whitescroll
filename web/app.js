@@ -18,7 +18,7 @@ import {ink, uid, intactSquare, escape as esc, starter, diagram, draw, illustrat
         resizeFollowUp, tutorSketch, publicSketch, art, arrangements, ungroupVector, inclineForce} from './scene.js';
 
 import {withShelfLock} from './shelf.js';
-import {book, shelf, firstDemoVisit, excerpt, shelfError, saveBooks, classroom, chatContext, stream, stepPacer, notesHTML, liveImages, illustrationStatus, replayControls} from './classroom.js';
+import {book, shelf, firstDemoVisit, excerpt, shelfError, saveBooks, classroom, chatContext, stream, stepPacer, notesHTML, liveImages, illustrationStatus, replayControls, refreshLesson, visibleSteps} from './classroom.js';
 const $ = id => document.getElementById(id);
 const menu=$('menu'),scrollArea=$('scroll');
 let board, world, activeView;
@@ -174,7 +174,7 @@ function commit(next,fit=false){
 }
 function change(changes,fit=false){
   const pages=state.pages.slice();
-  pages[state.index]={...current(),...changes};commit({...state,pages},fit);
+  pages[state.index]=refreshLesson(current(),{...current(),...changes});commit({...state,pages},fit);
 }
 function update(list){change({objects:list});}
 function history(from,to){
@@ -439,6 +439,7 @@ function askHere(target){
   if(target.ambiguous)return toast('This selection is ambiguous. Choose a distinct label.');
   if(target.object){
     if(!sameFocus(target,book(),current(),state.pages))return;
+    target.visibleSteps=visibleSteps(activeView.section,current());
     target.epoch=++focusEpoch;
     $('askHere').classList.add('objectFocus');
     $('forceName').title=target.label;
@@ -478,7 +479,7 @@ function boardCall(name,args,deadline){
 function applyProposal(name,args,result,{deadline,save}){
   const {objects:list,changed,affectedLinks,movement}=result;
   if(changed.length){
-    const page={...current(),objects:list};
+    const page=refreshLesson(current(),{...current(),objects:list});
     if(name==='wb_update_text'&&headingObject(list)?.id===args.target)page.name=args.text;
     const pages=state.pages.slice();
     pages[state.index]=page;
@@ -1253,7 +1254,7 @@ async function graphicEditor(previous,prompt='',prepared){
       choose('select');
       change({name:graph.title,objects:[...items,...keep],graphic},true);
     }else insert({...page(graph.title,items),graphic},true);
-    if(prompt&&$('prompt').value.trim()===prompt)$('prompt').value='';
+    if(prompt&&$('prompt').value===prompt)$('prompt').value='';
   }});
 }
 function importPlan(){
@@ -1298,7 +1299,7 @@ function imageEditor(prompt=''){
     try{
       const key=await renderImage(scene,{engine,imageModel});
       rememberImage(key,scene.slice(0,70));
-      if(prompt&&$('prompt').value.trim()===prompt)$('prompt').value='';
+      if(prompt&&$('prompt').value===prompt)$('prompt').value='';
       if(book()===owner&&current().id===origin.id&&!drag&&!document.querySelector('dialog[open]')&&$('chat').hidden){
         pickResource('png-'+key);
         toast('Illustration added to the board.');
@@ -1426,8 +1427,8 @@ $('layout').onclick=()=>popup($('layout'),'<h3>Diagram layout</h3>'+
   ['auto',...Object.keys(layouts)].map(id=>row(id,layouts[id]?.name||'Auto layout',id,id===layout)).join('')+
   '<hr>'+row('graphic','Chart or graph…','map')+row('image','Illustration…','spark')+
   row('context','Use current page text',includeContext?'check':'file',includeContext),id=>{
-    if(id==='graphic')return graphicEditor(null,$('prompt').value.trim());
-    if(id==='image')return imageEditor($('prompt').value.trim());
+    if(id==='graphic')return graphicEditor(null,$('prompt').value);
+    if(id==='image')return imageEditor($('prompt').value);
     if(id==='context')includeContext=!includeContext;
     else layout=id;
     layoutButton();$('hint').textContent=includeContext?'Using page text':'';
@@ -1665,7 +1666,7 @@ async function editBoard(prompt,signal){
         if(!next||(next.after??JSON.stringify(next.proposal.objects))!==after)
           throw Error('The proposal changed. Request the edit again.');
         if(!applyProposal(call.name,call.arguments,next.proposal,{save}))return false;
-        if($('prompt').value.trim()===prompt)$('prompt').value='';
+        if($('prompt').value===prompt)$('prompt').value='';
         return true;
       });
       if(saved&&$('saveIssue').hidden)toast('Edit applied. Use Undo to revert.');
@@ -1725,20 +1726,26 @@ async function reverseRamp(requested,prompt){
   record({...state,pages,index},{incline,outline,history});
   refresh(true);
   if(owner.inclineDemo)toast('Use Undo to restore the previous motion.');
-  if(prompt&&$('prompt').value.trim()===prompt)$('prompt').value='';
+  if(prompt&&$('prompt').value===prompt)$('prompt').value='';
   persist();
 }
 
 $('ask').onsubmit=e=>{e.preventDefault();return submitQuestion();};
+$('prompt').onkeydown=e=>{
+  if(e.key!=='Enter'||e.shiftKey||e.isComposing||e.keyCode===229)return;
+  e.preventDefault();
+  if(!e.repeat)$('ask').requestSubmit();
+};
 async function submitQuestion(action,focus){
   const confirming=action==='confirm';
   if(confirming&&(controller||mode!=='chat'||focus!==activeTarget||!focus.needsDescription))return;
   closeMenu();
   if(controller){controller.abort();return;}
   // Confirmation uses the original message, never an unsent draft.
-  const prompt=confirming?focus.unanswered:$('prompt').value.trim();
-  if(!prompt){$('prompt').focus();return;}
+  const prompt=confirming?focus.unanswered:$('prompt').value;
+  if(!prompt.trim()){$('prompt').focus();return;}
   const origin=current(),requestMode=mode,target=activeTarget;
+  const shown=requestMode==='chat'&&!target?visibleSteps(activeView.section,origin):undefined;
   if(requestMode==='chat')teacher.pauseReading();
   controller=new AbortController();
   teacher.updatePlayback();
@@ -1765,7 +1772,7 @@ async function submitQuestion(action,focus){
         }
         await teacher.askObject(prompt,controller.signal,target,requestId,valid,action);
       }else{
-        const proposal=await teacher.chat(prompt,controller.signal,target?questionSelection(target):undefined);
+        const proposal=await teacher.chat(prompt,controller.signal,target?questionSelection(target):undefined,shown);
         controller.signal.throwIfAborted();
         if(proposal&&!target)return await reviewVisual(proposal,origin,prompt);
         if(target&&target===activeTarget)clearTarget(true);
@@ -1794,7 +1801,7 @@ async function submitQuestion(action,focus){
         insert(result,true);
         $('hint').textContent=stats.source==='memory'?'Plan cache hit':(stats.ms/1000).toFixed(1)+' s · Check facts';
       }
-      if($('prompt').value.trim()===prompt)$('prompt').value='';
+      if($('prompt').value===prompt)$('prompt').value='';
     }
   }catch(err){
     if(target&&target!==activeTarget)return;

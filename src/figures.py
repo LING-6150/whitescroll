@@ -5,17 +5,11 @@ from typing import NamedTuple
 from .planner import clean
 from .graph_rules import compatible
 from .history_rules import quadratic_line
+from . import geometry, geometry_rules
+from .geometry import InvalidFigure, require
+from .geometry_rules import affine
 
 PALETTE = ("blue", "orange", "green", "purple", "red")
-
-
-class InvalidFigure(ValueError):
-    """Only allow static diagnostics and validated numeric indices out of the model boundary."""
-
-
-def require(ok, reason):
-    if not ok:
-        raise InvalidFigure(reason)
 
 
 def fields(args, required, optional=""):
@@ -155,10 +149,11 @@ def interval(args):
     a, b = number(args["lower"]), number(args["upper"])
     left, right = flag(args["includeLower"]), flag(args["includeUpper"])
     require(a < b, "Supply increasing interval bounds.")
-    result = [line("ink", 64, 214, 836, 214), line("blue", 222, 214, 678, 214)]
-    for x, v, included in [(210, a, left), (690, b, right)]:
+    result = [line("ink", 64, 214, 198, 214), line("blue", 222, 214, 678, 214),
+              mark("arrow", "ink", 702, 214, 836, 214)]
+    for x, v in [(210, a), (690, b)]:
         result.extend([mark("circle", "blue", x, 214, 12), text(x, 268, fmt(v))])
-        if included:
+        if geometry_rules.contains(a,b,left,right,v):
             result.extend(mark("circle", "blue", x, 214, r) for r in (2, 5, 8, 11))
     caption = ("[" if left else "(")+fmt(a)+", "+fmt(b)+("]" if right else ")")
     return [*result, text(450, 116, caption, "blue")], caption
@@ -168,8 +163,16 @@ def series(args):
     fields(args, "lines", "intersection units")
     data = []
     for row in array(args["lines"], 1, 3):
-        fields(row, "name points")
-        pairs = [tuple(map(number, array(p, 2, 2))) for p in array(row["points"], 2, 16)]
+        if isinstance(row,dict) and "points" in row:
+            fields(row, "name points")
+            pairs = [tuple(map(number, array(p, 2, 2))) for p in array(row["points"], 2, 16)]
+        else:
+            fields(row, "name initial rate target")
+            start, rate, target = (number(row[k]) for k in ("initial","rate","target"))
+            require(rate and (target-start)/rate > 0, "A constant rate must lead toward its target.")
+            duration = (target-start)/rate
+            require(duration <= 1000000, "Choose smaller time values for this scale.")
+            pairs = [(0,start),(duration,affine(start,rate,duration))]
         require(all(p[0] < q[0] for p, q in zip(pairs, pairs[1:])), "Series x must increase.")
         data.append((clean(row["name"], 16), pairs))
     xs, ys = zip(*(p for _, pairs in data for p in pairs))
@@ -179,45 +182,49 @@ def series(args):
 
     def xy(p):
         x, y = p
-        return 100+680*(x-xmin)/(xmax-xmin), 327-220*(y-ymin)/(ymax-ymin)
+        return affine(100,680,(x-xmin)/(xmax-xmin)), affine(327,-220,(y-ymin)/(ymax-ymin))
 
-    out = [mark("arrow", "ink", 85, 340, 826, 340), mark("arrow", "ink", 85, 340, 85, 72),
+    out = [mark("arrow", "ink", 100, 327, 826, 327), mark("arrow", "ink", 100, 327, 100, 72),
            text(99, 368, fmt(xmin)), text(780, 368, fmt(xmax)), text(43, 103, fmt(ymax)),
            text(43, 314, fmt(ymin))]
     if "units" in args:
         ux, uy = array(args["units"], 2, 2)
         out += [text(845, 368, clean(ux, 8)), text(45, 50, clean(uy, 8))]
+    wires = [((100,327),(826,327)),((100,327),(100,72))]
+    wires += [(xy(a),xy(b)) for _,pairs in data for a,b in zip(pairs,pairs[1:])]
+    occupied = [(m["points"][0],m["points"][1],min(100,9*len(m["text"])),16)
+                for m in out if m["type"]=="text"]
+
+    def point_label(x,y,caption,color):
+        positions=[(x+dx,y+dy) for dx in (0,72,-72,105,-105) for dy in (-32,32,-49,49,-66,66,-86,86)]
+        width=min(180,len(caption)*15+8)
+        u,v=geometry.label_position(positions,width,wires,occupied)
+        return mark("text",color,u,v,text=caption,cell=width)
+
     for i, (name, pairs) in enumerate(data):
         color = PALETTE[i]
+        occupied.append((160+i*277,36,96,16))
         out += [text(160+i*277, 36, name, color), line(color, *(v for p in pairs for v in xy(p)))]
         for p in pairs:
             x, y = xy(p)
             out.append(mark("circle", color, x, y, 5))
             if len(data) == 1:
-                out.append(text(x, y-29, f"({fmt(p[0])}, {fmt(p[1])})", color))
+                out.append(point_label(x,y,f"({fmt(p[0])}, {fmt(p[1])})",color))
     if not flag(args.get("intersection", False)):
         return out, ""
     require(len(data) == 2, "A crossing requires two series.")
     hits = set()
     (_, points), (_, other) = data
-    for (x, y), (u, v) in zip(points, points[1:]):
-        m = (v-y)/(u-x)
-        for (a, b), (c, d) in zip(other, other[1:]):
-            n = (d-b)/(c-a)
-            if m == n:
-                require(b-n*a != y-m*x or min(c, u) <= max(x, a), "Segments overlap.")
-                if b-n*a == y-m*x and min(c,u) == max(x,a):
-                    t = max(x,a)
-                    hits.add((t, y+m*(t-x)))
-                continue
-            t = (b-n*a-y+m*x)/(m-n)
-            if max(x, a) <= t <= min(u, c):
-                hits.add((t, y+m*(t-x)))
+    for a, b in zip(points, points[1:]):
+        for c, d in zip(other, other[1:]):
+            hit = geometry.crossing(a,b,c,d,segments=True)
+            if hit is not None:
+                hits.add(hit)
     require(len(hits) == 1, "A unique crossing is required.")
     hit = hits.pop()
     x, y = xy(hit)
     caption = f"({fmt(hit[0])}, {fmt(hit[1])})"
-    out += [mark("circle", "red", x, y, 10), text(x, y-44, caption, "red")]
+    out += [mark("circle", "red", x, y, 10), point_label(x,y,caption,"red")]
     return out, caption
 
 
@@ -233,26 +240,35 @@ def shares(args):
         out += [text(122, y+20, clean(name, 12)), mark("box", "ink", 250, y, 435, 44),
                 text(794, y+20, percent, PALETTE[i])]
         if part:
-            out.append(mark("box", PALETTE[i], 250, y, 435*part/total, 44))
+            width = affine(0,435,part/total)
+            out.append(mark("box", PALETTE[i], 250, y, width, 44))
+            if width>6:
+                out.append(line(PALETTE[i],*(v for j in range(9)
+                    for x in ((254,246+width) if j%2==0 else (246+width,254)) for v in (x,y+6+4*j))))
         labels.append(f"{name} {percent}")
     return out, ", ".join(labels)
 
 
 def projection(args):
-    fields(args, "point axis value", "name")
+    fields(args, "point axis value", "name footName")
     x, y = map(number, array(args["point"], 2, 2))
     v = number(args["value"])
     axis = args["axis"]
     require(axis in ("x", "y"), "Specify the fixed axis.")
     vertical = axis == "x"
-    foot = (v, y) if vertical else (x, v)
-    distance = abs(x-v if vertical else y-v)
+    ends = ((v,0),(v,1)) if vertical else ((0,v),(1,v))
+    foot = geometry.perpendicular((x,y), *ends)
+    distance = abs(x-foot[0])+abs(y-foot[1])
     require(distance, "The point already lies on the line.")
     sign = (1 if x > v else -1) if vertical else (-1 if y > v else 1)
     def p(u, w):
         return (450+sign*w, 205+u) if vertical else (450+u, 205+sign*w)
     desc = f"({fmt(foot[0])}, {fmt(foot[1])})"
     name = clean(args.get("name", "P"), 8)
+    if "footName" in args:
+        foot_name = clean(args["footName"],8)
+        require(foot_name != name, "Use distinct names for the input point and its foot.")
+        desc = foot_name+desc
     return [line("ink", *p(-174, 0), *p(174, 0)), line("blue", *p(0, 0), *p(0, 144)),
             line("red", *p(20, 0), *p(20, 20), *p(0, 20)), mark("circle","blue",*p(0,144),6),
             text(*p(-109, 148), f"{name}({fmt(x)}, {fmt(y)})","blue"), text(*p(72, 80), fmt(distance)),
@@ -392,14 +408,15 @@ def piecewise(args):
            text(825, 378, clean(units[0], 8)), text(55, 30, clean(units[1], 8))]
     labels, heights = set(), set()
     for a, b, v, start, end in rows:
-        left, right = (130+600*(k-lo)/(hi-lo) for k in (a,b))
-        y = 307-238*(v-minimum)/(maximum-minimum or 1)
+        left, right = (affine(130,600,(k-lo)/(hi-lo)) for k in (a,b))
+        y = affine(307,-238,(v-minimum)/(maximum-minimum or 1))
         require(right-left > 42, "Adjacent boundaries are too close to display.")
         out.append(line("blue", left+10, y, right-10, y))
         if v not in heights:
             out.append(text(54, y, fmt(v)))
             heights.add(v)
-        for pos, value, closed in [(left, a, start), (right, b, end)]:
+        for pos, value in [(left, a), (right, b)]:
+            closed = geometry_rules.contains(a,b,start,end,value)
             if value not in labels:
                 out.extend([line("ink", pos, 338, pos, 346), text(pos, 372, fmt(value))])
                 labels.add(value)
@@ -408,17 +425,30 @@ def piecewise(args):
     return out, ""
 
 
+DIRECTIONS = {"up": 1, "down": -1, "hold": 0}
+
+
 def displacement(args):
-    fields(args, "start changes", "unit")
+    moves = isinstance(args,dict) and "moves" in args
+    fields(args, "start moves" if moves else "start changes", "unit")
     unit = clean(args.get("unit", ""), 6, True)
     levels = [number(args["start"])]
-    for change in array(args["changes"], 1, 5):
-        levels.append(levels[-1]+number(change))
+    for change in array(args["moves" if moves else "changes"], 1, 5):
+        if moves:
+            fields(change, "direction distance")
+            direction = change["direction"]
+            require(isinstance(direction,str) and direction in DIRECTIONS, "Use up, down or hold.")
+            amount = number(change["distance"])
+            require(amount >= 0 and (amount == 0) == (direction == "hold"),
+                    "Supply a positive distance for movement and zero for a pause.")
+            levels.append(affine(levels[-1],amount,DIRECTIONS[direction]))
+        else:
+            levels.append(levels[-1]+number(change))
     lo, hi = min(0, *levels), max(0, *levels)
     require(lo < hi, "The scale requires two distinct levels.")
 
     def y(v):
-        return 340-282*(v-lo)/(hi-lo)
+        return affine(340,-282,(v-lo)/(hi-lo))
 
     out = [mark("arrow", "ink", 122, 372, 122, 24), line("ink", 106, y(0), 820, y(0))]
     for value in sorted(set([0, *levels])):
@@ -442,9 +472,9 @@ def inset(args):
     scale = min(650/width, 306/height)
     w, h, offset = width*scale, height*scale, d*scale
     require(offset >= 4 and w-2*offset > 110 and h-2*offset > 80, "Insufficient space for inner labels.")
-    a, b = width-2*d, height-2*d
+    a, b, area = geometry_rules.inset(width, height, d)
     x, y = 450-w/2, 210-h/2
-    caption = fmt(a*b)+unit+("²" if unit else "")
+    caption = fmt(area)+unit+("²" if unit else "")
     return [mark("box","ink",x,y,w,h), mark("box","green",x+offset,y+offset,w-2*offset,h-2*offset),
             text(450,y-25,fmt(width)+unit), text(x-48,210,fmt(height)+unit),
             text(450,210,f"{fmt(a)}{unit} × {fmt(b)}{unit}", "green"),
