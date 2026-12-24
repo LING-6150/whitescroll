@@ -24,7 +24,20 @@ def step_drawing(value, has_shapes):
     return next(step_drawings([value], has_shapes=has_shapes))
 
 
-def step_drawings(values, *, has_shapes=False, complete=True, diagnose=False, references=False):
+def _declared_after(strokes, subjects):
+    """Commit an addition's IDs only if every reference in it is valid."""
+    declared = subjects.copy()
+    for stroke in strokes:
+        if "id" in stroke:
+            if stroke["id"] in declared:
+                raise ValueError("Duplicate illustration ID.")
+            declared.add(stroke["id"])
+        if any(stroke[key] not in declared for key in ("owner", "from", "to") if key in stroke):
+            raise ValueError("Illustration references an undeclared object.")
+    return declared
+
+
+def step_drawings(values, *, has_shapes=False, complete=True, diagnose=False, references=False, rejected=None):
     """Keep whole additions in order, giving the foundation first use of the budget."""
     candidates = []
     for value in values:
@@ -63,14 +76,15 @@ def step_drawings(values, *, has_shapes=False, complete=True, diagnose=False, re
             strokes, reason = [], "text_without_shape"
         elif strokes and (count > remaining_strokes or size > remaining_chars):
             strokes, reason = [], "slide_budget"
-        if references:
-            for stroke in strokes:
-                if "id" in stroke:
-                    if stroke["id"] in subjects:
-                        raise ValueError("Duplicate illustration ID.")
-                    subjects.add(stroke["id"])
-                if any(stroke[key] not in subjects for key in ("owner", "from", "to") if key in stroke):
-                    raise ValueError("Illustration references an undeclared object.")
+        if references and strokes:
+            try:
+                subjects = _declared_after(strokes, subjects)
+            except ValueError as exc:
+                if rejected is None:
+                    raise
+                strokes, reason = [], str(exc)
+        if rejected is not None and not strokes and reason not in ("missing", "empty"):
+            rejected[index] = reason
         if diagnose and reason:
             LOG.warning("Guided drawing step=%d action=%s reason=%s chars=%d strokes=%d",
                         index + 1, "recovered" if strokes else "skipped", reason, size, count)
@@ -94,7 +108,7 @@ def _parse_drawing(value, *, recover=False, references=False):
         return [], "character_limit"
     lines = [part for part in re.split(r"[|\r\n]", value) if part.strip(" \t")]
     if not lines:
-        return [], "empty"
+        return [], "missing_commands" if value.strip() else "empty"
     if len(lines) > SLIDE_STROKES:
         return [], "command_limit"
     shapes = []

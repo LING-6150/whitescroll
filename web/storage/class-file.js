@@ -483,7 +483,7 @@ function measuredInputs(op,source){
     if(op==='linear_equation')check(args.a!==0);
     return {args,type:'text',names:keys.map((_,i)=>'q'+i)};
   }
-  check(op==='circuit'||op==='flow','Unsupported study in this class.');
+  check(op==='circuit'||op==='flow'||op==='workflow','Unsupported study in this class.');
   const names=Object.keys(record(a.labels));
   check(names.length>=2&&names.length<=12&&names.every(k=>/^[a-z][a-z0-9]{0,7}$/.test(k)));
   const ref=id=>choice(id,names);
@@ -493,6 +493,11 @@ function measuredInputs(op,source){
     return result;
   };
   const mapping=(obj,read)=>Object.fromEntries(Object.entries(record(obj)).map(([id,v])=>[ref(id),read(v)]));
+  if(op==='workflow'){
+    const order=refs(a.order,2);
+    check(order.length===names.length&&names.length<=6&&Object.keys(a).length===2);
+    return {args:{labels:mapping(a.labels,v=>text(v,24)),order},type:'box',names};
+  }
   const args={labels:mapping(a.labels,v=>text(v,12)),routes:list(a.routes,24,1).map(path=>refs(path,2)),
               blocked:refs(a.blocked)};
   check(new Set(args.routes.flat()).size===names.length);
@@ -554,9 +559,10 @@ function studyData(page,source,budget){
       'Each study node needs one attached label.');
     const links=parts.filter(o=>o.type==='link');
     const expected=new Set();
-    for(const path of args.routes)for(let i=1;i<path.length;i++){
+    const routes=op==='workflow'?[args.order]:args.routes;
+    for(const path of routes)for(let i=1;i<path.length;i++){
       const a=byId.get(bound.get(path[i-1])),b=byId.get(bound.get(path[i]));
-      check(links.some(o=>o.a===a&&o.b===b),'A study path does not match its links.');
+      check(links.some(o=>o.a===a&&o.b===b&&(op!=='workflow'||o.arrow)),'A study path does not match its links.');
       expected.add(a+' '+b);
     }
     check(links.length===expected.size);
@@ -568,6 +574,7 @@ function studyData(page,source,budget){
 function lessonData(source){
   record(source);
   const lesson={index:integer(source.index,11)};
+  if(source.figureReason!==undefined)lesson.figureReason=text(source.figureReason,110);
   for(const field of ['notes','question','answer'])lesson[field]=lessonText(field,source[field]);
   for(const field of ['narrative','example'])if(source[field]!==undefined)lesson[field]=lessonText(field,source[field]);
   if(source.completeSquare!==undefined)lesson.completeSquare=flag(source.completeSquare);
@@ -593,6 +600,11 @@ function lessonData(source){
       if(s.drawingOmitted!==undefined)step.drawingOmitted=flag(s.drawingOmitted);
       if(s.edited!==undefined)step.edited=flag(s.edited);
       if(s.strokes!==undefined)step.strokes=strokes=integer(s.strokes,64,strokes);
+      if(s.fold!==undefined){
+        check(step.stepId&&step.strokes>0,'Folding requires a guided diagram.');
+        const [a,b]=list(s.fold,2,2);
+        step.fold=[integer(a,strokes-1),integer(b,strokes-1,a)];
+      }
       return step;
     });
     if(lesson.steps.some(s=>s.view)){
@@ -617,11 +629,15 @@ function section(page,budget){
   for(const o of result.objects)if(o.type==='vector'||o.krea)o.description=result.name;
   if(page.lesson!==undefined){
     result.lesson=lessonData(page.lesson);
-    if(result.lesson.steps?.[0].view){
+    if(result.lesson.steps?.some(s=>s.view||s.fold)){
       const heading=result.objects.find(o=>o.type==='title'&&o.diagramId===o.id);
       const vectors=result.objects.filter(o=>o.type==='vector'&&o.diagramId&&o.diagramId===heading?.id);
       check(vectors.length===1&&vectors[0].parts.length===result.lesson.steps.at(-1).strokes,
         'The lesson view needs one complete diagram.');
+      for(const {fold} of result.lesson.steps){
+        if(fold)check(vectors[0].parts.slice(fold[0],fold[1]+1).every(p=>p.type==='text'&&p.entityId),
+          'Folded spans must refer to text fragments.');
+      }
     }
     studyData(result,page.lesson,budget);
   }

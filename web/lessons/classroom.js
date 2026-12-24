@@ -173,6 +173,7 @@ export function lessonPage(result, index, topic, picture) {
   });
   return {id:uid(), name:plan?.title || result.title, objects,
           lesson:{index, notes, narrative, question, answer, example, steps,
+            ...(result.figureReason?{figureReason:result.figureReason}:{}),
             ...(stepCues?{stepCues}:{}),
             ...(result.cardCues?{cardCues:result.cardCues}:{}),...(study?{study,entities:[...picture.entities]}:{}),...(imageCue?{imageCue}:{})}};
 }
@@ -224,14 +225,14 @@ export function refreshLesson(before,page){
     return {...step,edited:true};
   });
   const updated=changed?{...lesson,steps,stepCues:cues}:lesson;
-  if(lesson.study||lesson.steps.some(s=>s.view)){
+  if(lesson.study||lesson.steps.some(s=>s.view||s.fold)){
     // A moved/resized illustration retains its internal marks. Detached,
     // replaced or deleted marks no longer justify the original calculation.
     const vector=studyVector(before);
     const next=studyVector(page);
     if(!vector||next?.id!==vector.id||next.parts!==vector.parts){
       const {study,entities,...rest}=updated;
-      return {...page,lesson:{...rest,steps:steps.map(({view,...step})=>step)}};
+      return {...page,lesson:{...rest,steps:steps.map(({view,fold,...step})=>step)}};
     }
   }
   return changed?{...page,lesson:updated}:page;
@@ -258,7 +259,7 @@ export function measuredTarget(focus){
   if(!target)return;
   const {op,args}=study;
   if(op==='circuit'&&(!Object.hasOwn(args.ohms??{},target)||args.routes.length!==1||args.blocked.length||!args.volts))return;
-  if(op==='flow'||op==='annotate')return;
+  if(op==='workflow'||op==='flow'||op==='annotate')return;
   const unit=op==='circuit'?'Resistance (Ω)':op==='secant'?'x coordinate':'Value in the displayed unit';
   return {target,study,unit};
 }
@@ -418,6 +419,7 @@ export function notesHTML(p, topic) {
   const illustration=p.objects.find(o=>o.type==='art'&&o.krea)?.krea;
   return '<aside class="lesson"'+(lesson.imageCue?.containsAnswer?' data-answer-image':'')+'><div class="eyebrow"><b>'+n+'</b><span>'+esc(topic)+'</span></div>'+
     '<h2>'+esc(p.name)+'</h2>'+
+    (lesson.figureReason?'<p class="drawingNotice">'+esc(lesson.figureReason)+'</p>':'')+
     (lesson.completeSquare?'<p class="formulaGuide">'+(intactSquare(p.objects)?
       'Tap a line or a colored term to pause and ask why.':
       'The narration follows the original example. Restore its three lines to ask about a term.')+'</p>':'')+
@@ -440,10 +442,10 @@ export function notesHTML(p, topic) {
     '<p class="narrative"'+(lesson.narrative?'':' hidden')+'>'+esc(lesson.narrative||'')+'</p>'+
     '<p class="summaryText"'+(lesson.narrative?' hidden':'')+'>'+esc(lesson.notes)+'</p>'+
     (lesson.completeSquare?'<div class="squarePreview">'+graphNotes(p)+'</div>':'')+
-    illustrationStatus(illustration)+
+    (illustration||lesson.imageError?'<div class="imageStatus">'+illustrationStatus(illustration)+
+      (lesson.imageError?'<p class="renderState" role="status">'+esc(lesson.imageError)+' Using the diagram.</p>':'')+'</div>':'')+
     (missing?.length?'<p class="drawingNotice">Drawing omitted during generation for '+
       (missing.length===1?'step ':'steps ')+missing.join(', ')+'.</p>':'')+
-    (lesson.imageError?'<p class="renderState" role="status">'+esc(lesson.imageError)+' Using the diagram.</p>':'')+
     (lesson.example?'<div class="worked"><h3>Worked example</h3><p>'+esc(lesson.example)+'</p></div>':'')+
     '<div class="check"><h3>'+icon('check',16)+' Quick check</h3><p>'+esc(lesson.question)+'</p>'+
     '<details><summary><span>Show answer</span><span>Hide answer</span>'+icon('down',14)+'</summary>'+
@@ -533,22 +535,38 @@ export function classroom(ui) {
     return mark?.owner===book().id&&mark.page===ui.page().id;
   }
   function updatePlayback(){
-    const playing=!!reading?.lesson;
+    const playing=!!reading?.lesson&&!reading.paused;
     pauseButton.hidden=!playing;
     resumeButton.hidden=playing||!onCurrentPage(bookmark);
     resumeButton.disabled=ui.busy();
     playback.hidden=pauseButton.hidden&&resumeButton.hidden;
   }
-  function pauseReading(){
+  function pauseReading(release=false){
     if(reading?.lesson){
       const {story,mark}=reading;
       bookmark={...mark,index:story.index,cues:story.cues,clip:story.clip};
+      if(story.guided&&!release&&onCurrentPage(mark)){
+        if(reading.paused)return;
+        reading.paused=true;
+        story.pause?.();
+        story.force?.pause?.();
+        updatePlayback();
+        return;
+      }
     }
     stopReading();
   }
-  pauseButton.onclick=pauseReading;
+  pauseButton.onclick=()=>pauseReading();
   resumeButton.onclick=()=>{
     if(!onCurrentPage(bookmark)||ui.busy())return;
+    if(reading?.paused&&reading.mark.page===bookmark.page){
+      reading.paused=false;
+      bookmark=null;
+      reading.story.resume();
+      reading.story.force?.resume?.();
+      updatePlayback();
+      return;
+    }
     const lesson=$('board').closest('.section').querySelector('.lesson');
     if(lesson)storyControl(lesson.querySelector('.replay'),bookmark);
   };
@@ -665,7 +683,7 @@ export function classroom(ui) {
       panel.querySelector('.replayBar').hidden=false;
     }
   }
-  function storyControl(button,resume,automatic=false){
+  function storyControl(button,resume,automatic=false,seek){
     ui.clearTarget();
     const lesson=button.closest('.lesson');
     const listen=lesson.querySelector('.listen');
@@ -673,7 +691,7 @@ export function classroom(ui) {
     const stop=button.classList.contains('stopReplay')||button===listen&&speaking;
     const aloud=resume?resume.aloud:button===listen||!!(speaking&&button.closest('.replayBar'));
     stopReading();
-    if(stop)return;
+    if(stop){bookmark=null;updatePlayback();return;}
     if(button.classList.contains('composeStory')){
       if(composing?.button===button)return composing.controller.abort();
       if(composing||ui.busy())return ui.toast('Finish or stop the current request first.');
@@ -702,7 +720,7 @@ export function classroom(ui) {
     $('chat').hidden=true;
     const page=ui.page(),card=resume?.card??button.dataset.object;
     const selected=card?lessonCards(page).findIndex(o=>o.id===card):-1;
-    const story=prepareStory(lesson,page,passage,lang,selected<0?undefined:selected,resume);
+    const story=prepareStory(lesson,page,passage,lang,selected<0?undefined:selected,resume,seek);
     const mark={owner:book().id,page:page.id,card,aloud,summary:passage.classList.contains('summaryText')};
     bookmark=null;
     const restoreView=lesson.closest('.section').classList.contains('playingStory')?ui.frameLesson(story.start):undefined;
@@ -714,7 +732,7 @@ export function classroom(ui) {
       listen.innerHTML=icon('stop',14)+' Stop';
       if(story.start===0)story.focusEquation();
       narrate(story,lang,listen,voice.signal,automatic).catch(error=>{
-        if(session===reading){pauseReading();ui.toast(error.message);}
+        if(session===reading){pauseReading(true);ui.toast(error.message);}
       }).finally(()=>{
         if(session===reading)stopReading();
       });
@@ -723,12 +741,20 @@ export function classroom(ui) {
     lesson.querySelector('.stopReplay').hidden=false;
     function play(i){
       if(session!==reading)return;
-      if(i>story.start)story.force?.finish();
+      if(i>story.start)story.finish(i-1);
       if(i===story.end)return stopReading();
       story.index=i;
       story.show(i);
       const duration=readingTime(story.frames[i].textContent,lang);
-      const start=performance.now();
+      let start=performance.now(),elapsed=0;
+      story.pause=()=>{
+        clearTimeout(session.timer);
+        elapsed=Math.min(duration,performance.now()-start);
+      };
+      story.resume=()=>{
+        start=performance.now()-elapsed;
+        session.timer=setTimeout(()=>play(i+1),duration-elapsed);
+      };
       story.force?.show(i,duration,()=>performance.now()-start);
       session.timer=setTimeout(()=>play(i+1),duration);
     }
@@ -744,7 +770,7 @@ export function classroom(ui) {
 
   function focusLabel() {
     const page = ui.page();
-    if(reading && !reading.section.querySelector('#board'))pauseReading();
+    if(reading && !reading.section.querySelector('#board'))pauseReading(true);
     if(bookmark&&(bookmark.owner!==book().id||!ui.state().pages.some(p=>p.id===bookmark.page&&p.lesson)))bookmark=null;
     updatePlayback();
     if(composing&&!composing.button.isConnected)composing.controller.abort();
@@ -1103,7 +1129,6 @@ export function classroom(ui) {
       owner.outline=outline;
     }
     const images=!owner.svgOnly&&owner.autoArt?(owner.artScope||'spotlight'):'none';
-    performance.mark("whitescroll.lesson.submit");
     // An edit may still be waiting for the debounced shelf write. Read the
     // live pages both at submission and when committing the response.
     const pages=()=>owner===book()?ui.state().pages:owner.state?.pages;
@@ -1136,9 +1161,12 @@ export function classroom(ui) {
     let art=null, imageError='';
     const points=$('previewPoints'), review=index===owner.slideCount-1;
     const plan={items:[]}, pace=stepPacer(previewSignal);
-    let drawn=0, readyForImage=false;
+    let drawn=0, imageCue;
     function showImage(){
-      if(readyForImage&&$('previewArt').hasAttribute('src'))$('previewArt').hidden=false;
+      if(!imageCue||imageCue.containsAnswer||previewSignal.aborted)return;
+      const passage=$('previewNarrative');
+      const shown=passage.childElementCount>imageCue.first||(!preview.dataset.started&&passage.textContent);
+      if(shown&&$('previewArt').hasAttribute('src'))$('previewArt').hidden=false;
     }
     function addPoint(label,detail,id,draft=false){
       const point=points.querySelector('.draft')||document.createElement('li');
@@ -1162,13 +1190,13 @@ export function classroom(ui) {
       art=generate(scene,{progress:text=>$('previewRender').textContent=text,signal,
                           engine:owner.imageEngine,imageModel:owner.imageModel})
         .then(id=>{
-          if(signal.aborted)return;
+          if(previewSignal.aborted)return;
           $('previewArt').src=imageURL(id);
           showImage();
           $('previewRender').textContent='Illustration ready';
           return id;
         }).catch(err=>{
-          if(signal.aborted)return;
+          if(previewSignal.aborted)return;
           imageError=err.message;
           $('previewRender').textContent=imageError;
         });
@@ -1182,13 +1210,21 @@ export function classroom(ui) {
     // Drafts replace the same field, so only queue their most recent text.
     const pending=[];
     let painting=false;
+    let stepMarked=false;
+    function markStep(){
+      if(stepMarked)return;
+      stepMarked=true;
+      performance.mark("whitescroll.lesson.stepReady",{detail:{index}});
+    }
     function receive(event){
       if(previewSignal.aborted)return;
+      // Versioned responses only release steps after server validation.
+      if(event.event==='step'&&event.index===0)markStep();
       if(!teaching&&index&&!preview.dataset.started&&autoPreview&&!reading&&owner===book()&&!ui.busy()&&$('chat').hidden)
         liveSlide.open=true;
       preview.dataset.started='true';
       if(event.event==='slide_count'){
-        if(!index&&validCount(event.count)){owner.slideCount=event.count;step(firstStep);}
+        if(!index&&request.slide_count==='auto'&&validCount(event.count)){owner.slideCount=event.count;step(firstStep);}
         return;
       }
       if(teaching)return;
@@ -1230,12 +1266,12 @@ export function classroom(ui) {
             passage.append(document.createElement('span'));
           }
           passage.lastElementChild.textContent=(event.index?' ':'')+event.text;
+          showImage();
           step('Step '+(event.index+1));
           break;
         }
         case 'notes':
-          if(!readyForImage&&preview.clientHeight&&preview.classList.contains('guided'))await pace(550);
-          if(!request.sceneVersion)readyForImage=true;
+          if(preview.clientHeight&&preview.classList.contains('guided'))await pace(550);
           showImage();
           $('previewNotes').textContent=event.text;step('Summary');break;
         case 'narrative': $('previewNarrative').textContent=event.text;step('Narrative');break;
@@ -1275,6 +1311,8 @@ export function classroom(ui) {
     }else{
       const previousCount=owner.slideCount;
       background=attempt;
+      const size=value=>new TextEncoder().encode(JSON.stringify(value)).length;
+      performance.mark("whitescroll.lesson.submit",{detail:{index,requestBytes:size(request)}});
       attempt.done=stream('lesson',request,signal,receive,{backgroundId:attempt.id});
       try{
         const response=await attempt.done;
@@ -1283,7 +1321,10 @@ export function classroom(ui) {
           return null;
         }
         ({result,cached}=response);
-        performance.mark("whitescroll.lesson.validated");
+        if(result.steps?.length)markStep();
+        performance.mark("whitescroll.lesson.validated",{detail:{index,cached:!!cached,
+          resultBytes:size(result),corrections:response.corrections??0,
+          omitted:result.steps?.filter(s=>s.drawingOmitted).length??0}});
       }
       finally{background=null;}
     }
@@ -1292,17 +1333,19 @@ export function classroom(ui) {
       throw Error('The earlier steps changed. Resume to rebuild this slide.');
     if(!index){
       // A cache hit has no preview events. Older servers omitted the count entirely.
+      if(request.slide_count!=='auto'&&result.slide_count!==undefined&&result.slide_count!==request.slide_count)
+        throw Error('The returned class length differs from the selected slide count.');
       owner.slideCount=result.slide_count??owner.slideCount??legacyCount;
       if(!validCount(owner.slideCount))throw Error('Invalid class length. Please try again.');
     }
     // The server only sends done after validation. Cached and local results
     // already have all their steps, so play them on the committed board.
     const autoplay=!index&&(owner.incline||cached===true)&&result.steps?.length>0;
-    readyForImage=!result.imageCue?.containsAnswer;
+    imageCue=result.imageCue;
     showImage();
     if(owner.svgOnly||result.drawing?.length){
       if(request.priorStudy&&currentStudy(prior())!==baseline)throw Error('The previous diagram changed. Resume to rebuild this slide.');
-      const entities=result.study?new Map(baseline?.op===result.study.op?source.lesson.entities:[]):undefined;
+      const entities=result.study?new Map(!result.figureReason&&baseline?.op===result.study.op?source.lesson.entities:[]):undefined;
       return {page:lessonPage(result,index,owner.topic,{svg:true,drawing:result.drawing,entities}),autoplay};
     }
     if(!art&&images!=='none'&&(result.scene||images==='all'||result.plan.layout==='spotlight')){
@@ -1393,7 +1436,9 @@ export function classroom(ui) {
           }
           if(owner===book()){
             dialog.close();
-            requestAnimationFrame(()=>performance.mark("whitescroll.lesson.board"));
+            requestAnimationFrame(()=>{
+              if(owner===book()&&ui.page().id===page.id)performance.mark("whitescroll.lesson.board",{detail:{index:0}});
+            });
             if(!teaching&&autoplay&&!reducedMotion.matches&&!document.hidden)
               storyControl($('scroll').querySelector('.replay'));
           }
@@ -1626,6 +1671,7 @@ export function classroom(ui) {
     if (ui.busy()) return ui.toast('Finish or stop your current request first.');
     if (job) return ui.toast(paused ? 'Finishing the current section…' : 'Pause the current class before starting another.');
     showSetup();
+    $('classSlides').value='';
     $('topic').value = '';
     $('tryIncline').hidden=true;
     try{svgOnly.checked=localStorage.getItem(svgKey)==='true';}catch{}
@@ -1661,6 +1707,10 @@ export function classroom(ui) {
     const {engine,imageModel}=svg?{}:imageSelection($('classImageEngine'));
     const owner={id:uid(),topic,level:$('level').value,svgOnly:svg,autoArt:!svg&&$('autoArt').checked&&!$('autoArt').disabled,
       artScope:$('artScope').value,imageEngine:engine,imageModel,outline:[],history:[],completed:0};
+    if($('classSlides').value){
+      owner.slideCount=Number($('classSlides').value);
+      if(!validCount(owner.slideCount))return ui.toast('Choose a supported slide count.');
+    }
     if(svg&&teachAloud.checked)teachingClasses.add(owner);
     start(owner);
   }

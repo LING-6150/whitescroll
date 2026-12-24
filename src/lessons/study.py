@@ -39,7 +39,17 @@ def _function(args, count):
 
 
 def _paths(op, args, count):
-    graph = network(op, "Flow", args)["graph"]
+    if op == "workflow":
+        fields(args, "labels order")
+        order = args["order"]
+        require(isinstance(order, list) and 2 <= len(order) <= 6
+                and all(isinstance(k, str) for k in order) and len(set(order)) == len(order)
+                and isinstance(args["labels"], dict) and set(order) == args["labels"].keys(),
+                "List each of two to six declared stages exactly once in order.")
+        links = [[a, b, str(i)] for i, (a, b) in enumerate(zip(order, order[1:]), 1)]
+        graph = network("network", "Workflow", dict(labels=args["labels"], links=links, checks=["ordered"]))["graph"]
+    else:
+        graph = network(op, "Flow", args)["graph"]
     ranks = graphics._layers(graph["nodes"], graph["edges"])
     labels = {o["id"]: o["label"] for o in graph["nodes"]}
     if "circuit" in graph:
@@ -51,8 +61,9 @@ def _paths(op, args, count):
             labels[key] += f" · {fmt(number(args['ohms'][key]))} Ω · {fmt(drop)} V"
     require(len(ranks) <= 6 and all(len(group) <= 3 for group in ranks),
             "Use up to six stages and three branches in a slide.")
-    require(all(SKETCH_REF.fullmatch(k) and len(args["labels"][k]) <= 12 for k in labels),
-            "Use short lowercase IDs and labels of at most 12 characters in a slide.")
+    limit = 24 if op == "workflow" else 12
+    require(all(SKETCH_REF.fullmatch(k) and len(args["labels"][k]) <= limit for k in labels),
+            f"Use short lowercase IDs and labels of at most {limit} characters in a slide.")
     active = graphics._active_edges(graph)
     edges = [(e["source"], e["target"]) for e in graph["edges"]]
     out, visible, ends = [], set(), []
@@ -62,9 +73,9 @@ def _paths(op, args, count):
             x = 200+(j-(len(group)-1)/2)*130
             # The computed current can lengthen a short component label.
             # A single component has the entire row to itself.
-            width = 360 if op == "circuit" and len(group) == 1 else 116
+            width = 360 if op in ("workflow","circuit") and len(group) == 1 else 116
             require(width > 116 or len(labels[key]) <= 12, "Shorten the parallel branch labels.")
-            stopped = key in args["blocked"]
+            stopped = key in args.get("blocked", ())
             color = "red" if stopped else "blue"
             out += [mark("box", color, x-width/2, y-21, width, 42, id=key),
                     text(x, y, ("× " if stopped else "")+labels[key], color, owner=key, cell=width-8)]
@@ -99,7 +110,7 @@ def render(op, args, count):
         return _function(args, count)
     if op == "annotate":
         return _sentence(args, count)
-    require(op in ("flow","circuit"), "Unknown lesson operation.")
+    require(op in ("workflow","flow","circuit"), "Unknown lesson operation.")
     return _paths(op, args, count)
 
 
@@ -166,11 +177,23 @@ def worked_cards(state, steps):
     return cards
 
 
+def fold_range(args, drawing, ordinal):
+    """Resolve a checked span to complete text marks, preserving original positions."""
+    data = passage(args)
+    require(type(ordinal) is int and 0 <= ordinal < len(data.spans), "Choose an existing span to fold.")
+    a, b, _ = data.spans[ordinal]
+    ids = set(data.ids[a:b+1])
+    marks = [i for i, mark in enumerate(drawing) if mark.get("id") in ids and mark["type"] == "text"]
+    require(marks and len(marks) == marks[-1]-marks[0]+1, "Fold one contiguous text range.")
+    return [marks[0], marks[-1]]
+
+
 def transition(change, previous, index, steps):
     """Apply a change without mutating prior state. Only public fields survive."""
     fields(change, "base op args", "reason")
     base = change["base"]
     require(type(base) is int and base == (previous["version"] if previous else 0), "Stale lesson operation.")
+    require(not previous or previous["version"] == index, "Stale lesson snapshot.")
     op, args = change["op"], change["args"]
     require(isinstance(args, dict), "Expected study arguments.")
     if op == "approach":
@@ -197,6 +220,10 @@ def transition(change, previous, index, steps):
         elif op not in science.QUANTITIES:
             require(isinstance(args.get("labels"), dict) and old["labels"].items() <= args["labels"].items(),
                     "Keep the same node IDs and labels or explain the change.")
+            if op == "workflow":
+                require(isinstance(args.get("order"), list)
+                        and [k for k in args["order"] if isinstance(k, str) and k in old["labels"]] == old["order"],
+                        "Keep existing stages in order or explain the change.")
             if op == "circuit" and "components" in old:
                 require(isinstance(args.get("components"), dict)
                         and old["components"].items() <= args["components"].items(),

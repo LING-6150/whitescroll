@@ -804,6 +804,13 @@ function createView(p){
     if(e.shiftKey){camera.x-=e.deltaY||e.deltaX;autoFit=false;position();}
     else zoom(wheelZoom(camera.z,e.deltaY),e.clientX,e.clientY);
   },{passive:false});
+  if(p.lesson)section.addEventListener('change',e=>{
+    if(!e.target.matches('.seekCue')||!e.target.value)return;
+    const cue=e.target.value;
+    e.target.selectedIndex=0;
+    activateThis();
+    teacher.storyControl(section.querySelector('.replay'),null,false,cue);
+  });
   if(p.lesson)section.addEventListener('click',e=>{
     const button=e.target.closest('.storyBar button,.discuss,.reverseRamp,.exploreSquare');
     if(!button)return;

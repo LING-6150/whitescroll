@@ -184,7 +184,8 @@ def normalize_selection(value):
 def normalize_request(kind, data):
     if not isinstance(data, dict) or data.get("level") not in LEVELS:
         raise ValueError("Choose a class level.")
-    topic = verbatim if kind == "chat" else clean
+    # A guided topic can include verbatim text to annotate, including repeated spaces.
+    topic = verbatim if kind == "chat" or (kind == "lesson" and data.get("sceneVersion")) else clean
     base = {"topic": topic(data.get("topic"), 200), "level": data["level"]}
     if "lessonIndex" in data and (kind != "chat" or "stepHistory" not in data):
         raise ValueError("A current lesson index requires board chat and its public steps.")

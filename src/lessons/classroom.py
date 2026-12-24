@@ -96,7 +96,8 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                     except ValueError:
                         raise SlideError("Invalid class length in the opening slide.") from None
                     yield {"event": "slide_count", "count": count}
-                for event in slide_events(text, sent, svg=data.get("svg"), guided=data.get("guided")):
+                for event in slide_events(text, sent, svg=data.get("svg"), guided=data.get("guided"),
+                                          header_only=checked_preview):
                     if event["event"] == "scene" and not data["illustrate"]:
                         continue
                     # Bind the words and the force geometry atomically. A provider
@@ -208,6 +209,12 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                 raw.pop("title", None)
             # Keep the shared diagram schema stable for Draw, MCP and saved classes.
             steps = None
+            folds = {}
+            reason = None
+            if checked_preview and isinstance(raw.get("steps"), list):
+                for i, row in enumerate(raw["steps"]):
+                    if isinstance(row, dict) and "fold" in row:
+                        folds[i] = row.pop("fold")
             if groups:
                 raw.pop("drawing", None)
                 raw.pop("scene", None)
@@ -220,7 +227,10 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                 steps = measured_steps(raw.pop("steps", None), measured_count)
                 drawing = []
             elif data.get("guided") and "steps" in raw:
-                steps, drawing = unpack_steps(raw, data.get("svg"), references=bool(data.get("sceneVersion")))
+                try:
+                    steps, drawing = unpack_steps(raw, data.get("svg"), references=bool(data.get("sceneVersion")))
+                except ValueError as exc:
+                    raise SlideError(str(exc)) from None
             else:
                 drawing = slide_drawing(raw.pop("drawing", None)) if data.get("svg") else None
             if groups:
@@ -241,6 +251,11 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                     if (spec.get("args") != {} or spec.get("base") != data.get("priorStudy", {}).get("version", 0)
                             or data.get("priorStudy") and not clean(spec.get("reason"), 110)):
                         raise SlideError("Invalid change to a freehand study.")
+                    if "reason" in spec:
+                        reason = clean(spec["reason"], 110)
+                if data.get("svg") and "study" not in raw and (
+                        not drawing or any(step.get("drawingOmitted") for step in steps)):
+                    raise SlideError("Incomplete guided drawing after component correction.")
                 if data.get("svg") and "study" in raw:
                     from .study import transition
                     from .readings import bind
@@ -249,6 +264,8 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                     language = change.pop("language", "en") if isinstance(change, dict) else "en"
                     try:
                         study, drawing, facts = transition(change, data.get("priorStudy"), data["index"], steps)
+                        if "reason" in change:
+                            reason = clean(change["reason"], 110)
                         if study["op"] in ("secant", "circuit", *QUANTITIES):
                             bind(raw, study, drawing, steps, language)
                             require_example = True
@@ -267,6 +284,18 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                             or type(cue["first"]) is not int or not 0 <= cue["first"] < len(steps)
                             or type(cue["containsAnswer"]) is not bool):
                         raise SlideError("Invalid illustration step.")
+            if folds:
+                from .study import fold_range
+                if not study or study["op"] != "annotate":
+                    raise SlideError("Only a checked text annotation can fold a span.")
+                for i, ordinal in folds.items():
+                    try:
+                        bounds = fold_range(study["args"], drawing, ordinal)
+                    except ValueError as exc:
+                        raise SlideError(str(exc)) from None
+                    if bounds[1] >= steps[i]["strokes"]:
+                        raise SlideError("Cannot fold an unrevealed span.")
+                    steps[i]["fold"] = bounds
             if views and drawing:
                 from .lesson_history import bind_views
                 bind_views(steps, views, data["index"], len(drawing))
@@ -286,6 +315,8 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                               review_steps=steps if data.get("sceneVersion") else None)
             if study:
                 page["study"] = study
+            if reason:
+                page["figureReason"] = reason
             if cue:
                 page["imageCue"] = cue
             if steps:

@@ -431,9 +431,17 @@
         <textarea id="topic" rows="3" maxlength="200" placeholder="For example, how does the water cycle work?" required></textarea>
       </label>
       <button type="button" id="tryIncline" hidden>Try the 30° friction calculator</button>
-      <label>Level
-        <select id="level"><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select>
-      </label>
+      <div class="classOptions">
+        <label>Level
+          <select id="level"><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select>
+        </label>
+        <label>Slides
+          <select id="classSlides"><option value="">Auto</option>
+            <option>3</option><option>4</option><option>5</option><option>6</option><option>7</option>
+            <option>8</option><option>9</option><option>10</option><option>11</option><option>12</option>
+          </select>
+        </label>
+      </div>
       <label class="imageOption" for="svgOnly"><input id="svgOnly" type="checkbox" aria-describedby="svgHelp"> SVG only</label>
       <small id="svgHelp">Use the teaching model to draw illustrations without ImageGen or Krea2.</small>
       <label class="imageOption" for="teachAloud"><input id="teachAloud" type="checkbox" autocomplete="off"> Teach the first slide aloud</label>

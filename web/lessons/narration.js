@@ -18,8 +18,20 @@ export const listenTitle='Read aloud with Kokoro on this computer';
 export async function narrate(story,lang,listen,signal,automatic=false){
   // Open audio during the click, before waiting for local inference.
   const context=new AudioContext();
-  let source;
+  let source,paused,release;
+  if(story.guided){
+    story.pause=()=>{
+      paused=new Promise(resolve=>release=resolve);
+      context.suspend();
+    };
+    story.resume=()=>{
+      context.resume();
+      paused=null;
+      release();
+    };
+  }
   signal.addEventListener('abort',()=>{
+    release?.();
     source?.stop();
     context.close();
   },{once:true});
@@ -44,6 +56,7 @@ export async function narrate(story,lang,listen,signal,automatic=false){
     story.index=i;
     listen.setAttribute('aria-busy','true');
     const clip=await pending;
+    while(paused&&!signal.aborted)await paused;
     const {buffer,error}=clip;
     signal.throwIfAborted();
     // Generating the first clip can outlast a foreground tab.
@@ -66,7 +79,8 @@ export async function narrate(story,lang,listen,signal,automatic=false){
     if(i+1<story.end)pending=load(i+1);
     await ended;
     source=null;
+    while(paused&&!signal.aborted)await paused;
     signal.throwIfAborted();
-    story.force?.finish();
+    story.finish?.(i);
   }
 }

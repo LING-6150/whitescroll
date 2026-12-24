@@ -126,12 +126,13 @@ function trace(node,part){
   };
 }
 
-export function createVectorPlayback(steps,staged,onReveal){
+export function createVectorPlayback(steps,staged,onReveal,measured=false){
   const timed=staged.filter(s=>s.part||s.node instanceof SVGElement&&(s.card||s.node.hasAttribute('data-link')));
   const owned=new Set(timed.map(s=>s.node));
-  let frame,queue=[],held;
+  let frame,queue=[],held,restart;
   function clear(reveal){
     cancelAnimationFrame(frame);
+    restart=undefined;
     for(const entry of queue){
       entry.pen?.restore();
       if(reveal)entry.node.classList.remove('upcoming');
@@ -152,9 +153,12 @@ export function createVectorPlayback(steps,staged,onReveal){
     const hold=guided?steps[i].hold:question(text);
     if(hold)held=i;
     else onReveal?.(i);
-    const times=guided?parts.map((_,j)=>hold?duration:duration*.72*j/parts.length):
+    // Computed lines, points and captions form a single checked reading.
+    // Never leave a partially drawn measurement on pause or on a direct seek.
+    const atomic=guided&&measured;
+    const times=guided?parts.map((_,j)=>hold?duration:atomic?0:duration*.72*j/parts.length):
       beats(text,parts,buffer,duration);
-    const cardAt=hold?duration:Math.max(0,times.at(-1)??0,duration-.42);
+    const cardAt=hold?duration:atomic?0:Math.max(0,times.at(-1)??0,duration-.42);
     let k=0;
     queue=current.map(({node,part})=>({node,part,at:part?times[k++]:cardAt}));
     function tick(){
@@ -166,7 +170,7 @@ export function createVectorPlayback(steps,staged,onReveal){
         if(!entry.started){
           entry.started=true;
           entry.node.classList.remove('upcoming');
-          if(entry.part&&!reducedMotion.matches)entry.pen=trace(entry.node,entry.part);
+          if(entry.part&&!atomic&&!reducedMotion.matches)entry.pen=trace(entry.node,entry.part);
         }
         const {pen}=entry;
         if(pen&&!reducedMotion.matches&&now-entry.at<pen.duration){
@@ -178,9 +182,11 @@ export function createVectorPlayback(steps,staged,onReveal){
           entry.done=true;
         }
       }
+      restart=pending?tick:undefined;
       if(pending)frame=requestAnimationFrame(tick);
     }
     tick();
   }
-  return {show,finish:()=>clear(true),dispose:()=>clear(false),owns:node=>owned.has(node)};
+  return {show,finish:()=>clear(true),dispose:()=>clear(false),owns:node=>owned.has(node),
+    pause:()=>cancelAnimationFrame(frame),resume:()=>restart?.()};
 }

@@ -61,8 +61,14 @@ SKETCH = {"type": "array", "minItems": 1, "maxItems": MAX_MARKS,
           "items": {"oneOf": [optional(STROKE, id=SKETCH_ID, owner=SKETCH_ID,
                                       cell={"type":"number", "exclusiveMinimum":0, "maximum":900}), SKETCH_LINK]},
           "description": "Local IDs bind links (from, to) and labels (owner) on a 900 by 400 board."}
-STUDY = obj(version=SLIDES | {"minimum": 1}, op={"enum": ["secant", "flow", "circuit", "annotate", *science.QUANTITIES]},
-            args={"type": "object", "maxProperties": 8})
+STUDY = obj(version=SLIDES | {"minimum": 1}, op={"enum": ["secant", "workflow", "flow", "circuit", "annotate", *science.QUANTITIES]},
+            args={"type": "object", "maxProperties": 10})
+STUDY["if"] = {"properties": {"op": {"const": "workflow"}}}
+STUDY["then"] = {"properties": {"args": obj(
+    labels={"type":"object", "propertyNames":SKETCH_ID, "additionalProperties":text(24),
+            "minProperties":2, "maxProperties":6},
+    order={"type":"array", "items":SKETCH_ID, "minItems":2, "maxItems":6, "uniqueItems":True,
+           "description":"Every declared stage ID exactly once, in arrow order."})}}
 STEP_VIEW = {"type": "string", "enum": list(STEP_VIEWS),
              "description": "Copy for every framed diagram step. Only later steps can keep a previous view."}
 PAST_STEP = optional(obj(stepId=text(8), strokes={"type": "integer", "minimum": 0, "maximum": MAX_MARKS},
@@ -82,11 +88,14 @@ LESSON = optional(LESSON, guided={"type": "boolean"}, sceneVersion={"type": "int
                                               "short public cues and any studies. Repeat the last study as priorStudy."})
 STEP = optional(obj(text=text(178), strokes={"type": "integer", "minimum": 0, "maximum": MAX_MARKS}),
                 stepId=text(8), card={"type": ["integer","null"], "minimum": 0, "maximum": 5},
-                drawingOmitted={"type": "boolean"}, hold={"type":"boolean"}, view=STEP_VIEW)
+                drawingOmitted={"type": "boolean"}, hold={"type":"boolean"}, view=STEP_VIEW,
+                fold={"type":"array", "minItems":2, "maxItems":2,
+                      "items":{"type":"integer","minimum":0,"maximum":MAX_MARKS-1},
+                      "description":"Inclusive text mark range collapsed only during this step."})
 SLIDE_MARK = SKETCH["items"]["oneOf"][0]
 PAGE = optional(
     obj(plan=SCHEMA, notes=STRING, narrative=STRING, question=STRING, answer=STRING),
-    slide_count=SLIDES, example=STRING, scene=STRING, study=STUDY,
+    slide_count=SLIDES, example=STRING, scene=STRING, study=STUDY, figureReason=text(110),
     imageCue=obj(first={"type":"integer","minimum":0,"maximum":5}, containsAnswer={"type":"boolean"}),
     steps={"type":"array","minItems":2,"maxItems":6,"items":STEP},
     drawing={"type":"array", "maxItems":MAX_MARKS,
