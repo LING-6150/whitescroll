@@ -445,7 +445,7 @@ class Planner:
                     request["json_object"] = True
                 complete = remote.complete if remote else lambda req: completion(req, self.key)
                 trace = {}
-                plan, corrections = generate(request, complete, tick=tick, trace=trace)
+                plan, corrections = generate(request, complete, tick=tick, trace=trace, source=data["prompt"])
             else:
                 if remote:
                     request = model_request(data)

@@ -1,8 +1,10 @@
 """Bounded completion of typed data. Only the caller chooses writable paths."""
+from collections import Counter
 from contextlib import closing, nullcontext
 from copy import deepcopy
 import json
 
+from . import intent_rules
 from .geometry import InvalidFigure, require
 from .operation_spec import JSON_GRAMMAR
 from .planner import encode
@@ -96,13 +98,141 @@ def argument_schema(op, args):
     return schema
 
 
+def _align_insertions(line):
+    """Resolve one supplied gap by its original IDs, without moving any source text."""
+    if not isinstance(line, dict) or not isinstance(line.get("parts"), list):
+        return
+    parts = line["parts"]
+    if not 2 <= len(parts) <= 32 or not all(isinstance(p, dict) for p in parts):
+        return
+    inserts = [p for p in parts if "insert" in p]
+    if len(inserts) != 1 or "between" not in inserts[0]:
+        return
+    insert = inserts[0]
+    source = [p for p in parts if p is not insert]
+    ids = [p.get("id") for p in source]
+    if (not all(isinstance(k, str) for k in ids) or len(set(ids)) != len(ids)
+            or not all(isinstance(p.get("text"), str) and p["text"].strip() for p in source)):
+        return
+    boundary = ["^", *ids, "$"]
+    for i in range(len(source)+1):
+        if insert["between"] == boundary[i:i+2]:
+            # The standard passage validator still checks every ID, the exact
+            # reconstruction, the copied word and its pointer after positioning.
+            line["parts"] = [*source[:i], insert, *source[i:]]
+            return
+
+
 def local_defaults(op, args):
-    """An explicit zero count needs no model-supplied empty array."""
+    """Normalize model drafts using only explicit operands."""
+    if op == "network" and isinstance(args, dict) and isinstance(args.get("links"), list):
+        for link in args["links"]:
+            if (isinstance(link, list) and len(link) == 3 and link[2] is None
+                    and link[0] != link[1] and not args.get("legend")):
+                link.pop()
+    if op == "annotate" and isinstance(args, dict) and isinstance(args.get("lines"), list):
+        for line in args["lines"][:2]:
+            _align_insertions(line)
     if op == "annotate" and isinstance(args, dict) and isinstance(args.get("requirements"), dict):
         for key in ("spans", "pointers"):
             count = args["requirements"].get(key)
             if type(count) is int and count == 0:
                 args.setdefault(key, [])
+
+
+def _loops(args):
+    links = args.get("links")
+    return isinstance(links, list) and any(isinstance(e, list) and len(e) >= 2 and e[0] == e[1]
+                                           for e in links)
+
+
+def generated_requirements(op, args, source):
+    """Do not infer intent from prose. Check only model-declared witnesses."""
+    if not isinstance(args, dict):
+        return
+    if op == "network" and _loops(args):
+        stays = args.get("stays")
+        require(isinstance(stays, list) and bool(stays), "Declare the requested unchanged-state events.")
+        for stay in stays:
+            quote = stay.get("evidence") if isinstance(stay, dict) else None
+            require(isinstance(quote, str) and quote.strip() and isinstance(source, str) and quote in source,
+                    "Quote the request exactly for each event that preserves a state.")
+    if op == "annotate":
+        require("tokens" not in args, "Use named parts to preserve the original sentence and its references.")
+    if op == "annotate" and isinstance(args.get("lines"), list):
+        for line in args["lines"]:
+            if isinstance(line, dict) and isinstance(line.get("parts"), list):
+                for part in line["parts"]:
+                    if isinstance(part, dict) and "insert" in part:
+                        require("between" in part, "Specify original neighbors for each insertion.")
+        if isinstance(args.get("spans"), list):
+            for span in args["spans"]:
+                require(isinstance(span, dict) and "exact" in span, "Declare the exact text of each span.")
+
+
+def _preserved_paths(old, new):
+    """Assign each old branch its own extension, including ambiguous shared prefixes."""
+    from .graphics import MAX_EDGES, MAX_NODES
+    if (not isinstance(new, list) or not len(old) <= len(new) <= MAX_EDGES
+            or not all(isinstance(route, list) and 2 <= len(route) <= MAX_NODES for route in new)):
+        return False
+    choices = [[i for i, route in enumerate(new) if intent_rules.extends_path(path, route)]
+               for path in old]
+    owners = {}
+
+    def assign(branch, seen):
+        for i in choices[branch]:
+            if i not in seen:
+                seen.add(i)
+                if i not in owners or assign(owners[i], seen):
+                    owners[i] = branch
+                    return True
+        return False
+
+    return all(assign(i, set()) for i in range(len(old)))
+
+
+def check_repair(op, before, after, fields):
+    """A correction can group existing anchors or complete missing route segments."""
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return
+    if op == "attachments" and "args.anchors" in fields and isinstance(before.get("anchors"), list):
+        from .constructions import POSITIONS
+        def inventory(stations):
+            return Counter((POSITIONS.get(s["position"], s["position"]), item)
+                           for s in stations for item in s["items"])
+        old, new = inventory(before["anchors"]), inventory(after["anchors"])
+        if "pivot" in before:
+            pivot = before["pivot"]
+            key = (POSITIONS.get(pivot["position"], pivot["position"]), pivot["label"])
+            if new[key] < old[key]:
+                old[key] -= 1
+        require(old == new, "Keep each hanging item at its supplied station.")
+    if op in ("flow", "circuit") and "args.routes" in fields and isinstance(before.get("routes"), list):
+        # Preserve every supplied path as an ordered subsequence. An incomplete
+        # branch may be extended, but a different branch cannot replace it.
+        require(_preserved_paths(before["routes"], after.get("routes")),
+                "Preserve separate branches and keep existing route order.")
+    if op == "network" and "args.checks" in fields and isinstance(before.get("checks"), list):
+        require(set(before["checks"]) - {"blockage"} <= set(after["checks"]),
+                "Keep the supported network checks.")
+    if op == "annotate":
+        if isinstance(before.get("spans"), list):
+            for i, span in enumerate(before["spans"]):
+                if isinstance(span, dict) and f"args.spans.{i}" in fields:
+                    require(isinstance(after["spans"][i], dict) and all(after["spans"][i].get(k) == span[k]
+                                for k in ("exact", "speaker", "label") if k in span),
+                            "Keep the requested text, speaker and label when correcting a bracket.")
+        if isinstance(before.get("lines"), list):
+            for i, line in enumerate(before["lines"]):
+                if not isinstance(line, dict) or f"args.lines.{i}.parts" not in fields:
+                    continue
+                parts = line.get("parts")
+                if isinstance(parts, list):
+                    def inserts(items):
+                        return [p for p in items if isinstance(p, dict) and "insert" in p]
+                    require(inserts(parts) == inserts(after["lines"][i]["parts"]),
+                            "Keep each supplied word, its location and its original reference.")
 
 
 def _missing_fields(gaps, schema, value, path):
@@ -131,7 +261,7 @@ def _missing_fields(gaps, schema, value, path):
                 _missing_fields(gaps,spec,value[i],(*path,i))
 
 
-def arguments(gaps, op, args, prefix, *, prior=None, schematic=False):
+def arguments(gaps, op, args, prefix, *, prior=None, schematic=False, failure=None):
     """Find missing inputs, preserving partial study updates and all supplied operands."""
     if not isinstance(args, dict):
         return
@@ -140,7 +270,7 @@ def arguments(gaps, op, args, prefix, *, prior=None, schematic=False):
     if not schema:
         return
     if op == "annotate" and "lines" in source:
-        annotation_gaps(gaps, source, prefix)
+        annotation_gaps(gaps, source, prefix, generated=schematic)
         if "example" in schema["properties"]:
             spec = schema["properties"]["example"]
             lines = source["lines"]
@@ -153,6 +283,19 @@ def arguments(gaps, op, args, prefix, *, prior=None, schematic=False):
                 gaps.add((*prefix,"example"),spec)
         return
     _missing_fields(gaps,schema,source,prefix)
+    if op == "attachments":
+        from .constructions import StationConflict
+        if isinstance(failure, StationConflict):
+            gaps.add((*prefix,"anchors"), "Group each hanging chain at one position, top to bottom. "
+                     "Keep all item labels and positions. Omit the pivot from anchors.")
+    if op in ("flow", "circuit") and not prior and isinstance(source.get("labels"), dict):
+        routes = source.get("routes")
+        if (isinstance(routes, list) and routes and all(isinstance(path,list) and len(path) >= 2
+                and all(isinstance(k,str) and k in source["labels"] for k in path) for path in routes)):
+            missing = set(source["labels"]).difference(k for path in routes for k in path)
+            if missing:
+                gaps.add((*prefix,"routes"), "Complete physical paths including unused IDs "
+                         + json.dumps(sorted(missing)) + ". Preserve existing order and all open branches.")
     if op == "circuit" and not prior and isinstance(source.get("routes"), list):
         # The two terminals follow from path order. Only the model can name the remaining roles.
         roles = source.get("components")
@@ -171,12 +314,19 @@ def arguments(gaps, op, args, prefix, *, prior=None, schematic=False):
             if command is not None and (not isinstance(command,str) or not sketch_stroke(command)):
                 gaps.add((*prefix,"commands",i),"One corrected command string. "+OPERATIONS["sketch"])
     if op == "network" and isinstance(source.get("links"), list):
+        if schematic and _loops(source) and not source.get("stays"):
+            gaps.add((*prefix,"stays"), "Array of {node,event,evidence} for explicitly unchanged states. "
+                     "Use the link label as event. Quote the original input verbatim as evidence or return null.")
+        if (isinstance(source.get("checks"), list) and "blockage" in source["checks"]
+                and all(isinstance(k, str) for k in source["checks"])):
+            gaps.add((*prefix,"checks"), "Only supported network checks. Retain the valid ones. "
+                     "Blockage belongs to physical paths, not directed relationships.")
         for i,link in enumerate(source["links"]):
             if isinstance(link, list) and len(link)==2 and (source.get("legend") is True or link[0]==link[1]):
                 gaps.add((*prefix,"links",i,2), "Short relationship or event label from the request")
 
 
-def annotation_gaps(gaps, args, prefix):
+def annotation_gaps(gaps, args, prefix, *, generated=False):
     from .figures import passage
     # Validate just the source and the references independently of any counts.
     lines = args["lines"]
@@ -203,13 +353,19 @@ def annotation_gaps(gaps, args, prefix):
             complete_lines = False
             gaps.add((*prefix,"lines",i,"parts"),
                      "Repartition this exact source as visible {id,text} parts. Preserve referenced IDs.")
+        else:
+            if generated:
+                for j, part in enumerate(line["parts"]):
+                    if "insert" in part and "between" not in part:
+                        gaps.add((*prefix,"lines",i,"parts",j,"between"),
+                                 "Pair of adjacent source IDs bounding the requested gap, ^ or $ at line edges.")
     limits = args.get("requirements", {})
     if not isinstance(limits, dict):
         return
     empty = args.get("spans")==[] and args.get("pointers")==[] and not any(
         limits.get(k) for k in ("spans","pointers"))
     both_zero = limits.get("spans")==0 and limits.get("pointers")==0
-    for key, cap, shape in (("spans",10,"{start,end,label} inclusive IDs within a line"),
+    for key, cap, shape in (("spans",10,"{exact,start,end,label} inclusive IDs matching exact text in a line"),
                             ("pointers",4,"{from,to} distinct part IDs")):
         items = args.get(key)
         count = limits.get(key)
@@ -231,15 +387,33 @@ def annotation_gaps(gaps, args, prefix):
             if isinstance(item, dict):
                 absent = [name for name in (("start","label") if key=="spans" else ("from","to"))
                           if name not in item]
+                if generated and key == "spans" and "exact" not in item:
+                    absent.append("exact")
                 if absent:
                     for name in absent:
-                        gaps.add((*prefix,key,i,name), "Short role label" if name=="label" else "Visible part ID")
+                        gaps.add((*prefix,key,i,name), {"label":"Short role label","exact":"Exact requested text"}
+                                 .get(name, "Visible part ID"))
                     continue
             if not complete_lines:
                 continue
             try:
-                passage(dict(lines=lines, **{key:[*valid,item], "spans" if key=="pointers" else "pointers":[]}))
+                passage(dict(lines=lines, **{key:[*valid,item], "spans" if key=="pointers" else "pointers":[]}),
+                        check_marks=False)
             except InvalidFigure:
                 gaps.add((*prefix,key,i), "One corrected "+shape)
             else:
                 valid.append(item)
+        if key == "pointers" and generated and complete_lines and len(valid) == len(items):
+            # A valid ID can still point to the wrong quotation. Only the
+            # destination is unresolved for a single arrow from this speaker.
+            spans = args.get("spans")
+            if not isinstance(spans, list):
+                continue
+            for span in spans:
+                if not isinstance(span, dict) or "speaker" not in span:
+                    continue
+                speaker = span["speaker"]
+                targets = [s.get("start") for s in spans if isinstance(s, dict) and s.get("speaker") == speaker]
+                outgoing = [i for i, p in enumerate(valid) if p["from"] == speaker]
+                if len(targets) == len(outgoing) == 1 and valid[outgoing[0]]["to"] != targets[0]:
+                    gaps.add((*prefix, key, outgoing[0], "to"), "First part ID of this speaker's quoted span")

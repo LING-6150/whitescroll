@@ -6,7 +6,7 @@ from .planner import clean
 from .drawing_commands import SKETCH_REF
 from .graph_rules import compatible
 from .history_rules import quadratic_line
-from . import geometry, geometry_rules
+from . import geometry, geometry_rules, intent_rules
 from .geometry import InvalidFigure, require
 from .geometry_rules import affine
 
@@ -343,6 +343,7 @@ def _named_passage(args, *, check_marks=True):
     """Resolve only explicit part IDs. Never search for a word in a prompt."""
     fields(args, "lines spans pointers", "requirements")
     tokens, positions, sources, breaks, insertions = [], {}, [], set(), set()
+    copies, speakers = [], []
     for row, item in enumerate(array(args["lines"], 1, 2)):
         fields(item, "source parts")
         source = _fragment(item["source"], 256)
@@ -350,10 +351,10 @@ def _named_passage(args, *, check_marks=True):
         sources.append(source)
         if row:
             breaks.add(len(tokens))
-        original = []
+        original, gaps = [], []
         spacing = ""
         for part in array(item["parts"], 1, 32):
-            fields(part, "id", "text insert")
+            fields(part, "id", "insert between copyFrom" if isinstance(part, dict) and "insert" in part else "text")
             key = part["id"]
             require(isinstance(key, str) and SKETCH_REF.fullmatch(key) and key not in positions,
                     "Use unique lowercase part IDs across all lines (1–8 letters or digits, letter first).")
@@ -363,6 +364,10 @@ def _named_passage(args, *, check_marks=True):
             if "insert" in part:
                 word = _fragment(part["insert"], 24)
                 require(word.strip(), "Supply a visible insertion.")
+                if "between" in part:
+                    gaps.append((len(original), array(part["between"], 2, 2)))
+                if "copyFrom" in part:
+                    copies.append((len(tokens), word, part["copyFrom"]))
                 insertions.add(len(tokens))
                 tokens.append("[" + word + "]")
             else:
@@ -381,6 +386,12 @@ def _named_passage(args, *, check_marks=True):
         if spacing and original:
             tokens[original[-1]] += spacing
         _source_parts(source, tokens, original, row)
+        # The order of visible source parts is independent of inserted words.
+        ids = {v:k for k,v in positions.items() if v is not None}
+        boundary = ["^", *(ids[i] for i in original), "$"]
+        for offset, pair in gaps:
+            require(intent_rules.anchored(*pair, boundary[offset], boundary[offset+1]),
+                    "Place the insertion between its two declared original neighbors.")
 
     def resolve(key):
         require(isinstance(key, str) and positions.get(key) is not None, "Reference a visible, declared part ID.")
@@ -388,7 +399,7 @@ def _named_passage(args, *, check_marks=True):
 
     spans, pairs = [], []
     for span in array(args["spans"], 0, 10):
-        fields(span, "start label", "end")
+        fields(span, "start label", "end exact speaker")
         a, b = resolve(span["start"]), resolve(span.get("end", span["start"]))
         require(a <= b and not any(a < cut <= b for cut in breaks),
                 "A bracket must run forward within one source line. Link separate lines with pointers.")
@@ -396,6 +407,19 @@ def _named_passage(args, *, check_marks=True):
                 "Bracket ranges must be disjoint or nested.")
         caption = _fragment(span["label"], 18)
         require(caption.strip() and (a,b,caption) not in spans, "Use distinct, nonempty bracket labels.")
+        if "exact" in span or "speaker" in span:
+            visible = "".join(tokens[a:b+1]).strip()
+            exact = _fragment(span["exact"], 320) if "exact" in span else visible
+            # Brackets on an inserted token are presentation. Its unadorned
+            # operand still identifies exactly that one inserted token.
+            if a == b and a in insertions and exact == tokens[a][1:-1]:
+                exact = tokens[a]
+            speaker = resolve(span["speaker"]) if "speaker" in span else None
+            require(intent_rules.bracket(exact, visible, speaker is None or
+                                         (speaker not in insertions and not a <= speaker <= b)),
+                    "Select the exact declared text and keep its speaker outside the quotation.")
+            if speaker is not None:
+                speakers.append((speaker, a))
         spans.append((a,b,caption))
     for pair in array(args["pointers"], 0, 4):
         fields(pair, "from to")
@@ -404,6 +428,15 @@ def _named_passage(args, *, check_marks=True):
         pairs.append((a,b))
     if check_marks:
         require(spans or pairs, "Add a bracket or a pointer.")
+        require(all(pair in pairs for pair in speakers),
+                "Link each speaker directly to the first part of their own quoted text.")
+        for i, word, ref in copies:
+            j = resolve(ref)
+            separated = j not in insertions and any(k not in insertions
+                                                   for k in range(min(i,j)+1, max(i,j)))
+            require(intent_rules.copied(word, tokens[j].strip(), separated,
+                                        (i,j) in pairs or (j,i) in pairs),
+                    "Link the ellipsis to the identical original word in a separate phrase.")
     limits = args.get("requirements", {})
     fields(limits, "", "spans pointers example")
     if "example" in limits:

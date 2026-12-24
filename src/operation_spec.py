@@ -33,7 +33,8 @@ distances from blocker). Never invent measurements. Off-axis and annular configu
 args: routes (list of COMPLETE paths of short string IDs, same inlet
 and outlet, including idle branches), labels (ID to displayed name), blocked (unavailable IDs NOW,
 [] if all open), optional parallel (boolean). A closed component is an existing ID, never add a
-node for a condition. Reuse IDs at junctions. Include all routes in physical order.""",
+node for a condition. Reuse IDs at junctions. Keep each supplied component ID exactly as written.
+Include all routes in physical order.""",
     "circuit": """one ideal DC source with parallel or series branches. Same fields as flow. Give the
 supply two DIFFERENT terminal IDs. Every complete route starts at the positive terminal and ends at
 the negative terminal. Never repeat an ID on one route. Reuse the same split and merge IDs across
@@ -45,8 +46,10 @@ junction, wire). Only a terminal or junction can split or merge. Supply blocked 
 resistance). Use this operation for current flow. Do not guess ratings.""",
     "network": """directed relationships. args: labels (ID to name), links (list of [fromID,toID]
 or [fromID,toID,short condition]), checks (default []), optional layout horizontal/vertical/circular.
-For an event that keeps the current state, use [id,id,condition] on that state. Only include
-requested states. Each directed pair is unique. A self-loop always needs a condition.
+Only for an explicitly unchanged state, declare stays:[{node,event,evidence}] and add
+[node,node,event]. Copy evidence verbatim from the request describing that unchanged state.
+A return to a different earlier state uses the original directed edges, with no extra self-loop.
+Only include requested states. Each directed pair is unique. Omit absent link labels entirely.
 Use only relevant checks: split, merge, parallel (one common start AND one common end), return
 (cycle, including a self-loop), choice (distinct exit labels), retry (one labeled branch can
 return to the decision and the other cannot). A reversible transition alone does not imply retry.
@@ -73,7 +76,8 @@ Use up to 8 points total. Never estimate constructed coordinates.""",
 array of {position,items}. Use position "left", "center" or "right" for named positions, or a
 fraction from 0 to 1 for measured positions. One station per position, including the pivot.
 items lists short labels top to bottom, each hanging from the one before it. Optional pivot
-{position,label} marks a support. Keep nested attachments together at the same position.""",
+{position,label} marks a support. Never list that support in anchors. A hanging chain is ONE
+anchor with multiple items, never two anchors at the same position.""",
     "series": """shared axes. args: lines as array of {name,points:[[x,y],...]}, one to three series
 with increasing x. For constant-rate motion between specified positions use {name,initial,rate,target}
 instead, starting at time zero. Use the same reference point for all positions and a signed rate.
@@ -103,9 +107,17 @@ Use unique short IDs (lowercase letter then up to
 7 lowercase letters or digits) across both lines. Different occurrences need different IDs.
 Split only at required boundaries. Isolate each pointer endpoint, speaker or word being labeled.
 Exclude particles from isolated verbs. Connect each speaker to the first word of their quotation.
-For missing words put {id,insert} at the gap in parts. Use the plain missing word without brackets.
-Point from that insertion ID to the original word when requested. Keep supplied words out of source.
-spans: array of {start,label} for one part or {start,end,label} for an inclusive range on one line.
+For missing words put {id,insert,between:[leftID,rightID]} at the gap in parts. Use the two
+adjacent original IDs around the gap, ^ for line start and $ for line end. For an ellipsis copied
+from a separate phrase supply copyFrom with the original word ID and connect those two IDs
+by a pointer. Never duplicate an adjacent word. Use the plain missing word without brackets.
+Keep the word immediately before each insertion as its own part. Follow the requested arrow
+direction independently of copyFrom. Keep supplied words out of source.
+spans: {exact,start,label} or {exact,start,end,label}. First identify the exact requested text,
+then choose inclusive IDs matching it. Preserve internal spaces. Use [word] for an inserted part.
+Separate the smallest requested units from surrounding particles and punctuation. For a quotation
+include speaker (ID), exclude the introduction, include the quotation marks in exact and link
+that speaker to the opening mark. Give each speaker name and each opening mark its own part.
 Use part IDs, only the requested ranges and short role labels (1–18 characters). Put inner spans first.
 pointers: array of {from,to} using exact part IDs. Link corresponding parts directly across versions.
 Use [] for unused spans or pointers. At least one mark. No indices or newline tokens.""",
@@ -135,7 +147,8 @@ as reference. Use a typed calculation when one is available. In particular, use 
 measurements and a network for directed links. Use shadow for aligned cast shadows and eclipses.
 Light rays are physical lines, never graph nodes. Only use sketch when no other operation covers the task. Use sketch for composite
 drawings beyond one typed operation. Use compact single-line labels. Verify all values and endpoints. Never add example values.
-For network use legend:true when a key is requested. Give every edge a short label for its type.
+For network only set legend:true when a key is requested. In that case label every edge by type.
+Otherwise leave plain links as two IDs. Blockage applies only to physical flow or circuits.
 For network, flow or circuit, supply split and merge IDs in args when showing junctions. A split is one
 shared ID with multiple outgoing neighbors. A merge is one shared ID with multiple incoming neighbors.
 Reuse those IDs on every branch. If render_relationships is available, call it once with the operation

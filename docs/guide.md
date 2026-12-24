@@ -318,6 +318,14 @@ Send JSON to `POST /api/graphic` on the local board server or use [MCP](#reuse-f
 
 A directed graph can branch, join or form a cycle.
 
+### Independent relation checks
+
+For hosted **Draw → Auto** and board **Chat**, Whitescroll can ask the same model for an independent list of requested relationships. This separate request receives the original prompt or question and a format description. For state transitions it also receives an unordered vocabulary of state IDs, state labels and event names. For flow diagrams it receives the available IDs. It has no tools, proposed edges, routes, blocked list, chat history or saved board data. It runs after local validation and any field repair, before a diagram can appear on the board or enter the Draw cache.
+
+The check covers labeled state transitions, physical flow restrictions and valve order, and single-line annotations involving a copied verb or a speaker and quotation. The app resolves references locally and compares ordered endpoints using rules generated from `src/Intent.lean`. A disagreement, missing information or invalid response stops the proposal. Clarify the indicated relationship and submit again. A second reading can repeat the first model's mistake. It cannot certify the entire interpretation or the visual layout.
+
+The HTTP completion event reports `verification.kind`, `relations` and `ms` under `stats.verification` for Draw or `verification` for Chat. An annotation reported as `other` with zero relations has no independent comparison. Local inference, explicit renderer arguments, pasted graph data, selected-object questions and lesson playback do not make this extra request.
+
 In **Draw → Auto** and ordinary board **Chat**, the model chooses a structured operation. Whitescroll checks the arguments locally before adding marks. If the operation is known, one follow-up can supply missing fields such as a pointer endpoint or a link label. The reply must contain exactly the requested fields. Whitescroll merges them into a copy and runs the same tool validation again. If the first response has no recognizable operation, the planner can ask once for that operation. Transport failures stop the request. Explicit card layouts retain their existing planner.
 
 Versioned guided lessons check the previous study, steps, cards and quiz before presenting the steps. Measured studies generate readings, narration and cards from checked inputs. A comparison with more than two complete cards can ask for two step indices and keep all the spoken steps. A follow-up can include the original request and relevant draft content for context. Only the listed fields can change. The model can still misunderstand a request or omit a requirement when it first describes the task.
@@ -586,17 +594,21 @@ Use `compose_board` with `op` set to `annotate`. In `args.lines`, give each orig
       "source": "I chose red and Jo blue.",
       "parts": [
         {"id":"a","text":"I"}, {"id":"v","text":"chose"},
-        {"id":"b","text":"red and Jo"}, {"id":"gap","insert":"chose"},
+        {"id":"b","text":"red and Jo"}, {"id":"gap","insert":"chose","between":["b","c"],"copyFrom":"v"},
         {"id":"c","text":"blue."}
       ]
     }],
-    "spans": [{"start":"gap","label":"supplied verb"}],
+    "spans": [{"start":"gap","exact":"[chose]","label":"supplied verb"}],
     "pointers": [{"from":"gap","to":"v"}]
   }
 }
 ```
 
 Text parts must cover the source exactly once in order. Copy punctuation and internal spaces exactly. You can omit spaces between parts because Whitescroll reads them from the source. Use `insert` for supplied words. They appear in purple brackets and stay separate from the original sentence in lesson history.
+
+For automatic annotations, `exact` gives the visible span including internal spaces and any insertion brackets. Use `speaker` to name a part outside the quotation, then draw a pointer from that speaker to its first part. Give an insertion the two adjacent original IDs in `between`. Use `^` at the start of a line and `$` at its end. A `copyFrom` insertion needs the same word in a separate phrase and an arrow connecting the two occurrences. Direct clients can omit these extra checks.
+
+[Intent.lean](../src/Intent.lean) defines the comparisons for these annotations and for state-preserving transitions. Run `lean --run src/Intent.lean --check` from the repository root to check the proofs and generated Python. The model identifies the intended text and relationships. These rules can catch disagreement between declarations and drawing references. A consistent misreading of the original request can still pass.
 
 Use up to 32 parts in total. Each text part can contain up to 32 characters and each insertion up to 24. Supply both arrays, leaving an unused one empty. Include at least one annotation.
 

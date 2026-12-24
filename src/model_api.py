@@ -6,6 +6,7 @@ from http.client import HTTPException
 import json
 import os
 import threading
+from time import monotonic
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -293,9 +294,11 @@ class RemoteModel:
         name = PROVIDERS[self.provider].name
         if not self.key:
             raise ModelError(f"Add a {name} API key in Model settings.")
+        phase = "waiting for response headers"
         try:
             timeout = MODEL_API["timeout_seconds"]
             with HTTP.open(upstream, timeout=min(8, timeout) if discovery else timeout) as response:
+                phase = "reading the response stream"
                 if self.activity and not discovery:
                     self.activity.record()
                 yield response
@@ -312,7 +315,7 @@ class RemoteModel:
                 raise ModelError(f"{name} rate or quota limit reached. Check your plan or try later.") from None
             raise ModelError(f"{name} returned HTTP {exc.code}. Please retry.") from None
         except (HTTPException, OSError):
-            raise ModelError(f"Connection to {name} failed or timed out. Please retry.") from None
+            raise ModelError(f"Connection to {name} failed or timed out while {phase}. Please retry.") from None
 
     def complete(self, request):
         name = PROVIDERS[self.provider].name
@@ -320,16 +323,23 @@ class RemoteModel:
             structured = self.provider in ("deepseek", "minimax") and request.get("json_object", False)
             visual_tools = self.provider == "deepseek" and request.get("visual_tools", False)
             upstream = self.request(request["messages"], json_object=structured, visual_tools=visual_tools)
+            sent = monotonic()
             with self._open(upstream) as response:
                 started = False
-                for token in tokens(self.provider, response, visual_tools=visual_tools):
+                def elapsed():
+                    return round((monotonic()-sent)*1000)
+                timing = {"headers_ms": elapsed()}
+                def first_delta():
+                    if "delta_ms" not in timing:
+                        timing["delta_ms"] = elapsed()
+                for token in tokens(self.provider, response, visual_tools=visual_tools, on_delta=first_delta):
                     if not isinstance(token, str):
                         raise ValueError("Invalid text delta")
                     if structured and not started and not token.strip():
                         continue
                     if token:
                         started = True
-                        yield token, {"native_tool": True} if visual_tools else {}
+                        yield token, dict(timing, native_tool=True) if visual_tools else {}
                 if structured and not started:
                     raise ModelError(f"{name} returned empty JSON. Please retry.")
         except (ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError):
@@ -365,7 +375,7 @@ class RemoteModel:
             raise ModelError("ImageGen returned an invalid image response.") from None
 
 
-def tokens(provider, response, *, visual_tools=False):
+def tokens(provider, response, *, visual_tools=False, on_delta=None):
     """Yield only final-answer text. A dropped stream must never become a saved reply."""
     finished = False
     call = None
@@ -418,6 +428,8 @@ def tokens(provider, response, *, visual_tools=False):
                     if finished or text.strip() or len(parts) > 1 or reason not in (None, "tool_calls"):
                         raise ModelError("Expected one complete board tool call without text.")
                     if parts:
+                        if on_delta:
+                            on_delta()
                         if call is None:
                             from .mcp_tools import planner_tools
                             call = VisualCall(planner_tools(visual_tools))
@@ -472,5 +484,5 @@ class VisualCall:
                 or not isinstance(value["op"], str) or OPERATION_TOOLS.get(value["op"]) != self.name):
             raise ModelError("Invalid drawing tool call.")
         # The ordinary operation dispatcher validates and renders these arguments
-        # locally. No second model request is needed for a valid proposal.
+        # locally before any independent relation check.
         return raw

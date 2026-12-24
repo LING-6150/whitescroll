@@ -626,7 +626,7 @@ class Classroom:
                 from .operations import generate
                 trace = {}
                 result, corrections = generate(request, complete, chat=True, ramp="rampMotion" in data, trace=trace,
-                                               selection=data if selected else None)
+                                               selection=data if selected else None, source=data["question"])
                 if "expand" in result:
                     yield {"event": "delta", "text": result["answer"], "expand": result["expand"]}
                     for stroke in result.get("drawing", []):

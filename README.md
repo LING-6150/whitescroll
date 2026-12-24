@@ -82,6 +82,12 @@ When the relationships are known, call `render_relationships` with `op`, `title`
 {"op":"flow","title":"Water filters","args":{"labels":{"a":"Inlet","b":"Divider","c":"Filter C","d":"Filter D","e":"Collector","f":"Outlet"},"routes":[["a","b","c","e","f"],["a","b","d","e","f"]],"blocked":[],"parallel":true,"split":"b","merge":"e"}}
 ```
 
+For a state that can remain unchanged, pair a labeled self-loop with a matching `stays` entry. Automatic Draw and Chat proposals must also quote the original request in `evidence`. Direct `render_relationships` calls can omit `stays` for compatibility. Use `flow` or `circuit` for physical blockage.
+
+```json
+{"op":"network","title":"Door states","args":{"labels":{"c":"Closed","o":"Open"},"links":[["c","o","Push"],["o","o","Push"]],"checks":["return"],"stays":[{"node":"o","event":"Push","evidence":"Pushing an open door leaves it open."}]}}
+```
+
 For an editable DC schematic, use the following arguments with `render_relationships`. Give each component a type in `components`. Use a single route through every load in series, or one complete route per parallel branch. Routes start at the positive terminal and end at the negative terminal. An open switch belongs in `blocked`. Its branch retains its wires and loses its current arrows.
 
 ```json
@@ -136,6 +142,8 @@ For an aligned shadow diagram, call `render_shadow` with the labels in light ord
 
 For free-form requests, `plan_diagram` preserves the original prompt and `ask_tutor` preserves the original question, including whitespace. Set `visuals` to `true` for automatic drawings and also set `board` to `true` for tutor drawings. Each fresh DeepSeek proposal must use one native function call. Other model adapters pass a structured operation to the same local MCP tool registry.
 
+For [supported relationships](docs/guide.md#independent-relation-checks), hosted automatic drawing sends the original request to the selected model once more for a separate reading. Whitescroll checks that reading locally before it returns a plan. The extra request can add latency and API cost. Calling a renderer with explicit arguments still works offline.
+
 For non-calculation proposals, use `compose_board` for a sketch, sequence, annotation or image suggestion, `compose_cards` for Draw summaries, or `compose_reply` for Chat responses. These examples follow that order. The commands leave the active board unchanged.
 
 ```json
@@ -153,7 +161,7 @@ For non-calculation proposals, use `compose_board` for a sketch, sequence, annot
 To annotate a sentence, call `compose_board` with a separate ID for each part. Whitescroll reads the spaces between parts from `source`. A bracket includes both endpoints. An arrow connects two specific occurrences, even when the same word appears twice. See [Text annotations](docs/guide.md#text-annotations) for comparisons and missing words.
 
 ```json
-{"op":"annotate","title":"Verb phrase","args":{"lines":[{"source":"I can swim.","parts":[{"id":"i","text":"I"},{"id":"aux","text":"can"},{"id":"verb","text":"swim"},{"id":"stop","text":"."}]}],"spans":[{"start":"aux","end":"verb","label":"verb phrase"}],"pointers":[{"from":"aux","to":"verb"}]}}
+{"op":"annotate","title":"Verb phrase","args":{"lines":[{"source":"I can swim.","parts":[{"id":"i","text":"I"},{"id":"aux","text":"can"},{"id":"verb","text":"swim"},{"id":"stop","text":"."}]}],"spans":[{"exact":"can swim","start":"aux","end":"verb","label":"verb phrase"}],"pointers":[{"from":"aux","to":"verb"}]}}
 ```
 
 Use `requirements` to check the number of brackets and arrows. A shared example can illustrate two statements about the same objects. The renderer finds a state for every object that satisfies the declared truth values. Direct MCP calls validate the supplied data locally and report missing fields to the caller.

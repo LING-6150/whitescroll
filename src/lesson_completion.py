@@ -1,5 +1,5 @@
 """Resolve incomplete versioned slides before publishing or scheduling any cues."""
-from .completeness import Missing, arguments, local_defaults
+from .completeness import Missing, arguments, check_repair, local_defaults
 from .drawing_commands import SKETCH_REF
 from .lesson_prompts import STUDY_OPS
 from .lesson_validation import SlideError, lesson_text, titles
@@ -202,8 +202,12 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace):
                        previous=data["outline"], draft=raw)
         if data.get("priorStudy"):
             context["priorStudy"] = data["priorStudy"]
+        initial = raw.get("study")
         raw = gaps.fill(raw,request,complete,context)
         change = raw.get("study")
+        if isinstance(initial, dict) and isinstance(change, dict):
+            changed = {key.removeprefix("study.") for key in gaps.fields if key.startswith("study.args.")}
+            check_repair(initial.get("op"), initial.get("args"), change.get("args"), changed)
         if (not data.get("priorStudy") and isinstance(change,dict)
                 and change.get("op") in ("flow","circuit") and isinstance(change.get("args"),dict)):
             _local_ids(change["args"])

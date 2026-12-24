@@ -2,7 +2,7 @@
 from contextlib import closing, nullcontext
 import json
 
-from . import circuits, constructions, graphics, optics, vectors
+from . import circuits, constructions, graphics, intent_rules, optics, vectors
 from .drawing_commands import INKS, SKETCH_REF, sketch_stroke
 from .figures import FIGURES, InvalidFigure, array, fields, flag, fmt, number, require
 from .planner import ART, clean, generated_json, verbatim, visual_cards
@@ -17,7 +17,7 @@ GEOMETRY.update(plane=constructions.plane, attachments=constructions.attachments
 
 def network(op, title, args):
     if op == "network":
-        fields(args, "labels links checks", "layout split merge legend")
+        fields(args, "labels links checks", "layout split merge legend stays")
     else:
         fields(args, "labels routes blocked", "parallel split merge" + (" volts ohms loads components" if op == "circuit" else ""))
     minimum = 1 if op == "network" else 2
@@ -34,6 +34,26 @@ def network(op, title, args):
         pairs = [(e["source"], e["target"]) for e in edges]
         require(all(isinstance(k, str) and k in labels for pair in pairs for k in pair),
                 "Edge endpoints must match node IDs.")
+        require(isinstance(args["checks"], list) and "blockage" not in args["checks"],
+                "Use blocked IDs on flow or circuit. A network has no blocked paths.")
+        if "stays" in args:
+            declared = set()
+            for stay in array(args["stays"], 0, graphics.MAX_NODES):
+                fields(stay, "node event evidence")
+                key = verbatim(stay["node"], 32)
+                event = verbatim(stay["event"], 24)
+                verbatim(stay["evidence"], 256)
+                require(key in labels and (key, event) not in declared,
+                        "Use one declaration per unchanged state and event.")
+                declared.add((key, event))
+            for edge in edges:
+                a, b = edge["source"], edge["target"]
+                event = edge.get("label")
+                require(intent_rules.transition(a, b, isinstance(event, str) and (a, event) in declared),
+                        "A self-loop must match a declared state-preserving event.")
+                if a == b:
+                    declared.remove((a, event))
+            require(not declared, "Each declared stay needs its own labeled self-loop.")
         graph.update(edges=edges, checks=args["checks"], layout=args.get("layout", "horizontal"))
         if "legend" in args:
             graph["legend"] = flag(args["legend"])
@@ -284,9 +304,19 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None):
     return result
 
 
-def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None, selection=None):
+def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None, selection=None, source=None):
+    """Independently check the final hosted proposal before publishing any result."""
+    result, corrections, proposal = _plan(request, complete, chat=chat, ramp=ramp, tick=tick,
+                                          trace=trace, selection=selection, source=source)
+    if request.get("json_object") and source and selection is None:
+        from .intent_verification import verify
+        verify(proposal, source, complete, trace)
+    return result, corrections
+
+
+def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
     """Keep the original operation and validated inputs. Allow one completion call."""
-    from .completeness import Missing, arguments, local_defaults
+    from .completeness import Missing, arguments, local_defaults, check_repair, generated_requirements
     from .mcp_tools import planner_tools, OPERATION_TOOLS
 
     mode = "chat" if chat else "draw"
@@ -298,6 +328,8 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
     def dispatch(proposal):
         # Newly generated schematics need roles. Direct MCP clients and saved
         # graphs may still use the original untyped network representation.
+        if isinstance(proposal, dict):
+            generated_requirements(proposal.get("op"), proposal.get("args"), source)
         if isinstance(proposal, dict) and proposal.get("op") == "circuit":
             args = proposal.get("args")
             require(isinstance(args, dict) and "components" in args,
@@ -311,6 +343,10 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
         with closing(stream) if hasattr(stream, "close") else nullcontext():
             for token, timing in stream:
                 native |= bool(timing.get("native_tool"))
+                if trace is not None:
+                    for field in ("headers_ms", "delta_ms"):
+                        if field in timing:
+                            trace.setdefault(field, timing[field])
                 if tick:
                     tick(token, timing)
                 if token:
@@ -324,7 +360,7 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
             result = dispatch(proposal)
             if trace is not None:
                 trace["transport"] = "native" if native else "structured"
-            return result, attempt
+            return result, attempt, proposal
         except (ValueError, TypeError, RecursionError, ArithmeticError) as exc:
             if isinstance(exc, (graphics.GraphError, InvalidFigure)):
                 reason = str(exc)
@@ -345,7 +381,7 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
                     gaps.add(("title",), "Brief topic title without calculations")
                 args = proposal.get("args")
                 if isinstance(args,dict):
-                    arguments(gaps, op, args, ("args",), schematic=True)
+                    arguments(gaps, op, args, ("args",), schematic=True, failure=exc)
                 elif "args" not in proposal:
                     from .completeness import argument_schema
                     gaps.add(("args",), argument_schema(op, {}))
@@ -357,13 +393,14 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
                     fixed = gaps.fill(proposal, request, complete, dict(
                         input=messages[-1]["content"], operation=op, arguments=args, diagnostic=reason))
                     result = dispatch(fixed)
+                    check_repair(op, args, fixed["args"], gaps.fields)
                 except InvalidFigure as error:
                     raise graphics.GraphError(str(error)) from None
-                except (TypeError, ArithmeticError, RecursionError):
+                except (KeyError, IndexError, TypeError, ArithmeticError, RecursionError):
                     raise graphics.GraphError("Invalid component type or value.") from None
                 if trace is not None:
                     trace.update(transport="native" if native else "structured", repaired=list(gaps.fields))
-                return result, 1
+                return result, 1, fixed
             # Nothing was decoded into an operation. There is no partial
             # document to patch or echo back to the model.
             last = dict(messages[-1], content=messages[-1]["content"] +

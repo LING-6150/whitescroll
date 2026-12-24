@@ -161,6 +161,10 @@ def plane(args):
     return out, ", ".join(lengths)
 
 
+class StationConflict(geometry.InvalidFigure):
+    """Positions overlap. Only the anchor grouping can be reconsidered."""
+
+
 def attachments(args):
     """Each station defines a top-to-bottom chain on a normalized horizontal rail."""
     fields(args,"anchors","pivot")
@@ -181,8 +185,9 @@ def attachments(args):
     require(all(0<=t<=1 for t,_ in stations), "Positions must be fractions from 0 to 1.")
     xs=[affine(110,680,t) for t,_ in stations]
     width=float(min([166]+[b-a-14 for a,b in zip(xs,xs[1:])]))
-    require(width>=80, "Positions must be distinct and at least 0.14 apart. Put a hanging chain in "
-                       "one anchor's items in top-to-bottom order. Declare a pivot only in pivot.")
+    if width < 80:
+        raise StationConflict("Positions must be distinct and at least 0.14 apart. Put a hanging chain in "
+                              "one anchor's items in top-to-bottom order. Declare a pivot only in pivot.")
     out=[line("ink",110,48,790,48)]
     for i,(x,(_,items)) in enumerate(zip(xs,stations)):
         out.append(mark("circle","ink",x,48,5))

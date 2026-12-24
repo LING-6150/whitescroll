@@ -315,10 +315,13 @@ def composition_schema():
     idx = {"type": "integer", "minimum": 0, "maximum": 31}
     pointer = sequence(sequence(idx, 2, 2), 0, 4)
     labels = obj(tokens=sequence(text(32), 1, 32), spans=sequence(row(idx, idx, text(18)), 1, 10))
-    part = {"oneOf": [obj(id=SKETCH_ID, text=text(32)), obj(id=SKETCH_ID, insert=text(24))]}
+    neighbors = sequence({"oneOf":[SKETCH_ID, {"enum":["^","$"]}]},2,2)
+    part = {"oneOf": [obj(id=SKETCH_ID, text=text(32)),
+                      optional(obj(id=SKETCH_ID, insert=text(24)), between=neighbors, copyFrom=SKETCH_ID)]}
     passage = obj(
         lines=sequence(obj(source=text(256), parts=sequence(part, 1, 32)), 1, 2),
-        spans=sequence(optional(obj(start=SKETCH_ID, label=text(18)), end=SKETCH_ID), 0, 10),
+        spans=sequence(optional(obj(start=SKETCH_ID, label=text(18)), end=SKETCH_ID,
+                                exact=text(320), speaker=SKETCH_ID), 0, 10),
         pointers=sequence(obj(**{"from": SKETCH_ID, "to": SKETCH_ID}), 0, 4))
     count = {"type":"integer", "minimum":0}
     claim = obj(rule={"enum":["all","none","some","notAll"]}, state={"enum":["on","off"]},
@@ -330,7 +333,10 @@ def composition_schema():
     passage["description"] = ("Use distinct IDs for up to 32 parts in total. Cover each source exactly "
                               "in order. Omit spaces between parts, which come from source. Supply missing "
                               "words in insert, separate from the original text. Brackets "
-                              "use inclusive IDs on one line. Declare requested counts in requirements. "
+                              "use inclusive IDs on one line. Give exact bracket text in exact. "
+                              "A speaker points to the first quoted part. For insertions supply between "
+                              "with both neighboring source IDs. Use copyFrom for a linked ellipsis. "
+                              "Declare requested counts in requirements. "
                               "For a shared binary example include example with one claim per line in order. "
                               "Each rule quantifies objects in that claim's state. The tool computes the assignment.")
     legacy = [{**labels, "properties": {**labels["properties"], k:pointer},
@@ -354,9 +360,10 @@ def relationship_schema():
                      merge={**node, "description": "ID with multiple distinct incoming neighbors."})
     link = {**sequence(node, 2, 3), "prefixItems": [node, node, text(24)],
             "description": "[source, target, optional condition]. A self-loop needs a condition."}
-    checks = {"type": "string", "enum": list(graphics.CHECKS)}
+    checks = {"type": "string", "enum": [k for k in graphics.CHECKS if k != "blockage"]}
     network = optional(obj(labels=mapping(text(48), 1), links=sequence(link, 1, graphics.MAX_EDGES),
-                           checks={**sequence(checks, 0, len(graphics.CHECKS)), "uniqueItems": True}),
+                           checks={**sequence(checks, 0, len(checks["enum"])), "uniqueItems": True}),
+                       stays=sequence(obj(node=node,event=text(24),evidence=text(256)),0,graphics.MAX_NODES),
                        layout={"type": "string", "enum": list(graphics.LAYOUTS)},
                        legend={"type":"boolean","description":"Show a local key for labeled edge types."}, **junctions)
     route = {**sequence(node, 2, graphics.MAX_NODES), "uniqueItems": True,
