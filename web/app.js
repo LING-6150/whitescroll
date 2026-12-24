@@ -1,27 +1,27 @@
-import {apiFetch, demo} from './runtime.js';
-import {withShelfLock, saveRecoveryCopy} from './shelf.js';
-import {startStroke, moveStroke, finishStroke, strokeObject, dragRect} from './stroke.js';
-import {icon} from './icons.js';
-import {changeRamp} from './ramp-change.js';
-import {boardPoint, createViewport, expanded, leftMargin, zoomAt} from './viewport.js';
+import {apiFetch, demo} from './shared/runtime.js';
+import {withShelfLock, saveRecoveryCopy} from './storage/shelf.js';
+import {startStroke, moveStroke, finishStroke, strokeObject, dragRect} from './board/stroke.js';
+import {icon} from './shared/icons.js';
+import {changeRamp} from './labs/ramp-change.js';
+import {boardPoint, createViewport, expanded, leftMargin, zoomAt} from './board/viewport.js';
 import {inspectLayers, objectFocus, sameFocus, hitObject, marqueeSelection, moveSelection, paintSelectionMove,
-        pointerTarget, selectionMarkup} from './selection.js';
-import {beginPinch, capturePointer, isDoubleTap, moveGesture, wheelZoom} from './gestures.js';
-import {exploreSquare, graphNotes} from './square-lab.js';
-import {predictFriction} from './ramp-prediction.js';
-import {dependents, editTarget, localInstruction, localProposal, propose, scene, shareSection, withoutObjects} from './board.js';
-import {draftDialog} from './draft-transfer.js';
-import {SECTION_NAME_LIMIT, sectionName, lessonText, boardText, draftOutline} from './class-file.js';
-import {capacityError, checkFileStatus, showExportResult} from './class-capacity.js';
-import {classPicker, downloadClass, checkClassEdit} from './class-transfer.js';
-import {library} from './library.js';
+        pointerTarget, selectionMarkup} from './board/selection.js';
+import {beginPinch, capturePointer, isDoubleTap, moveGesture, wheelZoom} from './board/gestures.js';
+import {exploreSquare, graphNotes} from './labs/square-lab.js';
+import {predictFriction} from './labs/ramp-prediction.js';
+import {dependents, editTarget, localInstruction, localProposal, propose, scene, shareSection, withoutObjects} from './board/board.js';
+import {draftDialog} from './storage/draft-transfer.js';
+import {SECTION_NAME_LIMIT, sectionName, lessonText, boardText, draftOutline} from './storage/class-file.js';
+import {capacityError, checkFileStatus, showExportResult} from './storage/class-capacity.js';
+import {classPicker, downloadClass, checkClassEdit} from './storage/class-transfer.js';
+import {library} from './library/library.js';
 import {generate as renderImage,imageURL,embedImages,configureImages,engineName,
-        imageSelection,resetImageSelection} from './krea.js';
-import {chooseModel,modelHeaders,imagePreference,openSettings,imageLoginLabel} from './model-settings.js';
+        imageSelection,resetImageSelection} from './models/krea.js';
+import {chooseModel,modelHeaders,imagePreference,openSettings,imageLoginLabel} from './models/model-settings.js';
 import {ink, uid, intactSquare, escape as esc, starter, diagram, draw, illustration, bounds, linkPath, followUp,
-        resizeFollowUp, tutorSketch, publicSketch, art, arrangements, ungroupVector, inclineForce} from './scene.js';
+        resizeFollowUp, tutorSketch, publicSketch, art, arrangements, ungroupVector, inclineForce} from './board/scene.js';
 
-import {book, shelf, firstDemoVisit, excerpt, shelfError, saveBooks, classroom, chatContext, stream, stepPacer, notesHTML, liveImages, illustrationStatus, replayControls, refreshLesson, visibleSteps, measuredTarget, compareReading} from './classroom.js';
+import {book, shelf, firstDemoVisit, excerpt, shelfError, saveBooks, classroom, chatContext, stream, stepPacer, notesHTML, liveImages, illustrationStatus, replayControls, refreshLesson, visibleSteps, measuredTarget, compareReading} from './lessons/classroom.js';
 const $ = id => document.getElementById(id);
 const menu=$('menu'),scrollArea=$('scroll');
 let board, world, activeView;
@@ -1508,7 +1508,7 @@ $('scale').onclick=()=>zoom(1);$('fit').onclick=()=>fitPage(true);
 async function graphicEditor(previous,prompt='',prepared){
   const origin=current();
   let editor;
-  try{editor=await import('./graphics.js');}
+  try{editor=await import('./board/graphics.js');}
   catch{return toast('Restart Whitescroll to load the graph editor.');}
   const source=previous?{...previous.graph,title:origin.name}:null;
   editor.openGraphic({source,prompt,prepared,save:(graph,items)=>{

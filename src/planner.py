@@ -12,7 +12,7 @@ import time
 from urllib.request import Request, build_opener, ProxyHandler
 
 from .settings import ROOT, CONFIG
-from . import operation_spec
+from .engine import operation_spec
 
 TMP = ROOT / "tmp"
 CACHES = ROOT / "caches"
@@ -344,7 +344,7 @@ def visual_cards(value):
 
 def visual_plan(value):
     """Dispatch by validated model output fields. The prompt is never parsed here."""
-    from . import graphics
+    from .drawing import graphics
     if isinstance(value, dict) and set(value) == {"image"} and value["image"] is True:
         return {"image": True}
     return {"graphic": graphics.model_graph(value)}
@@ -432,7 +432,7 @@ class Planner:
             raw, timings = "", {}
             seen, first, first_card = -1, None, None
             if visuals:
-                from .operations import generate
+                from .engine.operations import generate
 
                 def tick(token, timing):
                     nonlocal first
@@ -445,7 +445,7 @@ class Planner:
                     request["json_object"] = True
                 complete = remote.complete if remote else lambda req: completion(req, self.key)
                 trace = {}
-                plan, corrections = generate(request, complete, tick=tick, trace=trace)
+                plan, corrections = generate(request, complete, tick=tick, trace=trace, source=data["prompt"])
             else:
                 if remote:
                     request = model_request(data)

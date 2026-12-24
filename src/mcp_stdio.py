@@ -5,10 +5,12 @@ import json
 import sys
 from threading import Event, Lock
 
-from .board import PlacementError
-from .illustrations import ENGINES, image_engine, images, image_path
-from .graphics import INPUT as GRAPHIC_INPUT
-from .mcp_tools import CANCELLED, SCENE, TOOLS
+from .drawing.board import PlacementError
+from .providers.illustrations import ENGINES, image_engine, images, image_path
+from .drawing.graphics import INPUT as GRAPHIC_INPUT
+from .mcp_tools import (CANCELLED, CLAIM_READING, COMPONENT_READING, COPY_LINK_READING, COPY_READING, MARK_READING,
+                        LINEAR_INPUT, OPERAND_READING, RELATION_READING, SCENE, SKETCH_READING, SOURCE_READING,
+                        STATEMENT_READING, TOOLS)
 from .planner import ART, LAYOUTS, SCHEMA, encode
 
 CURRENT = "2026-07-28"
@@ -23,6 +25,17 @@ SERVER_INFO = "io.modelcontextprotocol/serverInfo"
 
 def catalog():
     resources = {"whitescroll://schema/diagram": ("Diagram schema", SCHEMA),
+                 "whitescroll://schema/claims": ("Quantified claims schema", CLAIM_READING),
+                 "whitescroll://schema/word-copy": ("Copied word schema", COPY_READING),
+                 "whitescroll://schema/copy-link": ("Copied word arrow schema", COPY_LINK_READING),
+                 "whitescroll://schema/text-marks": ("Character ranges and attribution", MARK_READING),
+                 "whitescroll://schema/relations": ("Directed and physical relations", RELATION_READING),
+                 "whitescroll://schema/operands": ("Numerical evidence", OPERAND_READING),
+                 "whitescroll://schema/linear-theorem": ("Linear theorem input", LINEAR_INPUT),
+                 "whitescroll://schema/statement": ("Independent statement review", STATEMENT_READING),
+                 "whitescroll://schema/sketch": ("Sketch objects and spatial relationships", SKETCH_READING),
+                 "whitescroll://schema/sources": ("Complete original text excerpts", SOURCE_READING),
+                 "whitescroll://schema/component": ("Isolated verification evidence", COMPONENT_READING),
                  "whitescroll://schema/scene": ("Shared board scene schema", SCENE),
                  "whitescroll://schema/graphic": ("Graphic request schema", GRAPHIC_INPUT)}
     for kind, entry in LAYOUTS.items():

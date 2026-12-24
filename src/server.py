@@ -15,19 +15,24 @@ import time
 from urllib.parse import urlsplit
 from urllib.request import Request
 
+from .web_assets import STATIC, read_asset
+from .lean import runtime as lean_runtime
+from .lean.worker import LeanError
 from .planner import (ROOT, TMP, KV, RESOURCES, PORT, URL, MODEL_URL, LOCAL, LAYOUTS, ART, ALIAS, Planner,
                       Busy, LocalGeneration, normalize, encode, model_request, validate)
-from .classroom import (Classroom, PlotError, SlideError, local_chat, normalize_request,
+from .lessons.classroom import (Classroom, PlotError, SlideError, local_chat, normalize_request,
                         slide_instructions, tutor_instructions)
-from .ssd_kv import PrefixBank, ERRORS
+from .providers.ssd_kv import PrefixBank, ERRORS
 from .model_cache import EXE, FAST_MODEL, LARGE_MODEL, COMPACT_MODEL, compact_ready
-from .runtime_limits import free_vram, text_route
+from .providers.runtime_limits import free_vram, text_route
 from .settings import API_TOKENS_FILE, CONFIG_FILE, IMAGE_MODELS, KREA, QWEN, SSD, MODEL_API
-from .api_tokens import TokenError, encrypt_legacy, prompt_password
-from .model_api import Credentials, ModelError, PROVIDERS
-from .model_usage import CodexUsage
-from .coding_plans import CodexPlan, Plans
-from . import board, graphics, illustrations, kokoro, mcp_tools
+from .providers.api_tokens import TokenError, encrypt_legacy, prompt_password
+from .providers.model_api import Credentials, ModelError, PROVIDERS
+from .providers.model_usage import CodexUsage
+from .providers.coding_plans import CodexPlan, Plans
+from .drawing import board, graphics
+from .providers import illustrations
+from . import kokoro, mcp_tools
 
 TOKEN = TMP / f"stop-{PORT}.key"
 MODEL = None
@@ -38,23 +43,6 @@ CREDENTIALS = Credentials()
 CODEX_USAGE = CodexUsage()
 PLANS = Plans()
 BOARD = board.BoardChannel()
-STATIC = {"index.html": "text/html", "style.css": "text/css", "app.js": "text/javascript",
-          "runtime.js": "text/javascript", "class-file.js": "text/javascript", "class-transfer.js": "text/javascript",
-          "viewport.js": "text/javascript", "selection.js": "text/javascript", "gestures.js": "text/javascript",
-          "stroke.js": "text/javascript",
-          "model-settings.js": "text/javascript",
-          "graphics.js": "text/javascript", "board.js": "text/javascript", "repair.js": "text/javascript",
-          "classroom.css": "text/css", "classroom.js": "text/javascript",
-          "square-lab.js": "text/javascript", "square-graph.js": "text/javascript", "square-graph.css": "text/css",
-          "square-ink.js": "text/javascript", "square-ink.css": "text/css",
-          "narration.js": "text/javascript", "lesson-playback.js": "text/javascript",
-          "lesson-stream.js": "text/javascript",
-          "force-playback.js": "text/javascript", "vector-playback.js": "text/javascript",
-          "ramp-change.js": "text/javascript", "ramp-prediction.js": "text/javascript",
-          "library.js": "text/javascript", "library.css": "text/css", "krea.js": "text/javascript",
-          "shelf.js": "text/javascript", "class-capacity.js": "text/javascript",
-          "draft-parts.js": "text/javascript", "draft-transfer.js": "text/javascript",
-          "scene.js": "text/javascript", "icons.js": "text/javascript"}
 PLANNER = Planner(secrets.token_hex(24))
 CLASSROOM = Classroom(PLANNER)
 RENDERER = illustrations.Renderer()
@@ -91,7 +79,7 @@ def check_settings(no_model, use_ssd):
     if KREA["enabled"] and not illustrations.CUDA.is_dir():
         missing.append(str(illustrations.CUDA))
     free = None if no_model else free_vram()
-    report = {"config": str(CONFIG_FILE), "python": sys.executable, "board": URL,
+    report = {"config": str(CONFIG_FILE), "lean": lean_runtime.check(), "python": sys.executable, "board": URL,
               "provider": DEFAULT_PROVIDER, "token_state": CREDENTIALS.token_state,
               "imagegen": {"model": MODEL_API["image_model"],
                            "key_configured": bool(CREDENTIALS.lookup("codex")[0])},
@@ -351,7 +339,11 @@ class Handler(BaseHTTPRequestHandler):
         name = "index.html" if path == "/" else path[1:]
         if name not in STATIC:
             return self.send({"error": "Unknown resource"}, 404)
-        self.send((ROOT / "web" / name).read_bytes(), mime=STATIC[name])
+        try:
+            content = read_asset(name)
+        except (ValueError, OSError):
+            return self.send({"error": "Missing web asset"}, 404)
+        self.send(content, mime=STATIC[name])
 
     def graphic(self, data, remote=None):
         # Only the browser requests previews. Keep the original JSON response
@@ -623,8 +615,12 @@ def main():
             CREDENTIALS.update({"action": "unlock", "password": prompt_password()})
     except TokenError as exc:
         raise SystemExit(f"Check {API_TOKENS_FILE}: {exc}") from None
-    if options.action == "check":
-        return check_settings(skip_local, use_ssd)
+    try:
+        if options.action == "check":
+            return check_settings(skip_local, use_ssd)
+        lean_runtime.check()
+    except LeanError as exc:
+        raise SystemExit(str(exc)) from None
     TMP.mkdir(exist_ok=True)
     with ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as server:
         model = None if skip_local else start_model(use_ssd)

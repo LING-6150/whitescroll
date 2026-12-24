@@ -5,14 +5,17 @@ from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
 import json
 
-from .classroom import (COUNT, INKS, LEVELS, MAX_SLIDES, MIN_SLIDES,
+from .lessons.classroom import (COUNT, INKS, LEVELS, MAX_SLIDES, MIN_SLIDES,
                         normalize_request, titles)
-from .illustrations import ENGINES, image_engine, image_path, validate_request as validate_illustration
+from .providers.illustrations import ENGINES, image_engine, image_path, validate_request as validate_illustration
 from .planner import INPUT, PORT, SCHEMA, STRING, VISUAL_CARDS, clean, encode, normalize, obj, validate, visual_cards
-from .plots import MAX_LINE_POINTS
-from .operations import (MAX_MARKS, compose_board, compose_cards, compose_reply, render_geometry, render_plot,
+from .drawing.plots import MAX_LINE_POINTS
+from .engine import occurrences, spatial, text_verification
+from .lean import linear
+from .engine.operations import (MAX_MARKS, compose_board, compose_cards, compose_reply, render_geometry, render_plot,
                          render_relationships, render_shadow, validate_drawing)
-from . import board, calculations, constructions, figures, graphics, optics, science
+from .drawing import board, constructions, figures, graphics
+from .subjects import calculations, optics, science
 
 CANCELLED = ContextVar("mcp_cancelled", default=None)
 
@@ -233,11 +236,25 @@ class Tool:
 
 
 PROVIDER = " Uses the server's default text model, which may send inputs to a cloud API."
+CLAIMS_TOOL = "validate_claims"
+COPY_TOOL = "validate_word_copy"
+COPY_LINK_TOOL = "validate_copy_link"
+MARKS_TOOL = "validate_text_marks"
+RELATIONS_TOOL = "validate_relations"
+OPERANDS_TOOL = "validate_operands"
+STATEMENT_TOOL = "validate_statement"
+SKETCH_TOOL = "validate_sketch"
+SOURCES_TOOL = "validate_sources"
+COMPONENT_TOOL = "validate_component"
+VERIFICATION_TOOLS = {CLAIMS_TOOL: "claims", COPY_TOOL: "copy", COPY_LINK_TOOL: "copy_link",
+                      MARKS_TOOL: "text_marks", RELATIONS_TOOL: "graph_reading", OPERANDS_TOOL: "operands",
+                      COMPONENT_TOOL: "component", STATEMENT_TOOL: "statement", SKETCH_TOOL: "sketch_reading",
+                      SOURCES_TOOL: "source_reading"}
 RELATIONSHIP_TOOL = "render_relationships"
 SHADOW_TOOL = "render_shadow"
 GEOMETRY_TOOL = "render_geometry"
 SHARED_TOOLS = (RELATIONSHIP_TOOL, SHADOW_TOOL, GEOMETRY_TOOL, "render_plot", "calculate",
-                "solve_science", "compose_board")
+                "solve_science", "formalize_linear", "compose_board")
 VISUAL_TOOLS = (*SHARED_TOOLS, "compose_cards", "compose_reply", "measure_study")
 
 
@@ -315,13 +332,17 @@ def composition_schema():
     idx = {"type": "integer", "minimum": 0, "maximum": 31}
     pointer = sequence(sequence(idx, 2, 2), 0, 4)
     labels = obj(tokens=sequence(text(32), 1, 32), spans=sequence(row(idx, idx, text(18)), 1, 10))
-    part = {"oneOf": [obj(id=SKETCH_ID, text=text(32)), obj(id=SKETCH_ID, insert=text(24))]}
+    neighbors = sequence({"oneOf":[SKETCH_ID, {"enum":["^","$"]}]},2,2)
+    part = {"oneOf": [obj(id=SKETCH_ID, text=text(32)),
+                      optional(obj(id=SKETCH_ID, insert=text(24)), between=neighbors, copyFrom=SKETCH_ID)]}
     passage = obj(
         lines=sequence(obj(source=text(256), parts=sequence(part, 1, 32)), 1, 2),
-        spans=sequence(optional(obj(start=SKETCH_ID, label=text(18)), end=SKETCH_ID), 0, 10),
+        spans=sequence(optional(obj(start=SKETCH_ID, label=text(18)), end=SKETCH_ID,
+                                exact=text(320), speaker=SKETCH_ID), 0, 10),
         pointers=sequence(obj(**{"from": SKETCH_ID, "to": SKETCH_ID}), 0, 4))
     count = {"type":"integer", "minimum":0}
-    claim = obj(rule={"enum":["all","none","some","notAll"]}, state={"enum":["on","off"]},
+    claim = obj(rule={"enum": list(text_verification.QUANTIFIERS)},
+                state={"enum": list(text_verification.STATES)},
                 truth={"type":"boolean"})
     passage = optional(passage, requirements=optional(obj(), spans={**count,"maximum":10},
                                                       pointers={**count,"maximum":4}, example={"type":"boolean"}),
@@ -330,7 +351,10 @@ def composition_schema():
     passage["description"] = ("Use distinct IDs for up to 32 parts in total. Cover each source exactly "
                               "in order. Omit spaces between parts, which come from source. Supply missing "
                               "words in insert, separate from the original text. Brackets "
-                              "use inclusive IDs on one line. Declare requested counts in requirements. "
+                              "use inclusive IDs on one line. Omit exact for source ranges. "
+                              "A speaker points to the first quoted part. For insertions supply between "
+                              "with both neighboring source IDs. Use copyFrom for a linked ellipsis. "
+                              "Declare requested counts in requirements. "
                               "For a shared binary example include example with one claim per line in order. "
                               "Each rule quantifies objects in that claim's state. The tool computes the assignment.")
     legacy = [{**labels, "properties": {**labels["properties"], k:pointer},
@@ -339,7 +363,7 @@ def composition_schema():
         image=obj(),
         sequence=obj(actors=sequence(text(16), 2, 2),
                      messages=sequence(row({"enum":[0,1]}, text(22)), 1, 5)),
-        annotate={"oneOf":[passage, *legacy]},
+        annotate={"oneOf":[passage, *legacy, obj(copy=COPY_PLAN)]},
         sketch=obj(commands=sequence(text(12+8*MAX_LINE_POINTS), 1, MAX_MARKS))))
 
 
@@ -354,9 +378,10 @@ def relationship_schema():
                      merge={**node, "description": "ID with multiple distinct incoming neighbors."})
     link = {**sequence(node, 2, 3), "prefixItems": [node, node, text(24)],
             "description": "[source, target, optional condition]. A self-loop needs a condition."}
-    checks = {"type": "string", "enum": list(graphics.CHECKS)}
+    checks = {"type": "string", "enum": [k for k in graphics.CHECKS if k != "blockage"]}
     network = optional(obj(labels=mapping(text(48), 1), links=sequence(link, 1, graphics.MAX_EDGES),
-                           checks={**sequence(checks, 0, len(graphics.CHECKS)), "uniqueItems": True}),
+                           checks={**sequence(checks, 0, len(checks["enum"])), "uniqueItems": True}),
+                       stays=sequence(obj(node=node,event=text(24),evidence=text(256)),0,graphics.MAX_NODES),
                        layout={"type": "string", "enum": list(graphics.LAYOUTS)},
                        legend={"type":"boolean","description":"Show a local key for labeled edge types."}, **junctions)
     route = {**sequence(node, 2, graphics.MAX_NODES), "uniqueItems": True,
@@ -376,6 +401,7 @@ def geometry_schema():
     point, name, switch = sequence(n,2,2), text(8), {"type":"boolean"}
     units = sequence(name,2,2)
     line = {"oneOf": [obj(name=text(16),points=sequence(point,2,16)),
+                      obj(name=text(16),initial=n,speed={**n,"exclusiveMinimum":0},target=n),
                       obj(name=text(16),initial=n,rate=n,target=n)]}
     construct = {"oneOf": [obj(kind={"const":kind}, name=name, refs=sequence(name,size,size))
                            for kind,size in constructions.ARITY.items()]}
@@ -418,7 +444,224 @@ def shadow_schema():
 VISUAL_PLAN = {"type": "object", "oneOf": [
     VISUAL_CARDS, obj(title=text(110), drawing=SKETCH), obj(graphic=graphics.OUTPUT), obj(image={"type": "boolean", "const": True})]}
 MEASURED = optional(obj(title=text(110), drawing=SKETCH), answer=STRING)
+# Offline verifiers are excluded from the visual planner's tool set.
+LITERAL = dict(source={**text(256), "description": "Exact sentence without enclosing quotation marks."},
+               delimiters={**text(2, 0), "pattern": "^(..)?$",
+                           "description": "Opening and closing marks together, or an empty string."})
+UNCLEAR = obj(status={"type": "string", "enum": ["unclear"]})
+SOURCE_READING = obj(reading={"anyOf":[
+    obj(directive={**text(256),"description":"Exact marking instruction, separate from the passage."},
+        lines=sequence(obj(literal={**text(258),"description":"Complete passage with enclosing quotes."},
+                           wrapped={"type":"boolean"}),1,2)),
+    obj(status={"type":"string", "enum":["invented","unclear"]})]})
+COEFFICIENTS = sequence({"type":"integer", "minimum":-linear.LIMIT, "maximum":linear.LIMIT},
+                        2, linear.MAX_VARIABLES+1)
+COMPARISON = obj(left=COEFFICIENTS, relation={"type":"string", "enum":list(linear.RELATIONS)},
+                 right=COEFFICIENTS)
+LINEAR_STATEMENT = obj(domain={"type":"string", "enum":list(linear.DOMAINS)},
+                       variables=sequence(text(1), 1, linear.MAX_VARIABLES),
+                       assumptions=sequence(COMPARISON, 0, linear.MAX_ASSUMPTIONS),
+                       conclusion=COMPARISON)
+LINEAR_INPUT = obj(op={"type":"string", "enum":["linear_theorem"]}, title=text(110), args=LINEAR_STATEMENT)
+REVIEW_AXIS = {"type":"string", "enum":["match", "mismatch", "unclear"]}
+MARK_NUMBER = {"type":"integer", "minimum":1, "maximum":MAX_MARKS}
+OPTIONAL_MARK = dict(MARK_NUMBER, minimum=0)
+STATION_POSITION = {"type":"number", "minimum":0, "maximum":1}
+SKETCH_READING = obj(reading={"anyOf":[
+    obj(objects=sequence(obj(mark={**MARK_NUMBER,"description":"Shape number only. Exclude all captions and connectors."},
+                             label={**OPTIONAL_MARK,"description":"Caption number for this shape or zero when absent."},
+                             literal=text(48,0), evidence=text(600)),1,MAX_MARKS),
+        relations=sequence(obj(first=MARK_NUMBER, second=MARK_NUMBER, via=OPTIONAL_MARK,
+                               kind={"type":"string","enum":list(spatial.RELATIONS)},
+                               evidence=text(600)),0,MAX_MARKS),
+        **dict.fromkeys(spatial.AXES,REVIEW_AXIS)),
+    obj(stations=sequence(obj(position=STATION_POSITION,items=sequence(text(16),1,3)),1,5),
+        supports=sequence(obj(position=STATION_POSITION,label=text(16)),0,1)), UNCLEAR]})
+STATEMENT_READING = obj(reading={"anyOf":[
+    obj(statement=LINEAR_STATEMENT, evidence=text(600)),
+    obj(goal=REVIEW_AXIS, givens=REVIEW_AXIS, conditions=REVIEW_AXIS, units=REVIEW_AXIS, evidence=text(600)),
+    UNCLEAR]})
+CLAIM_ROW = obj(
+    **LITERAL,
+    requestedTruth={"type": "boolean", "description": "Requested truth of the whole sentence including negation."},
+    quantifier={"type": "string", "enum": list(text_verification.QUANTIFIERS)},
+    state={"type": "string", "enum": list(text_verification.STATES)})
+CLAIM_READING = obj(reading={"anyOf": [
+    obj(count={"type": "integer", "minimum": 1, "maximum": 8}, claims=sequence(CLAIM_ROW, 1, 2)),
+    UNCLEAR,
+]})
+COPY_FIELDS = dict(word=text(24), beforeGap=text(256, 0), beforePrinted=text(256, 0))
+COPY_ENDPOINT = {"type": "string", "enum": ["printed", "inserted"]}
+COPY_PLAN = optional(obj(source=LITERAL["source"], word=COPY_FIELDS["word"],
+                         beforeGap={**COPY_FIELDS["beforeGap"], "description": "Exact source prefix up to the insertion point."},
+                         **{"from": COPY_ENDPOINT, "to": COPY_ENDPOINT}),
+                     beforePrinted={**COPY_FIELDS["beforePrinted"],
+                                    "description": "Only for a repeated word. Exact prefix excluding the printed word."})
+COPY_PLAN["description"] = ("One copied word and one arrow only. Use distinct from and to roles. "
+                            "Omit beforePrinted for a unique word.")
+COPY_LINK_READING = obj(reading={"anyOf": [
+    obj(evidence={**text(1024), "description": "Exact excerpt giving the requested link."},
+        tail={**COPY_ENDPOINT, "description": "Start of the arrow."},
+        head={**COPY_ENDPOINT, "description": "Occurrence that the arrow points to."}),
+    UNCLEAR,
+]})
+COPY_READING = obj(reading={"anyOf": [
+    obj(**LITERAL, **COPY_FIELDS,
+        direction={"type": "string", "enum": list(text_verification.COPY_DIRECTIONS)},
+        labels=sequence(obj(role=text(18), occurrence=COPY_ENDPOINT), 0, 10)),
+    UNCLEAR,
+]})
+
+LOCATION = obj(line={"type":"integer", "minimum":1, "maximum":2}, exact=text(256),
+               at={**text(4,0), "description":"First character ID cN for repeated text. Empty if unique."})
+POSITION = obj(line={"type":"integer", "minimum":1, "maximum":2},
+               first=text(4), last=text(4))
+MARK_READING = obj(reading={"anyOf":[obj(
+    spans=sequence(obj(role=text(18),range=POSITION),0,10),
+    quotations=sequence(obj(role=text(18),range=POSITION,speaker=POSITION),0,4),
+    links=sequence(obj(tail=POSITION,head=POSITION,mode={"type":"string","enum":["directed","either"]}),0,4)),
+    obj(
+    sources=sequence(text(256),1,2),
+    spans=sequence(obj(role=text(18),range=LOCATION),0,10),
+    quotations=sequence(obj(role=text(18),range=LOCATION,speaker=LOCATION),0,4),
+    links=sequence(obj(tail=LOCATION,head=LOCATION,mode={"type":"string","enum":["directed","either"]}),0,4)),
+    UNCLEAR]})
+TRIPLES = sequence(sequence(text(128,0),3,3),1,graphics.MAX_EDGES)
+RELATION_READING = obj(reading={"anyOf":[obj(links=TRIPLES), obj(events=TRIPLES),
+    obj(pairs=sequence(sequence(text(128),2,2),1,graphics.MAX_EDGES)),
+    obj(blocked=sequence(text(128,0),0,graphics.MAX_NODES),
+        placements=sequence(sequence(text(128,0),3,3),0,graphics.MAX_EDGES),
+        branches=sequence(sequence(text(128),0,graphics.MAX_NODES),1,graphics.MAX_EDGES)), UNCLEAR]})
+OPERAND = {"type":"number","minimum":-1000000,"maximum":1000000}
+OPERAND_READING = obj(reading={"anyOf":[
+    obj(name=text(16),initial=OPERAND, target=OPERAND, speed=OPERAND, evidence=text(1024)),
+    obj(groups=sequence(obj(name=text(12),part=OPERAND,total=OPERAND),1,4), evidence=text(1024)),
+    obj(segments=sequence(obj(low=OPERAND,high=OPERAND,value=OPERAND,
+                              includeLow={"type":"boolean"},includeHigh={"type":"boolean"}),1,5),
+        evidence=text(1024)), UNCLEAR]})
+SOURCES = sequence(text(256),1,2)
+SPAN_ROW = sequence(text(320),4,4)
+SPANS = sequence(SPAN_ROW,0,10)
+LINK_ROWS = sequence(sequence(text(128),3,3),0,4)
+COMPONENT_READING = obj(reading={"anyOf":[obj(at=text(4)),
+    obj(captions=sequence(OPTIONAL_MARK,1,MAX_MARKS)),
+    obj(selections=sequence({"type":"string","enum":[f"r{i}" for i in range(1,21)]},1,10)),
+    obj(bounds=sequence(POSITION,1,2)),
+    obj(label=text(128)), obj(speaker=text(256)), obj(support={"type":"string","enum":["explicit","absent"]}),
+    obj(blocked=sequence(text(128),0,graphics.MAX_NODES)),
+    obj(branches=sequence(sequence(text(128),0,graphics.MAX_NODES),1,graphics.MAX_EDGES)),
+    obj(sources=SOURCES,delimiters=sequence(text(2,0),1,2)), obj(invented={"type":"boolean"}),
+    obj(beforeGap=text(256,0)), obj(beforePrinted=text(256,0)), obj(exact=text(320)),
+    obj(span=SPAN_ROW), obj(links=LINK_ROWS), obj(spans=SPANS,links=LINK_ROWS),
+    obj(brackets=sequence(sequence(text(256),0,10),1,2)),
+    obj(count={"type":"integer","minimum":1,"maximum":8}),
+    *(obj(**{key: CLAIM_ROW["properties"][key]}) for key in ("quantifier","state","requestedTruth")),
+    obj(sources=SOURCES, spans=SPANS, copies=sequence(sequence(text(128),6,6),1,4)),
+    obj(sources=SOURCES, spans=SPANS, links=LINK_ROWS, owners=sequence(sequence(text(128),3,3),0,4),
+        gaps=sequence(sequence(text(128,0),5,5),0,32)), UNCLEAR]})
+
+
+def _conforms(value, spec):
+    """Check the closed, all-required subset used by the strict reading tools."""
+    if "anyOf" in spec:
+        return any(_conforms(value, choice) for choice in spec["anyOf"])
+    kind = spec["type"]
+    if kind == "object":
+        return (isinstance(value,dict) and value.keys() == spec["properties"].keys()
+                and all(_conforms(value[k], child) for k,child in spec["properties"].items()))
+    if kind == "array":
+        return (isinstance(value,list) and spec["minItems"] <= len(value) <= spec["maxItems"]
+                and all(_conforms(item,spec["items"]) for item in value))
+    if kind == "string":
+        return (isinstance(value,str) and spec.get("minLength",0) <= len(value) <= spec.get("maxLength",256)
+                and (not value or value.replace("\t"," ").isprintable())
+                and ("enum" not in spec or value in spec["enum"]))
+    if kind == "boolean":
+        return type(value) is bool
+    return (kind in ("integer","number") and (type(value) is int or kind == "number" and type(value) is float)
+            and spec["minimum"] <= value <= spec["maximum"])
+
+
+def _reading_tool(description, schema):
+    def validate(args):
+        if not _conforms(args,schema):
+            raise ValueError("Invalid reading. Check fields, types, bounds and references.")
+        data = args["reading"]
+        if data == {"status":"unclear"}:
+            return args
+        if schema is SOURCE_READING:
+            if "directive" in data and not data["directive"].strip():
+                raise ValueError("Identify the instruction separately from its passages.")
+            for line in data.get("lines", []):
+                text_verification.source_literal(line)
+        elif schema is SKETCH_READING:
+            spatial.validate_reading(data)
+        elif schema is MARK_READING:
+            occurrences.Reading.parse(data)
+        elif schema is COMPONENT_READING:
+            if "selections" in data and any(key not in (f"r{2*i+1}",f"r{2*i+2}")
+                                             for i,key in enumerate(data["selections"])):
+                raise ValueError("Select one offered range ID per dispute, in order.")
+            for item in data.get("bounds", []):
+                occurrences.interval(item)
+            if "delimiters" in data and (len(data["sources"]) != len(data["delimiters"]) or
+                                          any(len(d) not in (0,2) for d in data["delimiters"])):
+                raise ValueError("Supply one delimiter pair per sentence.")
+            if "invented" in data and not data["invented"]:
+                raise ValueError("Supply the source or return unclear.")
+        elif schema is RELATION_READING:
+            if "placements" in data:
+                if any(row[2] not in ("before","after","unknown") for row in data["placements"]):
+                    raise ValueError("Invalid placement side.")
+            else:
+                for values in data.get("events", data.get("links",data.get("pairs"))):
+                    if "pairs" in data and values[0] == values[1]:
+                        raise ValueError("A self-loop requires an explicitly labeled event.")
+                    if not all(s.strip() for s in (values if "events" in data else values[:2])):
+                        raise ValueError("Missing relation endpoint or event.")
+        elif not data["evidence"].strip():
+            raise ValueError("Supply the original excerpt.")
+        elif schema is STATEMENT_READING:
+            if "statement" in data:
+                linear.Statement.parse(data["statement"])
+        elif "speed" in data:
+            if data["speed"] <= 0 or data["initial"] == data["target"]:
+                raise ValueError("Use a positive speed between distinct endpoints.")
+        elif "groups" in data:
+            figures.shares(dict(groups=[[r["name"],r["part"],r["total"]] for r in data["groups"]]))
+        else:
+            figures.piecewise(dict(segments=[[r[k] for k in ("low","high","value","includeLow","includeHigh")]
+                                             for r in data["segments"]]))
+        return args
+    return Tool(description, schema, schema, validate)
+
 TOOLS = {
+    SOURCES_TOOL: _reading_tool("Validate a directive and separate complete passages with original punctuation. Set "
+                                "wrapped only when literal includes two enclosing delimiters.",
+                                SOURCE_READING),
+    SKETCH_TOOL: _reading_tool("Validate numbered sketch objects, labels, directed connections and spatial "
+                               "relations, or an independent reading of hanging chains and supports. "
+                               "Use one-based mark numbers and zero for an absent label or connector.",
+                               SKETCH_READING),
+    STATEMENT_TOOL: _reading_tool("Validate an independent linear theorem reading or a review of a "
+                                  "calculation's goal, givens, conditions and units. Include an exact "
+                                  "excerpt of the request or return unclear.", STATEMENT_READING),
+    "formalize_linear": Tool("Compile a universal linear theorem to Lean 4. Use linear_theorem with "
+                             "integer coefficient arrays in variable order and a final constant. "
+                             "Provide all assumptions and one conclusion. Never supply Lean code. "
+                             "Without native Lean the formalization is explicitly unverified.",
+                             LINEAR_INPUT, obj(lean=STRING, statementId=text(64,64), verified={"type":"boolean"},
+                                               steps=sequence(STRING,1,linear.MAX_ASSUMPTIONS+1), answer=STRING),
+                             linear.formalize),
+    MARKS_TOOL: _reading_tool("Check inclusive character ranges, quotation ownership and directed links. "
+                              "Use line, first and last with the supplied character tables. "
+                              "Return unclear for ambiguous locations.", MARK_READING),
+    RELATIONS_TOOL: _reading_tool("Validate one reading of links, transition events or physical branches "
+                                  "with closed components. Preserve multiplicity and direction.", RELATION_READING),
+    OPERANDS_TOOL: _reading_tool("Check an independent reading of a speed toward a target, part/total pairs "
+                                 "or ordered intervals. Include a verbatim supporting excerpt.", OPERAND_READING),
+    COMPONENT_TOOL: _reading_tool("Validate a single requested evidence component or insertion reading. "
+                                  "Return unclear when indeterminate.", COMPONENT_READING),
     GEOMETRY_TOOL: Tool("Construct editable geometry locally. Use attachments for hanging objects, pivots "
                         "and chains on a beam. Use plane for Cartesian paths and named constructions, projection "
                         "for shortest distance to an axis-aligned line, series for measured lines and "
@@ -462,7 +705,8 @@ TOOLS = {
                       calculation_schema(), obj(answer=STRING, steps=sequence(STRING,1,calculations.MAX_STEPS)),
                       calculations.calculate),
     "compose_board": Tool("Compose a sequence, annotation, image proposal or free sketch. "
-                          "For annotate use lines with source and named parts, spans and pointers. "
+                          "For a single copied word with one arrow and no other marks use annotate with "
+                          "args.copy alone. For other annotations use lines, spans and pointers. "
                           "For measurements or calculations use a dedicated tool.",
                           composition_schema(), {"type":"object", "oneOf":[obj(title=text(110),drawing=SKETCH),
                           obj(image={"const":True})]}, compose_board),
@@ -477,6 +721,17 @@ TOOLS = {
                          INPUT, VISUAL_PLAN, plan),
     "validate_diagram": Tool("Check and normalize a diagram locally without inference or board changes.",
                              SCHEMA, SCHEMA, validate),
+    CLAIMS_TOOL: Tool("Validate a quantified reading for one shared set. Preserve source text, predicate "
+                      "and requested truth for each statement. Use unclear for indeterminate facts. "
+                      "No inference, rendering or board changes.",
+                      CLAIM_READING, CLAIM_READING, text_verification.validate_claims),
+    COPY_TOOL: Tool("Validate one copied word with the original sentence, exact prefixes up to the gap "
+                    "and printed word, arrow direction and occurrence labels. Use unclear for ambiguity. "
+                    "No inference, rendering or board changes.",
+                    COPY_READING, COPY_READING, text_verification.validate_copy),
+    COPY_LINK_TOOL: Tool("Validate an isolated arrow between the printed and inserted occurrences. "
+                         "Supply a verbatim excerpt and distinct tail and head, or unclear if unspecified.",
+                         COPY_LINK_READING, COPY_LINK_READING, text_verification.validate_copy_link),
     "plan_outline": Tool("Plan ten class headings in order." + PROVIDER,
                          SUBJECT, obj(outline={**HEADINGS, "minItems": COUNT, "maxItems": COUNT}), outline),
     "generate_lesson": Tool("Generate one slide with a diagram, narrative, notes and quiz. Start with "

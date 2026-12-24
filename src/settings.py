@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_FILE = ROOT / (os.getenv("WHITESCROLL_CONFIG") or "machine.json")
@@ -44,7 +45,7 @@ nonnegative = integer(0)
 profile = {"cache_mib": nonnegative, "checkpoints": nonnegative}
 adaptive = {**profile, "max_layers": nonnegative, "reserve_mib": nonnegative, "layer_mib": positive}
 SCHEMA = {
-    "paths": dict.fromkeys(("python", "browser_python", "llama_server", "qwen_q8", "krea_cli",
+    "paths": dict.fromkeys(("python", "browser_python", "lean", "llama_server", "qwen_q8", "krea_cli",
                             "cuda", "krea_root", "krea_diffusion", "krea_encoder", "krea_vae"), nonempty),
     "server": {"port": integer(1, 65535), "model_port": integer(1, 65535)},
     "kokoro": {"threads": positive, "english_voice": integer(0, 27), "chinese_voice": integer(45, 52)},
@@ -96,6 +97,11 @@ def validate_fields(data, schema, prefix=""):
 def load(path):
     data = json.loads(path.read_text(encoding="utf-8-sig"))
     if isinstance(data, dict):
+        paths = data.get("paths")
+        if isinstance(paths, dict):
+            paths.setdefault("lean", "auto")
+            if "WHITESCROLL_LEAN" in os.environ:
+                paths["lean"] = os.environ["WHITESCROLL_LEAN"]
         data.setdefault("kokoro", KOKORO_DEFAULTS.copy())
         api = data.setdefault("model_api", {})
         if isinstance(api, dict):
@@ -147,6 +153,17 @@ SSD = CONFIG["ssd_kv"]
 def runtime_path(name, override=None, base=ROOT):
     value = os.getenv("WHITESCROLL_" + override) if override else None
     return base / (value or CONFIG["paths"][name])
+
+
+# A configured executable must work. Only auto discovery can choose the
+# portable kernels when there is no installed toolchain.
+lean_setting = CONFIG["paths"]["lean"]
+if lean_setting == "auto":
+    LEAN = shutil.which("lean")
+elif lean_setting == "generated":
+    LEAN = None
+else:
+    LEAN = str(runtime_path("lean"))
 
 
 KREA_ROOT = runtime_path("krea_root", "KREA_ROOT")

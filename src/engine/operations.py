@@ -1,0 +1,513 @@
+"""Shared automatic Draw / board Chat execution. No access to request prose here."""
+from contextlib import closing, nullcontext
+import json
+
+from ..subjects import circuits, optics
+from ..drawing import constructions, graphics, vectors
+from ..lean import runtime as rules
+from ..drawing.drawing_commands import INKS, SKETCH_REF, sketch_stroke
+from ..drawing.figures import FIGURES, InvalidFigure, array, fields, flag, fmt, number, require
+from ..planner import ART, clean, generated_json, verbatim, visual_cards
+from ..drawing.plots import calculated_plot
+
+MAX_MARKS = 64
+RELATIONSHIPS = ("network", "flow", "circuit")
+GEOMETRY = {name: FIGURES[name] for name in
+            ("series", "piecewise", "interval", "displacement", "shares", "inset", "projection")}
+GEOMETRY.update(plane=constructions.plane, attachments=constructions.attachments)
+
+
+def network(op, title, args):
+    if op == "network":
+        fields(args, "labels links checks", "layout split merge legend stays")
+    else:
+        fields(args, "labels routes blocked", "parallel split merge" + (" volts ohms loads components" if op == "circuit" else ""))
+    minimum = 1 if op == "network" else 2
+    require(isinstance(args["labels"], dict) and minimum <= len(args["labels"]) <= graphics.MAX_NODES,
+            f"Supply a label map for {minimum}–{graphics.MAX_NODES} distinct node IDs.")
+    labels = {verbatim(k, 32): verbatim(v, 48) for k, v in args["labels"].items()}
+    require(len(labels) == len(args["labels"]), "Node IDs must be unique.")
+    graph = dict(title=title, blocked=[])
+    if op == "network":
+        edges = []
+        for link in array(args["links"], 1, graphics.MAX_EDGES):
+            a, b, *condition = array(link, 2, 3)
+            edges.append(dict(source=a, target=b, **({"label": condition[0]} if condition else {})))
+        pairs = [(e["source"], e["target"]) for e in edges]
+        require(all(isinstance(k, str) and k in labels for pair in pairs for k in pair),
+                "Edge endpoints must match node IDs.")
+        require(isinstance(args["checks"], list) and "blockage" not in args["checks"],
+                "Use blocked IDs on flow or circuit. A network has no blocked paths.")
+        if "stays" in args:
+            declared = set()
+            for stay in array(args["stays"], 0, graphics.MAX_NODES):
+                fields(stay, "node event evidence")
+                key = verbatim(stay["node"], 32)
+                event = verbatim(stay["event"], 24)
+                verbatim(stay["evidence"], 256)
+                require(key in labels and (key, event) not in declared,
+                        "Use one declaration per unchanged state and event.")
+                declared.add((key, event))
+            for edge in edges:
+                a, b = edge["source"], edge["target"]
+                event = edge.get("label")
+                require(rules.transition(a, b, isinstance(event, str) and (a, event) in declared),
+                        "A self-loop must match a declared state-preserving event.")
+                if a == b:
+                    declared.remove((a, event))
+            require(not declared, "Each declared stay needs its own labeled self-loop.")
+        graph.update(edges=edges, checks=args["checks"], layout=args.get("layout", "horizontal"))
+        if "legend" in args:
+            graph["legend"] = flag(args["legend"])
+    else:
+        routes = array(args["routes"], 1, graphics.MAX_EDGES)
+        blocked = array(args["blocked"], 0, len(labels))
+        require(all(isinstance(k, str) and k in labels for k in blocked), "Blocked IDs must refer to nodes.")
+        used = set()
+        for path in routes:
+            for key in array(path, 2, graphics.MAX_NODES):
+                require(isinstance(key, str) and key in labels, "A route refers to an undeclared node ID.")
+                used.add(key)
+        require(used == labels.keys(), "Every labeled node must occur in a complete physical route.")
+        pairs = [(a, b) for path in routes for a, b in zip(path, path[1:])]
+        checks = ["blockage"] if blocked else []
+        if flag(args.get("parallel", False)):
+            checks.append("parallel")
+        if op == "circuit":
+            state = circuits.solve(args, routes, labels, blocked)
+            if state.types:
+                # A physical wire remains valid when a switch closes. The active
+                # paths follow blocked, so do not persist a required blockage.
+                checks = [key for key in checks if key != "blockage"]
+                graph["circuit"] = {"components": state.types, **{k:args[k] for k in ("ohms","volts") if k in args}}
+            else:
+                labels = state.labels
+        graph.update(paths=routes, checks=checks, blocked=blocked)
+    # A named junction must be the node where the wires actually meet.
+    # Shared route segments and self-loops cannot supply a second branch.
+    for role in ("split", "merge"):
+        if role in args:
+            key = args[role]
+            neighbors = {b if role == "split" else a for a, b in pairs
+                         if a != b and (a if role == "split" else b) == key}
+            if len(neighbors) < 2:
+                direction = "outgoing" if role == "split" else "incoming"
+                raise graphics.GraphError(f"The declared {role} must have two distinct {direction} connections.")
+    graph["nodes"] = [dict(id=k, label=v) for k, v in labels.items()]
+    return graphics.model_graph(graph)
+
+
+def render_relationships(value):
+    """The same local execution boundary for structured tools and operation JSON."""
+    fields(value, "op title args")
+    require(value["op"] in RELATIONSHIPS, "Choose network, flow or circuit.")
+    return network(value["op"], verbatim(value["title"], 110), value["args"])
+
+
+def render_shadow(value):
+    fields(value, "op title args")
+    require(value["op"] == "shadow", "Choose the shadow operation.")
+    return dict(title=verbatim(value["title"], 110), drawing=validate_drawing(optics.shadow(value["args"])))
+
+
+def render_geometry(value):
+    fields(value, "op title args")
+    require(isinstance(value["op"], str) and value["op"] in GEOMETRY, "Choose a geometry operation.")
+    op, args = value["op"], value["args"]
+    if op == "series" and isinstance(args,dict) and isinstance(args.get("lines"),list):
+        lines = []
+        for row in array(args["lines"],1,3):
+            if isinstance(row,dict) and "speed" in row:
+                fields(row,"name initial speed target")
+                a, v, b = (number(row[k]) for k in ("initial","speed","target"))
+                require(v>0 and a!=b, "A speed needs distinct endpoints and a positive magnitude.")
+                row = dict(row,rate=row["speed"] if a<b else -row["speed"])
+                del row["speed"]
+            lines.append(row)
+        args = dict(args,lines=lines)
+    return _figure(value["title"], *GEOMETRY[op](args))
+
+
+def _figure(title, drawing, facts=""):
+    result = dict(title=verbatim(title, 110), drawing=validate_drawing(drawing))
+    if facts:
+        result["answer"] = facts
+    return result
+
+
+def render_plot(value):
+    fields(value, "op title args")
+    op, args = value["op"], value["args"]
+    title = verbatim(value["title"], 110)
+    if op == "chart":
+        fields(args, "type points", "color xLabel yLabel showValues")
+        return {"graphic": graphics.model_graph(dict(args, title=title))}
+    if op == "secant":
+        return _figure(title, *FIGURES[op](args))
+    if op == "vectors":
+        fields(args, "arrows")
+        drawing = []
+        for item in array(args["arrows"], 1, 8):
+            fields(item, "origin length angle color")
+            color = item["color"]
+            require(color in INKS, "Choose a supported vector color.")
+            origin = tuple(float(number(x)) for x in array(item["origin"], 2, 2))
+            length = float(number(item["length"]))
+            arrow = vectors.angled_vector(color, origin, length, number(item["angle"]))
+            require(arrow is not None, "A positive vector must fit inside the board.")
+            drawing.append(arrow)
+        return _figure(title, drawing)
+    if op == "wave":
+        fields(args, "function initial cycles", "chinese")
+        options = dict(args)
+        require(args["function"] in ("sin", "cos") and
+                number(options.pop("initial")) == int(args["function"] == "cos"),
+                "Check the function against its value at zero.")
+    else:
+        require(op in ("square", "rotary"), "Choose a plot operation.")
+        fields(args, "domain" if op == "square" else "", "chinese" if op == "rotary" else "")
+        options = dict(args, function=op)
+    plot = calculated_plot(options)
+    return _figure(title, plot["drawing"], plot["answer"])
+
+
+def validate_drawing(drawing):
+    """Check the bounded editable representation at rendering and MCP boundaries."""
+    subjects = set()
+    for stroke in array(drawing, 1, MAX_MARKS):
+        require(isinstance(stroke, dict), "Expected a drawing mark.")
+        kind = stroke.get("type")
+        if kind == "link":
+            fields(stroke, "type color from to")
+            require(stroke["color"] in INKS and stroke["from"] != stroke["to"] and
+                    all(isinstance(stroke[k], str) and stroke[k] in subjects for k in ("from", "to")),
+                    "Invalid link endpoints.")
+            continue
+        if kind == "icon":
+            fields(stroke, "type name points", "id")
+            require(isinstance(stroke["name"], str) and stroke["name"] in ART, "Unknown illustration.")
+        else:
+            require(kind in ("text", "box", "circle", "line", "arrow"), "Unknown mark.")
+            fields(stroke, "type color points", "text owner id cell" if kind == "text" else "id")
+            require(stroke["color"] in INKS, "Unknown drawing color.")
+        if kind == "text":
+            clean(stroke.get("text"), 48)
+            if "cell" in stroke:
+                require(0 < number(stroke["cell"]) <= 900, "Invalid text width.")
+        if "owner" in stroke:
+            require(isinstance(stroke["owner"], str) and stroke["owner"] in subjects and "id" not in stroke,
+                    "Unknown or cyclic label owner.")
+        if "id" in stroke:
+            key = stroke["id"]
+            require(isinstance(key, str) and SKETCH_REF.fullmatch(key) and key not in subjects,
+                    "Duplicate or invalid drawing ID.")
+            subjects.add(key)
+        p = array(stroke["points"], 2, 194)
+        require(all(type(v) in (int, float) and 0 <= v <= (400 if i%2 else 900)
+                    for i,v in enumerate(p)), "Invalid drawing coordinates.")
+        x,y = p[:2]
+        if kind == "circle":
+            valid = len(p) == 3 and 0 < p[2] <= min(x, y, 900-x, 400-y)
+        elif kind == "box":
+            valid = len(p) == 4 and 0 < p[2] <= 900-x and 0 < p[3] <= 400-y
+        elif kind == "icon":
+            valid = len(p) == 3 and 16 <= p[2] <= 400
+        elif kind == "text":
+            valid = len(p) == 2
+        else:
+            valid = (len(p) >= 4 and len(p)%2 == 0 and (kind == "line" or len(p) == 4)
+                     and any(p[i:i+2] != [x,y] for i in range(2,len(p),2)))
+        require(valid, "Invalid or degenerate drawing mark.")
+    require(any(s["type"] not in ("text", "link") for s in drawing), "Supply visible geometry.")
+    return drawing
+
+
+def sketch(args):
+    fields(args, "commands")
+    drawing, links = [], []
+    for i, command in enumerate(array(args["commands"], 1, MAX_MARKS)):
+        stroke = sketch_stroke(command)
+        require(stroke, f"Invalid drawing command {i+1}. Check names and coordinates.")
+        if stroke["type"] == "text":
+            # The command prefix is whitespace-delimited. The caption is literal.
+            caption = command.split(None, 5 if "owner" in stroke else 4)[-1].rstrip()
+            require(len(caption) <= 48 and caption.isprintable(), "Use one printable sketch caption.")
+            stroke["text"] = caption
+        (links if stroke["type"] == "link" else drawing).append(stroke)
+    return sorted(drawing, key=lambda s: "owner" in s) + links
+
+
+def compose_reply(value):
+    fields(value, "op title args")
+    op, args = value["op"], value["args"]
+    verbatim(value["title"], 110)
+    if op == "answer":
+        fields(args, "answer", "expand")
+        return dict(answer=clean(args["answer"], 2500), expand=flag(args.get("expand", False)))
+    require(op == "motion", "Choose answer or motion.")
+    fields(args, "motion")
+    require(args["motion"] in ("up", "down"), "Invalid direction.")
+    return dict(answer="Review the new direction.", motion=args["motion"])
+
+
+def compose_cards(value):
+    fields(value, "op title args")
+    require(value["op"] == "cards", "Choose cards.")
+    args = value["args"]
+    fields(args, "layout items", "art icons")
+    items = [dict(zip(("label", "detail"), array(row, 2, 2))) for row in array(args["items"], 2, 6)]
+    return visual_cards(dict(args, title=value["title"], items=items))
+
+
+def compose_board(value):
+    """Validate non-calculation proposals without access to the live board."""
+    fields(value, "op title args")
+    op, args = value["op"], value["args"]
+    title = verbatim(value["title"], 110)
+    if op == "image":
+        fields(args, "")
+        return {"image": True}
+    if op == "sketch":
+        return _figure(title, sketch(args))
+    require(op in ("sequence", "annotate"), "Choose a non-calculation operation.")
+    if op == "annotate" and isinstance(args, dict) and "copy" in args:
+        from .text_verification import expand_copy
+        args = expand_copy(args)
+    return _figure(title, *FIGURES[op](args))
+
+
+def execute(value, *, chat=False, ramp=False, trace=None, selection=None):
+    """Both model transports call the same allowlisted MCP handlers as stdio."""
+    from ..mcp_tools import OPERATION_TOOLS, TOOLS, planner_tools
+
+    fields(value, "op title args")
+    op = value["op"]
+    require(isinstance(op, str) and op in OPERATION_TOOLS and
+            (op != "cards" or not chat) and (op != "answer" or chat) and
+            (op != "motion" or chat and ramp), "Choose a supported operation for this entry point.")
+    name = OPERATION_TOOLS[op]
+    if selection is not None:
+        target = selection["selection"].get("target")
+        require(name in planner_tools("study" if target else "object") and op != "motion",
+                "Choose an available reading or a qualitative answer for this selection.")
+        if name == "measure_study":
+            args = value["args"]
+            require(isinstance(args, dict) and args.get("target") == target and
+                    args.get("study") == selection["lessonState"]["currentStudy"],
+                    "Use the exact selected ID and the complete current study.")
+    else:
+        require(name != "measure_study", "Select a measured object first.")
+    result = TOOLS[name].call(value)
+    if trace is not None:
+        trace.update(tool=name, operation=op)
+    if name == "formalize_linear":
+        require(result["verified"], "Native Lean is required to verify this theorem. Configure paths.lean.")
+        if trace is not None:
+            trace.update(statementId=result["statementId"], leanVerified=True)
+        if chat:
+            return dict(answer=result["lean"], expand=False)
+        result["answer"] = "⊢ " + result["answer"] + "  ✓ Lean"
+    if name in ("calculate", "solve_science", "measure_study", "formalize_linear"):
+        if chat:
+            lines = [*result["steps"], result["answer"]]
+            if "before" in result:
+                lines = ["Original", *result["before"], "Proposed", *lines]
+            return dict(answer="\n".join(lines), expand=False)
+        lines = result["steps"]
+        require(all(len(s) <= 48 for s in [*lines, result["answer"]]),
+                "Calculation is too long for the board.")
+        marks = [dict(type="line", color="ink", points=[132,315,768,315])]
+        for i, line in enumerate(lines):
+            marks.append(dict(type="text", color="ink", text=line, cell=720,
+                              points=[450, 25+(i+0.5)*280/len(lines)]))
+        marks.append(dict(type="text", color="blue", text=result["answer"], cell=720, points=[450,355]))
+        return _figure(value["title"], marks)
+    if op in RELATIONSHIPS:
+        result = {"graphic": result}
+    if "drawing" in result:
+        if chat:
+            return dict(answer=result.get("answer", result["title"]), expand=True, drawing=result["drawing"])
+        return dict(title=result["title"], drawing=result["drawing"])
+    if chat and "answer" not in result:
+        return dict(answer="Review the proposed drawing before adding it to the board.", **result)
+    return result
+
+
+def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None, selection=None, source=None):
+    """Independently check the final hosted proposal before publishing any result."""
+    result, corrections, proposal = _plan(request, complete, chat=chat, ramp=ramp, tick=tick,
+                                          trace=trace, selection=selection, source=source)
+    if request.get("json_object") and source and selection is None:
+        from .intent_verification import verify
+        fixed = verify(proposal, source, complete, trace, drawing=result.get("drawing"))
+        if fixed is not None:
+            from .completeness import generated_requirements
+            generated_requirements(fixed["op"], fixed["args"], source)
+            result = execute(fixed, chat=chat, ramp=ramp, trace=trace)
+            corrections += 1
+    return result, corrections
+
+
+def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
+    """Keep the original operation and validated inputs. Allow one completion call."""
+    from .completeness import Missing, arguments, local_defaults, check_repair, generated_requirements
+    from ..mcp_tools import planner_tools, OPERATION_TOOLS
+
+    mode = "chat" if chat else "draw"
+    if selection is not None:
+        mode = "study" if "target" in selection["selection"] else "object"
+    if request.get("json_object"):
+        # Only automatic Draw and board Chat can request these local renderers.
+        request = dict(request, visual_tools=mode)
+    def dispatch(proposal):
+        # Newly generated schematics need roles. Direct MCP clients and saved
+        # graphs may still use the original untyped network representation.
+        if isinstance(proposal, dict):
+            generated_requirements(proposal.get("op"), proposal.get("args"), source)
+        if isinstance(proposal, dict) and proposal.get("op") == "circuit":
+            args = proposal.get("args")
+            require(isinstance(args, dict) and "components" in args,
+                    "Specify the electrical role of each component.")
+        op = proposal.get("op") if isinstance(proposal, dict) else None
+        tool = OPERATION_TOOLS.get(op) if isinstance(op, str) else None
+        if tool == "formalize_linear" and selection is None:
+            from .intent_verification import review_statement
+            fields(proposal, "op title args")
+            verbatim(proposal["title"], 110)
+            require(source, "A generated theorem requires the original statement.")
+            review_statement(proposal, source, request, complete, trace)
+        result = execute(proposal, chat=chat, ramp=ramp, trace=trace, selection=selection)
+        if (tool in ("calculate", "solve_science") and request.get("json_object")
+                and source and selection is None):
+            from .intent_verification import review_statement
+            review_statement(proposal, source, request, complete, trace)
+        return result
+
+    for attempt in range(2):
+        pieces = []
+        native = False
+        stream = complete(request)
+        with closing(stream) if hasattr(stream, "close") else nullcontext():
+            for token, timing in stream:
+                native |= bool(timing.get("native_tool"))
+                if trace is not None:
+                    for field in ("headers_ms", "delta_ms"):
+                        if field in timing:
+                            trace.setdefault(field, timing[field])
+                if tick:
+                    tick(token, timing)
+                if token:
+                    pieces.append(token)
+        raw = "".join(pieces)
+        proposal = None
+        try:
+            proposal = generated_json(raw)
+            if isinstance(proposal, dict):
+                local_defaults(proposal.get("op"), proposal.get("args"))
+                if (proposal.get("op") == "network" and request.get("json_object") and source
+                        and selection is None and isinstance(proposal.get("args"),dict)):
+                    from .intent_verification import canonical_network
+                    mapped = canonical_network(proposal["args"])
+                    if trace is not None and mapped != proposal["args"]:
+                        trace["canonicalized"] = [k for k in mapped if mapped[k] != proposal["args"][k]]
+                    proposal = dict(proposal,args=mapped)
+                if (proposal.get("op") == "annotate" and request.get("json_object") and source
+                        and selection is None and isinstance(proposal.get("args"), dict)
+                        and isinstance(proposal["args"].get("lines"), list)):
+                    from .text_verification import prepare_copy
+                    from .completeness import (bind_spans, complete_literal, separate_versions,
+                                               speaker_arrows, split_span_boundaries)
+                    bind_spans(proposal["args"])
+                    complete_literal(proposal["args"])
+                    split_span_boundaries(proposal["args"],verified=True)
+                    if separate_versions(proposal["args"]) and trace is not None:
+                        trace["repaired"] = ["args.spans"]
+                    if speaker_arrows(proposal["args"]) and trace is not None:
+                        trace["repaired"] = ["args.pointers"]
+                    prepared = prepare_copy(proposal["args"])
+                    if prepared is not None and prepared != proposal["args"]:
+                        if trace is not None:
+                            trace["repaired"] = ["args." + k for k in prepared if prepared[k] != proposal["args"][k]]
+                        proposal = dict(proposal, args=prepared)
+            result = dispatch(proposal)
+            if trace is not None:
+                trace["transport"] = "native" if native else "structured"
+            return result, attempt, proposal
+        except (ValueError, TypeError, RecursionError, ArithmeticError) as exc:
+            if isinstance(exc, (graphics.GraphError, InvalidFigure)):
+                reason = str(exc)
+            elif isinstance(exc, json.JSONDecodeError):
+                reason = "Malformed JSON. Return exactly one object without tags or Markdown."
+            else:
+                reason = "Invalid operation arguments. Check types, lengths and references."
+            if attempt:
+                raise graphics.GraphError(reason) from None
+            messages = request["messages"]
+            op = proposal.get("op") if isinstance(proposal, dict) else None
+            if isinstance(op, str) and op in OPERATION_TOOLS:
+                if (OPERATION_TOOLS[op] not in planner_tools(mode) or op == "study_reading" or
+                        set(proposal) - {"op","title","args"}):
+                    raise graphics.GraphError(reason) from None
+                gaps = Missing()
+                if not isinstance(proposal.get("title"),str) or not proposal["title"].strip():
+                    gaps.add(("title",), "Brief topic title without calculations")
+                args = proposal.get("args")
+                if isinstance(args,dict):
+                    arguments(gaps, op, args, ("args",), schematic=True, failure=exc)
+                elif "args" not in proposal:
+                    from .completeness import argument_schema
+                    gaps.add(("args",), argument_schema(op, {}))
+                if (not gaps and op in ("series","shares","piecewise") and isinstance(args,dict)
+                        and request.get("json_object") and source and selection is None):
+                    from .intent_verification import verify_operand
+                    evidence = {}
+                    correction = verify_operand(op,args,source,complete,evidence)
+                    if correction:
+                        updated, path = correction
+                        fixed = dict(proposal,args=updated)
+                        result = dispatch(fixed)
+                        if trace is not None:
+                            trace.update(transport="native" if native else "structured", repaired=[path],
+                                         verification=dict(kind="operands", **evidence))
+                        return result, 1, fixed
+                if not gaps:
+                    # No unambiguous writable component. Never regenerate a
+                    # valid graph, user data or measurement to evade a check.
+                    raise graphics.GraphError(reason) from None
+                try:
+                    fixed = gaps.fill(proposal, request, complete, dict(
+                        input=messages[-1]["content"], operation=op, arguments=args, diagnostic=reason))
+                    if fixed == proposal:
+                        if op != "annotate" or not request.get("json_object") or not source or selection is not None:
+                            raise graphics.GraphError(reason)
+                        from .intent_verification import recover_repeated
+                        recovered = recover_repeated(args,gaps,source,complete)
+                        if recovered is None:
+                            raise graphics.GraphError(reason)
+                        fixed = dict(proposal,args=recovered)
+                        result = dispatch(fixed)
+                        if trace is not None:
+                            trace.update(transport="native" if native else "structured",
+                                         repaired=list(gaps.fields), repeated_component=True)
+                        return result, 2, fixed
+                    if op == "annotate":
+                        local_defaults(op, fixed["args"])
+                        if request.get("json_object") and source and selection is None and "lines" in fixed["args"]:
+                            from .completeness import bind_spans, split_span_boundaries
+                            bind_spans(fixed["args"])
+                            split_span_boundaries(fixed["args"],verified=True)
+                    result = dispatch(fixed)
+                    check_repair(op, args, fixed["args"], gaps.fields)
+                except InvalidFigure as error:
+                    raise graphics.GraphError(str(error)) from None
+                except (KeyError, IndexError, TypeError, ArithmeticError, RecursionError):
+                    raise graphics.GraphError("Invalid component type or value.") from None
+                if trace is not None:
+                    trace.update(transport="native" if native else "structured", repaired=list(gaps.fields))
+                return result, 1, fixed
+            # Nothing was decoded into an operation. There is no partial
+            # document to patch or echo back to the model.
+            last = dict(messages[-1], content=messages[-1]["content"] +
+                        "\nValidation rejected your first proposal: " + reason +
+                        " Supply the missing operation.")
+            request = dict(request, messages=[*messages[:-1], last])

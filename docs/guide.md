@@ -318,6 +318,45 @@ Send JSON to `POST /api/graphic` on the local board server or use [MCP](#reuse-f
 
 A directed graph can branch, join or form a cycle.
 
+### Independent relation checks
+
+For hosted **Draw → Auto** and board **Chat**, Whitescroll can ask the same model for an independent list of requested relationships. This separate request receives the original prompt or question and a format description. For directed graphs it also receives an unordered vocabulary of node IDs, labels and event names. For flow diagrams it receives the available IDs. The reader has no rendering or board commands and receives no proposed edges, routes, blocked list, chat history or saved board data. It runs after local validation and any field repair, before a diagram can appear on the board or enter the Draw cache.
+
+The check covers directed links with or without labels, state transitions, physical flow restrictions, valve order and text annotations. The app resolves references locally and compares endpoints with the predicates in `src/lean/Intent.lean`. A valve can appear directly in a route or have a specified position next to a device on that route. An unnamed valve needs a unique position. If the order is unclear, specify which device comes first along the flow.
+
+For a free sketch, a separate review receives the original request and the final numbered shapes, captions and connectors. It checks coverage, placement, labels and connections. Whitescroll checks explicit positions using mark centers, containment using shape boundaries, and arrows using declared endpoints or the drawn tail and head. It checks literal captions against the original wording, including repeated spaces. For objects hanging from a beam, the reader receives the request and an unordered vocabulary of labels. The app compares positions, hanging order and pivot separately.
+
+For ordinary annotations the reader first separates the marking instruction from the complete original passages. It reads these directly from the request, including final punctuation. The next check receives original lines with character IDs independent of the planner's layout, plus a vocabulary of role labels. It selects the first and last character IDs of each range on one line. The app takes the visible text directly from that line and counts spaces and punctuation when assigning IDs. A supplied ID that points to a different occurrence fails validation. Inserted words are handled separately with explicit neighbors.
+
+The app checks the proposed arrows against the independently selected occurrences. A directed arrow must satisfy every direction constraint. Brackets stay on one line and may nest. Each attributed quotation needs one incoming arrow from its own speaker outside that quotation. Up to three consecutive punctuation marks on one edge can be aligned locally when the role and word positions agree. For other disputed boundaries, the model receives just the alternatives for those roles. A choice that contradicts the first independent reading requires another independent check. Only a matching speaker and opening can identify the same quotation arrow. The original strings, including internal spaces, stay intact when the display is split into smaller cells.
+
+For a single copied word and one arrow, the planner can give the original sentence, word, gap prefix and arrow endpoints in `args.copy`. The app builds the fragments and insertion neighbors locally. If the supplied word occurs more than once, the planner must also identify the original occurrence by its exact prefix. The app rejects a prefix that points elsewhere. The resulting passage goes through the same validation as named fragments.
+
+For a single copied word, the independent reader receives the original request and any role names. It returns the original sentence and delimiters, the missing word, the requested arrow direction and each label with its printed or inserted occurrence. The reader gives the exact text preceding both the gap and the original printed word. The app checks both prefixes against the sentence and its fragment boundaries. This distinguishes repeated words. If exactly one position is disputed, the app asks for its prefix in isolation. The response must confirm the proposed position. The app keeps the word, sentence and other position fixed. A disagreement about both positions stops the drawing. A draft that repeats one sentence with and without the insertion can share a single line when both copies have the same original fragments and the independent reader confirms a single version.
+
+For a shared set of objects illustrating quantified sentences, a separate reading identifies each original sentence, its quantifier, predicate, requested truth value and the set size. The renderer computes a single example satisfying every claim. A separate bracket check verifies the marked scope. When there are multiple brackets the app also checks their exact text and counts per sentence without giving the reader the proposed labels or part IDs. The app can remove a surplus bracket or arrow only if a second reading independently confirms the remaining marks and they pass validation.
+
+For each independent reading DeepSeek must submit exactly one call to the selected MCP validator using [strict tool mode](https://api-docs.deepseek.com/guides/tool_calls/#strict-mode-beta). An incomplete call or accompanying prose stops verification. Other providers return JSON arguments. Both paths use the same local validator, which checks field names, types, limits and allowed values. An unclear reading cannot authorize a repair. Verification metadata distinguishes strict tool calls from JSON responses. The [client examples](../README.md#reuse-from-an-mcp-client) include the schemas for text, relationships, measured operands and individual disputed components.
+
+On a hosted draft the app can request evidence for a disputed speed magnitude, part and total, or interval boundaries. The original excerpt must be present in the request. A correction must preserve numeric magnitudes and unrelated fields, and the full renderer validates the result. A client issuing a typed geometry command directly receives an error for conflicting operands.
+
+When a generated fragment list repeats the same invalid answer, the app can request the original sentence boundaries as character IDs. It fills gaps directly from the original only when the retained fragments have a unique placement. If a repeated bracket literal mistakenly includes display brackets, the verifier must confirm the exact original endpoints. Conflicting words and ambiguous occurrences still fail.
+
+In generated networks a display name may identify an existing node only when the match is exact and unique. The independent verifier checks every directed pair, including multiplicity. An unlabeled association cannot stand in for an ordered walk, a legend or a state transition.
+
+When the readings disagree, the app can send the original request and one disputed relation to the same model for confirmation.
+
+- A transition can be removed only if the model confirms it is unstated and all states and self-loops remain.
+- For a disputed range, the app can ask for one role in isolation. A shorter range must occur uniquely within the same boundary parts. For a shared example without arrows, the app can also correct one endpoint if the exact text occurs once on the same line and the other endpoint stays fixed. Changing the declared text to a shorter scope requires independent confirmation. The app checks all marks again after splitting the fragments and preserves every source character.
+- If the reader missed one connection, the app can ask for just the links. All previous connections must still agree. A single reversed text arrow can change direction only if a second independent reading confirms the same endpoints and direction. For copied words the app checks both original neighbors and the printed occurrence separately. To settle a disagreement about direction, it requires a verbatim excerpt from the request and distinct head and tail assignments for the two verified occurrences.
+- A source correction may add or remove one final punctuation mark. For a unique, independently delimited passage, one punctuation run of up to three characters may also change within the line or at its end. All surrounding characters, including spaces, must match. Extra instructions around a quoted passage can be removed only when the excerpt is unambiguous and the referenced text stays intact. The corrected passage must still pass the span and pointer checks. An invented sentence needs independent confirmation that the user requested an example.
+- For a missing quotation arrow, the speaker and quotation must resolve to unique existing parts. If a speaker’s part includes extra text, the app can isolate a unique name within that part while preserving the original sentence and pointer IDs. Both repairs require separate confirmation.
+- A shut valve can leave a filter idle. Only the valve is blocked in that case. If a named device is missing from its path or an empty route conflicts with the branch count, the app can ask for the routes alone. If all paths and placements agree but the independent reading omitted all closures, the app can ask which devices are shut. It withholds the proposed paths and blocked list. The completion event reports the extra check as `verification.rechecked` with the value `branches` or `blocked`.
+
+The app compares the corrected relations again and runs the renderer's validation before publishing. The `repaired` list records changed proposal fields. An unresolved disagreement or invalid response stops the proposal. A model can repeat its own mistake, so review the result and layout.
+
+The HTTP completion event reports `verification.kind`, `relations` and `ms` under `stats.verification` for Draw or `verification` for Chat. A missing or malformed annotation reading stops the proposal. Local inference, explicit renderer arguments, pasted graph data, selected-object questions and lesson playback do not make this extra request.
+
 In **Draw → Auto** and ordinary board **Chat**, the model chooses a structured operation. Whitescroll checks the arguments locally before adding marks. If the operation is known, one follow-up can supply missing fields such as a pointer endpoint or a link label. The reply must contain exactly the requested fields. Whitescroll merges them into a copy and runs the same tool validation again. If the first response has no recognizable operation, the planner can ask once for that operation. Transport failures stop the request. Explicit card layouts retain their existing planner.
 
 Versioned guided lessons check the previous study, steps, cards and quiz before presenting the steps. Measured studies generate readings, narration and cards from checked inputs. A comparison with more than two complete cards can ask for two step indices and keep all the spoken steps. A follow-up can include the original request and relevant draft content for context. Only the listed fields can change. The model can still misunderstand a request or omit a requirement when it first describes the task.
@@ -468,7 +507,15 @@ On a fresh checkout, run this once with the server stopped to prepare the smalle
 | Directory | Contents |
 | --- | --- |
 | `src/` | Python application modules and scripts launched by `run.cmd` |
-| `web/` | Browser JavaScript, stylesheets and HTML |
+| `web/` | Browser entry points `index.html`, `app.js` and `style.css` |
+| `web/board/` | Scene rendering, graph editor, layout repair, viewport, selection and gestures |
+| `web/lessons/` | Classroom UI, lesson streaming, playback and narration |
+| `web/labs/` | Interactive ramp and completing-the-square activities |
+| `web/storage/` | Saved classes, shelf, transfers, drafts and file limits |
+| `web/library/` | Resource browser and library styles |
+| `web/models/` | Model settings and image generation UI |
+| `web/shared/` | Shared icons and the live or offline API adapter |
+| `web/demo/` | Public demo data adapter and startup styles |
 | `tests/` | Unit tests, browser checks and benchmark code |
 | `tmp/` | Runtime logs, stop token, screenshots and `benchmark.jsonl`. Stop the app before clearing temporary files. |
 | `caches/models/` | Reusable 27B Q4 checkpoint. Keep this file when clearing KV. |
@@ -508,6 +555,8 @@ Use `tools/list` to discover the [tools and their schemas](https://modelcontextp
 | `solve_science` | Calculate a [science or algebra problem](#science-and-measured-objects) from quantities in specified units. |
 | `measure_study` | Read a measured object or preview a change with synchronized diagram and narration cues. |
 | `compose_board` | Validate an image suggestion, message sequence, text annotation or free sketch. |
+| `validate_sketch` | Check numbered sketch references and spatial relations or an ordered set of hanging chains and a pivot. |
+| `validate_sources` | Check a separate marking instruction and complete source passages with their punctuation and enclosing delimiters. |
 | `compose_cards` | Validate Draw cards with a layout and label/detail pairs. |
 | `compose_reply` | Validate a conversational answer or propose a direction change for a ramp. |
 | `render_graphic` | Supply [graph JSON](#charts-and-directed-graphs) with optional edge labels, paths, blockages and checks for offline SVG and editable marks. Any instruction uses the server's default text model. Pasted graph data stays local. |
@@ -586,17 +635,23 @@ Use `compose_board` with `op` set to `annotate`. In `args.lines`, give each orig
       "source": "I chose red and Jo blue.",
       "parts": [
         {"id":"a","text":"I"}, {"id":"v","text":"chose"},
-        {"id":"b","text":"red and Jo"}, {"id":"gap","insert":"chose"},
+        {"id":"b","text":"red and Jo"}, {"id":"gap","insert":"chose","between":["b","c"],"copyFrom":"v"},
         {"id":"c","text":"blue."}
       ]
     }],
-    "spans": [{"start":"gap","label":"supplied verb"}],
+    "spans": [{"start":"gap","exact":"[chose]","label":"supplied verb"}],
     "pointers": [{"from":"gap","to":"v"}]
   }
 }
 ```
 
 Text parts must cover the source exactly once in order. Copy punctuation and internal spaces exactly. You can omit spaces between parts because Whitescroll reads them from the source. Use `insert` for supplied words. They appear in purple brackets and stay separate from the original sentence in lesson history.
+
+For automatic annotations, `exact` gives the visible span including internal spaces and any insertion brackets. Use `speaker` to name an original text part outside its own quotation, then draw one pointer from that speaker to the quotation’s first part. The Lean attribution rule checks the speaker’s position and both pointer endpoints. An inner speaker can occur inside the outer quotation. The model still has to identify who said each passage.
+
+Give an insertion the two adjacent original IDs in `between`. Use `^` at the start of a line and `$` at its end. A `copyFrom` insertion needs the same word in a separate phrase and an arrow connecting the two occurrences. Direct clients can omit these extra checks.
+
+[Intent.lean](../src/lean/Intent.lean) defines the comparisons for these annotations and for state-preserving transitions. Run `python -B -m src.lean check` from the repository root to check the proofs and generated Python. The model identifies the intended text and relationships. These rules can catch disagreement between declarations and drawing references. A consistent misreading of the original request can still pass.
 
 Use up to 32 parts in total. Each text part can contain up to 32 characters and each insertion up to 24. Supply both arrays, leaving an unused one empty. Include at least one annotation.
 
@@ -632,7 +687,7 @@ For `measure_study`, set `op` to `study_reading`. Include the original `study` a
 - On a quadratic, use `anchor` or a sample such as `p0` in displayed order. Specify an x coordinate within the domain. A secant needs two distinct points.
 - In a closed series `circuit`, use the resistor's ID and its proposed resistance in ohms. The source voltage and every load resistance must be known.
 
-The [Lean specification](../src/Science.lean) checks algebraic identities used by these calculations. Run `lean --run src/Science.lean --check` at the repository root to check the proofs and compare the generated Python rules with the specification. The model still chooses the operation and supplies the quantities. Check that the inputs match the question.
+The [Lean specification](../src/lean/Science.lean) checks algebraic identities used by these calculations. Run `python -B -m src.lean check` at the repository root to check the proofs and compare the generated Python rules with the specification. The model still chooses the operation and supplies the quantities. Check that the inputs match the question.
 
 ### Arithmetic and plots
 
@@ -662,7 +717,7 @@ In a plane, use `construct` to define up to four additional points. A midpoint t
 {"op":"plane","title":"Locate a midpoint","args":{"points":{"A":[-2,1],"B":[4,3]},"construct":[{"kind":"midpoint","name":"M","refs":["A","B"]}]}}
 ```
 
-[Geometry.lean](../src/Geometry.lean) proves identities for planar projections, crossings, circle contact, affine scales, subdivisions and inset area. It also checks interval endpoint semantics. It generates [geometry_rules.py](../src/geometry_rules.py), used by [the shared constructions](../src/geometry.py), the measured figures and the shadow renderer. Python resolves names, checks bounds and chooses a scale. Line constructions use rational arithmetic before rendering. The proofs cover the arithmetic identities under their stated assumptions. They do not certify the model's interpretation, the readability of labels or the browser output.
+[Geometry.lean](../src/lean/Geometry.lean) proves identities for planar projections, crossings, circle contact, affine scales, subdivisions and inset area. It also checks interval endpoint semantics. It generates [geometry_rules.py](../src/lean/generated/geometry_rules.py), used by [the shared constructions](../src/subjects/geometry.py), the measured figures and the shadow renderer. Python resolves names, checks bounds and chooses a scale. Line constructions use rational arithmetic before rendering. The proofs cover the arithmetic identities under their stated assumptions. They do not certify the model's interpretation, the readability of labels or the browser output.
 
 ### Shadow diagrams
 
@@ -676,7 +731,7 @@ Without dimensions the drawing is schematic. To preserve proportions, supply all
 
 The operation covers a side view with all centers on one axis and a shadow that reaches the receiver. It reports an error for overlapping bodies, missing measurements in a supplied geometry, boundaries that miss the receiver, or features too small to draw. It does not model off-axis or annular eclipses.
 
-[Shadow.lean](../src/Shadow.lean) adds the common tangent, axial shadow margin, flat screen and separation rules to the shared geometry. It generates [the shadow-specific arithmetic](../src/shadow_rules.py). The model chooses the roles. Python selects the roots, scales the scene and checks tangency and first contact again on the rounded coordinates to within 0.005 board units. The proofs assume the specified unit normal and roots.
+[Shadow.lean](../src/lean/Shadow.lean) adds the common tangent, axial shadow margin, flat screen and separation rules to the shared geometry. It generates [the shadow-specific arithmetic](../src/lean/generated/shadow_rules.py). The model chooses the roles. Python selects the roots, scales the scene and checks tangency and first contact again on the rounded coordinates to within 0.005 board units. The proofs assume the specified unit normal and roots.
 
 ### Editing a shared section
 
@@ -712,29 +767,18 @@ Failed validation leaves the page unchanged. For placement failures with `isErro
 
 The local `tests/` and `tmp/` directories are ignored by Git. On a fresh checkout, use the [static demo](#try-the-static-demo) to exercise the two lessons. The `tests.*` commands below require a separate local test suite.
 
-[BoardLayout.lean](../src/BoardLayout.lean) generates the placement table, timeline anchors and directed links in `web/scene.js`. [BoardRepair.lean](../src/BoardRepair.lean) generates the containment and clearance tests in `web/repair.js` and proves the integer checker equivalent to its geometric specification for arbitrary lists of supplied rectangles. The search, obstacle selection, DOM measurements and JS execution are outside that proof. [Incline.lean](../src/Incline.lean) generates the fixed-point calculator, force scale and axes in `web/classroom.js` and `src/vectors.py`. [LessonHistory.lean](../src/LessonHistory.lean) generates the step order and stroke bounds check and the quadratic line equations in `src/history_rules.py`. Its proofs cover consecutive indices, nondecreasing stroke counts, both points on the secant and the tangent formula. The approach operation also verifies that each midpoint halves the signed gap. The app runs without Lean installed. After editing a generator, use `--write` for that file at the project root. Use `--check` to verify the proofs and compare the generated sections with the application code. Tested with Lean 4.22.0.
+[BoardLayout.lean](../src/lean/BoardLayout.lean) generates the placement table, timeline anchors and directed links in `web/board/scene.js`. [BoardRepair.lean](../src/lean/BoardRepair.lean) generates the containment and clearance tests in `web/board/repair.js` and proves the integer checker equivalent to its geometric specification for arbitrary lists of supplied rectangles. The search, obstacle selection, DOM measurements and JS execution are outside that proof. [Incline.lean](../src/lean/Incline.lean) generates the fixed-point calculator, force scale and axes in `web/lessons/classroom.js` and `src/drawing/vectors.py`. [LessonHistory.lean](../src/lean/LessonHistory.lean) generates the step order and stroke bounds check and the quadratic line equations in `src/lean/generated/history_rules.py`. Its proofs cover consecutive indices, nondecreasing stroke counts, both points on the secant and the tangent formula. The approach operation also verifies that each midpoint halves the signed gap. See the [runtime guide](lean-runtime.md) for the subject rules, backend selection and package layout. Run these commands from the repository root with Lean 4.22.0 on PATH or `WHITESCROLL_LEAN` set to the executable. The first command verifies all specifications and compares the generated files. The second regenerates the files after you edit a specification.
 
 ```powershell
-lean --run src/Geometry.lean --write
-lean --run src/Shadow.lean --write
-lean --run src/BoardLayout.lean --write
-lean --run src/DirectedGraph.lean --write
-lean --run src/LessonHistory.lean --write
-lean --run src/BoardRepair.lean --write
-lean --run src/Incline.lean --write
-lean --run src/Geometry.lean --check
-lean --run src/Shadow.lean --check
-lean --run src/BoardLayout.lean --check
-lean --run src/DirectedGraph.lean --check
-lean --run src/LessonHistory.lean --check
-lean --run src/BoardRepair.lean --check
-lean --run src/Incline.lean --check
+python -B -m src.lean check
+python -B -m src.lean write
 ```
 
 With the local test suite and browser Python, run `python -B -m tests.board_browser` for both MCP client generations and the Edit preview using a simulated model. Run `python -B -m tests.board_eval --lean lean` for synthetic classroom cases, a small exhaustive search comparison and an independent Lean replay. Omit `--lean lean` to skip replay. See `tmp/board-edits/` for screenshots, scene inputs, sample tools/call parameters and results. Use `--trace path/to/calls.json` to score one candidate call per case with the same evaluator. The repository ignores local test and output directories.
 
 Use the browser Python for `python -B -m tests.lean_layout_browser` with Lean on PATH or pass the executable as the last argument. Run `python -B -m tests.friction_browser` to compare the calculator with Python Decimal and exercise all nine steps, edits and exports under `tmp/friction/`. With the local server ready, `python -B -m tests.friction_live` checks three Qwen slides. The opening and calculation use measured SVGs even when an image was requested. [Layout checks and findings](../RESEARCH.md#lean-4-for-whiteboard-layout) describe the limits of the proofs.
 
+- Register browser files in [the shared asset list](../src/web_assets.py). Keep demo-only assets out of the live list. Resolve module imports relative to the importing file. Restart the server after changing the list and rebuild the offline exports.
 - Edit `web/` and reload the browser for UI changes. Restart the server and any running MCP adapter after changing Python code or the resource library.
 - Lesson results contain a `narrative` paragraph and a short `notes` summary. Each streamed `narrative` event contains the full paragraph so far. Sequential requests may include `opening` (up to 240 characters) and `previous` (up to 220 characters) from earlier slides.
 - The browser sends `guided: true` on sequential lessons. In this mode each `step` event contains a zero-based `index` and the current sentence so far in `text`. The matching card and SVG events arrive before the next step. The result also includes `steps` in card order. Each entry has the spoken `text` and the cumulative number of `strokes` visible at that step.
