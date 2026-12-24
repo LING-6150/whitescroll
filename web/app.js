@@ -3,7 +3,7 @@ import {startStroke, moveStroke, finishStroke, strokeObject, dragRect} from './s
 import {icon} from './icons.js';
 import {changeRamp} from './ramp-change.js';
 import {boardPoint, createViewport, expanded, leftMargin, zoomAt} from './viewport.js';
-import {objectFocus, sameFocus, hitObject, marqueeSelection, moveSelection, paintSelectionMove,
+import {inspectLayers, objectFocus, sameFocus, hitObject, marqueeSelection, moveSelection, paintSelectionMove,
         pointerTarget, selectionMarkup} from './selection.js';
 import {beginPinch, capturePointer, isDoubleTap, moveGesture, wheelZoom} from './gestures.js';
 import {exploreSquare, graphNotes} from './square-lab.js';
@@ -18,7 +18,7 @@ import {ink, uid, intactSquare, escape as esc, starter, diagram, draw, illustrat
         resizeFollowUp, tutorSketch, publicSketch, art, arrangements, ungroupVector, inclineForce} from './scene.js';
 
 import {withShelfLock} from './shelf.js';
-import {book, shelf, firstDemoVisit, excerpt, shelfError, saveBooks, classroom, chatContext, stream, stepPacer, notesHTML, liveImages, illustrationStatus, replayControls, refreshLesson, visibleSteps} from './classroom.js';
+import {book, shelf, firstDemoVisit, excerpt, shelfError, saveBooks, classroom, chatContext, stream, stepPacer, notesHTML, liveImages, illustrationStatus, replayControls, refreshLesson, visibleSteps, measuredTarget, compareReading} from './classroom.js';
 const $ = id => document.getElementById(id);
 const menu=$('menu'),scrollArea=$('scroll');
 let board, world, activeView;
@@ -340,6 +340,15 @@ const questionHits=new WeakMap();
 let activeTarget=null,highlightTimer,focusEpoch=0;
 function bindTargets(view){
   const {page,layer}=view;
+  // Rebuilding the SVG on load or undo replaces the focused group.
+  if(view.focusFigure){
+    const primary=Array.from(layer.children).find(node=>node.dataset.id===view.focusFigure);
+    if(primary)primary.classList.add('focusFigure');
+    else{
+      view.focusFigure=null;
+      view.section.classList.remove('followFigure');
+    }
+  }
   for(const node of layer.querySelectorAll('[data-formula-part]')){
     const {formulaStep:stepId,formulaPart:part}=node.dataset;
     const lineId=node.closest('[data-id]').dataset.id;
@@ -422,6 +431,10 @@ function clearTarget(answered=false){
   if(!activeTarget)return;
   if(activeTarget.object){
     focusEpoch++;
+    if($('readingDialog').open)$('readingDialog').close();
+    $('tryReading').hidden=true;
+    $('objectReading').hidden=true;
+    $('objectReading').textContent='';
     for(const turn of $('messages').querySelectorAll('.objectTurn'))turn.remove();
     for(const node of activeTarget.nodes)node.classList.remove('questionFocus');
     $('askHere').classList.remove('objectFocus');
@@ -440,6 +453,7 @@ function askHere(target){
   if(target.object){
     if(!sameFocus(target,book(),current(),state.pages))return;
     target.visibleSteps=visibleSteps(activeView.section,current());
+    $('tryReading').hidden=!measuredTarget(target);
     target.epoch=++focusEpoch;
     $('askHere').classList.add('objectFocus');
     $('forceName').title=target.label;
@@ -458,6 +472,10 @@ function questionSelection({page,stepId,objects}){
   return {pageId:page.id,stepId,selectedIds:[objects[0].id],revision:boardRevision(),requestId:uid(),objects};
 }
 $('clearForce').onclick=()=>clearTarget();
+$('tryReading').onclick=()=>{
+  const focus=activeTarget;
+  if(focus&&!controller)compareReading(focus,()=>focus===activeTarget&&sameFocus(focus,book(),current(),state.pages));
+};
 $('askDirection').onclick=()=>{
   if(!activeTarget||controller)return;
   const draft=$('prompt').value;
@@ -538,6 +556,8 @@ const {applyCamera,fitView,fitPage,frameLesson,layoutBoard}=createViewport({
     camera=view.camera;
     autoFit=view.autoFit;
     $('scale').textContent=Math.round(100*camera.z)+'%';
+    $('fit').title=view.focusFigure||view.autoFit&&view.hasDetail&&!view.wholeBoard?
+      'Show full board (F)':view.wholeLesson||view.hasDetail?'Read diagram (F)':'Fit to content (F)';
     if(selected.size&&view.selectionZoom!==camera.z)drawSelection();
   }
 });
@@ -1212,6 +1232,7 @@ $('title').onclick=()=>{
   popup($('title'),'<h3 class="full-title">'+esc(book().topic)+'</h3><p>'+esc(current().name)+'</p><hr>'+
   (demo?'':row('shareBoard',shared?'Stop MCP sharing':'Allow MCP edits','spark',!!shared)+
   '<p>Local MCP clients can read and edit this section while sharing is on.</p>')+
+  (objects().length?row('layers','Inspect layers','copy'):'')+
   (options.length?row('arrange','Arrange diagram','auto'):'')+
   (current().lesson?row('editLesson','Edit lesson text','edit'):'')+
   (!demo&&current().graphic?row('editGraph','Edit graph data','edit'):'')+
@@ -1219,6 +1240,16 @@ $('title').onclick=()=>{
   row('clear','Clear page','eraser')+(state.pages.length>1?row('delete','Delete page','trash'):'')+
   '<hr><p>Saved in this browser. Double-click text to edit. Right-click an object for more options.</p>',id=>{
   if(id==='shareBoard')return shared?stopSharing():startSharing();
+  if(id==='layers'){
+    if(drag||activeView.preview||controller)return toast('Finish the current action before inspecting layers.');
+    const source=current();
+    return inspectLayers($('layersDialog'),world,objects(),target=>{
+      if(source!==current()||!find(target))return toast('The section changed. Inspect the layers again.');
+      choose('select');
+      selected.add(target);
+      drawSelection();
+    });
+  }
   if(id==='editGraph')return graphicEditor(current().graphic);
   if(id==='editLesson')return editLesson();
   if(id==='arrange')return popup($('title'),'<h3>Arrange diagram</h3>'+
@@ -1239,7 +1270,7 @@ $('title').onclick=()=>{
   });
 };
 $('minus').onclick=()=>zoom(camera.z/1.2);$('plus').onclick=()=>zoom(camera.z*1.2);
-$('scale').onclick=()=>zoom(1);$('fit').onclick=fitPage;
+$('scale').onclick=()=>zoom(1);$('fit').onclick=()=>fitPage(true);
 async function graphicEditor(previous,prompt='',prepared){
   const origin=current();
   let editor;
@@ -1410,7 +1441,7 @@ document.addEventListener('keydown',e=>{
   if(k===' '&&!e.target.matches('button')){e.preventDefault();space=true;board.dataset.mode='hand';}
   if(k==='escape'){teacher.stopReading();if(controller)controller.abort();else $('chat').hidden=true;choose('select');}
   if(k==='pagedown'||k==='pageup'){e.preventDefault();go(state.index+(k==='pagedown'?1:-1));}
-  if(k==='f')fitPage();
+  if(k==='f')fitPage(true);
   if((k==='backspace'||k==='delete')&&selected.size){e.preventDefault();remove(selected);}
   if(k==='enter'&&selected.size===1&&!e.target.closest('button')){e.preventDefault();editObject(find([...selected][0]));}
   if(k==='/'){e.preventDefault();$('prompt').focus();}

@@ -67,9 +67,11 @@
   <form id="ask" class="dock">
     <div id="askHere" hidden>
       <span aria-live="polite">Ask here · <strong id="forceName"></strong></span>
+      <button type="button" id="tryReading" hidden>Try value</button>
       <button type="button" id="askDirection" aria-label="Why does it point this way?">Why this direction?</button>
       <button type="button" id="clearForce" data-icon="close" aria-label="Clear question target" title="Clear question target (Esc)"></button>
     </div>
+    <output id="objectReading" aria-label="Calculated readings for this selection" hidden></output>
     <div class="entry">
       <span data-icon="spark"></span>
       <textarea id="prompt" rows="1" autocomplete="off" maxlength="600" placeholder="Ask a question or request a sketch…" aria-label="Ask the tutor" title="Enter to send, Shift+Enter for a new line"></textarea>
@@ -459,6 +461,54 @@
         <button class="primary" id="createRefined">Create class</button>
       </footer>
     </form>
+  </dialog>
+  <dialog id="readingDialog" aria-labelledby="readingTitle">
+    <form id="readingForm">
+      <div class="layerHead">
+        <h2 id="readingTitle">Try a new value</h2>
+        <button type="button" id="closeReading">Close</button>
+      </div>
+      <p id="readingTarget"></p>
+      <label><span id="readingUnit"></span>
+        <input type="number" step="any" min="-1000000" max="1000000" required id="readingInput" autofocus>
+      </label>
+      <button class="primary" type="submit">Compare</button>
+      <p id="readingStatus" role="status"></p>
+      <div id="readingResult" hidden>
+        <div class="measurement"><div><b>Original</b><p id="readingBefore"></p></div>
+          <div><b>Proposed</b><p id="readingAfter"></p></div></div>
+        <div class="measurement">
+          <div id="readingDiagram"></div>
+          <div><button id="listenReading" type="button">Listen</button><ol id="readingCues"></ol></div>
+        </div>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="layersDialog" aria-labelledby="layersHeading" aria-describedby="layersHint">
+    <div class="layerHead">
+      <h2 id="layersHeading">Object layers</h2>
+      <button type="button" id="closeLayers" autofocus>Close</button>
+    </div>
+    <p id="layersHint">Preview of the visible board. Select an object to edit it on the board.</p>
+    <p id="layersStatus" role="status"></p>
+    <div id="layersBody" hidden>
+      <div>
+        <div class="layerActions">
+          <button type="button" id="allLayers">Show all</button>
+          <button type="button" id="reverseLayers" aria-pressed="false">Reverse order</button>
+          <button type="button" id="markLayers" aria-pressed="true">Highlight overlaps</button>
+        </div>
+        <canvas id="layerPreview" aria-label="Composite of enabled objects"></canvas>
+        <h3>Overlapping pairs</h3>
+        <p>Choose a pair to isolate it. Crossings and tangencies can be intentional.</p>
+        <div id="layerPairs"></div>
+      </div>
+      <div>
+        <h3>Front to back</h3>
+        <p>Visibility and order affect only this preview.</p>
+        <div id="layerList"></div>
+      </div>
+    </div>
   </dialog>
   <dialog id="dialog">
     <form method="dialog" id="editor">

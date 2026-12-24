@@ -1,9 +1,10 @@
 """Build one bounded model input from the public steps of this lesson only."""
-from .figures import array, fields, fmt, require, secant_data
+from .figures import array, fields, fmt, passage, require, secant_data
 from .history_rules import appendable, quadratic_line
 from .operations import MAX_MARKS
 from .planner import clean, encode
 from .study import playback, secant_ends
+from .science import QUANTITIES
 
 
 def _lines(args):
@@ -33,13 +34,19 @@ def _events(state, drawing):
             labels.append("tangent")
         ends = secant_ends(len(drawing), "tangent" in readings)
         yield from zip(ends, labels, strict=True)
+    elif op in QUANTITIES:
+        for i, mark in enumerate(drawing, 1):
+            yield i, mark["text"]
     elif op == "annotate":
-        tokens = args["tokens"]
-        spans = [f"{label}[{a}..{b}]" for a, b, label in args["spans"]]
+        data = passage(args)
+        names = data.ids if "lines" in args else list(range(len(data.ids)))
+        spans = [f"{label}[{names[a]}..{names[b]}]" for a, b, label in data.spans]
         ranges = iter(spans)
-        pointers = iter(args.get("pointers", args.get("links")))
-        targets = [f"t{i}" for i in range(len(tokens))] if "pointers" in args else spans
-        yield 1, "".join(tokens)
+        pointers = iter(data.pairs)
+        targets = data.ids if "pointers" in args else spans
+        yield 1, data.source
+        for i in sorted(data.insertions):
+            yield i+1, f"{data.ids[i]}={data.tokens[i]}"
         for i, mark in enumerate(drawing, 1):
             if mark["type"] == "text" and "id" not in mark:
                 yield i, next(ranges)

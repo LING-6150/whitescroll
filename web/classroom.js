@@ -248,6 +248,101 @@ function currentStudy(page){
   return page?.lesson?.study&&studyVector(page)?page.lesson.study:undefined;
 }
 
+export function measuredTarget(focus){
+  if(demo||!focus?.partId||focus.visibleSteps!==undefined||studyVector(focus.page)!==focus.parent)return;
+  const {page,item,parent}=focus,study=currentStudy(page);
+  if(!study)return;
+  const entity=(item.labelFor?parent.parts.find(p=>p.id===item.labelFor):item)?.entityId;
+  const target=entity&&page.lesson.entities?.find(([,id])=>id===entity)?.[0];
+  if(!target)return;
+  const {op,args}=study;
+  if(op==='circuit'&&(!Object.hasOwn(args.ohms??{},target)||args.routes.length!==1||args.blocked.length||!args.volts))return;
+  if(op==='flow'||op==='annotate')return;
+  const unit=op==='circuit'?'Resistance (Ω)':op==='secant'?'x coordinate':'Value in the displayed unit';
+  return {target,study,unit};
+}
+
+// A temporary comparison has its own display and audio lifecycle. Never add
+// proposed marks, cues or text to the class, its history or exported graphics.
+export function compareReading(focus,valid){
+  const source=measuredTarget(focus);
+  if(!source||!valid())return;
+  const {target,study,unit}=source,dialog=$('readingDialog'),input=$('readingInput');
+  const status=$('readingStatus'),result=$('readingResult'),list=$('readingCues'),diagram=$('readingDiagram');
+  const listen=$('listenReading');
+  const language=/\p{Script=Han}/u.test(focus.page.lesson.narrative)?'zh':'en';
+  let request,voice,preview;
+  function show(count){
+    diagram.innerHTML=previewDrawing(preview.drawing.slice(0,count),true);
+  }
+  function stop(){
+    voice?.abort();voice=null;
+    listen.textContent='Listen';
+    listen.removeAttribute('aria-busy');
+    for(const li of list.children)li.classList.remove('currentReading');
+    if(preview)show(preview.drawing.length);
+  }
+  function reset(){
+    request?.abort();request=null;
+    preview=null;stop();
+    result.hidden=true;
+    list.replaceChildren();diagram.replaceChildren();
+    $('readingBefore').textContent=$('readingAfter').textContent='';
+    status.textContent='This comparison leaves the lesson unchanged.';
+  }
+  reset();
+  $('readingTarget').textContent=focus.label;
+  $('readingUnit').textContent=unit;
+  input.value='';
+  input.oninput=reset;
+  $('closeReading').onclick=()=>dialog.close();
+  dialog.onclose=()=>{
+    reset();
+    $('readingTarget').textContent=input.value='';
+    $('readingForm').onsubmit=input.oninput=listen.onclick=dialog.onclose=null;
+  };
+  $('readingForm').onsubmit=async event=>{
+    event.preventDefault();
+    reset();
+    if(!valid())return dialog.close();
+    const controller=request=new AbortController();
+    status.textContent='Calculating…';
+    try{
+      const response=await apiFetch('/api/measure',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({study,target,value:input.valueAsNumber,language}),signal:controller.signal});
+      const data=await response.json();
+      if(controller!==request||!dialog.open)return;
+      if(!valid())return dialog.close();
+      if(!response.ok)throw Error(data.error);
+      preview=data.preview;
+      $('readingBefore').textContent=data.before.join('\n');
+      $('readingAfter').textContent=[...data.steps,data.answer].join('\n');
+      for(const cue of preview.cues){
+        const li=document.createElement('li');
+        li.textContent=cue.text;list.append(li);
+      }
+      show(preview.drawing.length);
+      result.hidden=false;
+      status.textContent='The diagram and narration use the proposed value.';
+    }catch(e){if(controller===request)status.textContent=e.message;}
+  };
+  listen.onclick=async()=>{
+    if(voice)return stop();
+    if(!valid())return dialog.close();
+    const controller=voice=new AbortController();
+    listen.textContent='Stop';
+    const frames=[...list.children];
+    try{
+      await narrate({frames,start:0,end:frames.length,show(i){
+        frames.forEach((li,j)=>li.classList.toggle('currentReading',i===j));
+        show(preview.cues[i].strokes);
+      }},language,listen,controller.signal);
+    }catch(e){if(voice===controller)status.textContent=e.message;}
+    finally{if(voice===controller)stop();}
+  };
+  dialog.showModal();
+}
+
 export function stepHistory(owner,index,pages=owner.state?.pages){
   if(!index)return;
   const history=[];
@@ -750,6 +845,7 @@ export function classroom(ui) {
   // its shared history or the drawing stream.
   async function askObject(question,signal,focus,requestId,valid,action){
     const {owner,object,history,context,limitation}=focus;
+    $('objectReading').hidden=true;
     const page=excerpt(focus.page.name,110);
     showChat();
     // Never turn a duplicate's ordinal, neighboring labels, or a visual
@@ -761,7 +857,7 @@ export function classroom(ui) {
     const basis=concept?'concept':description?'student':undefined;
     const clarify=limitation&&!basis;
     const student=confirmed?null:message('student',question,page+' · '+focus.label+(describing?' · Your description':''));
-    const answer=message('tutor',clarify?limitation+' Send your description and question together below.':'Thinking…');
+    const answer=message('tutor',clarify?limitation+' Send a description below. I’ll keep your question.':'Thinking…');
     const label=answer.previousElementSibling;
     student?.parentElement.classList.add('objectTurn');
     answer.parentElement.classList.add('objectTurn');
@@ -777,9 +873,18 @@ export function classroom(ui) {
     let delivered=false;
     try{
       const selected=basis?{type:object.type,label:object.label}:object;
-      const data={topic:owner.topic,level:owner.level,page,outline:'',history:concept?[]:history,question,board:true,
+      // A clarification supplies the missing reference for the pending question.
+      // Keep it as reference data and retain the question in subsequent history.
+      const asked=describing&&focus.unanswered?focus.unanswered:question;
+      const data={topic:owner.topic,level:owner.level,page,outline:'',history:concept?[]:history,question:asked,board:true,
         ...(basis?{context:concept?'':description}:tutorContext(owner,ui.state().pages,focus.page,focus.visibleSteps,context,true)),
         selection:{kind:'object',requestId,objects:[selected],step:basis?undefined:focus.step,basis}};
+      // Only a complete and still-attached study can supply a mark reference.
+      // The server resolves the subject from its own checked drawing.
+      if(!basis&&focus.partId&&focus.visibleSteps===undefined&&data.stepHistory?.at(-1)?.study&&
+         studyVector(focus.page)===focus.parent){
+        data.selection.markIndex=focus.parent.parts.indexOf(focus.item);
+      }
       let interruptId;
       if(background?.id&&!composing){
         interruptId=background.id;
@@ -804,7 +909,13 @@ export function classroom(ui) {
         ui.chatMode();
       }
       answer.textContent=text;
-      history.push({page,question,answer:excerpt(text,2500)});
+      if(['measure_study','solve_science','calculate'].includes(reply.tool)){
+        label.textContent='Calculated · '+focus.label;
+        const reading=$('objectReading');
+        reading.textContent=text;
+        reading.hidden=false;
+      }
+      history.push({page,question:asked,answer:excerpt(text,2500)});
       delivered=true;
       if(history.length>4)history.shift();
       $('messages').scrollTop=$('messages').scrollHeight;

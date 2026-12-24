@@ -409,7 +409,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path not in ("/api/plan", "/api/validate", "/api/outline", "/api/lesson", "/api/chat",
                              "/api/illustrate", "/api/graphic", "/api/model-settings", "/api/coding-plans",
-                             "/api/speech", "/api/board/call", "/api/board/exchange", "/api/board/edit"):
+                             "/api/speech", "/api/measure", "/api/board/call", "/api/board/exchange", "/api/board/edit"):
             return self.send({"error": "Unknown endpoint"}, 404)
         kind = self.path.split("/")[-1]
         try:
@@ -418,6 +418,10 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= limit:
                 raise ValueError("Invalid request size")
             payload = json.loads(self.rfile.read(size))
+            if kind == "measure":
+                # The browser may only preview this read-only MCP tool.
+                return self.send(mcp_tools.TOOLS["measure_study"].call(
+                    dict(op="study_reading", title="Compare", args=payload)))
             if kind == "exchange":
                 return self.send(BOARD.exchange(payload))
             if kind == "call":
@@ -494,7 +498,7 @@ class Handler(BaseHTTPRequestHandler):
         except TokenError as exc:
             return self.send({"error": str(exc)}, 400)
         except (ValueError, RecursionError) as exc:
-            if kind in ("call", "exchange", "edit"):
+            if kind in ("call", "exchange", "edit", "measure"):
                 return self.send({"error": str(exc) if type(exc) is ValueError else "Invalid board request."}, 400)
             if kind == "speech":
                 return self.send({"error": "Supply up to 600 characters of English or Chinese text."}, 400)

@@ -3,6 +3,7 @@ from fractions import Fraction
 from math import isfinite
 from typing import NamedTuple
 from .planner import clean
+from .drawing_commands import SKETCH_REF
 from .graph_rules import compatible
 from .history_rules import quadratic_line
 from . import geometry, geometry_rules
@@ -291,13 +292,157 @@ def sequence(args):
     return out, ""
 
 
-def annotation(args, *, square=False):
-    """Lay out complete tokens before projecting any spans or pointer endpoints."""
+class Passage(NamedTuple):
+    tokens: list[str]
+    ids: list[str]
+    spans: list[tuple[int, int, str]]
+    pairs: list[tuple[int, int]]
+    breaks: set[int]
+    insertions: set[int]
+    source: str
+
+
+def _fragment(value, limit):
+    require(isinstance(value, str) and 0 < len(value) <= limit and value.replace("\t", " ").isprintable(),
+            f"Use 1–{limit} printable characters per fragment. Put separate sentences in lines.")
+    return value
+
+
+def _source_parts(source, tokens, indices, row):
+    """Read the source once in order. Only separators between parts can be implicit."""
+    error = (f"Line {row+1} text parts must reconstruct source in order. Copy punctuation and "
+             "internal spaces exactly. Omit separator spaces at part edges. Use insert for supplied words.")
+    cursor, previous, trailing = 0, None, ""
+    for i in indices:
+        part = tokens[i]
+        body = part.strip()
+        leading = part[:len(part)-len(part.lstrip())]
+        start = cursor
+        while start < len(source) and source[start].isspace():
+            start += 1
+        separator = source[cursor:start]
+        # A displayed insertion can have a space on each side while the
+        # original sentence contains just one separator. Never duplicate it.
+        if previous is not None and i > previous+1 and leading == trailing == separator:
+            leading = ""
+        explicit = trailing + leading
+        require(source.startswith(body, start) and
+                (explicit == separator or previous is not None and not explicit), error)
+        split = start-len(leading)
+        if previous is not None:
+            tokens[previous] += source[cursor:split]
+        cursor = start+len(body)
+        tokens[i] = source[split:cursor]
+        previous, trailing = i, part[len(part.rstrip()):]
+    require(previous is not None and source[cursor:] == trailing, error)
+    tokens[previous] += trailing
+    require(all(len(tokens[i]) <= 32 for i in indices), "Split a long text part into shorter parts.")
+
+
+def _named_passage(args, *, check_marks=True):
+    """Resolve only explicit part IDs. Never search for a word in a prompt."""
+    fields(args, "lines spans pointers", "requirements")
+    tokens, positions, sources, breaks, insertions = [], {}, [], set(), set()
+    for row, item in enumerate(array(args["lines"], 1, 2)):
+        fields(item, "source parts")
+        source = _fragment(item["source"], 256)
+        require(source.strip(), "An annotation line needs source text.")
+        sources.append(source)
+        if row:
+            breaks.add(len(tokens))
+        original = []
+        spacing = ""
+        for part in array(item["parts"], 1, 32):
+            fields(part, "id", "text insert")
+            key = part["id"]
+            require(isinstance(key, str) and SKETCH_REF.fullmatch(key) and key not in positions,
+                    "Use unique lowercase part IDs across all lines (1–8 letters or digits, letter first).")
+            require(len(positions) < 32, "Use at most 32 parts across all lines.")
+            positions[key] = len(tokens)
+            require(("text" in part) != ("insert" in part), "Each part needs either text or insert.")
+            if "insert" in part:
+                word = _fragment(part["insert"], 24)
+                require(word.strip(), "Supply a visible insertion.")
+                insertions.add(len(tokens))
+                tokens.append("[" + word + "]")
+            else:
+                token = _fragment(part["text"], 32)
+                if not token.strip():
+                    # Whitespace has no visible endpoint. Retain its ID until
+                    # references have been checked, but give it no drawing cell.
+                    positions[key] = None
+                    spacing += token
+                    continue
+                if spacing:
+                    token = spacing + token
+                    spacing = ""
+                original.append(len(tokens))
+                tokens.append(token)
+        if spacing and original:
+            tokens[original[-1]] += spacing
+        _source_parts(source, tokens, original, row)
+
+    def resolve(key):
+        require(isinstance(key, str) and positions.get(key) is not None, "Reference a visible, declared part ID.")
+        return positions[key]
+
+    spans, pairs = [], []
+    for span in array(args["spans"], 0, 10):
+        fields(span, "start label", "end")
+        a, b = resolve(span["start"]), resolve(span.get("end", span["start"]))
+        require(a <= b and not any(a < cut <= b for cut in breaks),
+                "A bracket must run forward within one source line. Link separate lines with pointers.")
+        require(not any(u < a <= v < b or a < u <= b < v for u,v,_ in spans),
+                "Bracket ranges must be disjoint or nested.")
+        caption = _fragment(span["label"], 18)
+        require(caption.strip() and (a,b,caption) not in spans, "Use distinct, nonempty bracket labels.")
+        spans.append((a,b,caption))
+    for pair in array(args["pointers"], 0, 4):
+        fields(pair, "from to")
+        a, b = resolve(pair["from"]), resolve(pair["to"])
+        require(a != b and (a,b) not in pairs, "Use distinct pointer endpoints and no duplicate arrows.")
+        pairs.append((a,b))
+    if check_marks:
+        require(spans or pairs, "Add a bracket or a pointer.")
+    limits = args.get("requirements", {})
+    fields(limits, "", "spans pointers example")
+    if "example" in limits:
+        flag(limits["example"])
+    for key, items, maximum in (("spans", spans, 10), ("pointers", pairs, 4)):
+        if key in limits:
+            require(type(limits[key]) is int and 0 <= limits[key] <= maximum and len(items) == limits[key],
+                    f"Supply exactly the declared number of {key}.")
+    return Passage(tokens, [k for k,v in positions.items() if v is not None], spans, pairs,
+                   breaks, insertions, "\n".join(sources))
+
+
+def passage(args, *, check_marks=True):
+    """Check every range and endpoint before placing any marks."""
+    if isinstance(args, dict) and "lines" in args:
+        return _named_passage(args, check_marks=check_marks)
     fields(args, "tokens spans", "links pointers")
     require(("links" in args) != ("pointers" in args), "Supply pointers between token indices.")
-    tokens = array(args["tokens"], 1, 32)
-    spans = array(args["spans"], 1, 10)
-    pointers = array(args.get("links", args.get("pointers")), 0, 4)
+    tokens = [_fragment(t, 32) for t in array(args["tokens"], 1, 32)]
+    spans, pairs = [], []
+    for span in array(args["spans"], 1, 10):
+        a,b,label = array(span, 3, 3)
+        a,b = index(a,len(tokens)), index(b,len(tokens))
+        require(a <= b and "".join(tokens[a:b+1]).strip(), "Span needs a nonempty source range.")
+        spans.append((a,b,clean(label,18)))
+    size = len(tokens) if "pointers" in args else len(spans)
+    for pair in array(args.get("links", args.get("pointers")), 0, 4):
+        a,b = (index(v,size) for v in array(pair,2,2))
+        if "pointers" in args:
+            require(tokens[a].strip() and tokens[b].strip(), "Pointers must target visible tokens.")
+        require(a != b, "Select distinct pointer endpoints.")
+        pairs.append((a,b))
+    return Passage(tokens, [f"t{i}" for i in range(len(tokens))], spans, pairs, set(), set(), "".join(tokens))
+
+
+def annotation(args, *, square=False):
+    """Lay out complete tokens before projecting any spans or pointer endpoints."""
+    data = passage(args)
+    named = "lines" in args
     board = 400 if square else 900
     available = board-60
 
@@ -306,12 +451,10 @@ def annotation(args, *, square=False):
 
     rows = [[]]
     lengths = [0]
-    for token in tokens:
-        require(isinstance(token, str) and token.isprintable() and 0 < len(token) <= 32,
-                "Provide exact printable text fragments.")
+    for i,token in enumerate(data.tokens):
         w = width(token)
         require(w <= available, "Split long tokens at a word boundary.")
-        if lengths[-1]+w > available:
+        if i in data.breaks or lengths[-1]+w > available:
             rows.append([])
             lengths.append(0)
         rows[-1].append((token, w))
@@ -320,21 +463,21 @@ def annotation(args, *, square=False):
 
     height = 400/len(rows)
     first = min(180, height*.44)
+    if named and len(rows)==2:
+        first = 80
     out, cells = [], []
     for row, words in enumerate(rows):
         x = (board-lengths[row])/2
         for token,w in words:
+            i = len(cells)
             if token.strip():
-                out.append(text(x+w/2, first+row*height, token, id=f"t{len(cells)}", cell=w))
+                color = "purple" if i in data.insertions else "ink"
+                out.append(mark("text", color, x+w/2, first+row*height, text=token, id=data.ids[i], cell=w))
             cells.append((x,x+w,row))
             x += w
     ends = [len(out)]
     anchors, reserved = [], []
-    for i, span in enumerate(spans):
-        a,b,label = array(span,3,3)
-        start, end = index(a,len(cells)), index(b,len(cells))
-        require(start <= end and ''.join(tokens[start:end+1]).strip(), "Span needs a nonempty source range.")
-        label = clean(label,18)
+    for i, (start,end,label) in enumerate(data.spans):
         caption = min(board-20, width(label))
         runs = []
         for row in range(cells[start][2], cells[end][2]+1):
@@ -350,7 +493,8 @@ def annotation(args, *, square=False):
             used = {n for k,n,u,v in reserved if k==row and u<r and l<v}
             level = next((n for n in range(3) if n not in used),None)
             require(level is not None, "Too many nested brackets.")
-            y = first+row*height+(22+39*level if square else 32+53*level)
+            pitch = 44 if named and len(rows)>1 else 53
+            y = first+row*height+(22+39*level if square else 32+pitch*level)
             require(y+(34 if square else 40) <= (row+1)*height, "Separate crowded annotations into steps.")
             reserved.append((row,level,l,r))
             out.append(line(color,x,y-9,x,y,right,y,right,y-9))
@@ -359,14 +503,13 @@ def annotation(args, *, square=False):
         ends.append(len(out))
 
     targets = cells if "pointers" in args else anchors
-    for i,pair in enumerate(pointers):
-        a,b = (index(v,len(targets)) for v in array(pair,2,2))
-        if "pointers" in args:
-            require(tokens[a].strip() and tokens[b].strip(), "Pointers must target visible tokens.")
+    for i,(a,b) in enumerate(data.pairs):
         (l,r,source),(u,v,dest) = targets[a],targets[b]
         x,target = (l+r)/2,(u+v)/2
         require(source != dest or x != target, "Select distinct pointer endpoints.")
         lift = min(first-7,(39+8*i) if square else (57+14*i))
+        if named:
+            lift = min(57, first-7-10*(len(data.pairs)-1)) + 10*i
         top, bottom = first+source*height, first+dest*height
         route = [x,top-16,x,top-lift]
         if source != dest:
@@ -380,7 +523,55 @@ def annotation(args, *, square=False):
 
 
 def annotate(args):
-    return annotation(args)[0], ""
+    if isinstance(args, dict) and isinstance(args.get("requirements"), dict) and "example" in args["requirements"]:
+        require(flag(args["requirements"]["example"]) == ("example" in args),
+                "Supply exactly the declared illustration.")
+    if not isinstance(args, dict) or "example" not in args:
+        return annotation(args)[0], ""
+    # A shared binary example belongs beside the source. Each sentence
+    # supplies a typed constraint, never a model-drawn or inferred state.
+    args = args.copy()
+    example = args.pop("example")
+    require("lines" in args, "Use named lines for a shared example.")
+    fields(example, "count subject on off claims")
+    n = example["count"]
+    require(type(n) is int and 1 <= n <= 8, "Use one to eight objects.")
+    subject, on, off = (clean(example[k], 16) for k in ("subject", "on", "off"))
+    require(on != off, "Use distinct state labels.")
+    rows = array(args["lines"], 1, 2)
+    claims = array(example["claims"], len(rows), len(rows))
+    counts = {"all": lambda k:k == n, "none": lambda k:k == 0,
+              "some": lambda k:k > 0, "notAll": lambda k:k < n}
+    for claim in claims:
+        fields(claim, "rule state truth")
+        require(isinstance(claim["rule"], str) and claim["rule"] in counts
+                and claim["state"] in ("on","off") and type(claim["truth"]) is bool,
+                "Give each claim a quantifier, an on or off state and a Boolean truth value.")
+    # Prefer showing both states when the constraints permit more than one example.
+    def satisfies(k, claim):
+        amount = k if claim["state"] == "on" else n-k
+        return counts[claim["rule"]](amount) == claim["truth"]
+    active = next((k for k in (*range(1,n),0,n) if all(satisfies(k,c) for c in claims)), None)
+    require(active is not None, "No shared example satisfies all the declared claims.")
+    marks, _ = annotation(args, square=True)
+    ids = {m["id"]: m["points"][1] for m in marks if "id" in m}
+    for row, claim in zip(rows, claims):
+        y = next(ids[p["id"]] for p in row["parts"] if p["id"] in ids)
+        marks.append(text(425, y, "✓" if claim["truth"] else "✗", "green" if claim["truth"] else "red", cell=36))
+    marks.extend([line("ink", 458, 30, 458, 370), text(680, 49, subject, cell=398)])
+    columns = min(n, 4)
+    for i in range(n):
+        lit = i < active
+        size = min(columns, n-(i//columns)*columns)
+        x = 680 + (i%columns-(size-1)/2)*102
+        y = 179 if n <= 4 else 120+150*(i//columns)
+        color = "orange" if lit else "ink"
+        marks.append(mark("circle", color, x, y, 21))
+        if lit:
+            for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)):
+                marks.append(line(color,x+27*dx,y+27*dy,x+38*dx,y+38*dy))
+        marks.append(text(x,y+58,on if lit else off,color,cell=96))
+    return marks, ""
 
 
 def piecewise(args):

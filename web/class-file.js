@@ -7,6 +7,7 @@ import {inclineLesson} from './classroom.js';
 export const CLASS_FILE_LIMIT=2*1024*1024;
 const format='whitescroll-class',version=1;
 const layouts=['flow','map','cycle','compare','spotlight','table','timeline','recall'];
+const circuitRoles=['positive','negative','lamp','resistor','junction','wire'];
 const primitives=['art','text','box','circle','arrow','pen','link'];
 const types=[...primitives,'marker','note','bar','dot','node','curve','title','label','equation','hub','vector','card','picture'];
 // The only authored path strings are the fixed arrows on the plant diagram.
@@ -151,6 +152,10 @@ function shape(o,context,nested){
   }
   if(type==='link'){
     item.arrow=flag(o.arrow);
+    if(o.wire!==undefined){
+      item.wire=choice(o.wire,['cell','out','in','lead']);
+      check(o.a!==o.b&&(item.wire!=='cell'||!item.arrow));
+    }
     if(o.label!==undefined)item.label=text(o.label,24);
     if(o.editable!==undefined)item.editable=flag(o.editable);
     if(o.via!==undefined){
@@ -200,6 +205,7 @@ function shape(o,context,nested){
     case 'text':
     case 'title':
     case 'node':
+      if(type==='node'&&o.symbol!==undefined)item.symbol=choice(o.symbol,[...circuitRoles,'open','closed']);
       if(o.size!==undefined)item.size=number(o.size,0.01,128);
       if(type==='text'&&!nested&&o.gridColumns!==undefined)item.gridColumns=integer(o.gridColumns,64,2);
       break;
@@ -318,6 +324,7 @@ function graphData(source,title){
       if(source===target)check(link.label,'A self-loop needs a condition label.');
       graph.edges.push(link);
     }
+    if(source.legend!==undefined)graph.legend=flag(source.legend);
     if(source.checks!==undefined){
       const rules=['split','merge','parallel','return','choice','retry','blockage','ordered'];
       graph.checks=list(source.checks,rules.length,1).map(k=>choice(k,rules));
@@ -335,6 +342,24 @@ function graphData(source,title){
         check(ids.every((id,i)=>id&&(!i||graph.edges.some(e=>e.source===ids[i-1]&&e.target===id))));
         return ids;
       });
+    }
+    if(source.circuit!==undefined){
+      const spec=record(source.circuit);
+      const remap=(mapping,validate)=>Object.fromEntries(Object.entries(record(mapping)).map(([old,value])=>{
+        check(nodes.has(old));
+        return [nodes.get(old),validate(value)];
+      }));
+      const rating=value=>number(value,Number.MIN_VALUE,1e6);
+      const components=remap(spec.components,v=>choice(v,[...circuitRoles,'switch']));
+      check(graph.paths&&Object.keys(components).length===nodes.size);
+      check(graph.paths.every(p=>components[p[0]]==='positive'&&components[p.at(-1)]==='negative'));
+      check(!graph.blocked||graph.blocked.every(k=>components[k]==='switch'));
+      graph.circuit={components};
+      if(spec.volts!==undefined)graph.circuit.volts=rating(spec.volts);
+      if(spec.ohms!==undefined){
+        graph.circuit.ohms=remap(spec.ohms,rating);
+        check(Object.keys(graph.circuit.ohms).every(k=>['resistor','lamp'].includes(components[k])));
+      }
     }
   }
   return graph;

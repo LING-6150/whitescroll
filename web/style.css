@@ -154,6 +154,45 @@ button.active,button.active:hover:not(:disabled){color:#007662;background:#dcf4e
 #toast{max-width:85vw;top:83px;left:50%;transform:translateX(-50%);background:#213833;color:white;border-radius:12px;padding:10px 18px;font-size:13px;box-shadow:var(--shadow);pointer-events:none;text-align:center}
 dialog{width:min(400px,92%);border:none;border-radius:18px;padding:22px;color:inherit;box-shadow:0 10px 60px #00181022}
 dialog::backdrop{background:#12221f30}
+#layersDialog{width:min(1120px,96vw);max-height:94dvh}
+#readingDialog{width:min(780px,96vw);max-height:94dvh;overflow:auto}
+#readingInput{width:130px;max-width:100%;margin:6px 4px;padding:8px;border-radius:8px;border:1px solid var(--line)}
+#readingStatus{font-size:14px;color:#496962}
+.measurement{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:10px;align-items:start}
+.measurement p{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.measurement>div{border-radius:14px;padding:12px;background:#f5f8f8}
+.measurement>div+div{background:#edf8f3}
+#readingDiagram svg{display:block;width:100%;height:auto;aspect-ratio:1}
+#readingCues{padding-left:21px;font-size:15px;line-height:1.5;margin-bottom:0}
+#readingCues li{margin:6px 0;overflow-wrap:anywhere}
+#readingCues .currentReading{color:#006958;font-weight:600}
+@media(max-width:610px){.measurement{grid-template-columns:minmax(0,1fr)}}
+#objectReading{display:block;max-height:22dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#edf8f4;color:#15433c;font:500 14px/1.45 system-ui;font-variant-numeric:tabular-nums;border-radius:8px;padding:8px 12px}
+.layerHead,.layerActions,.layerRow,.layerRow label,#layerPairs button{display:flex;align-items:center;gap:8px}
+.layerHead,#layerPairs button{justify-content:space-between}
+.layerHead h2,#layersDialog h3{margin:0}
+#layersDialog h3{font-size:15px}
+#layersDialog p{margin:4px 0 12px;line-height:1.45;color:#4b6465}
+#layersStatus{font-variant-numeric:tabular-nums;font-weight:600}
+#layersBody{display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,32%);gap:22px}
+.layerActions{flex-wrap:wrap;gap:5px}
+.layerActions button,.layerHead button,.layerRow button{border:1px solid var(--line);font-size:13px;padding:0 9px}
+.layerActions [aria-pressed=true]{background:#e1f5ed;border-color:#b0dfcf;color:#076554}
+#markLayers:before{content:"";background:#e81869;width:9px;height:9px;border-radius:50%}
+#layerPreview{display:block;width:100%;max-height:43dvh;object-fit:contain;background:#fcfdfc;border:1px solid var(--line);border-radius:12px;margin:12px 0 16px}
+#layerList,#layerPairs{max-height:61dvh;overflow:auto;overscroll-behavior:contain;padding:2px}
+#layerPairs{max-height:18dvh}
+.layerRow,#layerPairs button{padding:8px 4px;border-top:1px solid var(--line);width:100%;height:auto;text-align:left}
+.layerRow label{cursor:pointer;flex:1;min-width:0}
+.layerRow input{accent-color:var(--green);width:16px;height:16px;flex:none}
+.layerRow span,#layerPairs span{white-space:normal;overflow-wrap:anywhere;min-width:0}
+.layerRow small{display:block;color:#506a69;font-weight:400;margin-top:2px}
+.layerRow .covered,#layerPairs b{color:#a32051}
+@media(max-width:800px){
+  #layersDialog{padding:14px}
+  #layersBody{grid-template-columns:minmax(0,1fr);gap:16px}
+  #layerList{max-height:42dvh}
+}
 #cardIcon{display:block;width:100%;margin-top:6px;padding:9px;border:1px solid #c5cfcd;border-radius:9px;background:white}
 #lessonEditor{width:min(560px,94%)}
 #lessonFields{max-height:65dvh;overflow:auto;padding:2px 8px 0 2px}

@@ -106,7 +106,7 @@ def object_question(data):
 def normalize_object(value):
     request_id = value.get("requestId")
     objects = value.get("objects")
-    if (value.keys() - {"kind", "requestId", "objects", "step", "basis"}
+    if (value.keys() - {"kind", "requestId", "objects", "step", "basis", "markIndex"}
             or not isinstance(request_id, str)
             or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", request_id, re.I)
             or not isinstance(objects, list) or len(objects) != 1 or not isinstance(objects[0], dict)):
@@ -123,6 +123,11 @@ def normalize_object(value):
             raise ValueError("Expected up to four related labels.")
         selected["related"] = [clean(label, 120) for label in related]
     result = {"kind": "object", "requestId": request_id, "objects": [selected]}
+    if "markIndex" in value:
+        i = value["markIndex"]
+        if type(i) is not int or not 0 <= i < 64 or "basis" in value:
+            raise ValueError("Invalid selected study mark.")
+        result["markIndex"] = i
     if "basis" in value:
         if value["basis"] not in ("concept", "student") or "step" in value or selected.keys() - {"type", "label"}:
             raise ValueError("Invalid source for the object question.")
@@ -211,6 +216,19 @@ def normalize_request(kind, data):
             raise ValueError("Only a question about this board can include lesson steps.")
         from .lesson_history import tutor_history
         base["lessonState"] = tutor_history(data["stepHistory"], data.get("lessonIndex"), MAX_SLIDES)
+    if "markIndex" in base.get("selection", {}):
+        from .study import playback
+        state = base.get("lessonState", {}).get("currentStudy")
+        if not state:
+            raise ValueError("Study selection requires the complete current page.")
+        marks = playback(state, state["version"])
+        i = base["selection"].pop("markIndex")
+        if i >= len(marks):
+            raise ValueError("Selected mark is outside the current study.")
+        target = marks[i].get("owner") or marks[i].get("id")
+        from .science import QUANTITIES
+        if target and state["op"] in ("secant", "circuit", *QUANTITIES):
+            base["selection"]["target"] = target
     if kind == "outline":
         return base
     if kind == "lesson":
