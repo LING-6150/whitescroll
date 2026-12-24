@@ -18,7 +18,7 @@ ASSETS = (
     "stroke.js",
     "board.js", "graphics.js", "icons.js", "repair.js", "scene.js",
     "classroom.js", "classroom.css", "class-file.js", "class-transfer.js", "library.js", "library.css",
-    "shelf.js",
+    "shelf.js", "class-capacity.js", "draft-parts.js", "draft-transfer.js",
     "narration.js", "lesson-playback.js", "lesson-stream.js",
     "force-playback.js", "vector-playback.js", "ramp-change.js", "ramp-prediction.js",
     "square-lab.js", "square-graph.js", "square-graph.css", "square-ink.js", "square-ink.css",

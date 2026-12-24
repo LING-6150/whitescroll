@@ -71,7 +71,25 @@ To open the file, choose **Library → Import class**, select the `.whitescroll.
 
 **Review before sharing.** The file includes every section, lesson text, quiz answers, personal notes, ink, completed pictures and underlying chart data. Check pictures and annotations, especially detached drawings in older classes. Erasing a chart mark can leave its data in the file. Review points and labels in the full app’s **Edit graph data**.
 
-The file omits chat, tutor follow-ups and their sketches, prediction results, undo history, machine settings and credentials. Finish generating the class and resolve or remove any pending or missing pictures. The finished volcanic islands example shares its single section without the optional generation plan. Completed pictures are embedded as PNGs. Files can contain up to 64 sections and 2,000 objects within 2 MiB. Importing a copy requires free browser storage.
+The file omits chat, tutor follow-ups and their sketches, prediction results, undo history, machine settings and credentials. Finish generating the class and resolve or remove any pending or missing pictures. The finished volcanic islands example shares its single section without the optional generation plan. Completed pictures are embedded as PNGs. Standard files support up to 64 sections, 512 objects per section, 2,000 objects in total, and 65,536 UTF-16 units of board text within 2 MiB.
+
+### Recover a large class or unsaved edits
+
+**Keep the tab with your edits open.** If another tab saved first, choose **Save a copy** to add a separate class. If browser storage is full or unavailable, use the export button in the warning. It downloads the current class directly from this tab. Verify the file before choosing **Discard & reload**. Downloading leaves the unsaved warning in place.
+
+When editing a lesson or title or duplicating a section, Whitescroll checks the file before applying the change so a standard class stays shareable. For freehand drawing, adding sections and other board edits, you can continue beyond standard capacity. When a completed class exceeds a standard limit, **Export → Save editable class** automatically uses a `.whitescroll-recovery.json` file. A notice explains which limit was reached. Recovery files keep the same editable content and privacy exclusions. They support up to 128 sections, 4,096 objects per section, 8,192 objects in total and 262,144 UTF-16 units of board text within 16 MiB. Both formats allow up to 16,777,216 decoded image pixels in total. Each copy of an image counts. The same limits on individual fields and strokes still apply. If only the current section number would take a recovery file past 16 MiB, the file opens at the first section and keeps all content.
+
+Open the file with **Library → Import class → Import copy** in this version of Whitescroll. Choose a browser profile with enough free storage. If the recovery file cannot fit, choose **Open in this tab** after the storage warning. This requires the previous class to be saved first. You can edit and re-export the copy even when it is too large to save in the library. Keep the file until you have verified the new download. Check the restored edits before closing the original tab. Older versions only read standard files. Once a class fits the standard limits again, the next export automatically uses the standard format.
+
+### Recover an unfinished class or a board beyond the limits
+
+Keep the original tab open. Choose **Export → Recover editable draft**. If a normal export fails, Whitescroll opens the same review automatically. If the first slide or a later section arrived in the background while saving failed, choose **Recover background class** in the warning and verify the class name.
+
+Review the sections and pictures before downloading. A draft keeps existing lesson text, answers, chart data and public board edits. It excludes chat, private sketches, predictions, generation jobs and credentials. A missing, damaged or pending picture becomes a text placeholder in the copy. Refresh the draft after the original picture becomes available. Large pictures may have separate PNG buttons. Keep those PNGs with the draft. They are not linked automatically.
+
+Download **each** part and check it with **Library → Import class** in this version. Each part opens as an independent editable class, with the same 16 MiB and content limits as recovery files. Split sections may repeat the lesson text. A very long stroke may become several strokes. If a connected group cannot fit safely, keep the source and use the section selector to recover other sections. A draft cannot reconstruct a deleted section or an unfinished generation request.
+
+Only continuous partial lessons with suitable titles can resume in the full app. **Resume** sends the current lesson context to the configured model. Importing a draft does not start generation. Split files and snapshots with missing lessons retain their existing pages without generation controls. A ramp snapshot omits the interactive calculator. Keep your files until you have reopened and checked all parts, even if the browser reports that a copy was saved.
 
 For a flat copy of one board, choose **PNG image** or **SVG vector**. These images can include visible questions, answers and annotations.
 

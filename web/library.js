@@ -79,9 +79,9 @@ export function library({shelf,layouts,markup,onPick,onRemove}){
     const classes=[];
     for(let i=shelf.books.length-1;i>=0;i--){
       if(i===shelf.active)continue;
-      const {topic,level,state}=shelf.books[i];
+      const {topic,level,state,recovered}=shelf.books[i];
       const section=state.pages[state.index].name;
-      const detail=level+' · Section '+(state.index+1)+' of '+state.pages.length;
+      const detail=(recovered?'Recovered copy · ':'')+level+' · Section '+(state.index+1)+' of '+state.pages.length;
       classes.push('<div class="bookRow" data-search="'+esc((topic+' '+section).toLowerCase())+'">'+
         '<button data-choice="book'+i+'">'+icon('cap')+'<span><strong>'+esc(topic)+'</strong><small>'+esc(detail)+
         (section===topic?'':' · '+esc(section))+'</small></span>'+icon('right',16)+'</button>'+
@@ -106,16 +106,14 @@ export function library({shelf,layouts,markup,onPick,onRemove}){
     document.getElementById('removeTopic').textContent=owner.topic;
     confirmRemove.onclick=async()=>{
       confirmRemove.disabled=true;
-      try{
-        if(!await onRemove(owner,confirmed)||!confirmed())return;
-      }catch(err){
-        if(confirmed()){
-          error.textContent='Class not removed. '+err.message;
-          error.hidden=false;
-        }
+      let removed;
+      try{removed=await onRemove(owner,confirmed);}
+      finally{if(confirmed())confirmRemove.disabled=false;}
+      if(!confirmed())return;
+      if(!removed){
+        error.hidden=false;
         return;
-      }finally{
-        if(confirmed())confirmRemove.disabled=false;
+
       }
       const rows=()=>Array.from(list.querySelectorAll('.bookRow:not([hidden])'));
       const index=rows().indexOf(button.closest('.bookRow'));

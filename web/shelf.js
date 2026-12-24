@@ -13,11 +13,11 @@ export function validCount(n){
 
 const legacyKey='whitescroll.v1';
 const errors={
-  conflict:'Another tab changed the library. Export your work before reloading.',
+  conflict:'Another tab changed the library. Save a copy or export before reloading.',
   quota:'Browser storage is full. Free up space and retry.',
   permission:'Browser storage access was denied. Allow site data and retry.',
   corrupt:'The saved class library could not be read. Its contents have been left untouched.',
-  unavailable:'Couldn’t access browser storage safely. Retry or export your work.'
+  unavailable:'A safe browser storage lock is unavailable. Retry or export your class.'
 };
 function failure(code){
   return Object.assign(Error(errors[code]),{code});
@@ -41,7 +41,7 @@ export async function withShelfLock(change){
     });
   }catch(error){
     if(entered)throw error;
-    return change(storageError(error));
+    throw storageError(error);
   }
 }
 
@@ -90,6 +90,26 @@ function parseShelf(saved){
 function write(text){
   try{localStorage.setItem(key,text);}
   catch(error){throw storageError(error);}
+}
+
+// Explicit conflict recovery appends to the latest library, without
+// migrating it or advancing the stale tab's baseline for ordinary saves.
+export function saveRecoveryCopy(owner,state){
+  if(!locked)throw failure('unavailable');
+  const latest=parseShelf(read(key));
+  const ids=new Map();
+  function pageId(id){
+    if(!ids.has(id))ids.set(id,uid());
+    return ids.get(id);
+  }
+  const pages=state.pages.map(page=>({...page,id:pageId(page.id)}));
+  const history=owner.history.map(turn=>turn.pageId?{...turn,pageId:pageId(turn.pageId)}:turn);
+  const {topic,level,outline,completed,slideCount,example,volcanic,incline,inclineDemo,draft,resumedDraft,
+    svgOnly,autoArt,artScope,imageEngine,imageModel,offset}=owner;
+  latest.books.push({id:uid(),recovered:true,topic,level,outline,completed,slideCount,example,
+    volcanic,incline,inclineDemo,draft,resumedDraft,svgOnly,autoArt,artScope,imageEngine,imageModel,offset,
+    history,state:{index:state.index,pages}});
+  write(JSON.stringify(latest));
 }
 
 function loadBooks(saved,legacy,example,ramp) {
@@ -194,13 +214,11 @@ export async function openShelf({example,ramp,sample}){
   }
 
   const book=()=>shelf.books[shelf.active];
-  function saveBooks(state,scrollOffset,changes={}){
+  function writeShelf(changes){
     if(!locked)throw failure('unavailable');
     if(shelfError?.code==='corrupt')throw shelfError;
     if(read(key)!==saved||(!demo&&saved===null&&read(legacyKey)!==legacy))
       throw failure('conflict');
-    book().state=state;
-    book().offset=scrollOffset;
     if(demo){
       const active=(changes.books??shelf.books)[changes.active??shelf.active];
       if(active.inclineDemo)changes.lastRamp=active.id;
@@ -214,5 +232,10 @@ export async function openShelf({example,ramp,sample}){
     // Commit membership and selection only after the write succeeds.
     Object.assign(shelf,changes);
   }
-  return {shelf,book,saveBooks,shelfError};
+  function saveBooks(state,scrollOffset){
+    book().state=state;
+    book().offset=scrollOffset;
+    writeShelf({});
+  }
+  return {shelf,book,saveBooks,writeShelf,shelfError};
 }
