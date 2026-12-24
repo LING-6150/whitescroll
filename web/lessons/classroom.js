@@ -224,13 +224,14 @@ export function refreshLesson(before,page){
     return {...step,edited:true};
   });
   const updated=changed?{...lesson,steps,stepCues:cues}:lesson;
-  if(lesson.study){
+  if(lesson.study||lesson.steps.some(s=>s.view)){
     // A moved/resized illustration retains its internal marks. Detached,
     // replaced or deleted marks no longer justify the original calculation.
     const vector=studyVector(before);
-    if(!vector||!page.objects.some(o=>o.id===vector.id&&o.parts===vector.parts)){
+    const next=studyVector(page);
+    if(!vector||next?.id!==vector.id||next.parts!==vector.parts){
       const {study,entities,...rest}=updated;
-      return {...page,lesson:rest};
+      return {...page,lesson:{...rest,steps:steps.map(({view,...step})=>step)}};
     }
   }
   return changed?{...page,lesson:updated}:page;
@@ -351,8 +352,10 @@ export function stepHistory(owner,index,pages=owner.state?.pages){
     const lesson=matches?.length===1&&matches[0].lesson;
     // An older saved class may have no stable IDs. Preserve its excerpt-only protocol.
     if(!lesson?.steps?.length||lesson.steps.some(step=>!step.stepId||!Number.isInteger(step.strokes)))return;
-    const steps=lesson.steps.map(({stepId,strokes,text,edited},j)=>
-      ({stepId,strokes,cue:lesson.stepCues?.[j]||excerpt(text,36),...(edited?{edited:true}:{})}));
+    const attached=owner.svgOnly&&studyVector(matches[0]);
+    const steps=lesson.steps.map(({stepId,strokes,text,edited,view},j)=>
+      ({stepId,strokes,cue:lesson.stepCues?.[j]||excerpt(text,36),...(edited?{edited:true}:{}),
+        ...(attached&&view?{view}:{})}));
     const study=owner.svgOnly&&currentStudy(matches[0]);
     history.push({steps,...(study?{study}:{})});
   }
@@ -702,7 +705,7 @@ export function classroom(ui) {
     const story=prepareStory(lesson,page,passage,lang,selected<0?undefined:selected,resume);
     const mark={owner:book().id,page:page.id,card,aloud,summary:passage.classList.contains('summaryText')};
     bookmark=null;
-    const restoreView=lesson.closest('.section').classList.contains('playingStory')?ui.frameLesson():undefined;
+    const restoreView=lesson.closest('.section').classList.contains('playingStory')?ui.frameLesson(story.start):undefined;
     const session=reading={lesson,section:lesson.closest('.section'),story,voice,mark,restoreView};
     updatePlayback();
     if(aloud){

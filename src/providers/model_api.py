@@ -278,12 +278,14 @@ class RemoteModel:
             fields.add("steps")
             if data.get("sceneVersion"):
                 if data.get("svg"):
-                    fields.add("study")
+                    fields.update(("study", "views"))
                 if data["illustrate"]:
                     fields.add("imageCue")
         if data["illustrate"]:
             fields.add("scene")
-        if data.get("svg"):
+        # A versioned study supplies its geometry through the operation or
+        # per-step additions. Never import a second, unbound drawing with it.
+        if data.get("svg") and not (data.get("sceneVersion") and "study" in raw):
             fields.add("drawing")
         if data["slide_count"] == "auto":
             fields.add("slide_count")

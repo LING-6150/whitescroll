@@ -12,6 +12,7 @@ APP = (
     "board/board.js",
     "board/gestures.js",
     "board/graphics.js",
+    "board/lesson-view.js",
     "board/repair.js",
     "board/scene.js",
     "board/selection.js",

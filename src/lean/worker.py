@@ -14,7 +14,7 @@ from ..settings import LEAN
 
 SOURCE = ROOT / "src" / "lean"
 MODULES = ("Intent", "DirectedGraph", "Geometry", "LessonHistory", "Science", "Shadow")
-GENERATORS = ("BoardLayout", "BoardRepair", "Incline")
+GENERATORS = ("BoardLayout", "BoardRepair", "Incline", "LessonView")
 FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 

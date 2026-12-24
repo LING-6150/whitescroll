@@ -1,4 +1,5 @@
 import {bounds} from './scene.js';
+import {firstMark,lessonFrame} from './lesson-view.js';
 import {embedImages} from '../models/krea.js';
 
 function growing(view){
@@ -31,12 +32,12 @@ export function zoomAt(board,scrollArea,camera,z,x,y){
 }
 
 // Read the actual SVG text metrics in board units, independent of camera zoom.
-function smallestLabel(layer,selector){
+function smallestLabel(layer,selector,root=layer){
   const matrix=layer.getScreenCTM();
   if(!matrix)return Infinity;
   const scale=Math.hypot(matrix.c,matrix.d);
   let minimum=Infinity;
-  for(const text of layer.querySelectorAll(selector)){
+  for(const text of root.querySelectorAll(selector)){
     const m=text.getScreenCTM();
     if(!m||!text.textContent.trim())continue;
     const size=parseFloat(getComputedStyle(text).fontSize)*Math.hypot(m.c,m.d)/scale;
@@ -45,22 +46,88 @@ function smallestLabel(layer,selector){
   return minimum;
 }
 
+// Derive the range from the beginning even after a seek or a resumed lesson.
+// A saved view never supplies coordinates or indexes into another diagram.
+function lessonRange(page,id){
+  const {index,steps}=page.lesson;
+  let start=0,end=0;
+  for(const [i,step] of steps.entries()){
+    if(step.stepId!==(index+1)+'.'+(i+1)||!['figure','change','keep'].includes(step.view)||
+       !Number.isInteger(step.strokes)||step.strokes<end)return;
+    const previous=end;
+    start=firstMark(start,end,step.view==='figure',step.view==='keep',step.strokes===end);
+    end=step.strokes;
+    if(step.stepId===id)return {start,end,previous};
+  }
+}
+
+// Measure the rendered groups in layer coordinates. Include the owners of
+// captions, both ends of links and their labels, but only in the public prefix.
+function lessonArea(view,primary){
+  const {start,end,previous}=view.lessonRange;
+  const parts=primary.parts.slice(0,end);
+  const node=Array.from(view.layer.children).find(n=>n.dataset.id===primary.id);
+  const groups=node?.querySelectorAll('.slideIllustration > g');
+  const inverse=view.layer.getScreenCTM()?.inverse();
+  if(!end||!inverse||groups?.length!==primary.parts.length||
+     view.page.lesson.steps.at(-1).strokes!==groups.length)return;
+  const ids=new Set();
+  for(const p of parts.slice(start)){
+    for(const id of [p.id,p.a,p.b,p.labelFor])if(id)ids.add(id);
+  }
+  let x=Infinity,y=Infinity,right=-Infinity,bottom=-Infinity,size=Infinity,anchor;
+  for(const [i,p] of parts.entries()){
+    if(i<start&&!ids.has(p.id)&&!ids.has(p.labelFor))continue;
+    const group=groups[i],box=group.getBBox(),matrix=group.getScreenCTM();
+    if(!matrix)continue;
+    const m=inverse.multiply(matrix);
+    // If the whole relationship needs several windows, open on the
+    // new caption. An earlier endpoint should not take its place.
+    if(i>=previous&&(!anchor||p.type==='text'))
+      anchor=new DOMPoint(box.x+box.width/2,box.y+box.height/2).matrixTransform(m);
+    for(const u of [box.x,box.x+box.width])for(const v of [box.y,box.y+box.height]){
+      const point=new DOMPoint(u,v).matrixTransform(m);
+      x=Math.min(x,point.x);y=Math.min(y,point.y);
+      right=Math.max(right,point.x);bottom=Math.max(bottom,point.y);
+    }
+    size=Math.min(size,smallestLabel(view.layer,'text',group));
+  }
+  if(Number.isFinite(x+y+right+bottom))return {x,y,w:right-x,h:bottom-y,size,anchor};
+}
+
+// On a short screen keep the vertical space for the diagram. Leave room for
+// a 156px navigation panel, a gap, and at least 260px of readable content.
+const sideMap=(width,height)=>height<250&&width>=432;
+
 // Give neighboring windows enough overlap for a label crossing a boundary.
 // The overview uses the live SVG layer, so edits and selection keep the same coordinates.
-function detailWindows(view,area,width,height,left,zoom){
-  const top=92,room=height-top;
-  function stops(span,available){
+function detailWindows(view,area,width,height,left,zoom,anchor){
+  const side=sideMap(width,height),mapLeft=left;
+  const top=side?0:92,room=height-top;
+  if(side){left+=172;width-=172;}
+  function stops(span,available,center){
     const overflow=span*zoom-available;
     if(overflow<=0)return [overflow/2];
     const count=Math.ceil(overflow/(available*.62));
-    return Array.from({length:count+1},(_,i)=>overflow*i/count);
+    const values=Array.from({length:count+1},(_,i)=>overflow*i/count);
+    if(Number.isFinite(center)){
+      const offset=Math.min(overflow,Math.max(0,center*zoom-available/2));
+      if(values.every(v=>Math.abs(v-offset)>12))values.push(offset);
+      values.sort((a,b)=>a-b);
+    }
+    return values;
   }
-  const cols=stops(area.w,width),rows=stops(area.h,room);
+  const cols=stops(area.w,width,anchor?.x-area.x),rows=stops(area.h,room,anchor?.y-area.y);
   const total=cols.length*rows.length;
   const map=document.createElement('nav');
   map.className='detailMap';
   map.setAttribute('aria-label','Diagram detail');
-  map.style.left=left+'px';
+  map.style.left=mapLeft+'px';
+  if(side)map.classList.add('beside');
+  else if(view.page.lesson){
+    map.style.width=width+'px';
+    map.style.right='auto';
+  }
   map.innerHTML='<button aria-label="Previous detail">‹</button>'+
     '<button class="diagramOverview" title="Show the full board" aria-label="Show the full board">'+
     '<svg aria-hidden="true"><use href="#world"/><rect/></svg></button>'+
@@ -68,12 +135,13 @@ function detailWindows(view,area,width,height,left,zoom){
   view.section.append(map);
   const [prev,overview,next]=map.querySelectorAll('button');
   const svg=overview.querySelector('svg'),rect=svg.querySelector('rect');
-  function select(index){
+  function select(index,manual=false){
     view.detailIndex=index;
     prev.disabled=!index;
     next.disabled=index===total-1;
     map.querySelector('output').textContent=(index+1)+' / '+total;
     const dx=cols[index%cols.length],dy=rows[Math.floor(index/cols.length)];
+    if(manual)view.detailCenter={x:area.x+(dx+width/2)/zoom,y:area.y+(dy+room/2)/zoom};
     const x=left-dx,y=10+top-dy,w=area.w*zoom,h=area.h*zoom;
     svg.setAttribute('viewBox',[x-8,y-8,w+16,h+16].join(' '));
     const box={x:Math.max(x,left),y:Math.max(y,top+10),width:Math.min(width,w),height:Math.min(room,h)};
@@ -82,7 +150,12 @@ function detailWindows(view,area,width,height,left,zoom){
   }
   if(view.detailCount!==total)view.detailIndex=0;
   view.detailCount=total;
-  select(Math.min(view.detailIndex||0,total-1));
+  const center=view.detailCenter||anchor;
+  function nearest(stops,offset){
+    return stops.reduce((best,v,i)=>Math.abs(v-offset)<Math.abs(stops[best]-offset)?i:best,0);
+  }
+  select(center?nearest(cols,(center.x-area.x)*zoom-width/2)+
+    cols.length*nearest(rows,(center.y-area.y)*zoom-room/2):Math.min(view.detailIndex||0,total-1));
   return {map,prev,overview,next,select};
 }
 
@@ -112,31 +185,38 @@ export function createViewport({scrollArea,current,onCamera,jump}){
     if(view===current())onCamera(view);
   }
 
-  function fitView(view){
+  function fitView(view,advance=false){
+    // Explicit Fit may return to automatic mode. A playback cue may not.
+    const automatic=!advance||view.autoFit;
     // Measure the slide without the extra writing space. Long conversations
     // fit across the screen and scroll vertically.
     view.section.classList.toggle('expanded',expanded(view));
     // Apply the lesson's sticky surface before measuring its visible height.
     view.section.classList.toggle('growing',growing(view));
     view.svg.style.minHeight='';
-    view.baseHeight=view.svg.clientHeight;
     const scene=view.playingLesson?view.page.objects.filter(o=>o.type!=='followup'&&!o.sketch&&!o.privateSketch):view.page.objects;
     let {w,h,x,y}=bounds(view.draft?[...scene,view.draft]:scene);
     const left=leftMargin();
-    let width=view.svg.clientWidth-left-14;
-    const height=view.baseHeight-20;
     const large=growing(view);
     // Reframe the projection only. Hit testing, pen and selection share this transform.
     view.section.querySelector('.detailMap')?.remove();
-    const slide=view.page.lesson&&!large&&scene.every(o=>o.diagramId||o.type==='link');
+    const slide=view.page.lesson&&!large&&scene.every(o=>o.diagramId||o.type==='link'||
+      o.type==='pen'||o.type==='marker');
     const primary=(view.playingLesson||slide)&&scene.find(o=>
       (o.type==='vector'||view.playingLesson&&o.type==='art'&&o.krea)&&!o.privateSketch);
-    const labelSize=primary&&smallestLabel(view.layer,'.slideIllustration text');
+    // Landscape layout changes both dimensions. Measure after it takes effect.
+    view.section.classList.toggle('figureLayout',!!primary);
+    let width=view.svg.clientWidth-left-14;
+    const height=view.svg.clientHeight-20;
+    const range=view.lessonRange;
+    const selector=range?'.slideIllustration > g:nth-of-type(-n+'+range.end+') text':'.slideIllustration text';
+    const labelSize=primary&&smallestLabel(view.layer,selector);
     const figureSize=Number.isFinite(labelSize)?labelSize:primary?.w*19/420;
     const overviewScale=Math.min(width/(w+14),height/(h+10),1.24);
-    const focus=!!primary&&!view.wholeLesson&&(view.svg.clientHeight>scrollArea.clientHeight||
-      overviewScale*figureSize<14);
+    const focus=automatic?!!primary&&!view.wholeLesson&&(view.svg.clientHeight>scrollArea.clientHeight||
+      overviewScale*figureSize<14):!!view.focusFigure;
     view.section.classList.toggle('followFigure',focus);
+    view.layer.classList.toggle('readingFigure',focus);
     if(focus||view.focusFigure)for(const node of view.layer.children)
       node.classList.toggle('focusFigure',focus&&node.dataset.id===primary.id);
     view.focusFigure=focus?primary.id:null;
@@ -159,16 +239,35 @@ export function createViewport({scrollArea,current,onCamera,jump}){
       for(const o of scene)if(o.layout==='completeSquare'&&o.h>0)
         fitHeight=Math.min(fitHeight,(scrollArea.clientHeight-16)/o.h);
     }
-    const z=scene.length||view.draft?Math.max(.08,Math.min(1.24,width/(w+14),fitHeight)):1;
-    view.camera={x:left+width/2-(x+w/2)*z,y:10+Math.max(0,(view.baseHeight-20-h*z)/2)-y*z,z};
-    const standalone=!large&&!view.page.lesson&&width>=260&&height>=250&&
+    let z=scene.length||view.draft?Math.max(.08,Math.min(1.24,width/(w+14),fitHeight)):1;
+    let action,readingSize,anchor;
+    const room=view.baseHeight-20;
+    if(primary?.type==='vector'){
+      const fits=!focus||figureSize*z>=14||width<180||room<150;
+      const area=automatic&&!fits&&range&&lessonArea(view,primary);
+      const old=view.camera;
+      readingSize=Number.isFinite(area?.size)?area.size:figureSize;
+      const fit=area&&Math.min(width/(area.w+16),room/(area.h+16),5);
+      const stable=advance&&area&&readingSize*old.z>=14&&
+        old.x+area.x*old.z>=left+4&&old.x+(area.x+area.w)*old.z<=left+width-4&&
+        old.y+area.y*old.z>=14&&old.y+(area.y+area.h)*old.z<=room+6;
+      action=lessonFrame(automatic,view.wholeLesson,fits,stable,area&&readingSize*fit>=14);
+      if(action==='manual')return;
+      if(action==='target'||action==='detail'&&area){
+        ({x,y,w,h,anchor}=area);
+        if(action==='target')z=Math.min(fit,Math.max(z,14.25/readingSize));
+      }
+    }
+    if(action!=='retain')
+      view.camera={x:left+width/2-(x+w/2)*z,y:10+Math.max(0,(room-h*z)/2)-y*z,z};
+    const standalone=!large&&!view.page.lesson&&width>=260&&room>=130&&(room>=250||sideMap(width,room))&&
       (view.page.graphic||scene.some(o=>o.type==='node'));
     const smallest=standalone?smallestLabel(view.layer,'[data-type=node] text,[data-type=text] text,[data-link] text'):Infinity;
-    view.hasDetail=smallest*z<14;
+    view.hasDetail=action==='detail'||smallest*z<14;
     if(view.hasDetail&&!view.wholeBoard){
-      const readingZoom=Math.min(2,14.25/smallest);
-      const nav=detailWindows(view,{x,y,w,h},width,height,left,readingZoom);
-      const move=step=>{nav.select(view.detailIndex+step);applyCamera(view);};
+      const readingZoom=action==='detail'?Math.min(5,14.25/readingSize):Math.min(2,14.25/smallest);
+      const nav=detailWindows(view,{x,y,w,h},width,room,left,readingZoom,anchor);
+      const move=step=>{nav.select(view.detailIndex+step,true);applyCamera(view);};
       nav.prev.onclick=()=>move(-1);
       nav.next.onclick=()=>move(1);
       nav.overview.onclick=()=>fitPage(true);
@@ -180,11 +279,12 @@ export function createViewport({scrollArea,current,onCamera,jump}){
   function fitPage(toggle=false){
     const view=current();
     if(toggle){
-      if(view.playingLesson||view.page.lesson)view.wholeLesson=!!view.focusFigure;
-      if(view.hasDetail)view.wholeBoard=view.autoFit&&!view.wholeBoard;
+      if(view.playingLesson||view.page.lesson)view.wholeLesson=view.autoFit&&!!view.focusFigure;
+      else if(view.hasDetail)view.wholeBoard=view.autoFit&&!view.wholeBoard;
     }else{
       view.wholeBoard=view.wholeLesson=false;
       view.detailIndex=0;
+      delete view.detailCenter;
     }
     fitView(view);
     jump();
@@ -192,29 +292,42 @@ export function createViewport({scrollArea,current,onCamera,jump}){
 
   // The tutor's sketches can push the lesson several screens below its diagram.
   // Temporarily fit the original lesson while those replies are hidden by Replay.
-  function frameLesson(){
+  function frameLesson(start=0){
     const view=current();
     if(view.draft||(!growing(view)&&!view.page.objects.some(o=>
       o.type==='vector'||o.type==='art'&&o.krea)))return;
-    const previous={...view.camera},manual=!view.autoFit,whole=view.wholeLesson;
     view.playingLesson=true;
+    const steps=view.page.lesson?.steps;
+    if(steps?.[0]?.view){
+      const prior=steps[Math.min(start,steps.length)-1];
+      view.lessonRange=prior?lessonRange(view.page,prior.stepId):{start:0,end:0,previous:0};
+    }
+    const previousCenter=view.detailCenter;
+    delete view.detailCenter;
     if(!view.page.lesson?.completeSquare&&view.page.objects.some(o=>o.type==='vector'||o.type==='art'&&o.krea))
       view.section.classList.add("figureReplay");
-    view.wholeLesson=false;
-    fitView(view);
+    function reveal(event){
+      const range=lessonRange(view.page,event.detail);
+      if(!range||range.start===view.lessonRange?.start&&range.end===view.lessonRange.end)return;
+      view.lessonRange=range;
+      view.detailIndex=0;
+      delete view.detailCenter;
+      fitView(view,true);
+    }
+    view.section.addEventListener('lessonframe',reveal);
+    if(view.autoFit)fitView(view);
+    else applyCamera(view);
     jump();
     return ()=>{
       view.playingLesson=false;
+      view.section.removeEventListener('lessonframe',reveal);
+      delete view.lessonRange;
+      view.detailCenter=previousCenter;
       view.section.classList.remove("figureReplay");
-      view.wholeLesson=whole;
       if(!view.section.isConnected)return;
       const offset=scrollArea.scrollTop-current().section.offsetTop;
-      fitView(view);
-      if(manual){
-        view.camera=previous;
-        view.autoFit=false;
-        applyCamera(view);
-      }
+      if(view.autoFit)fitView(view);
+      else applyCamera(view);
       if(view!==current())jump(offset);
     };
   }

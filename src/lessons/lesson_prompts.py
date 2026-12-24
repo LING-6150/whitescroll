@@ -3,7 +3,7 @@ import json
 import re
 
 from ..drawing.drawing_commands import INKS, SLIDE_CHARS, SLIDE_STROKES, STEP_CHARS, STEP_STROKES
-from .lesson_validation import LEVELS, MAX_SLIDES, MIN_SLIDES, SEQUENCES, SQUARE_STEPS, object_question
+from .lesson_validation import LEVELS, MAX_SLIDES, MIN_SLIDES, SEQUENCES, SQUARE_STEPS, STEP_VIEWS, object_question
 from ..engine import operation_spec
 from ..subjects.science import QUANTITIES
 from ..planner import ALIAS, ART, encode
@@ -311,6 +311,8 @@ def lesson_grammar(layout, detailed=False, *, new_title=False, early_image=False
             card = r'",\"label\":" short ",\"fact\":" detail ",\"icon\":" icon'
             end = ""
             if svg:
+                if scene:
+                    end += r' ",\"view\":" framing'
                 end += r' (",\"add\":" sketch)?' if scene else r' ",\"add\":" sketch'
             if scene:
                 end += r' (",\"hold\":" ("true" | "false"))?'
@@ -322,6 +324,8 @@ def lesson_grammar(layout, detailed=False, *, new_title=False, early_image=False
         else:
             item = r'item ::= "[" short "," fact "," icon "]"'
         item += "\nicon ::= " + choices
+        if scene and svg:
+            item += "\nframing ::= " + " | ".join(json.dumps(json.dumps(v)) for v in STEP_VIEWS)
     if guided:
         if detailed:
             fields.append(("example", "example"))
@@ -461,7 +465,7 @@ def tutor_messages(data, detailed=False, *, plot=False):
     return messages
 
 
-def request_for(kind, data, detailed=False):
+def request_for(kind, data, detailed=False, *, hosted=False):
     request = {"model": ALIAS, "stream": True, "cache_prompt": True, "id_slot": 0,
                "temperature": 0.2, "max_tokens": 512}
     if kind == "chat":
@@ -556,7 +560,7 @@ compare the separate secants. Only a tangent entry means the tangent was drawn."
             instructions += (STEP_SVG if guided else SVG_INSTRUCTIONS) + SVG_COMMANDS
         scene = bool(data.get("sceneVersion") and not data.get("ramp"))
         if scene:
-            instructions += api_instructions(kind, data, detailed)
+            instructions += api_instructions(kind, data, detailed, compact_measured=hosted)
         grammar = lesson_grammar(data["layout"], detailed, new_title=not data["focus"],
                                  early_image=data["illustrate"], sequential=True,
                                  choose_count=data["slide_count"] == "auto", svg=svg, guided=guided, scene=scene,
@@ -584,7 +588,7 @@ compare the separate secants. Only a tangent entry means the tangent was drawn."
                           {"role": "user", "content": as_text(data)}])
 
 
-def api_instructions(kind, data, detailed):
+def api_instructions(kind, data, detailed, *, compact_measured=False):
     """Describe the same contract as the local grammar to unconstrained APIs."""
     if kind == "chat":
         return ""
@@ -626,11 +630,24 @@ def api_instructions(kind, data, detailed):
                 rules += (" Ask a complete question about a different earlier step in each spoken sentence. "
                           "Use at least 6 characters per question. Keep answers in the card facts.")
             if data.get("svg"):
-                shape = {**{k:v for k,v in shape.items() if k not in ("steps","notes","example","question","answer")},
-                         "study":{"base":data.get("priorStudy",{}).get("version",0),
-                                  "op":"one operation name", "args":{}},
-                         **{k:v for k,v in shape.items() if k in ("steps","notes","example","question","answer")}}
                 step.pop("add", None)
+                prior = data.get("priorStudy", {})
+                shape = {**{k:v for k,v in shape.items() if k not in ("steps","notes","example","question","answer")},
+                         "study":{"base":prior.get("version",0),
+                                  "op":prior.get("op","one operation name"), "args":{}},
+                         "steps":[dict(step,view=v) for v in STEP_VIEWS[:count]],
+                         **{k:v for k,v in shape.items() if k in ("notes","example","question","answer")}}
+                rules += """
+For a small screen give every step a view, including say-only continuations. Choose "figure" to
+show all marks so far, "change" to follow the new marks, or "keep" to keep the preceding focus
+and include any additions. Start with figure or change. Use keep for a continuing explanation,
+figure for a comparison across the diagram. Do not give coordinates or a zoom level."""
+                if prior:
+                    rules += """
+The study in the format below already continues the last diagram. Keep args empty when only the
+explanation or focus changes. Do not redeclare unchanged labels, routes or IDs. For a changed
+quantity supply only that argument. priorViews gives the previous step order. When explaining the
+same diagram again, preserve the requested step count and card-free positions across pages."""
                 rules += " Choose exactly one study op from " + ", ".join(STUDY_OPS) + "."
                 rules += """
 For ordinary add commands, name each icon: icon NAME cx cy size id. Use label COLOR ownerID cx cy text
@@ -680,12 +697,38 @@ readings in your spoken steps, cards or quiz."""
                 shape["imageCue"] = dict(first=0, containsAnswer=False)
                 rules += (' Include "imageCue":{"first":0,"containsAnswer":false} as a top-level field. '
                           'Use the zero-based step that first discusses the image and mark answers true.')
+        formats = as_text(shape)
+        if compact_measured and data.get("sceneVersion") and data.get("svg") and not data.get("ramp"):
+            measured = {k:v for k,v in shape.items() if k not in ("notes","example","question","answer")}
+            measured["study"] = dict(shape["study"], language="en or zh")
+            # Do not demonstrate the continuing operation using the other
+            # response shape. That can produce two competing view schedules.
+            if prior.get("op") in ("flow", "annotate"):
+                measured["study"]["op"] = "one numerical operation"
+            elif prior:
+                shape["study"]["op"] = "sketch, flow or annotate"
+                formats = as_text(shape)
+            measured["steps"] = [True, False, True]
+            measured["views"] = ["figure", "keep", "change"]
+            formats = ("Choose ONE format only. Never use view inside steps together with a views array. "
+                       "For sketch, flow and annotate only, use the full form:\n" + formats +
+                       "\nFor secant, approach, circuit and numerical calculations use only this compact form:\n" +
+                       as_text(measured) + "\nSet study.language to zh for Chinese or en for English. "
+                       "For this compact form the steps array contains ONLY JSON booleans. "
+                       "Put exactly one view per boolean in the separate views array, in the same order. "
+                       "Return true to add a calculated card, false to continue speaking without a new card. "
+                       "Use 2 to 6 entries, at least two true, exactly two true for compare. "
+                       "Count steps starting at one. A continuation in the Nth step means the Nth entry "
+                       "is false. Keep all specified samples exactly using secant. Omit all prose steps. "
+                       "A circuit's supply is its two terminals and volts. Never add an interior battery. "
+                       "Use short component names without values or units in labels. Include both terminal IDs "
+                       "in labels and in every route. Never invent extra components or junctions.")
         return ("\nOutput one JSON object, using the assigned layout and field order. " + rules +
                 " Do not add items, drawing or narrative alongside steps. "
                 "Base the example on the same labeled objects and values shown in this slide. "
                 "Use a quoted icon ID or \"-\". "
                 "Character limits: title 90, spoken sentence 178, label 80, fact 210, notes 12-220, "
-                "scene 360, question and answer 250 each, example 420. Use your own content.\n" + as_text(shape))
+                "scene 360, question and answer 250 each, example 420. Use your own content.\n" + formats)
     shape.update(layout=layout, items=[card] * count)
     shape.update(notes="summary", narrative="story", question="question", answer="answer")
     if detailed:

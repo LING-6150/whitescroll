@@ -179,8 +179,13 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
             if raw.get("layout") != data["layout"]:
                 raise SlideError("Unexpected slide layout.")
             measured_count = 0
+            views = None
             if checked_preview:
                 from .lesson_completion import prepare
+                # The local grammar requires a study. A missing operation on a
+                # continuation cannot be reconstructed from the narration.
+                if not remote and data.get("priorStudy") and data.get("svg") and "study" not in raw:
+                    raise SlideError("Continue the previous study or explain the change of diagram.")
                 need_title = needs_label or not title
                 try:
                     raw, title, measured_count = prepare(raw, data, title, need_title, require_example,
@@ -189,6 +194,8 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                     raise SlideError(str(exc) if isinstance(exc, ValueError) else "Invalid slide components.") from None
                 if need_title:
                     yield dict(event="title", text=title, layout=data["layout"])
+                if data.get("svg"):
+                    views = raw.pop("views", None)
             if data["slide_count"] == "auto":
                 try:
                     chosen = slide_count(raw.pop("slide_count", None))
@@ -209,8 +216,9 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                         if isinstance(row, dict):
                             row.pop("add", None)
             if measured_count:
-                raw.pop("steps", None)
-                steps, drawing = [{} for _ in range(measured_count)], []
+                from .readings import measured_steps
+                steps = measured_steps(raw.pop("steps", None), measured_count)
+                drawing = []
             elif data.get("guided") and "steps" in raw:
                 steps, drawing = unpack_steps(raw, data.get("svg"), references=bool(data.get("sceneVersion")))
             else:
@@ -259,6 +267,9 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                             or type(cue["first"]) is not int or not 0 <= cue["first"] < len(steps)
                             or type(cue["containsAnswer"]) is not bool):
                         raise SlideError("Invalid illustration step.")
+            if views and drawing:
+                from .lesson_history import bind_views
+                bind_views(steps, views, data["index"], len(drawing))
             cards = raw.get("items")
             expected = 2 if data["layout"] == "compare" else 3
             if not isinstance(cards, list):
@@ -579,7 +590,7 @@ class Classroom:
 
     def generate_with_model(self, kind, data, remote=None, *, job=None):
         detailed = self.detailed or remote is not None
-        request = request_for(kind, data, detailed)
+        request = request_for(kind, data, detailed, hosted=remote is not None)
         selected = kind == "chat" and object_question(data)
         automatic = kind == "chat" and (data.get("visuals") or selected)
         if remote:
