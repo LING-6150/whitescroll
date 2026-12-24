@@ -385,9 +385,11 @@ def unpack_steps(raw, svg, *, references=False):
     if len(cards) < len(rows):
         for step, card in zip(steps, mapping):
             step["card"] = card
-    # Measured studies supply their own geometry after unpacking. Omitting
-    # every freehand field is expected and does not signal a dropped mark.
-    if svg and any("add" in row for row in rows):
+    # A typed study creates its own entire vector after unpacking. Draft
+    # freehand IDs are not part of that vector or its reference namespace.
+    study = raw.get("study")
+    typed = references and isinstance(study,dict) and study.get("op") in ("workflow","flow","annotate")
+    if svg and not typed and any("add" in row for row in rows):
         groups = step_drawings([row.get("add") for row in rows], diagnose=True, references=references)
         for row, step, group in zip(rows, steps, groups):
             # Missing or blank additions can be deliberate pauses. Preserve

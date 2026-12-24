@@ -206,7 +206,7 @@ def _compact(rows):
         rows[i:i+2] = [{**a,**b,"say":a["say"]+" "+b["say"]}]
 
 
-def _steps(raw, gaps, measured):
+def _steps(raw, gaps, measured, *, repair_schedule=False):
     rows = raw.get("steps")
     if measured:
         # bind() owns every word, card and reading. Only use the model's
@@ -214,10 +214,16 @@ def _steps(raw, gaps, measured):
         if isinstance(rows, list) and any(not isinstance(row, dict) for row in rows):
             if (not 2 <= len(rows) <= 6 or not all(type(row) is bool for row in rows)
                     or sum(rows) < 2 or raw["layout"] == "compare" and sum(rows) != 2):
-                raise SlideError("Use two to six booleans with at least two cards, exactly two for compare.")
-            if raw["study"].get("language") not in ("en", "zh"):
+                if not repair_schedule:
+                    raise SlideError("Use two to six booleans with at least two cards, exactly two for compare.")
+                count = len(rows) if 2 <= len(rows) <= 6 else 4
+                gaps.add(("steps",), f"Exactly {count} JSON booleans, one per step. "
+                         "At least two true, exactly two true for compare. Preserve continuation positions.")
+            else:
+                count = len(rows)
+            if "study" not in gaps.fields and raw["study"].get("language") not in ("en", "zh"):
                 gaps.add(("study", "language"), "Language of the requested lesson, en or zh")
-            return len(rows)
+            return count
         count = len(rows) if isinstance(rows,list) and 2<=len(rows)<=6 else 4
         return count
     compare = raw["layout"] == "compare"
@@ -248,6 +254,21 @@ def _steps(raw, gaps, measured):
                     gaps.add(("steps",i,k),f"Card {k}, 1–{n} characters")
         elif row.get("icon") in (None, "-"):
             row.pop("icon", None)  # No icon on a narration-only continuation.
+    if repair_schedule and all(isinstance(r,dict) and _usable(r.get("say"),178) for r in rows):
+        lengths = [len(lesson_text(r["say"],178)) for r in rows]
+        total = sum(lengths)+len(rows)-1
+        if total < 40 and len(rows) >= 2 and raw["layout"] != "recall":
+            i = lengths.index(min(lengths))
+            gaps.add(("steps",i,"say"),f"Expand this explanation to {lengths[i]+50-total}–85 characters. "
+                     "Use only this step's content. Keep the original language.")
+        excess = total-540
+        for i in sorted(range(len(rows)),key=lengths.__getitem__,reverse=True):
+            if excess <= 0:
+                break
+            limit = max(60,lengths[i]-excess)
+            gaps.add(("steps",i,"say"),f"Shorten this sentence to at most {limit} characters. "
+                     "Keep its meaning, names and language.")
+            excess -= lengths[i]-limit
     limit = 2 if compare else 6
     if len(cards)>limit:
         gaps.add(("cardSlots",), f"Choose {limit} distinct existing card steps by zero-based index in ascending order. "
@@ -279,7 +300,103 @@ def _sketch_gaps(raw, gaps):
                  "Stay within 12 commands and 480 characters across all steps. Follow context.drawingSyntax.")
 
 
-def prepare(raw, data, title, need_title, detailed, request, complete, trace):
+def _flow_paths(args, count, trace):
+    """Check the page's complete labeled paths before accepting a proposed revision."""
+    labels, routes = args.get("labels"), args.get("routes")
+    if not isinstance(routes,list) or not isinstance(labels,dict):
+        return False
+    if len(routes) != count or not all(isinstance(r,list) and len(r)>=2
+            and all(isinstance(k,str) and k in labels for k in r) for r in routes):
+        return False
+    if set(k for r in routes for k in r) != labels.keys():
+        return False
+    if count == 1 and ("split" in args or "merge" in args):
+        # A future junction already on this single path has no branching
+        # role yet. Preserve the physical node, its position and all edges.
+        route = routes[0]
+        roles = [args[k] for k in ("split","merge") if k in args]
+        if (args.get("parallel") or len(set(route)) != len(route)
+                or not all(k in route for k in roles)
+                or len(roles)==2 and route.index(roles[0]) >= route.index(roles[1])):
+            return False
+        args.pop("split",None)
+        args.pop("merge",None)
+        if trace is not None:
+            trace["unbranchedJunctions"] = len(roles)
+    return True
+
+
+def _unchanged_update(change, prior, contract):
+    if not (prior and contract and contract.get("action") == "update"
+            and isinstance(change,dict) and change.get("op") == prior["op"]
+            and isinstance(change.get("args"),dict)):
+        return False
+    return {**prior["args"], **change["args"]} == prior["args"]
+
+
+def _constrained_study(raw, data, gaps, contract, trace):
+    from .page_requirements import align
+    change = raw.get("study")
+    prior = data.get("priorStudy")
+    expected = contract["op"]
+    if isinstance(change,dict) and isinstance(change.get("op"),str):
+        if expected == change["op"] == "annotate" and contract.get("ranges") and not prior:
+            args = change.get("args")
+            if isinstance(args,dict):
+                spans = args.get("spans")
+                count = len(contract["ranges"])
+                # A repeated declaration of the same single bracket is redundant.
+                # Never renumber distinct brackets or reinterpret a fold index.
+                if (count == 1 and isinstance(spans,list) and 1 < len(spans) <= 10
+                        and isinstance(spans[0],dict) and all(s == spans[0] for s in spans)):
+                    args["spans"] = spans[:1]
+                    if trace is not None:
+                        trace["duplicateSpans"] = len(spans)-1
+                limits = args.get("requirements")
+                if isinstance(limits,dict) and type(limits.get("spans")) is int and 0 <= limits["spans"] <= 10:
+                    limits["spans"] = count
+        align(change, contract, prior, trace)
+    if expected != "free" and (not isinstance(change,dict) or change.get("op") != expected):
+        gaps.add(("study",), f"Only the required {expected} study with base, op, args. "
+                 "Follow pageContract. Supply language for measurements and reason for a new diagram.")
+        return expected in ("approach","secant","circuit",*QUANTITIES)
+    if isinstance(change,dict) and isinstance(change.get("op"),str):
+        if _unchanged_update(change, prior, contract):
+            gaps.add(("study","args"),"Only the changed inputs for this page. The draft repeated "
+                     "the previous state. Preserve established IDs and include every path when adding a branch.")
+            return expected in ("secant","circuit",*QUANTITIES)
+        switching = (contract.get("action") == "switch" or prior and prior["op"] != change["op"]
+                     or not prior and data.get("pastSteps") and change["op"] != "sketch")
+        if ("reason" in change or data["index"] and switching) and not _usable(change.get("reason"),110):
+            gaps.add(("study","reason"),"One short reason for this change of representation, at most 90 characters.")
+        if expected == "workflow" and "stages" in contract and isinstance(change.get("args"),dict):
+            args = change["args"]
+            labels, order = args.get("labels"),args.get("order")
+            if (isinstance(labels,dict) and isinstance(order,list)
+                    and all(isinstance(k,str) and isinstance(labels.get(k),str) for k in order)
+                    and [labels[k].casefold() for k in order] != [s.casefold() for s in contract["stages"]]):
+                gaps.add(("study","args"),"Use labels and order for exactly pageContract.stages. "
+                         "Preserve the listed names, order and any established IDs.")
+                return False
+        if change["op"] in ("flow","circuit") and "paths" in contract and isinstance(change.get("args"),dict):
+            previous = prior["args"] if prior and prior["op"] == change["op"] and "reason" not in change else {}
+            source = {**previous, **change["args"]}
+            if change["op"] == "flow" and not previous and {"routes","labels"} <= source.keys():
+                repair = not _flow_paths(change["args"],contract["paths"],trace)
+            else:
+                repair = (isinstance(source.get("routes"),list) and len(source["routes"]) != contract["paths"]
+                          or contract["paths"] == 1 and ("split" in source or "merge" in source))
+            if repair:
+                gaps.add(("study","args"),"Correct the path configuration for pageContract.paths. "
+                         "Keep all previously established IDs, labels and readings. Include complete paths. "
+                         "Use exactly the IDs on those paths as labels. Include blocked, even when empty. "
+                         "Omit split and merge fields on a single route but retain the junction nodes. "
+                         "Do not introduce future branches or their labels.")
+                return change["op"] == "circuit"
+    return _study(raw, data, gaps)
+
+
+def prepare(raw, data, title, need_title, detailed, request, complete, trace, *, contract=None):
     """Collect all addressable gaps before spending the one permitted follow-up."""
     gaps = Missing()
     if "cardSlots" in raw:
@@ -288,9 +405,10 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace):
         gaps.add(("title",),"Distinct descriptive heading, up to 90 characters")
     if data["slide_count"]=="auto" and "slide_count" not in raw:
         gaps.add(("slide_count",),"Integer class length from 3 to 12")
-    measured = data.get("svg") and _study(raw, data, gaps)
-    count = _steps(raw,gaps,measured)
-    if data.get("svg") and not measured:
+    measured = (_constrained_study(raw,data,gaps,contract,trace) if contract
+                else data.get("svg") and _study(raw, data, gaps))
+    count = _steps(raw,gaps,measured,repair_schedule=bool(contract))
+    if data.get("svg") and not measured and "study" not in gaps.fields:
         _sketch_gaps(raw, gaps)
     rows = raw.get("steps")
     if data.get("svg") and isinstance(rows, list) and any(isinstance(r,dict) and "view" in r for r in rows):
@@ -302,6 +420,12 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace):
         else:
             raw["views"] = inline
     framed = data.get("svg") and ("views" in raw or request.get("json_object"))
+    if framed and contract and isinstance(raw.get("views"),list) and raw["views"][:1] == ["keep"]:
+        # LessonView.initial_keep proves this equality only at page start.
+        # Incoming history still has to supply a valid, explicit first view.
+        raw["views"][0] = "figure"
+        if trace is not None:
+            trace["initialViewBound"] = True
     if framed and not _valid_views(raw.get("views"), rows, count):
         size = count or (len(rows) if isinstance(rows, list) else 0)
         length = f"exactly {size} entries" if 2 <= size <= 6 else "one entry per final step"
@@ -322,6 +446,8 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace):
     if gaps:
         context = dict(topic=data["topic"], layout=data["layout"], heading=title,
                        previous=data["outline"], draft=raw)
+        if contract:
+            context["pageContract"] = contract
         if data.get("priorStudy"):
             context["priorStudy"] = data["priorStudy"]
         if any(path[0] == "steps" and path[-1] == "add" for path,_ in gaps.fields.values()):
@@ -330,10 +456,18 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace):
                 "Available icon names: " + ", ".join(ART))
         initial = raw.get("study")
         raw = gaps.fill(raw,request,complete,context)
+        if measured and "steps" in gaps.fields:
+            schedule = raw["steps"]
+            if (not isinstance(schedule,list) or len(schedule)!=count or
+                    not all(type(x) is bool for x in schedule) or sum(schedule)<2
+                    or raw["layout"] == "compare" and sum(schedule)!=2):
+                raise SlideError("Invalid corrected card schedule.")
         for path, _ in gaps.fields.values():
             if path[0] == "steps" and path[-1] == "add" and not _usable(raw["steps"][path[1]]["add"],SLIDE_CHARS):
                 raise SlideError("A corrected drawing step must include its commands.")
         change = raw.get("study")
+        if _unchanged_update(change, data.get("priorStudy"), contract):
+            raise SlideError("A requested diagram update repeated the previous inputs.")
         if isinstance(initial, dict) and isinstance(change, dict):
             changed = {key.removeprefix("study.") for key in gaps.fields if key.startswith("study.args.")}
             check_repair(initial.get("op"), initial.get("args"), change.get("args"), changed)

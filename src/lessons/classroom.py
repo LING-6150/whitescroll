@@ -1,6 +1,7 @@
 """Variable-length classes and page-aware tutoring, sharing the diagram planner's slot."""
 from collections import OrderedDict
 from contextlib import closing
+from copy import deepcopy
 from itertools import chain
 import hashlib
 import json
@@ -66,8 +67,60 @@ def generate_outline(request, complete):
                  "Use actual concepts and questions, without page numbers or generic names."}])
 
 
+def _read_page(data, complete, trace):
+    """Read the current page independently of the slide proposal."""
+    from .lesson_prompts import page_reading
+    from . import page_requirements
+
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("Duplicate page requirement.")
+        return result
+
+    request = page_reading(data)
+    text = ""
+    with closing(complete(request)) as stream:
+        for token, _ in stream:
+            text += token or ""
+            if len(text) > 4096:
+                raise SlideError("The page requirements are too large.")
+    try:
+        draft = json.loads(text, object_pairs_hook=unique)
+        if data.get("priorStudy") and isinstance(draft,dict) and "action" not in draft:
+            from ..engine.completeness import Missing
+            # First reject any other invalid fields. Only the missing action is writable.
+            page_requirements.validate(deepcopy(draft), data)
+            gap = Missing()
+            gap.add(("action",), 'Choose "keep" for the same inputs, "update" for changes to the '
+                    'existing diagram, or "switch" for a replacement. A new operation requires "switch".')
+            context = json.loads(request["messages"][-1]["content"])
+            draft = gap.fill(draft, request, complete, dict(context, draft=draft))
+            if trace is not None:
+                trace["readingRepairs"] = ["action"]
+        contract = page_requirements.validate(draft, data)
+    except (json.JSONDecodeError, RecursionError):
+        raise SlideError("Invalid JSON in the page requirements.") from None
+    except ValueError as exc:
+        raise SlideError(str(exc)) from None
+    return contract
+
+
 def generate_slide(request, data, complete, detailed, remote=None, *, trace=None):
-    """One slide proposal and at most one request for unresolved components."""
+    """Read hosted SVG requirements, then make one proposal and at most one component correction."""
+    contract = None
+    if remote and data.get("sceneVersion") and data.get("svg") and not data.get("ramp"):
+        from . import page_requirements
+        contract = _read_page(data, complete, trace)
+        context = json.loads(request["messages"][-1]["content"])
+        context["pageContract"] = contract
+        from .lesson_prompts import page_instructions
+        system = request["messages"][0]
+        request = dict(request, messages=[
+            dict(system,content=system["content"]+page_instructions(contract, data)),
+            dict(role="user",content=as_text(context))])
+        if trace is not None:
+            trace["pageChecks"] = 1
     previous = data["outline"]
     used = {name.casefold() for name in previous}
     groups = None
@@ -190,7 +243,7 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                 need_title = needs_label or not title
                 try:
                     raw, title, measured_count = prepare(raw, data, title, need_title, require_example,
-                                                         request, complete, trace)
+                                                         request, complete, trace, contract=contract)
                 except (ValueError, TypeError, RecursionError) as exc:
                     raise SlideError(str(exc) if isinstance(exc, ValueError) else "Invalid slide components.") from None
                 if need_title:
@@ -275,6 +328,11 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                         step.pop("drawingOmitted", None)
                     if facts:
                         raw["example"], require_example = facts, True
+                if contract:
+                    try:
+                        page_requirements.verify(contract, study, reason, data)
+                    except ValueError as exc:
+                        raise SlideError(str(exc)) from None
                 if not study and data["layout"] == "recall" and data.get("priorStudy", {}).get("op") == "secant":
                     from ..drawing.figures import secant
                     raw["example"], require_example = secant(data["priorStudy"]["args"])[1], True

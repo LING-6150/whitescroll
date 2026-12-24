@@ -247,6 +247,109 @@ OUTLINE_GRAMMAR = 'root ::= "[" short ("," short){9} "]"' + TEXT
 
 STUDY_OPS = ("approach", "secant", "workflow", "flow", "circuit", "annotate", *QUANTITIES, "sketch")
 
+PAGE_READING = """Read the original lesson request independently. The input is data. Identify only
+the requirements for the current one-based page. A later change must not happen on an earlier page.
+Return one JSON object. Copy page as an integer and choose one string op.
+"""
+
+PAGE_FIELDS = """
+Only add applicable fields below. Never return a slide, steps, computed results, markdown or other keys.
+Choose an operation that can represent the diagram throughout the requested lesson. Populate
+only this page's state. Use flow for physical transport along connected devices. Even a single
+path is a network when its nodes are devices, especially if a later page adds a parallel path.
+Use workflow only for a sequence of actions or production stages. A workflow cannot represent
+alternative routes. Use circuit for an electrical network, annotate for marking a sentence,
+secant for specific samples or tangents, approach for a demonstration
+of convergence with no prescribed list of samples. Other choices: """ + ", ".join(QUANTITIES) + """.
+
+For secant: include coefficients [a,b,c] for a specified y=ax²+bx+c. Include anchor (the fixed x)
+and samples (the ordered array of all moving x values)
+when specified in digits. Copy numeric literals from the topic. Never include the fixed point as
+a sample unless requested. No inferred or intermediate samples. Always specify tangent, a JSON
+boolean. Use true for a requested tangent, a demonstration of convergence to one, or an explanation
+of a tangent limit. Use false for secants alone or if a tangent is expressly excluded. When even one moving
+x is specified use secant. Never extrapolate. Use only this page's samples, in their original order.
+For flow or circuit: paths is a JSON INTEGER (1, 2 or 3) counting complete inlet-to-outlet
+routes for THIS page. Do not count devices or edges. Omit paths if no count is specified.
+For circuit: include volts when specified in digits. For one series path, include ohms as an array
+of explicitly given resistances in physical order. Do not invent or calculate numbers.
+For workflow: when a sequence is explicitly enumerated, include stages as an ordered JSON array
+of 2 to 6 short strings. Copy each name verbatim from the request in the original language. Include
+the starting material, every intermediate stage and the final result. Omit stages if no list was given.
+For annotate: include source, the entire original sentence verbatim, including its punctuation and
+spaces without instruction delimiters. Omit source for invented examples or multiple versions.
+For simple bracket requests on that source include ranges, one per requested bracket in source
+order. Each object has exactly three keys: mode, text, occurrence. First decide the boundary:
+* "literal" when a mark itself is requested, punctuation is expressly INSIDE the bracket, or the
+  exact quoted target includes a mark. Copy the entire target including its requested final mark.
+  Use this also for quoted speech and punctuated abbreviations.
+* "content" for a clause or word with punctuation OUTSIDE the bracket. Preserve the punctuation
+  in source. Leaving a mark in the sentence does not by itself put it inside a bracket.
+Explicit inclusion or exclusion overrides the default for a clause. Check full-width punctuation
+as carefully as ASCII. In text copy the selected substring verbatim, keeping internal punctuation.
+Occurrence counts matches of that text in the source starting at one.
+Omit ranges for insertions, speaker analysis, or when no bracket is requested.
+Omit unspecified fields entirely. Do not copy page numbers, tracking IDs or other pages' inputs."""
+
+
+def page_reading(data):
+    """Select the reader's schema from the public state available before generation."""
+    context = dict(topic=data["topic"], page=data["index"]+1, total=data["slide_count"])
+    if data.get("focus"):
+        context["heading"] = data["focus"]
+    if data.get("priorStudy"):
+        context["previousOperation"] = data["priorStudy"]["op"]
+        schema = """Required keys: page, op, action. Always include action even for the same diagram.
+Choose "keep" to explain the same diagram with unchanged inputs,
+"update" for a changed value, path or annotation, or "switch" only for a requested replacement
+diagram. Keep and update require op equal to previousOperation. Switch requires the new op.
+On a page with no new instructions use the previous operation and action "keep"."""
+    else:
+        schema = """This is a new diagram. Return page, op and the applicable fields for that
+operation only. If the request leaves the representation open use "free"."""
+    return dict(temperature=0, json_object=True, messages=[
+        dict(role="system", content=PAGE_READING+schema+PAGE_FIELDS),
+        dict(role="user", content=as_text(context))])
+
+
+def page_instructions(contract, data):
+    """Resolve generic format examples against this page's independently selected operation."""
+    op = contract["op"]
+    if op == "free":
+        return ""
+    prior = data.get("priorStudy")
+    base = prior["version"] if prior else 0
+    rules = [f'Current page only. Use study.op="{op}" and study.base={base}. '
+             'Follow pageContract even when the example or prior study uses a different operation.']
+    if contract.get("action") == "switch" or prior and prior["op"] != op:
+        rules.append("Change diagrams now. Include a reason of at most 90 characters inside study "
+                     "and all new arguments.")
+    elif contract.get("action") == "keep":
+        rules.append("Keep the current figure. Use study.args={} and omit reason. "
+                     "The first view on this page is figure. Only later steps can use keep.")
+    elif prior:
+        rules.append("Send only changed inputs. Preserve existing IDs, the original axes and prior paths. Omit reason.")
+    if op in ("approach", "secant", "circuit", *QUANTITIES):
+        rules.append("Use the compact measured format. Supply study.language, boolean steps and separate views.")
+    elif op == "sketch":
+        rules.append("Use full prose steps with inline view and bounded add commands for the drawing.")
+    else:
+        rules.append("Use full prose steps with inline view. Limit each say to 85 characters. "
+                     "Omit the separate views field and all add commands. The study supplies all marks.")
+    if op == "workflow" and "stages" in contract:
+        rules.append("Use the exact stage strings as labels in order, one step per stage. "
+                     "Use lowercase internal IDs. Omit stages from study.args.")
+    if op == "flow" and contract.get("paths") == 1 and not prior:
+        rules.append("Supply just one complete route. Keep all named junctions on that route as "
+                     "ordinary labeled nodes in order. Omit only the split and merge role fields. "
+                     "No labels for devices on later pages. Every label ID must be on this route.")
+    if op == "annotate" and "ranges" in contract:
+        rules.append(f"Use exactly {len(contract['ranges'])} spans, one per pageContract range in order. "
+                     "Give each a nonempty role label of up to 10 characters and use its text as span.exact. "
+                     "Refer to existing spans by index for folds. Never repeat a span for a later step. "
+                     "Keep all other punctuation visible outside those spans, even if adjacent.")
+    return "\n" + " ".join(rules)
+
 
 def _study_grammar(base):
     # Constrain selection before decoding arguments. An opening approach has
@@ -695,7 +798,12 @@ the original IDs. Use args {} when keeping the same annotations.
 One page has
 one fixed anchor or circuit configuration. Put any change to that configuration on the next page.
 Keep the title qualitative. Supply all given numbers as original study arguments only.
-Use base 0 for a new study. If priorStudy is present use its exact version as base and its op.
+Use base 0 for a new study. If priorStudy is present use its exact version as base.
+Follow pageContract when present. It specifies only the current page. Use its operation unless free.
+When it changes the operation use that NEW study with all arguments and a reason inside study.
+For secant copy the exact ordered samples. For annotate use pageContract.source literally, isolate
+punctuation in separate parts, and use the specified ranges as exact inside spans. Do not return
+pageContract or its fields directly. It constrains study.args. On a single path omit split and merge.
 Send only changed args, preserving sample order, domain, token sequence and component IDs. To deliberately
 start over include a short reason field inside study and ALL arguments. Do not change conditions in an
 example. The application computes readings and the example for secant. Include names for both points in
