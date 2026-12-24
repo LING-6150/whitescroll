@@ -5,9 +5,9 @@ import json
 import sys
 from threading import Event, Lock
 
-from .board import PlacementError
-from .illustrations import ENGINES, image_engine, images, image_path
-from .graphics import INPUT as GRAPHIC_INPUT
+from .drawing.board import PlacementError
+from .providers.illustrations import ENGINES, image_engine, images, image_path
+from .drawing.graphics import INPUT as GRAPHIC_INPUT
 from .mcp_tools import CANCELLED, SCENE, TOOLS
 from .planner import ART, LAYOUTS, SCHEMA, encode
 

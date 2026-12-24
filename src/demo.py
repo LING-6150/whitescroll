@@ -6,24 +6,11 @@ import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
-from .classroom import SQUARE_STEPS, local_chat, normalize_request
-from .lesson_questions import QUESTIONS, question_groups
+from .lessons.classroom import SQUARE_STEPS, local_chat, normalize_request
+from .lessons.lesson_questions import QUESTIONS, question_groups
 from .planner import ART, LAYOUTS, RESOURCES, ROOT, TMP, encode
-from .vectors import RAMP
-
-WEB = ROOT / "web"
-ASSETS = (
-    "index.html", "style.css", "app.js", "runtime.js", "demo-data.js", "demo-start.css",
-    "viewport.js", "selection.js", "gestures.js",
-    "stroke.js",
-    "board.js", "graphics.js", "icons.js", "repair.js", "scene.js",
-    "classroom.js", "classroom.css", "class-file.js", "class-transfer.js", "library.js", "library.css",
-    "shelf.js", "class-capacity.js", "draft-parts.js", "draft-transfer.js",
-    "narration.js", "lesson-playback.js", "lesson-stream.js",
-    "force-playback.js", "vector-playback.js", "ramp-change.js", "ramp-prediction.js",
-    "square-lab.js", "square-graph.js", "square-graph.css", "square-ink.js", "square-ink.css",
-    "krea.js", "model-settings.js",
-)
+from .drawing.vectors import RAMP
+from .web_assets import ASSETS, WEB, read_asset
 
 
 def explanation(topic, step, objects, question):
@@ -98,10 +85,7 @@ def assets():
     for rule in data["answers"]:
         rule["groups"] = question_groups(rule, rule["stepId"], rule.get("motion"))
     for name in ASSETS:
-        source = WEB / name
-        if source.is_symlink():
-            raise ValueError(f"Expected a regular web asset: {name}")
-        content = source.read_bytes()
+        content = read_asset(name)
         if name == "index.html":
             if content.count(b'<html lang="en">') != 1:
                 raise ValueError("Cannot mark the static demo in index.html")
@@ -110,33 +94,58 @@ def assets():
             notice = (ROOT / "LICENSE").read_bytes().strip()
             if content.count(b"</head>") != 1 or b"--" in notice:
                 raise ValueError("Cannot embed the code license in index.html")
-            content = content.replace(b"</head>", b'<link rel="stylesheet" href="demo-start.css">\n'
+            content = content.replace(b"</head>", b'<link rel="stylesheet" href="demo/demo-start.css">\n'
                                       b"<!-- Whitescroll\n" + notice +
                                       b"\n-->\n</head>")
         yield name, content
     yield "demo.json", encode(data)
 
 
+def prepare_output(output):
+    """Allow only published paths. Never follow links or ship unrelated files."""
+    output.mkdir(exist_ok=True)
+    expected = {Path(name) for name in (*ASSETS, "demo.json")}
+    directories = {path.parent for path in expected}
+    # A site built before the directory split can be upgraded in place.
+    legacy = {path.name: path for path in expected if path.parent != Path(".")}
+    moves = []
+    if output.resolve() != output:
+        raise ValueError(f"Expected a regular demo directory at {output}.")
+    for item in output.rglob("*"):
+        rel = item.relative_to(output)
+        if item.resolve() == item:
+            if item.is_dir() and rel in directories:
+                continue
+            if item.is_file() and rel in expected:
+                continue
+            if item.is_file() and rel.as_posix() in legacy:
+                dest = output / legacy[item.name]
+                if not dest.exists():
+                    moves.append((item, dest))
+                    continue
+        raise ValueError(f"Unexpected files in {output}. Move them before rebuilding the demo.")
+    for directory in directories:
+        (output / directory).mkdir(parents=True, exist_ok=True)
+    for old, new in moves:
+        old.rename(new)
+
+
 def build(*, single_file=False):
     TMP.mkdir(exist_ok=True)
     output = TMP / "demo"
-    if not single_file:
-        output.mkdir(exist_ok=True)
-        if output.is_symlink() or any(
-            item.is_symlink() or not item.is_file() or item.name not in (*ASSETS, "demo.json")
-            for item in output.iterdir()
-        ):
-            raise ValueError(f"Unexpected files in {output}. Move them before rebuilding the demo.")
-    # Stage from a fixed public list so stale files, private configuration
-    # and generated illustrations cannot become part of the published site.
+    # Stage only the shared public list. Keep private configuration, cached
+    # illustrations and other files out of the published directory.
     with TemporaryDirectory(dir=TMP) as temp:
         site = Path(temp)
         for name, content in assets():
-            (site / name).write_bytes(content)
+            target = site / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
         if single_file:
             return standalone(site)
-        for item in site.iterdir():
-            item.replace(output / item.name)
+        prepare_output(output)
+        for name in (*ASSETS, "demo.json"):
+            (site / name).replace(output / name)
     return output
 
 

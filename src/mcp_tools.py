@@ -5,14 +5,15 @@ from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
 import json
 
-from .classroom import (COUNT, INKS, LEVELS, MAX_SLIDES, MIN_SLIDES,
+from .lessons.classroom import (COUNT, INKS, LEVELS, MAX_SLIDES, MIN_SLIDES,
                         normalize_request, titles)
-from .illustrations import ENGINES, image_engine, image_path, validate_request as validate_illustration
+from .providers.illustrations import ENGINES, image_engine, image_path, validate_request as validate_illustration
 from .planner import INPUT, PORT, SCHEMA, STRING, VISUAL_CARDS, clean, encode, normalize, obj, validate, visual_cards
-from .plots import MAX_LINE_POINTS
-from .operations import (MAX_MARKS, compose_board, compose_cards, compose_reply, render_geometry, render_plot,
+from .drawing.plots import MAX_LINE_POINTS
+from .engine.operations import (MAX_MARKS, compose_board, compose_cards, compose_reply, render_geometry, render_plot,
                          render_relationships, render_shadow, validate_drawing)
-from . import board, calculations, constructions, figures, graphics, optics, science
+from .drawing import board, constructions, figures, graphics
+from .subjects import calculations, optics, science
 
 CANCELLED = ContextVar("mcp_cancelled", default=None)
 

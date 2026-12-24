@@ -1,0 +1,157 @@
+import Std.Internal.Rat
+import Science
+import Geometry
+import Shadow
+import DirectedGraph
+import Intent
+import LessonHistory
+
+/- Each line carries one internal (subject, operation, operands) tuple.
+   No code, proof scripts, or model instructions are evaluated here. -/
+open Lean Std.Internal
+
+namespace Runtime
+
+abbrev Result := Except String Json
+
+def rational (j : Json) : Except String Rat := do
+  let (n, d) ← fromJson? (α := Int × Nat) j
+  if d == 0 then throw "Zero denominator"
+  return mkRat n d
+
+def number (q : Rat) : Json := toJson (q.num, q.den)
+def pair (v : Rat × Rat) : Json := Json.arr #[number v.1, number v.2]
+def lt (a b : Nat) := decide (a < b)
+
+def arithmetic : Science.Ops Rat := ⟨(· + ·), (· - ·), (· * ·)⟩
+def plane : Geometry.Ops Rat := ⟨(· + ·), (· - ·), (· * ·)⟩
+def history : LessonHistory.Arithmetic Rat := ⟨(· + ·), (· - ·), (· * ·)⟩
+def shadow : Shadow.Ops Rat := ⟨(· + ·), (· - ·), (· * ·)⟩
+
+def calculate (subject op : String) (inputs : List Json) : Result := do
+  let qs ← inputs.mapM rational
+  match subject, op, qs with
+  | "arithmetic", "add", [a, b] => return number (arithmetic.add a b)
+  | "arithmetic", "subtract", [a, b] => return number (arithmetic.sub a b)
+  | "arithmetic", "multiply", [a, b] => return number (arithmetic.mul a b)
+  | "arithmetic", "divide", [a, b] =>
+    if b.num == 0 then throw "Zero divisor"
+    return number (a / b)
+  | "arithmetic", "percent", [a, b] => return number (a * b / (mkRat 100 1))
+  | "arithmetic", "power", [a, b] =>
+    if b.den != 1 || b.num.natAbs > 12 || (a.num == 0 && b.num ≤ 0) then
+      throw "Invalid exponent"
+    let base := if b.num < 0 then a.inv else a
+    return number ((List.range b.num.natAbs).foldl (fun v _ => v * base) (mkRat 1 1))
+  | "chemistry", "ratio", [q, inv] => return number (Science.Chemistry.ratio arithmetic q inv)
+  | "chemistry", "dilute", [c, v, inv] => return number (Science.Chemistry.dilute arithmetic c v inv)
+  | "physics", "product", [a, b] => return number (Science.Physics.product arithmetic a b)
+  | "physics", "energy", [m, v, half] => return number (Science.Physics.energy arithmetic m v half)
+  | "physics", "motion", [u, a, t, half] => return pair (Science.Physics.motion arithmetic u a t half)
+  | "algebra", "solve", [inv, b, c] => return number (Science.Algebra.solve arithmetic inv b c)
+  | "algebra", "quadratic_line", [a, b, c, u, v] =>
+    return pair (LessonHistory.line history a b c u v)
+  | "algebra", "toward", [u, v] => return number (LessonHistory.toward history u v (mkRat 1 2))
+  | "geometry", "affine", [x, v, t] => return number (Geometry.affine plane x v t)
+  | "geometry", "inset", [w, h, d] =>
+    let (a, b, area) := Geometry.inset plane w h d
+    return Json.arr #[number a, number b, number area]
+  | "geometry", "radicand", [r, h] => return number (Geometry.radicand plane r h)
+  | "geometry", "point", [x, h, p, q, t] => return pair (Geometry.point plane x h p q t)
+  | "geometry", "project", [a, b, x, y] => return pair (Geometry.project plane a b x y)
+  | "optics", "offset", [s, p, x] => return number (Shadow.offset shadow s p x)
+  | "optics", "margin", [s, b, d, x] => return number (Shadow.margin shadow s b d x)
+  | "optics", "separated", [s, b, depth, d, gap] =>
+    return toJson (Shadow.separated ⟨(· + ·), Rat.lt, (· && ·)⟩ s b depth d gap)
+  | _, _, _ => throw "Unsupported numeric rule or arity"
+
+-- Materialize each intermediate relation once. A recursive call to reach for
+-- every pair would repeatedly expand the same subproblems.
+def closure (nodes : List String) (edges : List (String × String)) (exclude : List String) :=
+  let pairs := nodes.flatMap fun a => nodes.map fun b => (a,b)
+  nodes.foldr (fun k old =>
+    if exclude.contains k then old
+    else pairs.filter fun (a,b) =>
+      Directed.advance Directed.truth (old.contains (a,b)) (old.contains (a,k)) (old.contains (k,b)))
+    edges
+
+def dispatch (subject op : String) (args : List Json) : Result := do
+  match subject, op, args with
+  | "geometry", "contains", [a, b, l, r, x] =>
+    return toJson (Geometry.contains ⟨Rat.lt, (· == ·), (· || ·), (· && ·)⟩
+      (← rational a) (← rational b) (← l.getBool?) (← r.getBool?) (← rational x))
+  | "geometry", "compatible", [a, b, c] =>
+    return toJson (Directed.compatible Directed.truth (← a.getBool?) (← b.getBool?) (← c.getBool?))
+  | "language", "anchored", [l, r, a, b] =>
+    return toJson (Intent.anchored Intent.truth (← l.getStr?) (← r.getStr?) (← a.getStr?) (← b.getStr?))
+  | "language", "within_line", [a, b, c, d] =>
+    return toJson (Intent.withinLine Intent.truth (fun x y => decide (x ≤ y))
+      (← a.getNat?) (← b.getNat?) (← c.getNat?) (← d.getNat?))
+  | "language", "laminar", [a, b, c, d] =>
+    return toJson (Intent.laminar Intent.truth lt (fun x y => decide (x ≤ y))
+      (← a.getNat?) (← b.getNat?) (← c.getNat?) (← d.getNat?))
+  | "language", "unique_owner", [a, b] =>
+    return toJson (Intent.uniqueOwner Intent.truth (← a.getNat?) (← b.getNat?) 1)
+  | "relations", "linked", [a, b, c, d, s] =>
+    return toJson (Intent.linked Intent.truth (← a.getStr?) (← b.getStr?)
+      (← c.getStr?) (← d.getStr?) (← s.getBool?))
+  | "language", "bracket", [a, b, c] =>
+    return toJson (Intent.bracket Intent.truth (← a.getStr?) (← b.getStr?) (← c.getBool?))
+  | "language", "speaker_outside", [a, b, c, valid] =>
+    return toJson (Intent.speakerOutside Intent.truth lt (← a.getNat?) (← b.getNat?)
+      (← c.getNat?) (← valid.getBool?))
+  | "language", "attribution", [a, b, c, d, e, valid] =>
+    return toJson (Intent.attribution Intent.truth lt (← a.getNat?) (← b.getNat?)
+      (← c.getNat?) (← d.getNat?) (← e.getNat?) (← valid.getBool?))
+  | "language", "copied", [a, b, c, d] =>
+    return toJson (Intent.copied Intent.truth (← a.getStr?) (← b.getStr?) (← c.getBool?) (← d.getBool?))
+  | "graph", "transition", [a, b, d] =>
+    let x ← a.getStr?
+    let y ← b.getStr?
+    return toJson (Intent.transition Intent.truth x y (x != y) (← d.getBool?))
+  | "graph", "extends_path", [a, b] =>
+    return toJson (Intent.extendsPath (A := String) (← fromJson? a) (← fromJson? b))
+  | "graph", "closure", [nodes, edges, exclude] =>
+    let ns : List String ← fromJson? nodes
+    if ns.length > 12 then throw "Too many vertices"
+    return toJson (closure ns (← fromJson? edges) (← fromJson? exclude))
+  | "relations", "relation", [a, b, c, d, w, x, y, z] =>
+    -- Fields are exact strings or ordered paths. Preserve their JSON types.
+    return toJson (Intent.relation Intent.truth a.compress b.compress c.compress d.compress
+      w.compress x.compress y.compress z.compress)
+  | "lesson", "appendable", [a, b, c, d, e, f, g] =>
+    if (← f.getInt?) < 0 then return toJson false
+    return toJson (LessonHistory.appendable LessonHistory.check (← a.getNat?) (← b.getNat?)
+      (← c.getNat?) (← d.getNat?) (← e.getNat?) (← f.getNat?) (← g.getNat?))
+  | _, _, _ => calculate subject op args
+
+def request (line : String) : Result := do
+  let j ← Json.parse line
+  let [subject, op, args] := (← j.getArr?).toList | throw "Invalid request"
+  dispatch (← subject.getStr?) (← op.getStr?) (← args.getArr?).toList
+
+def generate (write : Bool) : IO Unit := do
+  for (name, contents) in [("science", Science.python), ("history", LessonHistory.python),
+      ("intent", Intent.python), ("shadow", Shadow.python), ("geometry", Geometry.python),
+      ("graph", Directed.python)] do
+    let file := "src/lean/generated/" ++ name ++ "_rules.py"
+    if write then IO.FS.writeFile file contents
+    else unless (← IO.FS.readFile file).replace "\r\n" "\n" == contents do
+      throw (IO.userError ("Outdated Lean rules in " ++ file))
+
+end Runtime
+
+def main (args : List String) : IO Unit := do
+  if args == ["--check"] then return ← Runtime.generate false
+  if args == ["--write"] then return ← Runtime.generate true
+  unless args.isEmpty do throw (IO.userError "Expected --check or --write")
+  let input ← IO.getStdin
+  let output ← IO.getStdout
+  repeat
+    let line ← input.getLine
+    if line.isEmpty then break
+    let reply := match Runtime.request line with
+      | .ok value => Json.mkObj [("result", value)]
+      | .error _ => Json.mkObj [("error", toJson "Invalid rule or operands")]
+    output.putStrLn reply.compress
+    output.flush

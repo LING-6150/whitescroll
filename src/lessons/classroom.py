@@ -1,0 +1,691 @@
+"""Variable-length classes and page-aware tutoring, sharing the diagram planner's slot."""
+from collections import OrderedDict
+from contextlib import closing
+from itertools import chain
+import hashlib
+import json
+import re
+import threading
+
+from ..drawing.drawing_commands import sketch_stroke, slide_drawing
+from .lesson_events import COUNT_PREFIX, slide_events
+from .lesson_prompts import (
+    PLOT_GRAMMAR, VECTOR_STAGES, VECTORS_PER_STAGE, api_instructions, request_for,
+)
+from .lesson_questions import question_groups, question_match
+from .lesson_validation import COUNT, SlideError, object_question, parse_page, slide_count, titles, unpack_steps
+from ..planner import ART, Busy, completion, encode, generated_json, visual_plan
+from ..drawing.plots import board_plot, calculated_plot
+from ..drawing.vectors import board_vectors, ramp_cues, ramp_diagram, selected_ramp, vector_bindings
+
+# Preserve existing imports from classroom, including the server's prefix builders
+# and the constants used by MCP discovery. New code can import the owning module.
+from ..drawing.drawing_commands import INKS, SKETCH_REF, SLIDE_STROKES, step_drawing
+from .lesson_events import (
+    CARD_START, DECODER, SLIDE_FIELD, STEP_START, STEP_VALUE, card_events, step_events,
+)
+from .lesson_prompts import (
+    BOARD_CHOICE, BOARD_GRAMMAR, DETAILED, LESSON, NARRATIVE, OUTLINE, OUTLINE_GRAMMAR,
+    PLOT_INSTRUCTIONS, SEQUENTIAL, SKETCH_GRAMMAR, STEP_SVG, STORY, SVG_COMMANDS,
+    SVG_INSTRUCTIONS, TEXT, TUTOR, VECTOR_RULE, WORKED, as_text, lesson_grammar,
+    selection_context, slide_instructions, tutor_instructions, tutor_messages,
+)
+from .lesson_validation import (
+    ILLUSTRATED, LEVELS, MAX_SLIDES, MIN_SLIDES, SECTIONS, SEQUENCES, SQUARE_STEPS, VIEWS,
+    lesson_text, normalize_request, normalize_selection,
+)
+from ..planner import ALIAS, clean, validate
+from ..drawing.plots import MAX_LINE_POINTS, requests_plot
+from ..drawing.vectors import BEARINGS, measured_vector, ramp_inputs
+
+
+class PlotError(ValueError):
+    """A direct graph request returned no drawable subject."""
+
+
+def generate_outline(request, complete):
+    """Retry a bad outline before the first page is built or cached."""
+    for attempt in range(2):
+        with closing(complete(request)) as stream:
+            text = ""
+            for token, _ in stream:
+                text += token or ""
+                if '"' in (token or "") and text.count('"') % 2 == 0:
+                    names = re.findall(r'"([^"]+)"', text)
+                    if names:
+                        yield {"event": "outline", "titles": names[:COUNT]}
+        try:
+            return titles(generated_json(text))
+        except ValueError:
+            if attempt:
+                raise
+            message = request["messages"][-1]["content"]
+            request = dict(request, temperature=0.55, messages=[
+                request["messages"][0],
+                {"role": "user", "content": message + " Each entry MUST name a distinct subject-specific idea. "
+                 "Use actual concepts and questions, without page numbers or generic names."}])
+
+
+def generate_slide(request, data, complete, detailed, remote=None, *, trace=None):
+    """One slide proposal and at most one request for unresolved components."""
+    previous = data["outline"]
+    used = {name.casefold() for name in previous}
+    groups = None
+    if data.get("ramp"):
+        facts, groups = ramp_diagram(data["ramp"], data["layout"])
+        cues = ramp_cues(data["ramp"], data["layout"], facts, bool(re.search(r"[\u4e00-\u9fff]", data["topic"])))
+    for attempt in range(1 if data.get("sceneVersion") else 2):
+        measured = []
+        text, sent, title = "", set(), data["focus"]
+        needs_label = False
+        # A later study field can replace every draft cue. Release only the
+        # validated steps of a guided SVG page, including during preview.
+        checked_preview = bool(data.get("sceneVersion") and not groups)
+        count = data["slide_count"]
+        if title:
+            yield {"event": "title", "text": title, "layout": data["layout"]}
+        invalid = False
+        with closing(complete(request)) as stream:
+            for token, _ in stream:
+                if not token:
+                    continue
+                text += token
+                if count == "auto" and (match := COUNT_PREFIX.match(text)):
+                    try:
+                        count = slide_count(int(match[1]))
+                    except ValueError:
+                        raise SlideError("Invalid class length in the opening slide.") from None
+                    yield {"event": "slide_count", "count": count}
+                for event in slide_events(text, sent, svg=data.get("svg"), guided=data.get("guided")):
+                    if event["event"] == "scene" and not data["illustrate"]:
+                        continue
+                    # Bind the words and the force geometry atomically. A provider
+                    # may emit contradictory draft directions before a card closes.
+                    if groups and event["event"] in ("step", "card_preview", "narrative"):
+                        continue
+                    if groups and event["event"] == "card":
+                        index = len(measured)
+                        if index >= len(groups):
+                            raise SlideError("Too many force diagram cards.")
+                        label, detail = cues[index]
+                        event = dict(event="card", index=index, label=label, detail=detail, icon=None)
+                    if event["event"] == "title":
+                        if data["focus"]:
+                            continue
+                        try:
+                            title = titles([event["text"]], 1)[0]
+                        except ValueError:
+                            if checked_preview:
+                                title = ""
+                                continue
+                            invalid = True
+                            break
+                        if title.casefold() in used:
+                            if data.get("guided"):
+                                # Keep streaming this story. Its first distinct card
+                                # can disambiguate a heading the model reused.
+                                needs_label = True
+                                continue
+                            invalid = True
+                            break
+                        event["text"] = title
+                        event["layout"] = data["layout"]
+                    if needs_label and event["event"] in ("card_preview", "card"):
+                        label = event["label"]
+                        candidate = title + " · " + label
+                        if len(candidate) > 90:
+                            candidate = label
+                        try:
+                            title = titles([*previous, candidate], len(previous)+1)[-1]
+                        except ValueError:
+                            pass  # Try the next label.
+                        else:
+                            needs_label = False
+                            yield {"event": "title", "text": title, "layout": data["layout"]}
+                    if not title and not checked_preview:
+                        invalid = True
+                        break
+                    if groups and event["event"] == "card":
+                        if data.get("guided"):
+                            yield dict(event="step", index=index, text=detail)
+                        yield event
+                        measured.append(groups[index])
+                        yield dict(event="drawing", index=index, drawing=list(chain.from_iterable(measured)))
+                        if len(measured) == len(groups) and not data.get("guided"):
+                            yield dict(event="narrative", text=" ".join(detail for _, detail in cues))
+                    elif not checked_preview or event["event"] in ("title","scene"):
+                        yield event
+                if invalid:
+                    break
+        if not invalid and (title or checked_preview):
+            if needs_label and not checked_preview:
+                raise SlideError("The slide repeated an earlier heading and card labels.")
+            try:
+                raw = generated_json(text)
+            except json.JSONDecodeError as exc:
+                # Give a location without logging the model output or class material.
+                if exc.pos == len(exc.doc):
+                    raise SlideError("The slide JSON ended before it was complete.") from None
+                raise SlideError(f"Invalid slide JSON at line {exc.lineno}, column {exc.colno}.") from None
+            except ValueError:
+                raise SlideError("The slide JSON was incomplete or malformed.") from None
+            require_example = detailed
+            if remote:
+                raw, require_example = remote.slide_fields(raw, data)
+            if isinstance(raw, list):
+                raise SlideError(f"Expected one slide object. Received an array of length {len(raw)}.")
+            if not isinstance(raw, dict):
+                raise SlideError("Expected one slide object.")
+            if raw.get("layout") != data["layout"]:
+                raise SlideError("Unexpected slide layout.")
+            measured_count = 0
+            if checked_preview:
+                from .lesson_completion import prepare
+                need_title = needs_label or not title
+                try:
+                    raw, title, measured_count = prepare(raw, data, title, need_title, require_example,
+                                                         request, complete, trace)
+                except (ValueError, TypeError, RecursionError) as exc:
+                    raise SlideError(str(exc) if isinstance(exc, ValueError) else "Invalid slide components.") from None
+                if need_title:
+                    yield dict(event="title", text=title, layout=data["layout"])
+            if data["slide_count"] == "auto":
+                try:
+                    chosen = slide_count(raw.pop("slide_count", None))
+                except ValueError:
+                    raise SlideError("Missing or invalid class length in the opening slide.") from None
+                if count != "auto" and chosen != count:
+                    raise SlideError("The slide count changed during generation.")
+                count = chosen
+            if not data["focus"]:
+                raw.pop("title", None)
+            # Keep the shared diagram schema stable for Draw, MCP and saved classes.
+            steps = None
+            if groups:
+                raw.pop("drawing", None)
+                raw.pop("scene", None)
+                if isinstance(raw.get("steps"), list):
+                    for row in raw["steps"]:
+                        if isinstance(row, dict):
+                            row.pop("add", None)
+            if measured_count:
+                raw.pop("steps", None)
+                steps, drawing = [{} for _ in range(measured_count)], []
+            elif data.get("guided") and "steps" in raw:
+                steps, drawing = unpack_steps(raw, data.get("svg"), references=bool(data.get("sceneVersion")))
+            else:
+                drawing = slide_drawing(raw.pop("drawing", None)) if data.get("svg") else None
+            if groups:
+                drawing = list(chain.from_iterable(groups))
+                raw["items"] = [[label, detail, "-"] for label, detail in cues]
+                raw["narrative"] = " ".join(detail for _, detail in cues)
+                if steps:
+                    steps = [dict(text=detail, strokes=sum(map(len, groups[:i+1])))
+                             for i, (_, detail) in enumerate(cues)]
+            study = cue = None
+            if data.get("priorStudy") and data.get("svg") and (not steps or "study" not in raw):
+                raise SlideError("Continue the previous study or explain the change of diagram.")
+            if steps and data.get("sceneVersion"):
+                for i, step in enumerate(steps):
+                    step["stepId"] = f'{data["index"]+1}.{i+1}'
+                if data.get("svg") and isinstance(raw.get("study"), dict) and raw["study"].get("op") == "sketch":
+                    spec = raw.pop("study")
+                    if (spec.get("args") != {} or spec.get("base") != data.get("priorStudy", {}).get("version", 0)
+                            or data.get("priorStudy") and not clean(spec.get("reason"), 110)):
+                        raise SlideError("Invalid change to a freehand study.")
+                if data.get("svg") and "study" in raw:
+                    from .study import transition
+                    from .readings import bind
+                    from ..subjects.science import QUANTITIES
+                    change = raw.pop("study")
+                    language = change.pop("language", "en") if isinstance(change, dict) else "en"
+                    try:
+                        study, drawing, facts = transition(change, data.get("priorStudy"), data["index"], steps)
+                        if study["op"] in ("secant", "circuit", *QUANTITIES):
+                            bind(raw, study, drawing, steps, language)
+                            require_example = True
+                    except (ValueError, TypeError, ArithmeticError) as exc:
+                        raise SlideError("Invalid study. " + str(exc)) from None
+                    for step in steps:
+                        step.pop("drawingOmitted", None)
+                    if facts:
+                        raw["example"], require_example = facts, True
+                if not study and data["layout"] == "recall" and data.get("priorStudy", {}).get("op") == "secant":
+                    from ..drawing.figures import secant
+                    raw["example"], require_example = secant(data["priorStudy"]["args"])[1], True
+                if data["illustrate"] and "imageCue" in raw:
+                    cue = raw.pop("imageCue")
+                    if (not isinstance(cue, dict) or set(cue) != {"first", "containsAnswer"}
+                            or type(cue["first"]) is not int or not 0 <= cue["first"] < len(steps)
+                            or type(cue["containsAnswer"]) is not bool):
+                        raise SlideError("Invalid illustration step.")
+            cards = raw.get("items")
+            expected = 2 if data["layout"] == "compare" else 3
+            if not isinstance(cards, list):
+                raise SlideError("Missing or invalid slide graphics list.")
+            flexible = steps and not groups and data["layout"] != "compare"
+            if not (2 <= len(cards) <= 6 if flexible else len(cards) == expected):
+                required = "2 to 6" if flexible else str(expected)
+                raise SlideError(f"Expected {required} diagram cards. Received {len(cards)}.")
+            if not all(isinstance(c, list) and len(c) == 3 and isinstance(c[2], str)
+                       and (c[2] == "-" or c[2] in ART) for c in cards):
+                raise SlideError("Invalid slide graphics. Check the card format.")
+            raw["items"] = [c[:2] for c in cards]
+            page = parse_page(raw, title, require_example, image=data["illustrate"],
+                              review_steps=steps if data.get("sceneVersion") else None)
+            if study:
+                page["study"] = study
+            if cue:
+                page["imageCue"] = cue
+            if steps:
+                page["steps"] = steps
+            if drawing:
+                page["drawing"] = drawing
+            page["slide_count"] = count
+            page["icons"] = [c[2] if c[2] != "-" else None for c in cards]
+            if checked_preview and steps:
+                for i, step in enumerate(steps):
+                    yield dict(event="step", index=i, text=step["text"])
+                    j = step.get("card", i)
+                    if j is not None:
+                        yield dict(event="card", index=i, **page["plan"]["items"][j], icon=page["icons"][j])
+                    if drawing and step["strokes"]:
+                        yield dict(event="drawing", index=i, drawing=drawing[:step["strokes"]])
+                for field in ("notes", "example", "question"):
+                    if field in page:
+                        yield dict(event=field, text=page[field])
+            return page
+        if not attempt:
+            system, prompt = request["messages"]
+            request = dict(request, temperature=.55, messages=[system, dict(prompt,
+                           content=prompt["content"] + "\nWrite a new concrete heading unique to this section.")])
+    raise SlideError("Missing or repeated slide heading.")
+
+
+def sketch_lines(stream, first):
+    """Reassemble stage markers and commands split across token boundaries."""
+    pending = ""
+    for token, _ in chain([(first, {})], stream, [("\n", {})]):
+        pending += token
+        while "\n" in pending:
+            line, pending = pending.split("\n", 1)
+            line = line.strip()
+            if line and not line.startswith("```"):
+                yield line
+
+
+def generate_sketch(stream, first, *, plot_question="", bindings=()):
+    """Stream layers in order, including for providers without a grammar."""
+    answer, drawing = "", []
+    layers = [[] for _ in VECTOR_STAGES]
+    layers[1] = [sketch_stroke(command) for command in bindings]
+    phase = 0
+    subjects = set()
+    # The final marker also flushes early arrows and labels from older,
+    # unsectioned responses. Never paint back over an already completed layer.
+    for line in chain(sketch_lines(stream, first), [VECTOR_STAGES[-1]]):
+        if not answer:
+            if line.upper() in VECTOR_STAGES or sketch_stroke(line):
+                raise ValueError("Missing drawing explanation.")
+            answer = line
+            yield {"event": "delta", "text": answer, "expand": True}
+            continue
+        if line.upper() in VECTOR_STAGES:
+            target = max(phase, VECTOR_STAGES.index(line.upper()))
+            ready = chain.from_iterable(layers[phase+1:target+1])
+            phase = target
+        else:
+            stroke = sketch_stroke(line)
+            if not stroke:
+                if plot_question and line.lower().startswith("line "):
+                    raise PlotError("A plotted line was invalid. Try a smaller range or fewer points.")
+                continue
+            layer = {"arrow": 1, "link": 1, "text": 2}.get(stroke["type"], 0)
+            if bindings and layer == 1:
+                continue
+            if layer < phase or len(layers[layer]) >= VECTORS_PER_STAGE:
+                continue
+            layers[layer].append(stroke)
+            ready = [stroke] if layer == phase else []
+        for stroke in ready:
+            if "id" in stroke:
+                if stroke["id"] in subjects:
+                    raise ValueError("Duplicate icon ID in the sketch.")
+                subjects.add(stroke["id"])
+            if any(stroke[key] not in subjects for key in ("from", "to", "owner") if key in stroke):
+                raise ValueError("Sketch refers to an unknown icon.")
+            drawing.append(stroke)
+            yield {"event": "stroke", "stroke": stroke}
+    # Frames alone are not plotted data. Bars are an intentional exception.
+    if plot_question and not any(s["type"] != "box" for s in layers[0]):
+        bars = re.search(r"\b(?:bars?|histograms?)\b|柱状图|条形图|直方图", plot_question+" "+answer, re.I)
+        if not layers[0] or not bars:
+            raise PlotError("The tutor returned no plotted data. Try specifying the curve or points.")
+    return {"answer":answer, "expand":True, "drawing":drawing}
+
+
+def generate_reply(stream, board, *, plot_question="", bindings=(), text_only=False,
+                   visuals=False, ramp_motion=None):
+    """Read the teacher's optional first tag without streaming it to the student."""
+    answer = pending = ""
+    layout = {}
+    for token, _ in stream:
+        if not token:
+            continue
+        if board and not layout:
+            pending = (pending + token).lstrip()
+            start = pending.upper()
+            # A tag can arrive a character at a time. Untagged answers keep
+            # the current width, including replies from other text providers.
+            if any(tag.startswith(start) and tag != start for tag in ("[EXPAND]", "[KEEP]", "[DRAW]", "[VISUAL]")):
+                continue
+            if start.startswith("[VISUAL]"):
+                if not visuals or text_only:
+                    raise ValueError("Visual operations are disabled here.")
+                value = generated_json(pending[8:] + "".join(t for t, _ in stream))
+                if isinstance(value, dict) and "function" in value:
+                    result = calculated_plot(value)
+                    yield {"event": "delta", "text": result["answer"], "expand": True}
+                    for index, stroke in enumerate(result["drawing"]):
+                        yield {"event": "stroke", "stroke": stroke,
+                               "curve": index == 0 and stroke["type"] == "line"}
+                    return result
+                if ramp_motion and isinstance(value, dict) and set(value) == {"motion"}:
+                    if value["motion"] not in ("up", "down"):
+                        raise ValueError("Unknown motion.")
+                    return {"answer": "Review the new direction.", **value}
+                return {"answer": "Review the proposed drawing before adding it to the board.", **visual_plan(value)}
+            if start.startswith("[DRAW]"):
+                if text_only:
+                    raise ValueError("Expected a text answer about the selected object.")
+                return (yield from generate_sketch(stream, pending[6:], plot_question=plot_question, bindings=bindings))
+            if plot_question:
+                raise PlotError("The tutor returned text without a plot. Try specifying the curve or points.")
+            layout["expand"] = not text_only and start.startswith("[EXPAND]")
+            token = re.sub(r"^\[(?:EXPAND|KEEP)\]\s*", "", pending, flags=re.I)
+        if not answer:
+            token = token.lstrip()
+        if token:
+            answer += token
+            yield {"event": "delta", "text": token, **layout}
+    if not answer.strip():
+        raise ValueError("Empty response.")
+    if bindings:
+        drawing = [sketch_stroke(command) for command in bindings]
+        for stroke in drawing:
+            yield {"event": "stroke", "stroke": stroke}
+        return dict(answer=answer.strip(), expand=True, drawing=drawing)
+    return {"answer": answer.strip(), **layout}
+
+
+SQUARE_EXPLANATIONS = {
+    "step-1": (
+        "Start with y = x² − 4x + 3. To complete the square, match x² − 4x to the first two terms "
+        "of (x + b)² = x² + 2bx + b². Since 2b = −4, b = −2.",
+        "从 y = x² − 4x + 3 开始配方。把 x² − 4x 和 (x + b)² = x² + 2bx + b² 的前两项对照，"
+        "得到 2b = −4，所以 b = −2。"),
+    "linear": (
+        "The linear term − 4x fixes the number inside the square. The middle term of (x + b)² "
+        "is 2bx, so matching −4x gives 2b = −4 and b = −2.",
+        "一次项 − 4x 决定括号里的数。(x + b)² 展开后的中间项是 2bx，对应 −4x，所以 2b = −4，b = −2。"),
+    "step-2": (
+        "Half of −4 is −2 and (−2)² = 4. Add 4 to make x² − 4x + 4 a perfect square. "
+        "Subtract 4 as well so that + 4 − 4 = 0 and y stays the same.",
+        "−4 的一半是 −2，(−2)² = 4。加 4 让 x² − 4x + 4 成为完全平方式，再减 4，"
+        "这样 + 4 − 4 = 0，y 的值保持不变。"),
+    "add": (
+        "Half of −4 is −2. Squaring it gives 4, so adding 4 completes the square. We get "
+        "x² − 4x + 4 = (x − 2)².",
+        "一次项系数 −4 的一半是 −2，平方得到 4。加 4 就能配成完全平方式，x² − 4x + 4 = (x − 2)²。"),
+    "subtract": (
+        "The − 4 cancels the 4 we added to complete the square. Since + 4 − 4 = 0, "
+        "the value of y is unchanged for every x.",
+        "减 4 是为了抵消配方时加的 4。因为 + 4 − 4 = 0，所以无论 x 取什么值，y 都和原来相同。"),
+    "step-3": (
+        "Group x² − 4x + 4 as (x − 2)². The remaining constants give −4 + 3 = −1, "
+        "so y = (x − 2)² − 1.",
+        "把前三项 x² − 4x + 4 写成 (x − 2)²，再合并剩下的常数，−4 + 3 = −1，所以 y = (x − 2)² − 1。"),
+    "square": (
+        "Expand (x − 2)² as (x − 2)(x − 2). The two −2x terms combine to give −4x, "
+        "and (−2)² = 4, recovering x² − 4x + 4.",
+        "把 (x − 2)² 写成 (x − 2)(x − 2)。展开后两个 −2x 合并成 −4x，(−2)² = 4，正好得到 x² − 4x + 4。"),
+    "constant": (
+        "The − 1 comes from −4 + 3 = −1. The added 4 is already inside (x − 2)², "
+        "so only −4 and the original 3 remain outside.",
+        "常数项 − 1 来自 −4 + 3 = −1。加上的 4 已经包含在 (x − 2)² 里，括号外只剩下 −4 和原来的 3。"),
+}
+
+
+def formula_explanation(data):
+    selection = data["selection"]
+    obj, step = selection["objects"][0], selection["stepId"]
+    match = question_match(data["question"], question_groups(obj, step))
+    if match:
+        part = obj["part"]
+        return match[1] + SQUARE_EXPLANATIONS[step if part == "line" else part][match[0]]
+
+
+def force_explanation(data):
+    """Answer only direction questions about the calculator's measured 30° ramp."""
+    inputs = selected_ramp(data)
+    if not inputs:
+        return None
+    selection = data["selection"]
+    obj = selection["objects"][0]
+    match = question_match(data["question"], question_groups(obj, selection["stepId"], inputs["motion"]))
+    if not match:
+        return None
+    chinese, correction = match
+    label = obj["label"]
+    uphill = inputs["motion"] == "up"
+
+    if label == "Weight":
+        return ("这是重力箭头。地球把木块拉向地心，所以重力始终竖直向下。改变斜面的倾角，也不会改变重力的方向。" if chinese else
+                "The weight arrow points straight down because Earth pulls the block toward its center. "
+                "Tilting the ramp changes how much of the weight acts along the slope, but gravity still points down.")
+    if label == "Normal":
+        return ("这是支持力箭头。斜面阻止木块穿过表面，沿垂直于斜面的方向向外推木块。"
+                "这里斜面向右下方倾斜，所以支持力指向右上方。" if chinese else
+                "The normal force is the ramp’s outward push perpendicular to its surface. "
+                "It keeps the block from sinking into the ramp. The ramp slopes down to the right, "
+                "so its outward perpendicular points up and to the right.")
+    if chinese:
+        sliding, drag = ("上", "向下，指向右下方") if uphill else ("下", "向上，指向左上方")
+        return (correction + f"这是滑动摩擦力箭头。木块正沿斜面向{sliding}滑，滑动摩擦力沿接触面阻碍相对滑动，"
+                f"所以箭头沿斜面{drag}。如果木块反向滑动，摩擦力也会反向。")
+    sliding, drag = ("uphill", "downhill to the right") if uphill else ("downhill", "uphill to the left")
+    return (correction + f"The block is sliding {sliding}. Kinetic friction acts along the ramp and opposes that sliding, "
+            f"so the friction arrow points {drag}. If the block reverses its motion, friction reverses too.")
+
+
+def done_event(data, result):
+    event = {"event": "done", "result": result}
+    if "selection" in data:
+        event["requestId"] = data["selection"]["requestId"]
+    return event
+
+
+def local_chat(data):
+    """Return the complete board event sequence, or None if a tutor is needed."""
+    # In visual mode the model selects operations, including calculated sketches.
+    if data.get("visuals") or not data.get("board") or object_question(data):
+        return None
+    if "selection" in data:
+        selected = data["selection"]["objects"][0]
+        answer = formula_explanation(data) if selected["type"] == "formula" else force_explanation(data)
+        if answer:
+            return [{"event": "delta", "text": answer, "expand": False},
+                    done_event(data, {"answer": answer, "expand": False})]
+        # A selected "draw this" must not redraw a subject from the last turn.
+        data = dict(data, history=[])
+    vectors = board_vectors(data)
+    plot = vectors or board_plot(data)
+    if not plot:
+        return None
+    events = [{"event": "delta", "text": plot["answer"], "expand": True}]
+    for index, stroke in enumerate(plot["drawing"]):
+        event = {"event": "stroke", "stroke": stroke}
+        # Function plots store the curve behind ticks and axes. The live
+        # board can trace it last without changing the saved layer order.
+        if not vectors and index == 0 and stroke["type"] == "line":
+            event["curve"] = True
+        events.append(event)
+    events.append(done_event(data, plot))
+    return events
+
+
+class Classroom:
+    def __init__(self, planner, detailed=False):
+        self.planner = planner
+        self.detailed = detailed
+        self.cache = OrderedDict()
+        self.lock = threading.Condition()
+        self.active = self.handoff = None
+
+    def _claim(self, job):
+        with self.lock:
+            if job and self.active:
+                if job.background and not self.active.background:
+                    if self.active.identifier == job.identifier:
+                        # The browser dispatched both requests but the matching
+                        # chat reached the slot first. Defer this exact attempt.
+                        return False
+                    # Stop chat aborts fetch before the server sees the disconnect.
+                    # Give its reader time to unwind before resuming the lesson.
+                    foreground = self.active
+                    self.lock.wait_for(lambda: self.active is not foreground, timeout=2)
+                    if self.active is foreground and foreground.cancelled:
+                        # An SSD restore owns the slot until its model API call
+                        # returns. Do not fail the retry while it unwinds.
+                        self.lock.wait_for(lambda: self.active is not foreground)
+                elif (not job.background and self.active.background and not self.handoff
+                      and self.active.identifier == job.identifier):
+                    self.handoff = job
+                    self.active.cancel()
+                    # The cancelled owner transfers the slot in finally, even
+                    # if it is still restoring a prefix before the first token.
+                    self.lock.wait_for(lambda: self.active is job)
+                    return True
+            if not self.planner.slot.acquire(blocking=False):
+                raise Busy("The model is busy. Please try again in a moment.")
+            self.active = job
+            return True
+
+    def generate(self, kind, data, remote=None):
+        if kind == "chat" and (events := local_chat(data)):
+            yield from events
+            return
+        yield from self.generate_with_model(kind, data, remote)
+
+    def generate_with_model(self, kind, data, remote=None, *, job=None):
+        detailed = self.detailed or remote is not None
+        request = request_for(kind, data, detailed)
+        selected = kind == "chat" and object_question(data)
+        automatic = kind == "chat" and (data.get("visuals") or selected)
+        if remote:
+            if not data.get("sceneVersion") or data.get("ramp"):
+                request["messages"][0]["content"] += api_instructions(kind, data, detailed)
+            if kind == "lesson" or automatic:
+                request["json_object"] = True
+        # Earlier headings still govern duplicate-title validation even when
+        # checked diagram history replaces them in the model input.
+        headings = data["outline"] if data.get("checkedLines") else None
+        key = hashlib.sha256(encode([remote.identity if remote else None, request, headings])).digest()
+        if kind != "chat":
+            with self.lock:
+                hit = self.cache.get(key)
+                if hit:
+                    self.cache.move_to_end(key)
+            if hit:
+                yield {"event": "done", "result": hit, "cached": True}
+                return
+        if job and job.cancelled:
+            return
+        if not self._claim(job):
+            yield {"event": "interrupted"}
+            return
+        result = None
+        try:
+            if job and job.cancelled:
+                raise InterruptedError
+            if self.planner.prefixes and not remote:
+                profile = "slides" if data.get("sequential") else kind
+                self.planner.prefixes.activate(profile)
+                if job and job.cancelled:
+                    raise InterruptedError
+            if job:
+                complete = lambda req: completion(req, self.planner.key, job)
+            else:
+                complete = remote.complete if remote else lambda req: completion(req, self.planner.key)
+            if kind == "outline":
+                result = yield from generate_outline(request, complete)
+            elif kind == "lesson" and data.get("sequential"):
+                trace = {}
+                result = yield from generate_slide(request, data, complete, detailed, remote, trace=trace)
+            elif automatic:
+                from ..engine.operations import generate
+                trace = {}
+                result, corrections = generate(request, complete, chat=True, ramp="rampMotion" in data, trace=trace,
+                                               selection=data if selected else None, source=data["question"])
+                if "expand" in result:
+                    yield {"event": "delta", "text": result["answer"], "expand": result["expand"]}
+                    for stroke in result.get("drawing", []):
+                        yield {"event": "stroke", "stroke": stroke}
+            elif kind == "chat":
+                plot_question = data["question"] if request.get("grammar") == PLOT_GRAMMAR else ""
+                with closing(complete(request)) as stream:
+                    text_only = object_question(data)
+                    can_bind = data.get("board") and not text_only and not plot_question and not data.get("visuals")
+                    bindings = vector_bindings(data["question"]) if can_bind else ()
+                    result = yield from generate_reply(stream, data.get("board"), plot_question=plot_question,
+                                                       bindings=bindings, text_only=text_only,
+                                                       visuals=data.get("visuals", False),
+                                                       ramp_motion=data.get("rampMotion"))
+            else:
+                text = ""
+                stage, sent = "", set()
+                with closing(complete(request)) as stream:
+                    for token, _ in stream:
+                        if not token:
+                            continue
+                        text += token
+                        for event in slide_events(text, sent):
+                            if event["event"] in ("notes", "narrative"):
+                                yield event
+                        if detailed and ":" in token:
+                            fields = re.findall(r'"(layout|items|question|answer|example|scene)"\s*:', text)
+                            if fields and fields[-1] != stage:
+                                stage = fields[-1]
+                                yield {"event": "stage", "field": stage}
+                if not text.strip():
+                    raise ValueError("Empty response.")
+                raw = generated_json(text)
+                if not isinstance(raw, dict) or raw.get("layout") != data["layout"]:
+                    raise ValueError("Unexpected lesson layout.")
+                result = parse_page(raw, data["focus"], detailed)
+        except (OSError, RuntimeError, ValueError):
+            if not (job and job.cancelled):
+                raise
+        finally:
+            with self.lock:
+                cancelled = job and job.cancelled
+                if not cancelled and kind != "chat" and result is not None:
+                    self.cache[key] = result
+                    if len(self.cache) > 64:
+                        self.cache.popitem(last=False)
+                # Keep the physical slot locked across a handoff so a racing
+                # Draw or MCP request cannot slip ahead of the waiting tutor.
+                self.active, self.handoff = self.handoff, None
+                if not self.active:
+                    self.planner.slot.release()
+                self.lock.notify_all()
+        if cancelled:
+            if job.background:
+                yield {"event": "interrupted"}
+            return
+        event = done_event(data, result)
+        if automatic:
+            event.update(corrections=corrections, **trace)
+        elif kind == "lesson" and data.get("sequential"):
+            event.update(trace)
+        yield event

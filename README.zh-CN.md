@@ -79,6 +79,10 @@ python -B -m src.server --no-model
 
 更多操作见英文文档中的[白板编辑与快捷键](docs/guide.md#draw-and-edit)、[课程分享](docs/guide.md#share-an-editable-class)、[白板布局检查](docs/layout-audit.md)、[MCP 客户端示例](docs/guide.md#reuse-from-an-mcp-client)、[开发检查](docs/guide.md#development-and-checks)和[设计与实测](RESEARCH.md)。
 
+## Lean 运行时
+
+[Lean 运行时](docs/lean-runtime.md) 负责各学科的结构化计算及校验。默认从 PATH 查找 Lean，也可以在 `paths.lean` 或 `WHITESCROLL_LEAN` 中指定 Lean 4.22.0 可执行文件。通过 `run.cmd check` 查看当前后端。未安装 Lean 时，自动模式使用随项目提供的本地规则。
+
 ## 许可证
 
 Whitescroll 的原创代码、图标、矢量插画和课程模板采用 [MIT 许可证](LICENSE)。录屏、模型生成内容和外部工具的使用条件见[授权范围与第三方材料](THIRD_PARTY.md)。
