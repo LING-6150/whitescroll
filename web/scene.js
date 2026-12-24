@@ -15,11 +15,11 @@ const palette = [
   ['#f3e8ff','#8b61ae'], ['#ffeae2','#c86947'], ['#dff6f8','#318896']
 ];
 
-function line(value, x, y, size, color, width, font=hand, weight=600, anchor='middle') {
+function line(value, x, y, size, color, width, font=hand, weight=600, anchor='middle', preserve=false) {
   measure.font = weight+' '+size+'px '+font;
   const fit = measure.measureText(value).width > width ? ' textLength="'+width+'" lengthAdjust="spacingAndGlyphs"' : '';
   return '<text x="'+x+'" y="'+y+'" fill="'+color+'" font-family="'+font+'" font-size="'+size+
-    '" font-weight="'+weight+'" text-anchor="'+anchor+'"'+fit+'>'+escape(value)+'</text>';
+    '" font-weight="'+weight+'" text-anchor="'+anchor+'"'+fit+(preserve?' xml:space="preserve"':'')+'>'+escape(value)+'</text>';
 }
 
 // Reflow long words and text without spaces, including CJK.
@@ -139,17 +139,6 @@ export function starter(){
   ];
 }
 
-// Local matching also works for Draw, library templates and older lessons.
-const terms=Object.entries(art).flatMap(([id,a])=>(a.tags||[]).map(tag=>({id,tag})))
-  .sort((a,b)=>b.tag.length-a.tag.length);
-function matchArt(sources, skip){
-  for(const value of sources){
-    const text=' '+value.toLowerCase().replace(/[^\p{L}\p{N}₂]+/gu,' ')+' ';
-    const match=terms.find(({id,tag})=>!skip?.has(id)&&text.includes(/\p{Script=Han}/u.test(tag)?tag:' '+tag+' '));
-    if(match)return match.id;
-  }
-}
-
 function fittedArt(id,cx,cy,size){
   const picture=illustration(id,0,0,size*Math.min(1,art[id].w/art[id].h));
   picture.x=cx-picture.w/2;picture.y=cy-picture.h/2;
@@ -197,6 +186,92 @@ function labelOffsets(start,size,limit,occupied,axis,extent){
   return [...stops].filter(p=>p>=0&&p<=limit-size).sort((a,b)=>Math.abs(a-start)-Math.abs(b-start));
 }
 
+function regionSide(b,x,y){
+  if(b.type!=='pen')return frameSide(b,x,y);
+  const p=b.points;
+  x-=b.x;y-=b.y;
+  let inside=false;
+  for(let i=2;i<p.length;i+=2){
+    const ax=p[i-2],ay=p[i-1],bx=p[i],by=p[i+1];
+    if((ay>y)!==(by>y)&&x<ax+(y-ay)*(bx-ax)/(by-ay))inside=!inside;
+  }
+  return inside?'inside':'outside';
+}
+
+function squareFrame({type,w,h,points:p}){
+  if(!w||w!==h)return false;
+  if(type==='box')return true;
+  // A pen can continue into dividers after tracing the four sides.
+  if(type!=='pen'||!p||p.length<10||p[8]!==p[0]||p[9]!==p[1])return false;
+  const corners=new Set();
+  for(let i=0;i<8;i+=2){
+    if(![0,w].includes(p[i])||![0,h].includes(p[i+1]))return false;
+    if(p[i]!==p[i+2]&&p[i+1]!==p[i+3])return false;
+    corners.add(p[i]+','+p[i+1]);
+  }
+  return corners.size===4;
+}
+
+const numericCell=/^[+−-]?\d+(?:\.\d+)?$/;
+// Grouped numeric rows derive their layout from geometry.
+function numericGridRows(parts){
+  const rows=new Map(),labels=[];
+  for(const o of parts){
+    if(o.type!=='text'||o.labelFor||typeof o.text!=='string')continue;
+    const cells=o.text.trim().split(/\s+/);
+    if(cells.length>1&&cells.every(s=>numericCell.test(s)))
+      labels.push({o,cells,x:o.x+o.w/2,y:o.y+o.h/2});
+  }
+  if(labels.length<2)return rows;
+  const icons=parts.filter(o=>o.type==='art');
+  for(const frame of parts.filter(squareFrame)){
+    const inside=labels.filter(({x,y})=>Math.abs(x-frame.x-frame.w/2)<=1&&y>frame.y&&y<frame.y+frame.h);
+    const n=inside.length;
+    if(n<2)continue;
+    const step=frame.w/n;
+    inside.sort((a,b)=>a.y-b.y);
+    if(!inside.every(({cells,y},i)=>cells.length===n&&Math.abs(y-frame.y-(i+.5)*step)<=1))continue;
+    // An illustration between rows must not collapse the columns.
+    if(icons.some(icon=>icon.x<frame.x+frame.w&&frame.x<icon.x+icon.w&&
+        inside.some(({o})=>icon.y<o.y+o.h&&o.y<icon.y+icon.h)))continue;
+    for(const {o,cells} of inside)rows.set(o,{cells,step,left:frame.x-o.x});
+  }
+  return rows;
+}
+
+function gridRow(o,{cells,step,left}){
+  const size=Math.min(o.size||19,step*.65);
+  return cells.map((s,i)=>line(s,left+(i+.5)*step,o.h/2+size*.33,size,o.color,step*.85,sans)).join('');
+}
+
+// A ticked scale fixes the coordinate along the shaft regardless of what
+// the caption says. Use only real strokes, before expanding links into lines.
+function tickedAxes(arrows,lines){
+  const axes=[];
+  for(const shaft of [...arrows,...lines]){
+    if(shaft.type==='pen'&&shaft.points.length!==4)continue;
+    const horizontal=shaft.h===0;
+    if(!horizontal&&shaft.w!==0)continue;
+    const [along,across,length,extent]=horizontal?['x','y','w','h']:['y','x','h','w'];
+    const start=shaft[along],end=start+shaft[length],level=shaft[across];
+    const ticks=lines.filter(t=>t.points.length===4&&t[length]===0&&t[extent]>0&&
+      t[extent]<shaft[length]/4&&t[along]>=start&&t[along]<=end&&
+      t[across]<=level&&level<=t[across]+t[extent]);
+    if(new Set(ticks.map(t=>t[along])).size>=2)axes.push({along,start,end,level});
+  }
+  return o=>{
+    const x=o.x+o.w/2,y=o.y+o.h/2;
+    const band=Math.max(o.h+6,32);
+    const fixed={};
+    for(const {along,start,end,level} of axes){
+      const [u,v]=along==='x'?[x,y]:[y,x];
+      if(u>=start&&u<=end&&Math.abs(v-level)<=band&&
+         (!(along in fixed)||Math.abs(v-level)<Math.abs(v-fixed[along])))fixed[along]=level;
+    }
+    return fixed;
+  };
+}
+
 // Only explicit owners persist. Older sketches use these hints for initial placement.
 function placeSketchLabels(items,width,height){
   const labels=items.filter(o=>o.type==='text');
@@ -206,16 +281,19 @@ function placeSketchLabels(items,width,height){
   // axes before adding synthetic segments for connectors and polylines.
   const lines=items.filter(o=>o.type==='pen');
   const horizontal=arrows.find(a=>a.w&&!a.h),vertical=arrows.find(a=>a.h&&!a.w);
+  const tickAxes=tickedAxes(arrows,lines);
   function scaleAxis(o){
-    if(!lines.length||!horizontal||!vertical||o.labelFor||!/^[+−-]?\d+(?:\.\d+)?(?: (?:s|秒))?$/.test(o.text))return;
+    const fixed=tickAxes(o);
+    if('x' in fixed||'y' in fixed||!lines.length||!horizontal||!vertical||o.labelFor||
+       !/^[+−-]?\d+(?:\.\d+)?(?: (?:s|秒))?$/.test(o.text))return fixed;
     const x=o.x+o.w/2,y=o.y+o.h/2;
     // Calculated plots put x labels below the vertical shaft and y labels
     // beside it. Within the axes, prefer the nearest scale.
-    if(y>vertical.y+vertical.h||y<vertical.y)return 'x';
-    if(x<horizontal.x||x>horizontal.x+horizontal.w)return 'y';
-    return Math.abs(y-horizontal.y)<=Math.abs(x-vertical.x)?'x':'y';
+    if(y>vertical.y+vertical.h||y<vertical.y)return {x:horizontal.y};
+    if(x<horizontal.x||x>horizontal.x+horizontal.w)return {y:vertical.x};
+    return Math.abs(y-horizontal.y)<=Math.abs(x-vertical.x)?{x:horizontal.y}:{y:vertical.x};
   }
-  const byId=new Map(icons.map(o=>[o.id,o]));
+  const byId=new Map(items.filter(o=>o.type!=='link').map(o=>[o.id,o]));
   for(const edge of items.filter(o=>o.type==='link')){
     const a=byId.get(edge.a),b=byId.get(edge.b);
     const x=a.x+a.w/2,y=a.y+a.h/2,u=b.x+b.w/2,v=b.y+b.h/2;
@@ -233,14 +311,77 @@ function placeSketchLabels(items,width,height){
     }
   }
   const frames=items.filter(o=>o.type==='box'||o.type==='circle');
-  const occupied=[...icons],pending=[];
+  const points=frames.filter(p=>p.type==='circle'&&p.w<=32);
+  const slide=width===400&&height===400;
+  // Segment crossings alone miss moves through a vertex or along an edge.
+  // Closed slide paths also have an inside, even when drawn as a polyline.
+  const regions=slide?frames.concat(lines.filter(({points:p})=>
+    p.length>=8&&p[0]===p.at(-2)&&p[1]===p.at(-1))):frames;
+  const grid=slide?numericGridRows(items):new Map();
+  // Reserve the visible row, including the first and last cells, as one part.
+  for(const [o,{left,step,cells}] of grid){
+    o.x+=left;
+    o.w=step*cells.length;
+  }
+  const occupied=[...icons,...grid.keys()],pending=[];
   const overlaps=(o,b,x,y)=>x<b.x+b.w+4&&b.x<x+o.w+4&&y<b.y+b.h&&b.y<y+o.h;
   const blocked=(o,x,y,lines)=>occupied.some(b=>overlaps(o,b,x,y))||
     frames.some(b=>frameSide(b,x+o.w/2,y+o.h/2,o.w/2+3,o.h/2+3)==='crossing')||
     lines.some(a=>crossesLabel(a,x,y,o.w,o.h));
+  // Rows, columns, trees and sequences rely on reading order. Two labels stay
+  // apart along the axis that separated them most. On the other axis, a moved
+  // label keeps its center on the same side if the labels were apart there too.
+  const origin=new Map(labels.map(o=>[o,[o.x,o.y]]));
+  const orderBounds=o=>{
+    const [u,v]=origin.get(o);
+    let left=0,right=width-o.w,top=0,bottom=height-o.h;
+    for(const p of labels){
+      if(p===o)continue;
+      const [s,t]=origin.get(p);
+      const gx=Math.max(s-u-o.w,u-s-p.w),gy=Math.max(t-v-o.h,v-t-p.h);
+      if(gx>=0){
+        const mid=p.x+(p.w-o.w)/2;
+        if(u<s)right=Math.min(right,gx>=gy?p.x-o.w:mid);
+        else left=Math.max(left,gx>=gy?p.x+p.w:mid);
+      }
+      if(gy>=0){
+        const mid=p.y+(p.h-o.h)/2;
+        if(v<t)bottom=Math.min(bottom,gy>gx?p.y-o.h:mid);
+        else top=Math.max(top,gy>gx?p.y+p.h:mid);
+      }
+    }
+    return (x,y)=>x<left||x>right||y<top||y>bottom;
+  };
+  // Axes, connectors and boundaries divide the sketch. Do not carry a label across one.
+  const turn=(a,b,c,d,e,f)=>Math.sign((c-a)*(f-b)-(d-b)*(e-a));
+  const jumps=(o,x,y)=>{
+    const u=o.x+o.w/2,v=o.y+o.h/2,s=x+o.w/2,t=y+o.h/2;
+    return arrows.some(a=>{
+      const p=a.x+a.ax,q=a.y+a.ay,r=a.x+a.bx,z=a.y+a.by;
+      return turn(p,q,r,z,u,v)*turn(p,q,r,z,s,t)<0&&turn(u,v,s,t,p,q)*turn(u,v,s,t,r,z)<0;
+    });
+  };
+
+  // A wrapped caption can obscure the next line in a narrow vertical stack.
+  // Use spare width inside its box without moving its center or covering a
+  // neighbor in an adjacent column.
+  if(slide)for(const o of labels){
+    if(o.h!==48||grid.has(o)||o.labelFor)continue;
+    const x=o.x+o.w/2,y=o.y+o.h/2;
+    if(!labels.some(p=>p!==o&&p.x+p.w/2===x&&overlaps(o,p,o.x,o.y)))continue;
+    measure.font='600 '+o.size+'px '+sans;
+    const w=measure.measureText(o.text).width+16,h=30;
+    if(!frames.some(b=>b.type==='box'&&frameSide(b,x,y,w/2+3,h/2+3)==='inside'))continue;
+    const wider={x:x-w/2,y:y-h/2,w,h};
+    if(blocked(wider,wider.x,wider.y,arrows)||labels.some(p=>p!==o&&p.x+p.w/2!==x&&
+      overlaps(wider,p,wider.x,wider.y)))continue;
+    Object.assign(o,wider);
+    origin.set(o,[o.x,o.y]);
+  }
 
   // Reserve good positions before a displaced label can take one.
   for(const [i,o] of labels.entries()){
+    if(grid.has(o))continue;
     if(o.x>=0&&o.y>=0&&o.x+o.w<=width&&o.y+o.h<=height&&!blocked(o,o.x,o.y,arrows)){
       occupied.push(o);
       continue;
@@ -255,31 +396,56 @@ function placeSketchLabels(items,width,height){
     // A scale value can clear a tick by moving perpendicular to its axis.
     // Do not move it along the scale or send it to a distant free space.
     const axis=scaleAxis(o);
-    const xs=axis==='x'?[o.x]:labelOffsets(o.x,o.w,width,occupied,'x','w');
-    const ys=axis==='y'?[o.y]:labelOffsets(o.y,o.h,height,occupied,'y','h');
+    const pinX='x' in axis,pinY='y' in axis;
+    const xs=pinX?[o.x]:labelOffsets(o.x,o.w,width,occupied,'x','w');
+    const ys=pinY?[o.y]:labelOffsets(o.y,o.h,height,occupied,'y','h');
     // Moving a connector label inside a frame can change what it describes.
-    const side=(b,x,y)=>frameSide(b,x+o.w/2,y+o.h/2);
-    const original=frames.map(b=>side(b,o.x,o.y));
+    const side=(b,x,y)=>regionSide(b,x+o.w/2,y+o.h/2);
+    const original=regions.map(b=>side(b,o.x,o.y));
+    // Leaving a frame, passing a label or crossing a line changes the reading.
+    // A slide caption may identify a branch or enclosed region. Prefer its
+    // original position to a clear but unrelated space elsewhere on the slide.
+    // A point name must stay on its side of the bisector between two
+    // points. For legacy labels protect the initial nearest point without
+    // creating a persistent ownership relation.
+    const distance=(p,x,y)=>Math.hypot(x+o.w/2-p.x-p.w/2,y+o.h/2-p.y-p.h/2);
+    const owner=byId.get(o.labelFor);
+    const nearest=owner??(!icon&&points.reduce((a,p)=>
+      !a||distance(p,o.x,o.y)<distance(a,o.x,o.y)?p:a,null));
+    const point=points.includes(nearest)&&(!!owner||distance(nearest,o.x,o.y)<=Math.max(o.w/2,o.h)+12);
+    const local=point||(!o.labelFor&&!pinX&&!pinY&&(slide||horizontal&&vertical));
+    // A caption covered by an icon must be able to clear the icon's edge.
+    // Keep the region and reading-order checks even for that longer move.
+    const onIcon=icons.some(b=>overlaps(o,b,o.x,o.y));
+    // Allow a full row plus the same clearance used by labelOffsets, even
+    // for two wrapped captions that start at essentially the same center.
+    const reach=local&&!onIcon?Math.max((o.size||27)*2,o.h+6):Infinity;
+    const reorders=orderBounds(o);
+    const crowded=labels.some(p=>p!==o&&overlaps(o,p,o.x,o.y))||onIcon;
     // A wide y value can straddle the axis at the left canvas edge.
     // Allow room to put it on the other side, at exactly the same height.
-    const straddles=axis==='y'&&o.x<vertical.x&&o.x+o.w>vertical.x;
+    const straddles=pinY&&o.x<axis.y&&o.x+o.w>axis.y;
     let best=Infinity,left=o.x,top=o.y;
-    if(axis==='x')best=o.h/2+30;
-    if(axis==='y')best=(straddles?o.w:o.w/2)+30;
+    if(pinX)best=o.h/2+30;
+    if(pinY)best=(straddles?o.w:o.w/2)+30;
     for(const y of ys){
       if(Math.abs(y-o.y)>=best)break;
       // Cull whole rows of long polylines before testing individual positions.
       const nearby=arrows.filter(a=>y<=a.y+a.h+10&&y+o.h>=a.y-10);
       for(const x of xs){
         let cost=Math.abs(x-o.x)+Math.abs(y-o.y);
-        if(cost>=best)break;
+        if(cost>=best||cost>reach)break;
         if(icon){
           const dx=Math.abs(x+o.w/2-icon.x-icon.w/2),dy=Math.abs(y+o.h/2-icon.y-icon.h/2);
           // An explicit owner outweighs the suggested position, a hint does not.
           cost+=(dx+dy)*(o.labelFor?2:.5);
         }
         if(cost>=best||blocked(o,x,y,nearby))continue;
-        if(frames.some((b,i)=>side(b,x,y)!==original[i]))cost+=width+height;
+        if(point&&points.some(p=>p!==nearest&&distance(p,x,y)<distance(nearest,x,y)))continue;
+        const changedFrame=regions.some((b,i)=>side(b,x,y)!==original[i]);
+        const changes=Number(changedFrame)+Number(reorders(x,y))+Number(jumps(o,x,y));
+        if(changes&&(local||!crowded))continue;
+        cost+=changes*(width+height);
         if(cost<best){best=cost;left=x;top=y;}
       }
     }
@@ -297,12 +463,16 @@ export function tutorSketch(note,strokes){
     {...o,x:left+o.x,y:top+o.y,sketch:note.id});
 }
 
-export function previewDrawing(strokes){
+export function previewDrawing(strokes,measured=false){
   return draw({type:'vector',description:'Slide illustration in progress',w:230,h:230,
-               parts:sketchParts(strokes,400,1)});
+               parts:sketchParts(strokes,400,1,measured?new Map():undefined)});
 }
 
-function sketchParts(strokes,width,scale){
+export function publicSketch(plan){
+  return [title(plan.title,0,-115,900),...sketchParts(plan.drawing,900,1)];
+}
+
+function sketchParts(strokes,width,scale,entities){
   const objects=[],subjects=new Map();
   for(const stroke of strokes){
     const {type,color,name,text,points}=stroke;
@@ -310,7 +480,7 @@ function sketchParts(strokes,width,scale){
     if(type==='link'){
       const a=subjects.get(stroke.from),b=subjects.get(stroke.to);
       if(!a||!b||a===b)throw Error('Invalid sketch connection.');
-      objects.push({id:uid(),type,a,b,arrow:true,color:tint,editable:true});
+      objects.push({id:uid(),type,a,b,arrow:stroke.arrow!==false,color:tint,editable:true});
       continue;
     }
     const p=points.map(n=>n*scale);
@@ -319,17 +489,19 @@ function sketchParts(strokes,width,scale){
     if(type==='icon'&&Object.hasOwn(art,name)){
       const r=a/2;
       o=fittedArt(name,Math.max(r,Math.min(width*scale-r,x)),Math.max(r,Math.min(400*scale-r,y)),a);
-      if(stroke.id){
-        if(subjects.has(stroke.id))throw Error('Duplicate sketch icon.');
-        subjects.set(stroke.id,o.id);
-      }
     }else if(type==='text'){
-      const square=width===400,limit=square?172:280;
+      const square=width===400,limit=entities?390:square?172:380;
       measure.font=square?'600 19px '+sans:'600 27px '+writingFont;
       const w=Math.min(limit,measure.measureText(text).width+16);
       const h=square?(w===limit?48:30):(w===limit?68:44);
       o=make('text',Math.max(0,Math.min(width*scale-w,x-w/2)),Math.max(0,Math.min(400*scale-h,y-h/2)),w,h,{text,color:tint});
       if(square)o.size=19;
+      if(stroke.cell){
+        const cell=stroke.cell*scale;
+        measure.font='600 27px '+sans;
+        const size=Math.min(square?19:27,27*(cell-3)/Math.max(1,measure.measureText(text).width));
+        Object.assign(o,{x:x-cell/2,y:y-18,w:cell,h:36,size:Math.max(6,size)});
+      }
       if(stroke.owner){
         o.labelFor=subjects.get(stroke.owner);
         if(!o.labelFor)throw Error('Invalid sketch label.');
@@ -345,9 +517,15 @@ function sketchParts(strokes,width,scale){
         {points:p.map((n,i)=>n-(i%2?v:u))};
       o=make(type==='arrow'?'arrow':'pen',u,v,Math.max(...xs)-u,Math.max(...ys)-v,{...shape,color:tint});
     }else continue;
+    if(stroke.id){
+      if(subjects.has(stroke.id))throw Error('Duplicate sketch subject.');
+      subjects.set(stroke.id,o.id);
+      o.entityId=entities?.get(stroke.id)??uid();
+      entities?.set(stroke.id,o.entityId);
+    }
     objects.push(o);
   }
-  placeSketchLabels(objects,width*scale,400*scale);
+  if(!entities&&!strokes.some(s=>s.cell))placeSketchLabels(objects,width*scale,400*scale);
   return objects;
 }
 
@@ -358,7 +536,7 @@ function conceptArt(items,icons,layout){
   const column=steps||items.length>3;
   const pitch=Math.min(120,360/items.length),row=i=>200+(i-(items.length-1)/2)*pitch;
   const size=column?Math.min(76,pitch-(steps?32:8)):102;
-  const parts=[],used=new Set();
+  const parts=[];
   const positions=items.length===2?[[104,165],[296,165]]:[[200,78],[104,246],[296,246]];
   if(steps){
     const length=pitch-size-10;
@@ -370,10 +548,9 @@ function conceptArt(items,icons,layout){
   items.forEach(({label,detail},i)=>{
     const first=parts.length;
     const [x,y]=column?[82,row(i)]:positions[i];
-    const name=icons?.[i]||matchArt([label,detail],used);
+    const name=icons?.[i];
     if(name&&Object.hasOwn(art,name)){
       parts.push(fittedArt(name,x,y,size));
-      used.add(name);
     }else{
       const r=Math.min(30,size/2);
       parts.push(make('circle',x-r,y-r,2*r,2*r,{color:palette[i][1]}),
@@ -425,9 +602,11 @@ function place(frame,layout,heading,artwork,cards){
   return [...edges,...nodes];
 }
 
-export function diagram(plan,topic='',imageId='',icons,{pendingImage,svg,drawing,preview=false}={}){
+export function diagram(plan,topic='',imageId='',icons,{pendingImage,svg,drawing,entities,preview=false}={}){
   const {layout,title:heading,items}=plan;
-  const subjectId=matchArt([heading,...items.map(i=>i.label),...items.map(i=>i.detail),topic]);
+  // Labels and saved notes are content. Only explicit library IDs select artwork.
+  const subjectId=Object.hasOwn(art,plan.art)?plan.art:undefined;
+  icons??=plan.icons;
   const vector=svg&&layout!=='recall';
   const picture=vector||pendingImage||imageURL(imageId);
   const badge=!preview&&subjectId&&!icons?.includes(subjectId);
@@ -440,7 +619,7 @@ export function diagram(plan,topic='',imageId='',icons,{pendingImage,svg,drawing
   }
   let artwork;
   if(vector){
-    const parts=drawing?.length?sketchParts(drawing,400,1):conceptArt(items,icons,layout);
+    const parts=drawing?.length?sketchParts(drawing,400,1,entities):conceptArt(items,icons,layout);
     artwork=make('vector',0,0,1,1,{parts,description:heading});
   }else if(picture){
     artwork=make('art',0,0,1,1,{krea:pendingImage||{id:imageId},description:heading});
@@ -450,7 +629,7 @@ export function diagram(plan,topic='',imageId='',icons,{pendingImage,svg,drawing
   }
   const used=new Set(icons?[]:[artwork?.name]);
   const cards=items.map((item,i)=>{
-    const icon=icons?icons[i]:matchArt([item.label,item.detail],used);
+    const icon=icons?.[i];
     const card={type:'card',id:uid(),detail:item.detail,text:item.label};
     if(preview)card.preview=true;
     if(icon&&Object.hasOwn(art,icon)&&!used.has(icon)){
@@ -506,12 +685,23 @@ export function arrangements(objects,layouts){
 // Expand the illustration's -10 -10 420 420 viewBox into editable board
 // coordinates. Retain the reveal step even if a later edit removes a stroke.
 export function ungroupVector(vector,steps,keepIds=false){
-  const scale=vector.w/420;
+  const scale=vector.w/420,grid=numericGridRows(vector.parts);
+  const ids=new Map(vector.parts.map(p=>[p.id,keepIds?p.id:uid()]));
   return vector.parts.map((part,i)=>{
     const exact=steps?.findIndex(s=>i<s.strokes)??-1;
     const step=exact>=0?exact:part.step??Math.round(i*((steps?.length||1)-1)/Math.max(1,vector.parts.length-1));
-    const o={...part,id:keepIds?part.id:uid(),vectorSource:vector.diagramId||vector.id,vectorStep:step,
+    const common={...part,id:ids.get(part.id),vectorSource:vector.diagramId||vector.id,vectorStep:step};
+    if(part.type==='link')return {...common,a:ids.get(part.a),b:ids.get(part.b)};
+    if(part.labelFor)common.labelFor=ids.get(part.labelFor);
+    const o={...common,
       x:vector.x+(part.x+10)*scale,y:vector.y+(part.y+10)*scale,w:part.w*scale,h:part.h*scale};
+    // Retain the row spacing once the containing frame is no longer available.
+    const row=grid.get(part);
+    if(row){
+      o.x+=row.left*scale;
+      o.w=row.step*row.cells.length*scale;
+      o.gridColumns=row.cells.length;
+    }
     if(part.points)o.points=part.points.map(p=>p*scale);
     for(const key of ['ax','ay','bx','by','size','weight'])if(key in part)o[key]=part[key]*scale;
     return o;
@@ -521,8 +711,31 @@ export function ungroupVector(vector,steps,keepIds=false){
 // A routed graph edge moves with its endpoints. After an individual node
 // moves, use the ordinary live connector instead of stale routing points.
 function waypoints(edge,a,b){
-  if(!edge.via?.length||Math.abs(b.x-a.x-edge.dx)>.01||Math.abs(b.y-a.y-edge.dy)>.01)return [];
+  if(!edge.via?.length)return [];
+  if(Math.abs(b.x-a.x-edge.dx)>.01||Math.abs(b.y-a.y-edge.dy)>.01){
+    // Keep opposite directions in their own lanes when a node moves.
+    if(edge.via.length!==2)return [];
+    const x=a.x+a.w/2,y=a.y+a.h/2,dx=b.x+b.w/2-x,dy=b.y+b.h/2-y;
+    const dist=Math.hypot(dx,dy);
+    if(dist<1)return [];
+    const offset=edge.label?100:64;
+    return [x+dx/2-offset*dy/dist,y+dy/2+offset*dx/dist];
+  }
   return edge.via.map((v,i)=>v+(i%2?a.y:a.x));
+}
+
+function linkLabel(edge,points){
+  if(!edge.label)return '';
+  let [x,y]=points.slice(2,4);
+  if(points.length!==6){
+    let longest=-1;
+    for(let i=0;i<points.length-2;i+=2){
+      const [a,b,c,d]=points.slice(i,i+4),length=Math.hypot(c-a,d-b);
+      if(length>longest){longest=length;x=(a+c)/2;y=(b+d)/2;}
+    }
+  }
+  return '<g paint-order="stroke" stroke="white" stroke-width="8">'+
+    line(edge.label,x,y+6,18,ink,166,sans)+'</g>';
 }
 
 export function port(o){
@@ -542,9 +755,49 @@ export function footprint(o){
   return [o,{x:o.x+x,y:o.y+y,w:Math.max(u+r,0)-x,h:Math.max(v+r,0)-y}];
 }
 
+// Fixed local symbol outlines match the standalone SVG in src/graphics.py.
+// Files contain role names only. Route the wires again after each move.
+const circuitParts={
+  "lamp": "M-32 0 H-20 A20 20 0 1 1 20 0 A20 20 0 1 1 -20 0 M20 0 H32 M-14 -14 L14 14 M-14 14 L14 -14",
+  "resistor": "M-32 0 H-24 V-11 H24 V11 H-24 V0 M24 0 H32",
+  "open": "M-32 0 H-19 L16 -20 M19 0 H32",
+  "closed": "M-32 0 H32"
+};
+
+function component(o){
+  const {symbol:s,w,h,color}=o;
+  let body=Object.hasOwn(circuitParts,s)?path(circuitParts[s],color,3):'';
+  if(s==='open'||s==='closed')body+='<circle cx="-19" r="4"/><circle cx="19" r="4"/>';
+  else if(!body&&s!=='wire')body='<circle r="6"/>';
+  return '<g transform="translate('+w/2+' '+(h/2+24)+')" fill="'+color+'">'+body+'</g>'+
+    block(o.text,w/2,h/2-27,w-4,52,o.size||21,color,sans,600);
+}
+
+function circuitWire(edge,a,b){
+  let x=a.x+a.w/2,y=a.y+a.h/2+24,u=b.x+b.w/2,v=b.y+b.h/2+24;
+  if(edge.wire==='cell'){
+    const m=(x+u)/2,t=Math.min(y,v)-136;
+    return path('M'+x+' '+y+' h-100 V'+t+' H'+(m-7)+' M'+(m-7)+' '+(t-24)+' v48 '+
+      'M'+(m+7)+' '+(t-13)+' v26 M'+(m+7)+' '+t+' H'+(u+100)+' V'+v+' H'+u+
+      ' M'+(m-36)+' '+(t-16)+' h14 m-7 -7 v14 M'+(m+22)+' '+(t-16)+' h14',edge.color,3);
+  }
+  if(Object.hasOwn(circuitParts,a.symbol))x+=32;
+  if(Object.hasOwn(circuitParts,b.symbol))u-=32;
+  const level=edge.wire==='out'?v:y;
+  let d='M'+x+' '+y+' V'+level+' H'+u+' V'+v;
+  if(edge.arrow){
+    const sign=Math.sign(u-x);
+    d+=' M'+((x+u)/2-6*sign)+' '+(level-7)+' l'+12*sign+' 7 '+(-12*sign)+' 7';
+  }
+  return path(d,edge.color,3);
+}
+
 export function linkPath(edge,byId){
   const a=byId.get(edge.a), b=byId.get(edge.b);
   if(!a||!b)return '';
+  if(edge.wire&&a.symbol&&b.symbol)return circuitWire(edge,a,b);
+  const stroke=d=>edge.arrow===false&&edge.via?
+    '<g stroke-dasharray="8 7">'+path(d,edge.color,3)+'</g>':path(d,edge.color,3);
   const via=waypoints(edge,a,b);
   if(via.length){
     const start=(o,px,py)=>{
@@ -555,7 +808,13 @@ export function linkPath(edge,byId){
     const first=start(a,via[0],via[1]),[x,y]=start(b,via.at(-2),via.at(-1));
     const angle=Math.atan2(y-via.at(-1),x-via.at(-2));
     const wing=offset=>[x-14*Math.cos(angle+offset),y-14*Math.sin(angle+offset)];
-    return path('M'+[...first,...via,x,y,...wing(.5)].join(' ')+'M'+[x,y,...wing(-.5)].join(' '),edge.color,3);
+    const arrow=edge.arrow===false?'':'L'+wing(.5).join(' ')+'M'+[x,y,...wing(-.5)].join(' ');
+    if(a===b){
+      const curve='M'+first.join(' ')+' C'+[...via,x,y].join(' ');
+      return stroke(curve+arrow)+linkLabel(edge,[...first,(via[0]+via[2])/2,via[1],x,y]);
+    }
+    const points=[...first,...via,x,y];
+    return stroke('M'+points.join(' ')+arrow)+linkLabel(edge,points);
   }
   const [ax,ay]=port(a),[bx,by]=port(b);
   let x=a.x+ax,y=a.y+ay,dx=b.x+bx-x,dy=b.y+by-y;
@@ -567,7 +826,8 @@ export function linkPath(edge,byId){
   if(!Number.isFinite(length)||length<=0)return '';
   x+=dx*border(a);y+=dy*border(a);
   return '<g transform="translate('+x+' '+y+') rotate('+Math.atan2(dy,dx)*180/Math.PI+')">'+
-    path('M0 0 H'+length+(edge.arrow?' m-10 -6 10 6 -10 6':''),edge.color,3)+'</g>';
+    stroke('M0 0 H'+length+(edge.arrow?' m-10 -6 10 6 -10 6':''))+'</g>'+
+    linkLabel(edge,[x,y,x+dx*length,y+dy*length]);
 }
 
 function path(d,color,width){
@@ -591,59 +851,6 @@ export function cardIcon(id,x,y,size){
   const a=art[id];
   return '<svg class="cardIcon" role="img" aria-label="'+escape(a.name)+'" x="'+x+'" y="'+y+
     '" width="'+size+'" height="'+size+'" viewBox="0 0 '+a.w+' '+a.h+'">'+a.svg+'</svg>';
-}
-
-// Older tutor sketches can contain just labeled frames and connectors.
-// Draw missing examples inside those frames at display/export time. Leave
-// the original objects, hand-drawn rectangles and completed diagrams alone.
-function frameContents(box,byId){
-  if(!box.sketch||!byId)return '';
-  const note=byId.get(box.sketch);
-  if(note?.type!=='followup'||box.w<72||box.h<52)return '';
-  const objects=[...byId.values()];
-  const parts=objects.filter(o=>o.sketch===note.id);
-  const inside=o=>o.x+o.w>box.x+5&&o.x<box.x+box.w-5&&o.y+o.h>box.y+5&&o.y<box.y+box.h-5;
-  if(objects.some(o=>o!==box&&o.type!=='text'&&inside(o)))return '';
-  const labels=parts.filter(o=>o.type==='text');
-  const frames=parts.filter(o=>o.type==='box');
-  const distance=(a,b)=>Math.hypot(a.x+a.w/2-b.x-b.w/2,a.y+a.h/2-b.y-b.h/2);
-  const local=labels.filter(l=>!frames.some(f=>distance(l,f)<distance(l,box)));
-  const title=local.map(l=>l.text).join(' ');
-  const subject=[note.text,note.detail,...labels.map(l=>l.text)].join(' ');
-  const rotation=(!title||/\b(?:rope|rotat\w*|query|queries|keys?|q|k)\b|旋转|查询|键/i.test(title))&&
-    /\b(?:rope|rotary|rotat\w*)\b|旋转/i.test(subject)&&
-    /\b(?:query|queries|q)\b|查询/i.test(subject)&&/\b(?:keys?|k)\b|键/i.test(subject);
-  const wave=/\b(?:sine|sinusoidal|cosine)\b|正弦|余弦/i.test(title||subject);
-  if(!rotation&&!wave)return '';
-  // Reserve room for labels already placed in the frame.
-  let top=7,bottom=box.h-7;
-  for(const label of labels.filter(inside)){
-    const y=label.y-box.y;
-    if(y+label.h/2<box.h/2)top=Math.max(top,y+label.h+3);
-    else bottom=Math.min(bottom,y-3);
-  }
-  if(bottom-top<38)return '';
-  const width=box.w-18,height=bottom-top;
-  const panel=(name,body)=>'<svg role="img" aria-label="'+name+'" x="9" y="'+top+
-    '" width="'+width+'" height="'+height+'" viewBox="0 0 200 100">'+body+'</svg>';
-  if(wave){
-    const cycles=/\bhigh\b|高频/i.test(title||subject)?4:1;
-    const fn=/cosine|余弦/i.test(title||subject)?Math.cos:Math.sin;
-    const points=Array.from({length:97},(_,i)=>[4+2*i,50-38*fn(2*Math.PI*cycles*i/96)]);
-    return panel(fn===Math.sin?'Sine wave':'Cosine wave',
-      path('M4 50H196','#96abae',1.8)+path('M'+points.flat().join(' '),sketchColors.blue,3.5));
-  }
-  const query=/\b(?:query|q)\b|查询/i.test(title),key=/\b(?:key|k)\b|键/i.test(title);
-  const vector=(x,degrees,tint)=>{
-    const a=degrees*Math.PI/180;
-    const arrow=(angle,color)=>strokePath({type:'arrow',ax:x,ay:87,
-      bx:x+76*Math.cos(angle),by:87-76*Math.sin(angle),color});
-    return arrow(0,ink)+arrow(a,tint)+path('M'+(x+37)+' 87A37 37 0 0 0 '+
-      (x+37*Math.cos(a))+' '+(87-37*Math.sin(a)),sketchColors.orange,3);
-  };
-  if(query!==key)return panel(query?'Query rotation':'Key rotation',
-    query?vector(62,90,sketchColors.blue):vector(62,30,sketchColors.green));
-  return panel('Query and key rotations',vector(9,90,sketchColors.blue)+vector(114,30,sketchColors.green));
 }
 
 // Keep the printed expression and the tutor's term boundaries together.
@@ -695,17 +902,21 @@ export function draw(o,byId,live=false){
       '" height="'+h+'" preserveAspectRatio="xMidYMid meet" href="'+escape(o.krea.png||imageURL(o.krea.id))+'"/>';
   }
   switch(o.type){
-    case 'vector':
+    case 'vector':{
+      const grid=numericGridRows(o.parts);
+      const ids=new Map(o.parts.map(p=>[p.id,p]));
+      const render=part=>part.type==='link'?linkPath(part,ids):grid.has(part)?gridRow(part,grid.get(part)):draw(part);
       return '<svg class="slideIllustration" role="img" aria-label="'+escape(o.description)+
         '" width="'+w+'" height="'+h+'" viewBox="-10 -10 420 420">'+
         '<rect x="-9" y="-9" width="418" height="418" rx="25" fill="#f3f9f6" stroke="#cee4dc" stroke-width="2"/>'+
-        o.parts.map(part=>'<g transform="translate('+part.x+' '+part.y+')">'+draw(part)+'</g>').join('')+'</svg>';
-    case 'node':return '<rect width="'+w+'" height="'+h+'" rx="16" stroke="'+color+'" stroke-width="3" fill="white"/>'+
+        o.parts.map(part=>'<g'+(live?' data-part-id="'+escape(part.id??'')+'"':'')+' transform="translate('+(part.x??0)+' '+(part.y??0)+')">'+render(part)+'</g>').join('')+'</svg>';
+    }
+    case 'node':return o.symbol?component(o):'<rect width="'+w+'" height="'+h+'" rx="16" stroke="'+color+'" stroke-width="3" fill="white"/>'+
       block(text,w/2,h/2,w-24,h-12,23,color,sans,600);
     case 'bar':return '<rect width="'+w+'" height="'+h+'" fill="'+color+'"/>';
     case 'dot':return '<circle cx="'+w/2+'" cy="'+h/2+'" r="'+w/2+'" fill="'+color+'" stroke="white" stroke-width="2"/>';
     case 'followup':return handwriting(o);
-    case 'box':return strokePath(o)+frameContents(o,byId);
+    case 'box':return strokePath(o);
     case 'circle':return '<circle cx="'+w/2+'" cy="'+h/2+'" r="'+w/2+'" stroke="'+color+'" stroke-width="3.6" fill="none"/>';
     case 'art':return '<svg role="img" aria-label="'+escape(art[o.name].name)+'" width="'+w+'" height="'+h+'" viewBox="0 0 '+art[o.name].w+' '+art[o.name].h+'">'+art[o.name].svg+'</svg>';
     case 'curve':return path(o.d,color,3.6);
@@ -771,7 +982,18 @@ export function draw(o,byId,live=false){
       block(text,w/2,h/2,w-36,h-15,26,color,hand,700);
     case 'note':return '<g transform="scale('+w/200+' '+h/180+')"><path fill="#ffed9d" d="M0 0H200V151L171 180H0Z"/><path fill="#e8c75b" d="M171 180V151H200Z"/></g>'+
       block(text,w/2,h/2-5,w-22,h-44,22,color,hand);
-    case 'text':return block(text,w/2,h/2,w,h,o.size||27,color,o.size?sans:o.sketch?writingFont:hand,600);
+    case 'text':{
+      // Source fragments are already measured. Wrapping would trim the
+      // spaces that belong to this part of an annotated sentence.
+      if(o.entityId&&o.size&&!text.includes('\n')&&o.size*1.32<=h)
+        return line(text,w/2,h/2+o.size*.33,o.size,color,w,sans,600,'middle',true);
+      if(o.gridColumns){
+        const cells=text.trim().split(/\s+/);
+        if(cells.length===o.gridColumns&&cells.every(n=>numericCell.test(n)))
+          return gridRow(o,{cells,step:w/cells.length,left:0});
+      }
+      return block(text,w/2,h/2,w,h,o.size||27,color,o.size?sans:o.sketch?writingFont:hand,600);
+    }
     default:return strokePath(o);
   }
 }
@@ -783,11 +1005,20 @@ export function bounds(objs){
     for(const part of footprint(o)){
       x=Math.min(x,part.x);y=Math.min(y,part.y);r=Math.max(r,part.x+part.w);b=Math.max(b,part.y+part.h);
     }
-  }else if(o.via?.length){
+  }else if(o.via?.length||o.wire==="cell"){
     byId??=new Map(objs.map(item=>[item.id,item]));
     const start=byId.get(o.a),end=byId.get(o.b);
     if(!start||!end)continue;
+    if(o.wire==='cell'){
+      x=Math.min(x,start.x+start.w/2-104);
+      r=Math.max(r,end.x+end.w/2+104);
+      y=Math.min(y,Math.min(start.y+start.h/2,end.y+end.h/2)-140);
+      continue;
+    }
     const points=waypoints(o,start,end);
+    if(start===end&&points.length===4){
+      y=Math.min(y,points[1]-16);b=Math.max(b,points[1]+16);
+    }
     for(let i=0;i<points.length;i+=2){
       x=Math.min(x,points[i]);y=Math.min(y,points[i+1]);r=Math.max(r,points[i]);b=Math.max(b,points[i+1]);
     }

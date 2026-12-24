@@ -1,6 +1,7 @@
 // Read and migrate a course library without owning classroom UI or playback.
 import {apiFetch, demo} from './runtime.js';
-import {bounds, title, uid} from './scene.js';
+import {imageURL} from './krea.js';
+import {art, bounds, title, uid} from './scene.js';
 
 const key = demo?'whitescroll.demo.v1':'whitescroll.classes.v2';
 // Saved classes from before the tutor chose a length used ten slides,
@@ -49,19 +50,40 @@ function read(key){
   catch(error){throw storageError(error);}
 }
 
+// Check the containers used by migration, the board and the class picker.
+// Saved books may include private or incomplete content absent from class files.
+const labels=new Set(['text','note','card','node','label','equation','title','hub','followup']);
+const drawable=new Set([...labels,'art','vector','picture','link','curve','box','circle','bar','dot','arrow','pen','marker']);
+function validObject(o){
+  if(!drawable.has(o?.type))return false;
+  if(labels.has(o.type)&&typeof o.text!=='string')return false;
+  if(o.type==='card'&&(!Number.isInteger(o.index)||o.index<0))return false;
+  if(['card','label','followup'].includes(o.type)&&typeof o.detail!=='string')return false;
+  if(o.type==='picture'||o.type==='art'){
+    if(o.krea?.png)return typeof o.krea.png==='string'&&o.krea.png.startsWith('data:image/png;base64,');
+    if(o.krea?.id)return typeof o.krea.id==='string'&&!!imageURL(o.krea.id);
+    return o.type==='art'&&Object.hasOwn(art,o.name);
+  }
+  if(o.type==='vector')return Array.isArray(o.parts)&&o.parts.every(validObject);
+  if(o.type==='pen'||o.type==='marker')return Array.isArray(o.points)&&o.points.every(Number.isFinite);
+  return true;
+}
 function validState(state){
   return Array.isArray(state?.pages)&&Number.isInteger(state.index)&&state.pages[state.index]&&
     state.pages.every(p=>typeof p?.name==='string'&&Array.isArray(p.objects)&&
-      p.objects.every(o=>typeof o?.type==='string'));
+      p.objects.every(validObject)&&(!p.lesson||Number.isInteger(p.lesson.index)));
 }
 
 function parseShelf(saved){
   let shelf;
   try{shelf=JSON.parse(saved);}
   catch{throw failure('corrupt');}
-  if(!Array.isArray(shelf?.books)||!Number.isInteger(shelf.active)||!shelf.books[shelf.active]||
-    !shelf.books.every(b=>typeof b?.topic==='string'&&Array.isArray(b.history)&&validState(b.state)))
+  if(!Array.isArray(shelf?.books)||!shelf.books.length||
+    !shelf.books.every(b=>typeof b?.topic==='string'&&Array.isArray(b.history)&&validState(b.state)&&
+      (b.outline==null||Array.isArray(b.outline)&&b.outline.every(name=>typeof name==='string'))))
     throw failure('corrupt');
+  // A stale selection does not invalidate any of the books.
+  if(!Number.isInteger(shelf.active)||!shelf.books[shelf.active])shelf.active=0;
   return shelf;
 }
 
@@ -126,14 +148,14 @@ function repairOutline(owner){
       const labels=page?.objects.filter(o=>o.type==='card').map(o=>o.text.replace(/^[\s:：]+/,'')).filter(Boolean)||[];
       const lead=page?.lesson.notes.replace(/^[\s:：]+/,'').split(/[。！？!?]|\.\s/)[0];
       name=[labels.join(' · '),lead,labels[0]].find(s=>s&&s.length<=68&&!placeholder.test(s)&&!used.has(s.toLowerCase()))
-        ||owner.topic.slice(0,60)+' · '+(roles[i]||String(i+1));
+        ||Array.from(owner.topic).slice(0,60).join('')+' · '+(roles[i]||String(i+1));
     }
     used.add(name.toLowerCase());
     if(old!==name&&page){
       if(page.name===old)page.name=name;
       for(const o of page.objects){
         if(o.text===old&&o.type==='title')o.text=page.name;
-        if(o.text===old&&o.type==='hub')o.text=owner.topic.slice(0,68);
+        if(o.text===old&&o.type==='hub')o.text=Array.from(owner.topic).slice(0,68).join('');
       }
       for(const turn of owner.history)if(turn.page===old)turn.page=page.name;
     }

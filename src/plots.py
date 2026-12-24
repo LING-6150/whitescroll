@@ -93,8 +93,7 @@ def function_plot(question):
         start, end = map(int, match.groups()) if match[1] else (-2, 2)
         if start >= end:
             return None
-        answer = f"The graph of y = x² shows the square of each x from {start} to {end}."
-        return _plot(answer, lambda x: x*x, (start, end), (0, max(start*start, end*end)))
+        return calculated_plot(dict(function="square", domain=[start, end]))
 
     # Only full matches get an illustrative time scale. Leave equations,
     # specified parameters, comparisons and follow-up questions to the tutor.
@@ -111,6 +110,30 @@ def function_plot(question):
         speed = match[3]
     cycles = {"low": 1, "低频": 1, "high": 4, "高频": 4}.get((speed or "").lower(), 2)
     cosine = name.lower() in ("cosine", "余弦")
+    return calculated_plot(dict(function="cos" if cosine else "sin", cycles=cycles, chinese=chinese))
+
+
+def calculated_plot(value):
+    """A model selects the function. Only the calculator supplies its coordinates."""
+    kind = value["function"]
+    if kind == "square" and set(value) == {"function", "domain"}:
+        domain = value["domain"]
+        if (not isinstance(domain, list) or len(domain) != 2 or
+                not all(type(x) is int and -99 <= x <= 99 for x in domain) or domain[0] >= domain[1]):
+            raise ValueError("Invalid function domain.")
+        start, end = domain
+        answer = f"The graph of y = x² shows the square of each x from {start} to {end}."
+        return _plot(answer, lambda x: x*x, (start, end), (0, max(start*start, end*end)))
+    chinese = value.get("chinese", False)
+    if type(chinese) is not bool:
+        raise ValueError("Invalid label option.")
+    if kind == "rotary" and set(value) <= {"function", "chinese"}:
+        return _rotary_vectors(chinese)
+    cycles = value.get("cycles")
+    if (kind not in ("sin", "cos") or value.keys() - {"function", "cycles", "chinese"}
+            or type(cycles) is not int or not 1 <= cycles <= 8):
+        raise ValueError("Unsupported function or cycle count.")
+    cosine = kind == "cos"
     wave = math.cos if cosine else math.sin
     if chinese:
         label = "余弦波" if cosine else "正弦波"

@@ -5,12 +5,14 @@ from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
 import json
 
-from .classroom import (COUNT, INKS, LEVELS, MAX_SLIDES, MIN_SLIDES, SLIDE_STROKES, VECTOR_STAGES,
-                        VECTORS_PER_STAGE, normalize_request, titles)
+from .classroom import (COUNT, INKS, LEVELS, MAX_SLIDES, MIN_SLIDES,
+                        normalize_request, titles)
 from .illustrations import ENGINES, image_engine, image_path, validate_request as validate_illustration
-from .planner import INPUT, PORT, SCHEMA, STRING, clean, encode, normalize, obj, validate
+from .planner import INPUT, PORT, SCHEMA, STRING, VISUAL_CARDS, clean, encode, normalize, obj, validate, visual_cards
 from .plots import MAX_LINE_POINTS
-from . import board, graphics
+from .operations import (MAX_MARKS, compose_board, compose_cards, compose_reply, render_geometry, render_plot,
+                         render_relationships, render_shadow, validate_drawing)
+from . import board, calculations, constructions, figures, graphics, optics, science
 
 CANCELLED = ContextVar("mcp_cancelled", default=None)
 
@@ -40,25 +42,54 @@ CHAT = optional(
     obj(**SUBJECT["properties"], page=text(110), question=text(600)),
     context=text(1800, 0), outline=text(1100, 0),
     history={"type": "array", "maxItems": 4, "items": TURN},
+    visuals={"type": "boolean", "description": "In board chat allow a graph or image proposal."},
+    rampMotion={"type": "string", "enum": ["up", "down"], "description": "Current direction for a ramp proposal."},
     board={"type": "boolean", "description": "Allow a sketch and board layout suggestions."})
 STROKE = optional(
     obj(type={"type": "string", "enum": ["icon", "circle", "box", "line", "arrow", "text"]},
         points={"type": "array", "minItems": 2, "maxItems": 2 * MAX_LINE_POINTS,
                 "items": {"type": "number", "minimum": 0, "maximum": 900}}),
     name=STRING, color={"type": "string", "enum": list(INKS)}, text=text(48))
-PAGE = optional(
-    obj(plan=SCHEMA, notes=STRING, narrative=STRING, question=STRING, answer=STRING),
-    slide_count=SLIDES, example=STRING, scene=STRING,
-    drawing={"type": "array", "maxItems": SLIDE_STROKES, "items": STROKE,
-             "description": "Validated vector strokes for a 400 by 400 SVG, origin at top left."},
-    icons={"type": "array", "items": {"type": ["string", "null"]}})
 SKETCH_ID = {**text(8), "pattern": "^[a-z][a-z0-9]{0,7}$"}
 SKETCH_LINK = obj(type={"const": "link"}, color=STROKE["properties"]["color"],
                   **{"from": SKETCH_ID, "to": SKETCH_ID})
-REPLY = optional(obj(answer=STRING), expand={"type": "boolean"},
-                 drawing={"type": "array", "maxItems": len(VECTOR_STAGES) * VECTORS_PER_STAGE,
-                          "items": {"oneOf": [optional(STROKE, id=SKETCH_ID, owner=SKETCH_ID), SKETCH_LINK]},
-                          "description": "Reply-local icon IDs connect links (from, to) and text (owner)."})
+SKETCH = {"type": "array", "minItems": 1, "maxItems": MAX_MARKS,
+          "items": {"oneOf": [optional(STROKE, id=SKETCH_ID, owner=SKETCH_ID,
+                                      cell={"type":"number", "exclusiveMinimum":0, "maximum":900}), SKETCH_LINK]},
+          "description": "Local IDs bind links (from, to) and labels (owner) on a 900 by 400 board."}
+STUDY = obj(version=SLIDES | {"minimum": 1}, op={"enum": ["secant", "flow", "circuit", "annotate", *science.QUANTITIES]},
+            args={"type": "object", "maxProperties": 8})
+PAST_STEP = optional(obj(stepId=text(8), strokes={"type": "integer", "minimum": 0, "maximum": MAX_MARKS},
+                         cue=text(36)), edited={"const": True})
+PAST_PAGE = optional(obj(steps={"type": "array", "minItems": 2, "maxItems": 6, "items": PAST_STEP}), study=STUDY)
+CHAT = optional(CHAT, lessonIndex={"type": "integer", "minimum": 0, "maximum": MAX_SLIDES - 1},
+                stepHistory={"type": "array", "items": PAST_PAGE, "minItems": 1, "maxItems": MAX_SLIDES,
+                             "description": "For board chat, complete public pages through the zero-based "
+                                            "lessonIndex. Omit the current page during a partial reveal."})
+CHAT["dependentRequired"] = {"stepHistory": ["lessonIndex", "board"], "lessonIndex": ["stepHistory"]}
+CHAT["if"] = {"required": ["stepHistory"]}
+CHAT["then"] = {"properties": {"board": {"const": True}}}
+LESSON = optional(LESSON, guided={"type": "boolean"}, sceneVersion={"type": "integer", "const": 1},
+                  priorStudy=STUDY,
+                  stepHistory={"type": "array", "items": PAST_PAGE, "maxItems": MAX_SLIDES - 1,
+                               "description": "All earlier guided pages in order. Copy step IDs, cumulative strokes, "
+                                              "short public cues and any studies. Repeat the last study as priorStudy."})
+STEP = optional(obj(text=text(178), strokes={"type": "integer", "minimum": 0, "maximum": MAX_MARKS}),
+                stepId=text(8), card={"type": ["integer","null"], "minimum": 0, "maximum": 5},
+                drawingOmitted={"type": "boolean"}, hold={"type":"boolean"})
+SLIDE_MARK = SKETCH["items"]["oneOf"][0]
+PAGE = optional(
+    obj(plan=SCHEMA, notes=STRING, narrative=STRING, question=STRING, answer=STRING),
+    slide_count=SLIDES, example=STRING, scene=STRING, study=STUDY,
+    imageCue=obj(first={"type":"integer","minimum":0,"maximum":5}, containsAnswer={"type":"boolean"}),
+    steps={"type":"array","minItems":2,"maxItems":6,"items":STEP},
+    drawing={"type":"array", "maxItems":MAX_MARKS,
+             "items":{"oneOf":[SLIDE_MARK,optional(SKETCH_LINK,arrow={"type":"boolean"})]},
+             "description":"Validated strokes for a 400 by 400 SVG. Local IDs bind labels and links."},
+    icons={"type":"array","items":{"type":["string","null"]}})
+REPLY = optional(obj(answer=STRING), expand={"type": "boolean"}, graphic=graphics.OUTPUT,
+                 image={"type": "boolean", "const": True}, motion={"type": "string", "enum": ["up", "down"]},
+                 drawing=SKETCH)
 IMAGE_ID = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
 JOB = optional(obj(id=IMAGE_ID, state={"type": "string", "enum": ["queued", "rendering", "ready"]}),
                uri=STRING, cached={"type": "boolean"})
@@ -101,7 +132,16 @@ def request(path, data=None, *, stream=False):
 
 def plan(args):
     data = normalize(args)
-    return validate(request("plan", data, stream=True), data["layout"])
+    result = request("plan", data, stream=True)
+    if data.get("visuals") and isinstance(result, dict):
+        if set(result) == {"graphic"}:
+            return {"graphic": graphics.render(result["graphic"]["graph"])}
+        if set(result) == {"image"} and result["image"] is True:
+            return {"image": True}
+        if set(result) == {"title", "drawing"}:
+            return dict(title=clean(result["title"], 110), drawing=validate_drawing(result["drawing"]))
+        return visual_cards(result)
+    return validate(result, data["layout"])
 
 
 def outline(args):
@@ -127,13 +167,17 @@ def chat(args):
         raise ValueError("Expected a boolean for board.")
     if any(turn.keys() != TURN["properties"].keys() for turn in args.get("history", [])):
         raise ValueError("Each history entry needs only page, question and answer.")
+    if "stepHistory" in args:
+        # The server must independently replay the public input.
+        del data["lessonState"]
+        data.update(stepHistory=args["stepHistory"], lessonIndex=args["lessonIndex"])
     return request("chat", data, stream=True)
 
 
 def graphic(args):
     data = graphics.validate_request(args)
-    if "graph" in data:
-        return graphics.render(**data)
+    if "graph" in data and not data["instruction"]:
+        return graphics.render(data["graph"])
     return request("graphic", data)
 
 
@@ -178,8 +222,10 @@ class Tool:
             raise ValueError("Unexpected tool arguments. Check the input schema.")
         try:
             result = self.run(args)
-            if (not isinstance(result, dict) or set(self.output_schema["required"]) - result.keys()
-                    or result.keys() - self.output_schema["properties"].keys()):
+            shapes = self.output_schema.get("oneOf", [self.output_schema])
+            if not isinstance(result, dict) or sum(
+                    set(shape["required"]) <= result.keys() <= shape["properties"].keys()
+                    for shape in shapes) != 1:
                 raise ValueError("Unexpected result from Whitescroll.")
             return result
         except (KeyError, TypeError, json.JSONDecodeError, RecursionError):
@@ -187,9 +233,248 @@ class Tool:
 
 
 PROVIDER = " Uses the server's default text model, which may send inputs to a cloud API."
+RELATIONSHIP_TOOL = "render_relationships"
+SHADOW_TOOL = "render_shadow"
+GEOMETRY_TOOL = "render_geometry"
+SHARED_TOOLS = (RELATIONSHIP_TOOL, SHADOW_TOOL, GEOMETRY_TOOL, "render_plot", "calculate",
+                "solve_science", "compose_board")
+VISUAL_TOOLS = (*SHARED_TOOLS, "compose_cards", "compose_reply", "measure_study")
+
+
+def planner_tools(mode):
+    if mode == "study":
+        return ("measure_study", "compose_reply")
+    if mode == "object":
+        return ("solve_science", "calculate", "compose_reply")
+    return (*SHARED_TOOLS, "compose_reply" if mode == "chat" else "compose_cards")
+
+
+def operation_schema(kinds):
+    return {**obj(op={"type": "string", "enum": list(kinds)}, title=text(110), args={"type": "object"}),
+            "oneOf": [{"properties": {"op": {"const": op}, "args": schema}} for op, schema in kinds.items()]}
+
+
+def sequence(items, minimum, maximum):
+    return {"type": "array", "items": items, "minItems": minimum, "maxItems": maximum}
+
+
+def row(*fields):
+    return {"type": "array", "minItems": len(fields), "maxItems": len(fields), "prefixItems": list(fields)}
+
+
+def calculation_schema():
+    operand = {"oneOf": [{"type": "number", "minimum": -calculations.LIMIT, "maximum": calculations.LIMIT},
+                         {"type": "string", "enum": list(calculations.REFERENCES[:-1])}]}
+    step = obj(kind={"type": "string", "enum": list(calculations.SYMBOLS)}, left=operand, right=operand)
+    args = optional(obj(steps=sequence(step, 1, calculations.MAX_STEPS)), unit=text(12))
+    return obj(op={"type": "string", "enum": ["calculate"]}, title=text(110), args=args)
+
+
+def science_schema():
+    def parameter(key):
+        n = {"type": "number", "minimum": -1000000, "maximum": 1000000}
+        if key in science.POSITIVE:
+            n.update(exclusiveMinimum=0)
+        if key in science.NONNEGATIVE:
+            n.update(minimum=0)
+        return n
+    choices = {name: obj(**{k: parameter(k) for k in keys}) for name, keys in science.QUANTITIES.items()}
+    change = obj(index={"type": "integer", "minimum": 0, "maximum": 5}, ohms=parameter("ohms"))
+    choices["series_dc"] = optional(obj(volts=parameter("volts"), ohms=sequence(parameter("ohms"),1,6)),
+                                    change=change)
+    return operation_schema(choices)
+
+
+READING = optional(obj(answer=STRING, steps=sequence(STRING,1,8)), before=sequence(STRING,1,8))
+
+
+def plot_schema():
+    n = {"type": "number", "minimum": -1000000, "maximum": 1000000}
+    boolean = {"type": "boolean"}
+    chart = {**graphics.CHART, "required": ["type", "points"],
+             "properties": {k: v for k, v in graphics.CHART["properties"].items() if k != "title"}}
+    secant = optional(obj(coefficients=sequence(n,3,3), anchor=n, samples=sequence(n,1,4),
+                          tangent=boolean), domain=sequence(n,2,2), names=sequence(text(4),2,2))
+    wave = optional(obj(function={"enum": ["sin", "cos"]}, initial={"enum": [0,1]},
+                        cycles={"type":"integer","minimum":1,"maximum":8}), chinese=boolean)
+    square = obj(domain=sequence({"type":"integer","minimum":-99,"maximum":99},2,2))
+    vector = obj(origin=sequence(n,2,2), length={**n,"exclusiveMinimum":0}, angle=n,
+                 color={"type": "string", "enum": list(INKS)})
+    return operation_schema(dict(chart=chart, secant=secant, wave=wave, square=square,
+                                 rotary=optional(obj(), chinese=boolean), vectors=obj(arrows=sequence(vector,1,8))))
+
+
+def cards_schema():
+    cards = optional(obj(layout=VISUAL_CARDS["properties"]["layout"],
+                         items=sequence(row(text(80), text(210)), 2, 6)),
+                     **{k: VISUAL_CARDS["properties"][k] for k in ("art", "icons")})
+    return operation_schema(dict(cards=cards))
+
+
+def composition_schema():
+    idx = {"type": "integer", "minimum": 0, "maximum": 31}
+    pointer = sequence(sequence(idx, 2, 2), 0, 4)
+    labels = obj(tokens=sequence(text(32), 1, 32), spans=sequence(row(idx, idx, text(18)), 1, 10))
+    part = {"oneOf": [obj(id=SKETCH_ID, text=text(32)), obj(id=SKETCH_ID, insert=text(24))]}
+    passage = obj(
+        lines=sequence(obj(source=text(256), parts=sequence(part, 1, 32)), 1, 2),
+        spans=sequence(optional(obj(start=SKETCH_ID, label=text(18)), end=SKETCH_ID), 0, 10),
+        pointers=sequence(obj(**{"from": SKETCH_ID, "to": SKETCH_ID}), 0, 4))
+    count = {"type":"integer", "minimum":0}
+    claim = obj(rule={"enum":["all","none","some","notAll"]}, state={"enum":["on","off"]},
+                truth={"type":"boolean"})
+    passage = optional(passage, requirements=optional(obj(), spans={**count,"maximum":10},
+                                                      pointers={**count,"maximum":4}, example={"type":"boolean"}),
+                       example=obj(count={"type":"integer","minimum":1,"maximum":8}, subject=text(16),
+                                   on=text(16), off=text(16), claims=sequence(claim,1,2)))
+    passage["description"] = ("Use distinct IDs for up to 32 parts in total. Cover each source exactly "
+                              "in order. Omit spaces between parts, which come from source. Supply missing "
+                              "words in insert, separate from the original text. Brackets "
+                              "use inclusive IDs on one line. Declare requested counts in requirements. "
+                              "For a shared binary example include example with one claim per line in order. "
+                              "Each rule quantifies objects in that claim's state. The tool computes the assignment.")
+    legacy = [{**labels, "properties": {**labels["properties"], k:pointer},
+               "required": [*labels["required"],k]} for k in ("pointers","links")]
+    return operation_schema(dict(
+        image=obj(),
+        sequence=obj(actors=sequence(text(16), 2, 2),
+                     messages=sequence(row({"enum":[0,1]}, text(22)), 1, 5)),
+        annotate={"oneOf":[passage, *legacy]},
+        sketch=obj(commands=sequence(text(12+8*MAX_LINE_POINTS), 1, MAX_MARKS))))
+
+
+def relationship_schema():
+    """Describe the operation arguments once for MCP and native function calls."""
+    node = text(32)
+    def mapping(items, minimum):
+        return {"type": "object", "propertyNames": node, "additionalProperties": items,
+                "minProperties": minimum, "maxProperties": graphics.MAX_NODES}
+
+    junctions = dict(split={**node, "description": "ID with multiple distinct outgoing neighbors."},
+                     merge={**node, "description": "ID with multiple distinct incoming neighbors."})
+    link = {**sequence(node, 2, 3), "prefixItems": [node, node, text(24)],
+            "description": "[source, target, optional condition]. A self-loop needs a condition."}
+    checks = {"type": "string", "enum": list(graphics.CHECKS)}
+    network = optional(obj(labels=mapping(text(48), 1), links=sequence(link, 1, graphics.MAX_EDGES),
+                           checks={**sequence(checks, 0, len(graphics.CHECKS)), "uniqueItems": True}),
+                       layout={"type": "string", "enum": list(graphics.LAYOUTS)},
+                       legend={"type":"boolean","description":"Show a local key for labeled edge types."}, **junctions)
+    route = {**sequence(node, 2, graphics.MAX_NODES), "uniqueItems": True,
+             "description": "Complete path. Use each ID at most once. All routes share their first and last IDs."}
+    routes = sequence(route, 1, graphics.MAX_EDGES)
+    flow = optional(obj(labels=mapping(text(48), 2), routes=routes,
+                        blocked={**sequence(node, 0, graphics.MAX_NODES), "uniqueItems": True}),
+                    parallel={"type": "boolean"}, **junctions)
+    circuit = optional(flow, loads={**sequence(node, 1, 10), "uniqueItems": True},
+                       **graphics.CIRCUIT["properties"])
+    return operation_schema(dict(network=network,flow=flow,circuit=circuit))
+
+
+def geometry_schema():
+    n = {"type": "number", "minimum": -1000000, "maximum": 1000000}
+    ratio = {"oneOf":[{"enum":list(constructions.POSITIONS)}, {"type":"number","minimum":0,"maximum":1}]}
+    point, name, switch = sequence(n,2,2), text(8), {"type":"boolean"}
+    units = sequence(name,2,2)
+    line = {"oneOf": [obj(name=text(16),points=sequence(point,2,16)),
+                      obj(name=text(16),initial=n,rate=n,target=n)]}
+    construct = {"oneOf": [obj(kind={"const":kind}, name=name, refs=sequence(name,size,size))
+                           for kind,size in constructions.ARITY.items()]}
+    points = {"type":"object", "propertyNames":name, "additionalProperties":point,
+              "minProperties":1, "maxProperties":8}
+    station = obj(position=ratio, items=sequence(text(16),1,3))
+    movement = obj(direction={"enum":list(figures.DIRECTIONS)},distance={**n,"minimum":0})
+    kinds = dict(
+        plane=optional(obj(points=points), paths=sequence(sequence(name,2,9),0,8),
+                       origin=name, construct=sequence(construct,0,4)),
+        attachments=optional(obj(anchors=sequence(station,1,5)),pivot=obj(position=ratio,label=text(16))),
+        series=optional(obj(lines=sequence(line,1,3)),units=units,intersection=switch),
+        piecewise=optional(obj(segments=sequence(row(n,n,n,switch,switch),1,5)),
+                           units=units,domain=row(n,n,switch,switch)),
+        interval=obj(lower=n,upper=n,includeLower=switch,includeUpper=switch),
+        displacement={"oneOf":[optional(obj(start=n,moves=sequence(movement,1,5)),unit=text(6,0)),
+                               optional(obj(start=n,changes=sequence(n,1,5)),unit=text(6,0))]},
+        shares=obj(groups=sequence(row(text(12),n,n),1,4)),
+        inset=optional(obj(width=n,height=n,margin=n),unit=text(6,0)),
+        projection=optional(obj(point=point,axis={"enum":["x","y"],
+                            "description":"Fixed coordinate in the line equation. y for horizontal, x for vertical."},value=n),
+                            name={**name,"description":"Original given point name. Copy exactly."},
+                            footName={**name,"description":"Optional separate name for the computed foot."}))
+    return operation_schema(kinds)
+
+
+def shadow_schema():
+    label = text(optics.LABEL_LIMIT)
+    size = {"type": "number", "exclusiveMinimum": 0, "maximum": 1000000}
+    geometry = obj(**{key: size for key in optics.DIMENSIONS})
+    geometry["description"] = ("Omit for a schematic. Use one unit. Both distances are from the blocker's "
+                               "center. For a screen, receiverRadius is its half-height.")
+    args = optional(obj(source=label, blocker=label, receiver=label, umbra=label,
+                        surface={"type": "string", "enum": list(optics.SURFACES)}),
+                    penumbra={**label, "description": "Label only when adding two partial-shadow rays."},
+                    geometry=geometry)
+    return obj(op={"type": "string", "enum": ["shadow"]}, title=text(110), args=args)
+
+
+VISUAL_PLAN = {"type": "object", "oneOf": [
+    VISUAL_CARDS, obj(title=text(110), drawing=SKETCH), obj(graphic=graphics.OUTPUT), obj(image={"type": "boolean", "const": True})]}
+MEASURED = optional(obj(title=text(110), drawing=SKETCH), answer=STRING)
 TOOLS = {
+    GEOMETRY_TOOL: Tool("Construct editable geometry locally. Use attachments for hanging objects, pivots "
+                        "and chains on a beam. Use plane for Cartesian paths and named constructions, projection "
+                        "for shortest distance to an axis-aligned line, series for measured lines and "
+                        "crossings, inset for uniform borders. Supply the operation and its data in one call. "
+                        "Use a short topic title without measurements or answers. The renderer labels the results.",
+                        geometry_schema(), MEASURED, render_geometry),
+    SHADOW_TOOL: Tool("Draw an aligned eclipse or cast shadow in side view. Supply short labels for the "
+                      "extended light source, opaque blocker, receiver and umbra. Use sphere for a round "
+                      "receiver or screen for a flat one. The local renderer computes two tangent light rays "
+                      "and marks the shadow on the receiver. Omit geometry unless all dimensions are given.",
+                      shadow_schema(), obj(title=text(110), drawing=SKETCH), render_shadow),
+    RELATIONSHIP_TOOL: Tool("Render directed relationships locally. Use network for labeled links or cycles, "
+                            "flow for complete physical paths, circuit for one DC supply. Reuse node IDs at "
+                            "junctions and specify split and merge when shown. For circuits supply components "
+                            "(ID to type), list lamp and resistor IDs in loads, block only open switches and "
+                            "give the supply two different terminal IDs. Every path starts at positive and "
+                            "ends at negative. Never repeat a node within a path. "
+                            "Use only supplied ratings. No inference or board changes.",
+                            relationship_schema(), graphics.OUTPUT, render_relationships),
+    "render_plot": Tool("Draw a chart, wave, function, rotary example or measured vectors. Use square for "
+                        "the graph of y = x². Use secant only for requested secants, tangents or slopes. "
+                        "Copy the inputs. The tool computes the coordinates.",
+                        plot_schema(), {"type":"object", "oneOf":[MEASURED,obj(graphic=graphics.OUTPUT)]},
+                        render_plot),
+    "solve_science": Tool("Compute amount, molarity, dilution, force, kinetic energy, constant acceleration, "
+                          "a series DC circuit or a linear equation. Use the declared units. Pass original "
+                          "measurements only. For a replacement use the original series order and zero-based index.",
+                          science_schema(), READING, science.solve),
+    "measure_study": Tool("Read a quadratic point, series resistor or science input from a checked study. Copy the current "
+                          "study and selected target unchanged. For a hypothetical change set value to the "
+                          "new x coordinate, resistance in ohms or input in its stated unit. No saved board changes.",
+                          operation_schema(dict(study_reading=optional(obj(study=STUDY,target=SKETCH_ID),
+                              value={"type":"number","minimum":-1000000,"maximum":1000000},
+                              language={"enum":["en","zh"]}))),
+                          optional(READING,preview=obj(drawing=PAGE["properties"]["drawing"],
+                              cues=sequence(obj(text=text(178),strokes={"type":"integer","minimum":0,"maximum":64}),4,4))),
+                          science.measure),
+    "calculate": Tool("Calculate numerical answers locally. Pass the original operands and ordered binary "
+                      "steps. Use r1 for the first result, r2 for the second and so on. Percent means "
+                      "left percent of right. Never supply an answer.",
+                      calculation_schema(), obj(answer=STRING, steps=sequence(STRING,1,calculations.MAX_STEPS)),
+                      calculations.calculate),
+    "compose_board": Tool("Compose a sequence, annotation, image proposal or free sketch. "
+                          "For annotate use lines with source and named parts, spans and pointers. "
+                          "For measurements or calculations use a dedicated tool.",
+                          composition_schema(), {"type":"object", "oneOf":[obj(title=text(110),drawing=SKETCH),
+                          obj(image={"const":True})]}, compose_board),
+    "compose_cards": Tool("Compose a summary or list of non-calculation cards in Draw.",
+                          cards_schema(), VISUAL_CARDS, compose_cards),
+    "compose_reply": Tool("Answer a conversational question or request missing information. "
+                          "Use calculate for arithmetic and a rendering tool for measured diagrams.",
+                          operation_schema(dict(answer=optional(obj(answer=text(2500)),expand={"type":"boolean"}),
+                                                motion=obj(motion={"enum":["up","down"]}))),
+                          REPLY, compose_reply),
     "plan_diagram": Tool("Create editable diagram JSON without changing the board." + PROVIDER,
-                         INPUT, SCHEMA, plan),
+                         INPUT, VISUAL_PLAN, plan),
     "validate_diagram": Tool("Check and normalize a diagram locally without inference or board changes.",
                              SCHEMA, SCHEMA, validate),
     "plan_outline": Tool("Plan ten class headings in order." + PROVIDER,
@@ -205,9 +490,13 @@ TOOLS = {
                       "at 30 degrees. Angles increase counterclockwise from right." + PROVIDER,
                       CHAT, REPLY, chat),
     "render_graphic": Tool("Render an editable chart or directed diagram and SVG. Supply graph points as "
-                           "[x,y] pairs or nodes and edges for offline rendering. Optional instruction "
-                           "can specify bar, line, scatter, color, show values or layout. With only "
-                           "instruction, the server's text model may send it to a cloud API.",
+                           "[x,y] pairs or nodes and edges for offline rendering. Use each directed pair once. "
+                           "Edges may carry a label. A self-loop requires a label for the event that keeps the state. "
+                           "Graph paths require ordered node IDs. Graph checks can require a split, merge, "
+                           "parallel branches, return, choice, retry, ordered legs or blockage. Supply blocked node IDs "
+                           "on a single-inlet, single-outlet acyclic graph to derive active arrows. Optional instruction "
+                           "uses the server's text model and may go to a cloud API. With graph data, "
+                           "only the style instruction goes to the model.",
                            graphics.INPUT, graphics.OUTPUT, graphic),
     "generate_illustration": Tool("Illustrate a pictorial scene as a PNG. Defaults to ImageGen (sends the "
                                   "scene to OpenAI) when configured, otherwise local Krea2. Choose krea2 "
@@ -219,6 +508,16 @@ TOOLS = {
                                 obj(id=IMAGE_ID), JOB, illustration),
     "get_status": Tool("Check the default text model and illustration availability.", obj(), STATUS, status),
 }
+
+
+# Bind every operation to exactly one offline tool. Never expose the rest of the
+# registry to the planner, even if a new command accepts an op field.
+OPERATION_TOOLS = {}
+for tool_name in VISUAL_TOOLS:
+    for operation in TOOLS[tool_name].input_schema["properties"]["op"]["enum"]:
+        if operation in OPERATION_TOOLS:
+            raise ValueError(f"Duplicate tool for {operation}")
+        OPERATION_TOOLS[operation] = tool_name
 
 
 # Board commands share the same argument definitions for stdio and the in-app model.
@@ -237,7 +536,7 @@ NUM = {"type": "number"}
 RECT = obj(x=NUM, y=NUM, w=NUM, h=NUM)
 METRICS = obj(bounds=RECT, minFontSize=NUM, overflow=BOOL)
 OBJECT = optional(obj(id=STRING, type=STRING), **RECT["properties"], text=STRING, detail=STRING,
-                  name=STRING, icon=STRING, layout=STRING, a=STRING, b=STRING, arrow=BOOL,
+                  name=STRING, icon=STRING, layout=STRING, a=STRING, b=STRING, arrow=BOOL, label=text(24),
                   ax=NUM, ay=NUM, bx=NUM, by=NUM, diagramId=STRING, sketch=STRING, vectorSource=STRING, labelFor=STRING,
                   locked=BOOL, render=METRICS, selected=BOOL,
                   relations={"type": "array", "items": obj(kind=STRING, other=STRING)})

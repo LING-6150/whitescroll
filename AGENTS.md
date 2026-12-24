@@ -19,6 +19,12 @@ Keep `tests/`, `tmp/` and `caches/kv/` ignored by Git. Track the resource librar
 
 Keep machine paths, ports, inference budgets and SSD tuning in [machine.json](machine.json). Use `src/settings.py` to validate and read them at startup. Preserve the launcher and MCP environment overrides. Use `WHITESCROLL_CONFIG` with a temporary profile under `tmp/` for experiments. Run `.\run.cmd check` before loading models. Stop the server before editing the active profile.
 
+## Model instructions and deterministic operations
+
+- Let the LLM interpret natural-language requests and select an operation through the shared structured contract. Never route a request or infer entities, relationships, required checks, blocked states or answers by matching prompt strings, keywords, regular expressions, language-specific phrases, benchmark IDs or demo titles in JavaScript, Python or any other application layer.
+- Keep operation selection and its arguments in one model response where possible. Honor explicit UI choices and typed API arguments. Keep pasted graph data local. Validate operation names, references, bounds, numeric fields and schemas before rendering. Use Lean-backed rules and deterministic calculations for supported operations. Report missing or inconsistent inputs without guessing or adding a silent fallback.
+- Test unfamiliar paraphrases and counterexamples with similar wording but different intent. Keep concrete evaluation prompts and expected answers in ignored tests or scratch files.
+
 ## MCP commands across models
 
 - All Whitescroll commands exposed to models or agents must use the [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28/server/tools). Register each command once in `src/mcp_tools.py` for both `tools/list` and `tools/call`. Share stable names, descriptions, `inputSchema` and `outputSchema` across local and hosted models. Keep provider-specific formats inside their adapters.
@@ -31,12 +37,15 @@ Keep machine paths, ports, inference budgets and SSD tuning in [machine.json](ma
 
 Run checks from the project root with Python 3.11 or newer. Use `-B` to avoid generating bytecode beside source files.
 
+- After every code change, send a fresh live API request through each affected path using the selected provider and model. Bypass response caches. Never replay saved API responses or use mocked replies as evidence that a change works. If a live request is blocked, report the blocker and which checks remain unverified.
 - Run `python -B -m unittest -v` for unit tests.
 - Run `python -B -m unittest -v tests.test_mcp` for launcher and cross-model checks. Use `paths.browser_python` for the additional JSON Schema validation in that suite.
 - With Whitescroll running, use `python -B -m tests.benchmark` for timings and `python -B -m tests.classroom_live` for a full class and follow-up questions. Run `tests.browser_smoke`, `tests.classroom_browser` and `tests.resources_browser` as Python modules with Playwright and Chrome.
 - Give each illustration a name, group, English and Chinese search tags, dimensions and self-contained SVG markup. Keep layout examples, the board renderer and MCP discovery in sync.
-- Run `tests.background_browser` for background class creation. Use `tests.illustrated_browser` for the 27B and Krea2 integration. The latter can take several minutes. Its `--replay` option uses the last test's text files in `tmp/` and the same image cache.
+- Run `tests.background_browser` for background class creation. Use `tests.illustrated_browser` for the 27B and Krea2 integration. The latter can take several minutes. Run it with fresh requests after code changes.
 - Run `tests.slide_browser` to check sequential scheduling with controlled image latency. Use `tests.slide_live` to time one real slide. It records milestones in `tmp/sequential-slide.json`.
 - Keep the slide narrative, summary and diagram in one model request for new classes. Run `tests.narrative_browser` for reading controls, local voice selection, saved classes and mobile layout. This test simulates speech events.
 - On Windows, use `python -B -m tests.profile_inference draw` or `python -B -m tests.profile_inference slide` with the idle server to record sampled RAM and GPU headroom under `tmp/`. Only an uncached image exercises the live Krea2 process.
 - Use `paths.python` for normal checks and `paths.browser_python` for Playwright. See [README.md](README.md#machine-settings) for launch commands and cache behavior.
+
+## use LING-6150 for git management, it's a private repo for now

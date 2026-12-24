@@ -1,8 +1,8 @@
 """Validate lesson requests, board selections, and generated slides."""
 import re
 
-from .drawing_commands import step_drawing
-from .planner import clean, validate
+from .drawing_commands import step_drawings
+from .planner import clean, validate, verbatim
 from .vectors import ramp_inputs
 
 
@@ -93,8 +93,54 @@ SQUARE_STEPS = {
 }
 
 
+OBJECT_TYPES = (
+    "art", "text", "box", "circle", "arrow", "pen", "marker", "note", "bar", "dot", "node",
+    "link", "curve", "title", "label", "equation", "hub", "vector", "card", "picture", "followup",
+)
+
+
+def object_question(data):
+    return data.get("selection", {}).get("kind") == "object"
+
+
+def normalize_object(value):
+    request_id = value.get("requestId")
+    objects = value.get("objects")
+    if (value.keys() - {"kind", "requestId", "objects", "step", "basis", "markIndex"}
+            or not isinstance(request_id, str)
+            or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", request_id, re.I)
+            or not isinstance(objects, list) or len(objects) != 1 or not isinstance(objects[0], dict)):
+        raise ValueError("Invalid object selection.")
+    obj = objects[0]
+    if obj.keys() - {"type", "label", "detail", "related"} or obj.get("type") not in OBJECT_TYPES:
+        raise ValueError("Invalid selected object.")
+    selected = {"type": obj["type"], "label": clean(obj.get("label"), 160)}
+    if "detail" in obj:
+        selected["detail"] = clean(obj["detail"], 320, True)
+    if "related" in obj:
+        related = obj["related"]
+        if not isinstance(related, list) or len(related) > 4:
+            raise ValueError("Expected up to four related labels.")
+        selected["related"] = [clean(label, 120) for label in related]
+    result = {"kind": "object", "requestId": request_id, "objects": [selected]}
+    if "markIndex" in value:
+        i = value["markIndex"]
+        if type(i) is not int or not 0 <= i < 64 or "basis" in value:
+            raise ValueError("Invalid selected study mark.")
+        result["markIndex"] = i
+    if "basis" in value:
+        if value["basis"] not in ("concept", "student") or "step" in value or selected.keys() - {"type", "label"}:
+            raise ValueError("Invalid source for the object question.")
+        result["basis"] = value["basis"]
+    if "step" in value:
+        result["step"] = clean(value["step"], 320)
+    return result
+
+
 def normalize_selection(value):
-    """Accept a known algebra selection or a force arrow with its teaching card."""
+    """Keep ordinary object references separate from the two guided selections."""
+    if isinstance(value, dict) and value.get("kind") == "object":
+        return normalize_object(value)
     if not isinstance(value, dict) or value.keys() != {
             "pageId", "stepId", "selectedIds", "revision", "requestId", "objects"}:
         raise ValueError("Invalid board selection.")
@@ -137,7 +183,22 @@ def normalize_selection(value):
 def normalize_request(kind, data):
     if not isinstance(data, dict) or data.get("level") not in LEVELS:
         raise ValueError("Choose a class level.")
-    base = {"topic": clean(data.get("topic"), 200), "level": data["level"]}
+    topic = verbatim if kind == "chat" else clean
+    base = {"topic": topic(data.get("topic"), 200), "level": data["level"]}
+    if "lessonIndex" in data and (kind != "chat" or "stepHistory" not in data):
+        raise ValueError("A current lesson index requires board chat and its public steps.")
+    if "stepHistory" in data and kind != "chat" and (kind != "lesson" or data.get("sequential") is not True):
+        raise ValueError("Step history requires a guided lesson or board chat.")
+    if type(data.get("visuals", False)) is not bool:
+        raise ValueError("Use a boolean visual selection option.")
+    if data.get("visuals"):
+        if kind != "chat" or data.get("board") is not True or "selection" in data:
+            raise ValueError("Visual selection requires ordinary board chat.")
+        base["visuals"] = True
+    if "rampMotion" in data:
+        if not base.get("visuals") or data["rampMotion"] not in ("up", "down"):
+            raise ValueError("Invalid ramp motion.")
+        base["rampMotion"] = data["rampMotion"]
     if "squareGraph" in data:
         graph = data["squareGraph"]
         if (kind != "chat" or data.get("board") is not True or not isinstance(graph, dict)
@@ -148,6 +209,26 @@ def normalize_request(kind, data):
         if kind != "chat" or data.get("board") is not True:
             raise ValueError("Selections require board chat.")
         base["selection"] = normalize_selection(data["selection"])
+        if base["selection"].get("basis") == "student":
+            clean(data.get("context"), 600)
+    if kind == "chat" and "stepHistory" in data:
+        if data.get("board") is not True or base.get("selection", {}).get("basis"):
+            raise ValueError("Only a question about this board can include lesson steps.")
+        from .lesson_history import tutor_history
+        base["lessonState"] = tutor_history(data["stepHistory"], data.get("lessonIndex"), MAX_SLIDES)
+    if "markIndex" in base.get("selection", {}):
+        from .study import playback
+        state = base.get("lessonState", {}).get("currentStudy")
+        if not state:
+            raise ValueError("Study selection requires the complete current page.")
+        marks = playback(state, state["version"])
+        i = base["selection"].pop("markIndex")
+        if i >= len(marks):
+            raise ValueError("Selected mark is outside the current study.")
+        target = marks[i].get("owner") or marks[i].get("id")
+        from .science import QUANTITIES
+        if target and state["op"] in ("secant", "circuit", *QUANTITIES):
+            base["selection"]["target"] = target
     if kind == "outline":
         return base
     if kind == "lesson":
@@ -174,6 +255,15 @@ def normalize_request(kind, data):
                 raise ValueError("Use a boolean guided option.")
             if data.get("guided"):
                 base["guided"] = True
+            if "sceneVersion" in data:
+                if not data.get("guided") or type(data["sceneVersion"]) is not int or data["sceneVersion"] != 1:
+                    raise ValueError("Expected guided scene version 1.")
+                base["sceneVersion"] = 1
+            if "priorStudy" in data:
+                if not base.get("sceneVersion") or data.get("svg") is not True:
+                    raise ValueError("A prior study requires guided SVG scenes.")
+                from .study import snapshot
+                base["priorStudy"] = snapshot(data["priorStudy"], index)
             svg = data.get("svg", False)
             images = data.get("images", "none" if svg else "visual")
             if type(svg) is not bool or svg and images != "none":
@@ -182,7 +272,12 @@ def normalize_request(kind, data):
                 raise ValueError("Unknown illustration setting.")
             illustrate = (images == "all" or (images == "visual" and role in ILLUSTRATED)
                           or (images == "spotlight" and layout == "spotlight"))
-            # Carry only two short excerpts, independent of how long the class has been running.
+            if "stepHistory" in data:
+                if not base.get("sceneVersion"):
+                    raise ValueError("Step history requires guided scene version 1.")
+                from .lesson_history import summarize
+                base.update(summarize(data["stepHistory"], index, svg, base.get("priorStudy")))
+            # Keep the opening and previous notes for narrative continuity and older clients.
             opening = clean(data.get("opening", ""), 240, True) if index else ""
             previous = clean(data.get("previous", ""), 220, True) if index else ""
             # Leave the final self-test free of visual hints to the answers.
@@ -206,11 +301,11 @@ def normalize_request(kind, data):
     for turn in history:
         if not isinstance(turn, dict):
             raise ValueError("Invalid conversation.")
-        turns.append({k: clean(turn.get(k), n) for k, n in
+        turns.append({k: verbatim(turn.get(k), n) for k, n in
                       (("page", 110), ("question", 600), ("answer", 2500))})
-    return dict(base, board=data.get("board") is True, outline=clean(data.get("outline", ""), 1100, True),
-                page=clean(data.get("page"), 110), context=clean(data.get("context", ""), 1800, True),
-                history=turns, question=clean(data.get("question"), 600))
+    return dict(base, board=data.get("board") is True, outline=verbatim(data.get("outline", ""), 1100, True),
+                page=verbatim(data.get("page"), 110), context=verbatim(data.get("context", ""), 1800, True),
+                history=turns, question=verbatim(data.get("question"), 600))
 
 
 def lesson_text(value, limit):
@@ -218,7 +313,7 @@ def lesson_text(value, limit):
     return clean(clean(value, limit).lstrip(":： "), limit)
 
 
-def parse_page(raw, title, detailed=False, *, image=None):
+def parse_page(raw, title, detailed=False, *, image=None, review_steps=None):
     limits = {"notes": 220, "narrative": 540, "question": 250, "answer": 250}
     if detailed:
         limits["example"] = 420
@@ -248,30 +343,58 @@ def parse_page(raw, title, detailed=False, *, image=None):
             page[field] = lesson_text(raw[field], limit)
         except ValueError:
             raise SlideError(f"Invalid or oversized slide {field}.") from None
-    if len(page["notes"]) < 12 or len(page["narrative"]) < 40:
+    # Concise spoken review questions need less space than an explanation.
+    # Require substantive individual cues before using the shorter minimum.
+    compact_review = (raw["layout"] == "recall" and review_steps
+                      and all(len(step["text"]) >= 6 for step in review_steps))
+    if len(page["notes"]) < 12 or len(page["narrative"]) < (24 if compact_review else 40):
         raise SlideError("Slide notes or narrative are too short.")
     if page["question"].casefold() == "question?" or page["answer"].casefold() == "answer":
         raise SlideError("The quiz contains a placeholder.")
     return page
 
 
-def unpack_steps(raw, svg):
+def unpack_steps(raw, svg, *, references=False):
     """Keep the existing plan and paragraph, plus exact playback boundaries."""
     rows = raw.pop("steps")
-    if not isinstance(rows, list) or len(rows) not in (2, 3) or "items" in raw:
-        raise SlideError("Invalid lesson steps.")
+    if "items" in raw:
+        raise SlideError("A guided slide cannot supply both steps and separate cards.")
+    if not isinstance(rows, list):
+        raise SlideError("Expected an array of lesson steps.")
+    if not 2 <= len(rows) <= 6:
+        raise SlideError(f"Expected two to six lesson steps. Received {len(rows)}.")
     steps, cards, drawing = [], [], []
+    mapping = []
     for row in rows:
-        if not isinstance(row, dict) or row.keys() - ({"add"} if svg else set()) != {"say", "label", "fact", "icon"}:
+        hold = row.pop("hold", False) if references and isinstance(row, dict) else False
+        if type(hold) is not bool:
+            raise SlideError("Expected a boolean reveal delay.")
+        if not isinstance(row, dict) or row.keys() - ({"add"} if svg else set()) not in (
+                {"say"}, {"say", "label", "fact", "icon"}):
             raise SlideError("Incomplete lesson step.")
         try:
             text = lesson_text(row["say"], 178)
         except ValueError:
             raise SlideError("Invalid step narrative.") from None
-        cards.append([row["label"], row["fact"], row["icon"]])
-        if svg:
-            drawing.extend(step_drawing(row.get("add"), bool(drawing)))
-        steps.append(dict(text=text, strokes=len(drawing)))
+        mapping.append(len(cards) if "label" in row else None)
+        if "label" in row:
+            cards.append([row["label"], row["fact"], row["icon"]])
+        steps.append(dict(text=text, strokes=0, **({"hold": True} if hold else {})))
+    if len(cards) < len(rows):
+        for step, card in zip(steps, mapping):
+            step["card"] = card
+    # Measured studies supply their own geometry after unpacking. Omitting
+    # every freehand field is expected and does not signal a dropped mark.
+    if svg and any("add" in row for row in rows):
+        groups = step_drawings([row.get("add") for row in rows], diagnose=True, references=references)
+        for row, step, group in zip(rows, steps, groups):
+            # Missing or blank additions can be deliberate pauses. Preserve
+            # rejected attempts on their original step, including on cache hits.
+            value = row.get("add")
+            if not group and value is not None and (not isinstance(value, str) or value.strip()):
+                step["drawingOmitted"] = True
+            drawing.extend(group)
+            step["strokes"] = len(drawing)
     raw["items"] = cards
     raw["narrative"] = " ".join(step["text"] for step in steps)
     return steps, drawing

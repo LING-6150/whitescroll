@@ -188,7 +188,7 @@ class RemoteModel:
             pass
         raise ModelError(f"{spec.name} did not return an instruction model list.")
 
-    def request(self, messages, *, json_object=False):
+    def request(self, messages, *, json_object=False, visual_tools=False):
         spec = PROVIDERS[self.provider]
         endpoint = spec.endpoint.format(self.model)
         limit = MODEL_API["max_output_tokens"]
@@ -208,7 +208,15 @@ class RemoteModel:
             body = dict(model=self.model, messages=messages, max_tokens=limit, stream=True)
             if self.provider == "deepseek":
                 body["thinking"] = {"type": "disabled"}
-                if json_object:
+                if visual_tools:
+                    # Only expose the offline renderers. Never offer recursive planning
+                    # or commands that change a board to the automatic planner.
+                    from .mcp_tools import planner_tools, TOOLS
+                    body["tools"] = [dict(type="function", function=dict(name=name,
+                        description=TOOLS[name].description, parameters=TOOLS[name].input_schema))
+                        for name in planner_tools(visual_tools)]
+                    body["tool_choice"] = "required"
+                elif json_object:
                     body["response_format"] = {"type": "json_object"}
             elif self.provider == "minimax":
                 body.update(reasoning_split=True, reasoning_effort="low")
@@ -243,6 +251,11 @@ class RemoteModel:
         fields = {"items", "notes", "narrative", "question", "answer", "example"}
         if data.get("guided"):
             fields.add("steps")
+            if data.get("sceneVersion"):
+                if data.get("svg"):
+                    fields.add("study")
+                if data["illustrate"]:
+                    fields.add("imageCue")
         if data["illustrate"]:
             fields.add("scene")
         if data.get("svg"):
@@ -259,7 +272,7 @@ class RemoteModel:
         steps = slide.get("steps")
         if isinstance(steps, list):
             for step in steps:
-                if isinstance(step, dict):
+                if isinstance(step, dict) and ("label" in step or "fact" in step):
                     if not isinstance(step.get("icon"), str) or step["icon"] not in ART:
                         step["icon"] = "-"
         cards = slide.get("items")
@@ -305,17 +318,18 @@ class RemoteModel:
         name = PROVIDERS[self.provider].name
         try:
             structured = self.provider in ("deepseek", "minimax") and request.get("json_object", False)
-            upstream = self.request(request["messages"], json_object=structured)
+            visual_tools = self.provider == "deepseek" and request.get("visual_tools", False)
+            upstream = self.request(request["messages"], json_object=structured, visual_tools=visual_tools)
             with self._open(upstream) as response:
                 started = False
-                for token in tokens(self.provider, response):
+                for token in tokens(self.provider, response, visual_tools=visual_tools):
                     if not isinstance(token, str):
                         raise ValueError("Invalid text delta")
                     if structured and not started and not token.strip():
                         continue
                     if token:
                         started = True
-                        yield token, {}
+                        yield token, {"native_tool": True} if visual_tools else {}
                 if structured and not started:
                     raise ModelError(f"{name} returned empty JSON. Please retry.")
         except (ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError):
@@ -351,9 +365,10 @@ class RemoteModel:
             raise ModelError("ImageGen returned an invalid image response.") from None
 
 
-def tokens(provider, response):
+def tokens(provider, response, *, visual_tools=False):
     """Yield only final-answer text. A dropped stream must never become a saved reply."""
     finished = False
+    call = None
     for line in response:
         if not line.startswith(b"data:"):
             continue
@@ -392,10 +407,70 @@ def tokens(provider, response):
                         yield part["text"]
                 finished |= candidate.get("finishReason") == "STOP"
         else:
+            if visual_tools and len(event.get("choices", [])) > 1:
+                raise ModelError("Expected a single board tool call.")
             for choice in event.get("choices", [])[:1]:
-                if choice.get("finish_reason") not in (None, "stop"):
+                delta = choice.get("delta", {})
+                text = delta.get("content") or ""
+                reason = choice.get("finish_reason")
+                if visual_tools:
+                    parts = delta.get("tool_calls") or []
+                    if finished or text.strip() or len(parts) > 1 or reason not in (None, "tool_calls"):
+                        raise ModelError("Expected one complete board tool call without text.")
+                    if parts:
+                        if call is None:
+                            from .mcp_tools import planner_tools
+                            call = VisualCall(planner_tools(visual_tools))
+                        call.append(parts[0])
+                    if reason == "tool_calls":
+                        if call is None:
+                            raise ModelError("The board tool call was missing.")
+                        finished = True
+                        yield call.operation()
+                    continue
+                if reason not in (None, "stop"):
                     raise ModelError("The model stopped early. Check the request and output token limit.")
-                yield choice.get("delta", {}).get("content") or ""
-                finished |= choice.get("finish_reason") == "stop"
+                yield text
+                finished |= reason == "stop"
     if not finished:
         raise ModelError("The API stream was interrupted. Please retry.")
+
+
+class VisualCall:
+    """Collect exactly one DeepSeek function's JSON arguments before dispatch."""
+
+    def __init__(self, allowed=None):
+        from .mcp_tools import VISUAL_TOOLS
+        self.allowed = VISUAL_TOOLS if allowed is None else allowed
+        self.id = None
+        self.name = None
+        self.parts = []
+
+    def append(self, delta):
+        if delta.get("index") != 0 or delta.get("type", "function") != "function":
+            raise ModelError("Expected a single drawing function.")
+        if delta.get("id"):
+            if self.id is not None and delta["id"] != self.id:
+                raise ModelError("The model returned multiple drawing calls.")
+            self.id = delta["id"]
+        function = delta.get("function", {})
+        if function.get("name"):
+            if function["name"] not in self.allowed or (self.name and self.name != function["name"]):
+                raise ModelError("Unknown diagram tool.")
+            self.name = function["name"]
+        fragment = function.get("arguments")
+        if fragment is not None:
+            if not isinstance(fragment, str):
+                raise ModelError("Invalid drawing arguments.")
+            self.parts.append(fragment)
+
+    def operation(self):
+        from .mcp_tools import OPERATION_TOOLS
+        raw = "".join(self.parts)
+        value = json.loads(raw)
+        if (not self.name or not isinstance(value, dict) or set(value) != {"op", "title", "args"}
+                or not isinstance(value["op"], str) or OPERATION_TOOLS.get(value["op"]) != self.name):
+            raise ModelError("Invalid drawing tool call.")
+        # The ordinary operation dispatcher validates and renders these arguments
+        # locally. No second model request is needed for a valid proposal.
+        return raw

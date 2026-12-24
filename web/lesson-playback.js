@@ -1,4 +1,5 @@
 import {createForcePlayback} from './force-playback.js';
+import {createVectorPlayback} from './vector-playback.js';
 import {icon} from './icons.js';
 import {sentenceParts} from './narration.js';
 import {escape as esc} from './scene.js';
@@ -108,22 +109,24 @@ export function prepareStory(lesson,page,passage,lang,selected,resume){
   const steps=narrative&&page.lesson.steps;
   const parts=steps?.length?steps.map((s,i)=>(i?' ':'')+s.text):sentenceParts(passage.textContent,lang);
   const cards=lessonCards(page);
-  // Saved paragraphs can mention cards in a different order from the diagram.
-  // Prefer the first mention of a label, then distribute unmatched cards in order.
+  // Explicit cue bindings are authoritative. Old paragraphs use display order.
   const at=(i,n)=>Math.round(i*(parts.length-1)/Math.max(1,n-1));
   const cardAt=cards.map((o,i)=>{
-    if(steps?.length)return Math.min(o.storyIndex??o.index,parts.length-1);
-    const label=o.text.toLocaleLowerCase(lang);
-    const mention=parts.findIndex(s=>s.toLocaleLowerCase(lang).includes(label));
-    return mention<0?at(i,cards.length):mention;
+    if(!steps?.length)return narrative&&page.lesson.cardCues?.[i]<parts.length?page.lesson.cardCues[i]:at(i,cards.length);
+    const card=o.storyIndex??o.index??i;
+    const cue=steps.findIndex(s=>s.card===card);
+    return cue>=0?cue:Math.min(card,parts.length-1);
   });
+  const image=page.lesson.imageCue;
+  const imageAt=image?.containsAnswer?Infinity:
+    steps?.[image?.first]?image.first:parts.length-1;
   const target=cardAt[selected]??0;
   const frames=[],paragraphs=[],staged=[],animations=[];
   let equation,visibleCue=0;
-  const pen=steps?.length?
+  let pen=steps?.length?
     (page.lesson.completeSquare?createEquationPlayback(section):createForcePlayback(section)):undefined;
-  function stage(node,when,card=false,delay=0){
-    if(node&&!pen?.owns(node))staged.push({node,when,card,delay});
+  function stage(node,when,card=false,delay=0,part){
+    if(node&&!pen?.owns(node))staged.push({node,when,card,delay,part});
   }
   function paragraph(node,pieces){
     paragraphs.push([node,node.textContent]);
@@ -131,6 +134,7 @@ export function prepareStory(lesson,page,passage,lang,selected,resume){
     for(const text of pieces){
       const span=document.createElement('span');
       span.textContent=text;
+      span.dataset.stepId=steps?.[frames.length]?.stepId??(page.lesson.index+1)+'.'+(frames.length+1);
       node.append(span);
       stage(span,frames.length);
       frames.push(span);
@@ -158,9 +162,9 @@ export function prepareStory(lesson,page,passage,lang,selected,resume){
       if(!node)continue;
       if(o.type==='link'&&(reveal.has(o.a)||reveal.has(o.b)))
         stage(node,Math.max(reveal.get(o.a)??0,reveal.get(o.b)??0));
-      if(o.type==='art'&&o.krea)stage(node,parts.length-1);
+      if(o.type==='art'&&o.krea)stage(node,imageAt);
       if(o.vectorSource)stage(node,Math.min(o.vectorStep,parts.length-1));
-      if(o.type==='followup'||o.sketch){
+      if(o.type==='followup'||o.sketch||o.privateSketch){
         node.classList.add('upcoming');
         stage(node,Infinity);
       }
@@ -171,7 +175,7 @@ export function prepareStory(lesson,page,passage,lang,selected,resume){
           const exact=steps?.length?steps.findIndex(s=>i<s.strokes):-1;
           const when=exact>=0?exact:cardAt[o.parts[i].step]??at(i,groups.length);
           delay=when===prior?delay+130:0;
-          stage(part,when,false,delay);
+          stage(part,when,false,delay,o.parts[i]);
           prior=when;
         });
       }
@@ -181,7 +185,7 @@ export function prepareStory(lesson,page,passage,lang,selected,resume){
       page.objects.slice(2,17).forEach((o,i)=>stage(byId.get(o.id),at(Math.floor(i/3),5)));
       stage(byId.get(page.objects[17].id),parts.length-1);
     }
-    stage(lesson.querySelector('.renderState'),parts.length-1);
+    stage(lesson.querySelector('.renderState'),imageAt);
     for(const selector of ['.worked','.check']){
       const box=lesson.querySelector(selector);
       if(!box)continue;
@@ -192,13 +196,27 @@ export function prepareStory(lesson,page,passage,lang,selected,resume){
   }
   // Compare the saved teaching cues with the current lesson, ignoring new ink,
   // tutor replies, camera changes and card positions.
-  const cues=frames.map((frame,i)=>JSON.stringify([frame.textContent,steps?.[i]?.strokes,
+  const cues=frames.map((frame,i)=>JSON.stringify([frame.dataset.stepId,frame.textContent,steps?.[i]?.strokes,steps?.[i]?.hold,imageAt,
     cards.filter((_,j)=>narrative&&cardAt[j]===i).map(o=>[o.id,o.text,o.detail])]));
   let start=target;
   if(resume){
     start=Math.min(resume.index,selected===undefined?frames.length-1:target);
     const changed=cues.findIndex((cue,i)=>cue!==resume.cues[i]);
     if(changed>=0)start=Math.min(start,changed);
+  }
+  // Only an intact ordered illustration can use cumulative stroke counts.
+  // Keep legacy, ungrouped and specialised lessons on their existing paths.
+  if(!pen&&steps?.length){
+    const vectors=page.objects.filter(o=>o.type==='vector');
+    if(vectors.length===1&&steps.at(-1).strokes===vectors[0].parts.length&&
+       steps.every((s,i)=>Number.isInteger(s.strokes)&&s.strokes>=(steps[i-1]?.strokes??0))){
+      pen=createVectorPlayback(steps,staged);
+    }
+    // prepareStory runs synchronously, before the first clip is fetched.
+    // Completed cues remain visible when resuming or replaying a single card.
+    for(const {node,when} of staged){
+      if(!node.hasAttribute('data-card'))node.classList.toggle('upcoming',when>=start);
+    }
   }
   // Resizing refits the board and scrolls back to the section's start.
   // Keep the current line in view without restarting its animation or audio.
@@ -208,12 +226,13 @@ export function prepareStory(lesson,page,passage,lang,selected,resume){
   if(page.lesson.completeSquare)window.addEventListener('resize',focusEquation);
   function show(i){
     for(const {node,when,card,delay} of staged){
+      const timed=when===i&&!!pen?.owns(node);
       if(node.hasAttribute('data-card')){
         if(when===i)node.setAttribute('aria-current','step');
         else node.removeAttribute('aria-current');
-      }else node.classList.toggle('upcoming',when>i);
+      }else node.classList.toggle('upcoming',when>i||timed);
       if(card)node.classList.toggle('currentCard',when===i);
-      if(when===i&&node instanceof SVGElement&&!reducedMotion.matches)
+      if(when===i&&!timed&&node instanceof SVGElement&&!node.querySelector("image")&&!reducedMotion.matches)
         animations.push(node.animate([{opacity:0},{opacity:1}],{duration:240,delay,fill:'backwards'}));
     }
     if(i)frames[i-1].classList.remove('spoken');
@@ -226,6 +245,10 @@ export function prepareStory(lesson,page,passage,lang,selected,resume){
     // Keep a long worked example and the quick check above the phone toolbar.
     const scroll=document.getElementById('scroll'),viewport=scroll.getBoundingClientRect();
     const rect=frames[i].getBoundingClientRect();
+    if(section.classList.contains('figureReplay')&&i<parts.length&&innerWidth<=980){
+      scroll.scrollTop=section.offsetTop;
+      return;
+    }
     // The equation can be above or below the cue on a short screen.
     // Scroll only as far as needed to show both, prioritizing the equation.
     if(row){

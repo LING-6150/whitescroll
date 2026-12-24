@@ -31,8 +31,9 @@ const recoveryErrors={
   bytes:'This class exceeds the 16 MiB recovery file limit.'
 };
 const layouts=['flow','map','cycle','compare','spotlight','table','timeline','recall'];
-const primitives=['art','text','box','circle','arrow','pen'];
-const types=[...primitives,'marker','note','bar','dot','node','link','curve','title','label','equation','hub','vector','card','picture'];
+const circuitRoles=['positive','negative','lamp','resistor','junction','wire'];
+const primitives=['art','text','box','circle','arrow','pen','link'];
+const types=[...primitives,'marker','note','bar','dot','node','curve','title','label','equation','hub','vector','card','picture'];
 // The only authored path strings are the fixed arrows on the plant diagram.
 const curves=new Set(starter().filter(o=>o.type==='curve').map(o=>o.d));
 
@@ -187,6 +188,13 @@ function shape(o,context,nested){
   const type=o.type;
   check((nested?primitives:types).includes(type),'Unsupported board object in this class.');
   const item={id:context.id(o.id),type};
+  if(o.entityId!==undefined){
+    const entity=key(o.entityId),ids=context.budget.entities;
+    check(!context.entities.has(entity),'Duplicate entity in one view.');
+    context.entities.add(entity);
+    if(!ids.has(entity))ids.set(entity,uid());
+    item.entityId=ids.get(entity);
+  }
   if(o.krea!==undefined||type==='picture'){
     check(!nested&&(type==='art'||type==='picture'));
     item.krea=illustration(o.krea,context.budget);
@@ -210,14 +218,23 @@ function shape(o,context,nested){
     item.color=o.color;
   }
   if(type==='link'){
-    item.a=context.endpoint(o.a,o.b);
-    item.b=context.endpoint(o.b,o.a);
     item.arrow=flag(o.arrow);
+    if(o.wire!==undefined){
+      item.wire=choice(o.wire,['cell','out','in','lead']);
+      check(o.a!==o.b&&(item.wire!=='cell'||!item.arrow));
+    }
+    if(o.label!==undefined)item.label=text(o.label,24);
     if(o.editable!==undefined)item.editable=flag(o.editable);
     if(o.via!==undefined){
       item.via=pairs(o.via,8,0);
       item.dx=number(o.dx);
       item.dy=number(o.dy);
+    }
+    if(o.a===o.b){
+      item.a=item.b=context.loop(o.a,item);
+    }else{
+      item.a=context.endpoint(o.a,o.b);
+      item.b=context.endpoint(o.b,o.a);
     }
     return item;
   }
@@ -255,7 +272,9 @@ function shape(o,context,nested){
     case 'text':
     case 'title':
     case 'node':
+      if(type==='node'&&o.symbol!==undefined)item.symbol=choice(o.symbol,[...circuitRoles,'open','closed']);
       if(o.size!==undefined)item.size=number(o.size,0.01,128);
+      if(type==='text'&&!nested&&o.gridColumns!==undefined)item.gridColumns=integer(o.gridColumns,64,2);
       break;
     case 'marker':
     case 'pen':
@@ -322,7 +341,31 @@ function board(objects,budget,nested=false){
     check(old!==self&&byId.has(old)&&!excluded.has(old)&&byId.get(old).type!=='link','Invalid board connection.');
     return id(old);
   }
-  const context={budget,id,endpoint,omit:excluded};
+  // Only a labeled graph arrow may connect a node to itself. Its two
+  // cubic controls straddle the node, both above or both below it.
+  const loops=new Set();
+  function loop(old,edge){
+    const node=byId.get(old),v=edge.via;
+    check(node?.type==='node'&&!loops.has(old)&&edge.arrow&&edge.label&&
+      edge.dx===0&&edge.dy===0&&v?.length===4&&v[0]<0&&v[2]>node.w&&
+      v[1]===v[3]&&(v[1]<0||v[1]>node.h),'Invalid self-loop.');
+    loops.add(old);
+    return endpoint(old);
+  }
+  // Ownership is a forest even though the directed connections may contain cycles.
+  const resolved=new Set();
+  for(const o of objects){
+    if(excluded.has(o.id))continue;
+    const path=new Set();
+    let node=o;
+    while(node?.labelFor!==undefined&&!resolved.has(node.id)){
+      check(!path.has(node.id),'Cyclic label ownership.');
+      path.add(node.id);
+      node=byId.get(node.labelFor);
+    }
+    for(const key of path)resolved.add(key);
+  }
+  const context={budget,id,endpoint,loop,omit:excluded,entities:new Set()};
   const kept=objects.filter(o=>!excluded.has(o.id)).map(o=>shape(o,context,nested));
   return {objects:kept,ids};
 }
@@ -359,8 +402,48 @@ function graphData(source,title){
     graph.edges=[];
     for(const edge of list(source.edges,24)){
       const source=nodes.get(record(edge).source),target=nodes.get(edge.target);
-      check(source&&target&&source!==target&&!graph.edges.some(e=>e.source===source&&e.target===target));
-      graph.edges.push({source,target});
+      check(source&&target&&!graph.edges.some(e=>e.source===source&&e.target===target));
+      const link={source,target};
+      if(edge.label!==undefined)link.label=text(edge.label,24);
+      if(source===target)check(link.label,'A self-loop needs a condition label.');
+      graph.edges.push(link);
+    }
+    if(source.legend!==undefined)graph.legend=flag(source.legend);
+    if(source.checks!==undefined){
+      const rules=['split','merge','parallel','return','choice','retry','blockage','ordered'];
+      graph.checks=list(source.checks,rules.length,1).map(k=>choice(k,rules));
+      check(new Set(graph.checks).size===graph.checks.length);
+    }
+    if(source.blocked!==undefined){
+      check(graph.edges.every(e=>e.source!==e.target),'Blocked flow cannot include a self-loop.');
+      graph.blocked=list(source.blocked,12,1).map(id=>nodes.get(id));
+      check(graph.blocked.every(Boolean)&&new Set(graph.blocked).size===graph.blocked.length);
+    }
+    if(graph.checks?.includes('blockage'))check(graph.blocked);
+    if(source.paths!==undefined){
+      graph.paths=list(source.paths,24,1).map(path=>{
+        const ids=list(path,25,2).map(id=>nodes.get(id));
+        check(ids.every((id,i)=>id&&(!i||graph.edges.some(e=>e.source===ids[i-1]&&e.target===id))));
+        return ids;
+      });
+    }
+    if(source.circuit!==undefined){
+      const spec=record(source.circuit);
+      const remap=(mapping,validate)=>Object.fromEntries(Object.entries(record(mapping)).map(([old,value])=>{
+        check(nodes.has(old));
+        return [nodes.get(old),validate(value)];
+      }));
+      const rating=value=>number(value,Number.MIN_VALUE,1e6);
+      const components=remap(spec.components,v=>choice(v,[...circuitRoles,'switch']));
+      check(graph.paths&&Object.keys(components).length===nodes.size);
+      check(graph.paths.every(p=>components[p[0]]==='positive'&&components[p.at(-1)]==='negative'));
+      check(!graph.blocked||graph.blocked.every(k=>components[k]==='switch'));
+      graph.circuit={components};
+      if(spec.volts!==undefined)graph.circuit.volts=rating(spec.volts);
+      if(spec.ohms!==undefined){
+        graph.circuit.ohms=remap(spec.ohms,rating);
+        check(Object.keys(graph.circuit.ohms).every(k=>['resistor','lamp'].includes(components[k])));
+      }
     }
   }
   return graph;
@@ -374,11 +457,28 @@ function lessonData(source){
   if(source.completeSquare!==undefined)lesson.completeSquare=flag(source.completeSquare);
   if(source.steps!==undefined){
     let strokes=0;
+    let nextCard=0;
     lesson.steps=list(source.steps,24,1).map((s,i)=>{
       const step={text:lessonText('step',record(s).text,i)};
+      if(s.stepId!==undefined){
+        check(s.stepId===(lesson.index+1)+'.'+(i+1),'Out of order lesson step.');
+        step.stepId=s.stepId;
+      }
+      if(s.card!==undefined){
+        check(s.card===null||s.card===nextCard++,'Invalid step card.');
+        step.card=s.card;
+      }
+      if(s.hold!==undefined)step.hold=flag(s.hold);
+      if(s.drawingOmitted!==undefined)step.drawingOmitted=flag(s.drawingOmitted);
       if(s.strokes!==undefined)step.strokes=strokes=integer(s.strokes,64,strokes);
       return step;
     });
+  }
+  if(source.cardCues!==undefined)lesson.cardCues=list(source.cardCues,6).map(i=>integer(i,23));
+  if(source.imageCue!==undefined){
+    const cue=record(source.imageCue);
+    check(lesson.steps?.length);
+    lesson.imageCue={first:integer(cue.first,lesson.steps.length-1),containsAnswer:flag(cue.containsAnswer)};
   }
   return lesson;
 }
@@ -464,7 +564,7 @@ function portable(owner,state,recovery,{reading=false,draft=false}={}){
   record(owner);
   const pages=record(state).pages;
   check(Array.isArray(pages)&&pages.length,'A class file needs at least one section.');
-  const budget={reading,recovery,reason:'',objects:0,letters:0,payload:0,pixels:16*1024*1024};
+  const budget={entities:new Map(),reading,recovery,reason:'',objects:0,letters:0,payload:0,pixels:16*1024*1024};
   checkCount(budget,'pages',pages.length);
   check(new Set(pages.map(p=>key(record(p).id))).size===pages.length,'Duplicate section ID.');
   const book={topic:text(owner.topic,200),level:choice(owner.level,['Beginner','Intermediate','Advanced']),

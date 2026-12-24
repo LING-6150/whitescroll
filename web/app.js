@@ -4,24 +4,24 @@ import {startStroke, moveStroke, finishStroke, strokeObject, dragRect} from './s
 import {icon} from './icons.js';
 import {changeRamp} from './ramp-change.js';
 import {boardPoint, createViewport, expanded, leftMargin, zoomAt} from './viewport.js';
-import {hitObject, marqueeSelection, moveSelection, paintSelectionMove,
+import {inspectLayers, objectFocus, sameFocus, hitObject, marqueeSelection, moveSelection, paintSelectionMove,
         pointerTarget, selectionMarkup} from './selection.js';
 import {beginPinch, capturePointer, isDoubleTap, moveGesture, wheelZoom} from './gestures.js';
 import {exploreSquare, graphNotes} from './square-lab.js';
 import {predictFriction} from './ramp-prediction.js';
-import {dependents, propose, scene, shareSection, withoutObjects} from './board.js';
+import {dependents, editTarget, localInstruction, localProposal, propose, scene, shareSection, withoutObjects} from './board.js';
 import {draftDialog} from './draft-transfer.js';
 import {SECTION_NAME_LIMIT, sectionName, lessonText, boardText, draftOutline} from './class-file.js';
 import {capacityError, checkFileStatus, showExportResult} from './class-capacity.js';
 import {classPicker, downloadClass, checkClassEdit} from './class-transfer.js';
 import {library} from './library.js';
-import {generate as renderImage,imageURL,embedImages,configureImages,engineName,chartRequest,
+import {generate as renderImage,imageURL,embedImages,configureImages,engineName,
         imageSelection,resetImageSelection} from './krea.js';
 import {chooseModel,modelHeaders,imagePreference,openSettings,imageLoginLabel} from './model-settings.js';
 import {ink, uid, intactSquare, escape as esc, starter, diagram, draw, illustration, bounds, linkPath, followUp,
-        resizeFollowUp, tutorSketch, art, arrangements, ungroupVector, inclineForce} from './scene.js';
+        resizeFollowUp, tutorSketch, publicSketch, art, arrangements, ungroupVector, inclineForce} from './scene.js';
 
-import {book, shelf, firstDemoVisit, saveBooks, shelfError, classroom, chatContext, excerpt, stream, stepPacer, notesHTML, illustrationStatus, replayControls} from './classroom.js';
+import {book, shelf, firstDemoVisit, excerpt, shelfError, saveBooks, classroom, chatContext, stream, stepPacer, notesHTML, liveImages, illustrationStatus, replayControls, refreshLesson, visibleSteps, measuredTarget, compareReading} from './classroom.js';
 const $ = id => document.getElementById(id);
 const menu=$('menu'),scrollArea=$('scroll');
 let board, world, activeView;
@@ -36,6 +36,7 @@ let camera={x:0,y:0,z:1};
 let undo=[],redo=[],toastTimer,frame,autoFit=true;
 const page=(name,objects=[])=>({id:uid(),name,objects});
 let state=book().state;
+let editEpoch=0,localEdit=false,linkEpoch;
 let shared,revision,revisionPage;
 const current=()=>state.pages[state.index];
 const objects=()=>current().objects;
@@ -46,6 +47,7 @@ function toast(text){
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,3100);
 }
 let dirty=false,saving,changingClass=false,discarding=false;
+let memoryDemo=demo&&firstDemoVisit;
 // A failed background append can leave a second class in memory. Make
 // that exact class reachable without flushing or switching the active one.
 const backgroundEdits=new Set();
@@ -74,18 +76,28 @@ function saveFailure(error){
   $('saveIssue').hidden=false;
   $('saveIssue').open=true;
 }
+function offerSlide(page){
+  const button=$('saveSlide');
+  if($('saveIssue').hidden)saveFailure(Error('Keep this tab open and retry saving the new slide.'));
+  button.hidden=false;
+  button.title=page.name;
+  button.onclick=()=>exportPage('svg',false,page);
+}
 function writeCurrent(){
   saveBooks(state,activeView?scrollArea.scrollTop-activeView.section.offsetTop:0);
   dirty=false;
+  memoryDemo=false;
   backgroundEdits.clear();
   window.removeEventListener('beforeunload',warnOnExit);
   $('saved').innerHTML=icon('cloud',18);
   $('saved').title='Saved in this browser';
+  $('saveSlide').hidden=true;
+  $('saveSlide').onclick=null;
   $('saveIssue').hidden=true;
 }
 // Read the current state only once the lock is ours. No await between
 // flushing the last edit and committing a change of class.
-async function transaction(change,{background=false,dialog}={}){
+async function transaction(change,{background=false,dialog,confirmed,trial=false}={}){
   // A second click while queued must not create a duplicate class. An
   // editor opened during the wait still belongs to the original class.
   const foreground=change&&!background;
@@ -93,16 +105,36 @@ async function transaction(change,{background=false,dialog}={}){
   if(foreground)changingClass=true;
   try{
     return await withShelfLock(()=>{
-      if(discarding)return false;
+      if(discarding||(confirmed&&!confirmed()))return false;
       if(foreground&&(drag||(document.querySelector('dialog[open]')&&!dialog?.open))){
         toast('Finish the current interaction before changing classes.');
         return false;
       }
       writeCurrent();
-      return change?change():true;
+      // Save a proposed edit before publishing it or changing the undo stack.
+      function saveProposal(candidate){
+        const owner=book(),before=owner.state;
+        try{saveBooks(candidate,owner.offset);}
+        catch(error){
+          owner.state=before;
+          saveFailure(error);
+          $('saveReason').textContent+=' Edit not applied. Submit it again after saving works.';
+          return false;
+        }
+        return true;
+      }
+      return change?change(saveProposal):true;
     });
   }catch(error){
+    if(!error.code){toast(error.message);return false;}
     saveFailure(error);
+    // A fresh offline trial can switch examples without storage. Never
+    // bypass a conflict or use this path for imports, edits or removals.
+    if(memoryDemo&&trial&&['quota','permission','unavailable'].includes(error.code)&&
+       !discarding&&!drag&&!document.querySelector('dialog[open]')){
+      book().state=state;
+      return change(undefined,true);
+    }
     return false;
   }finally{
     if(foreground)changingClass=false;
@@ -180,6 +212,7 @@ function snapshot(withRamp){
   return {state,ramp:{incline,outline,history}};
 }
 function restore({state:next,ramp}){
+  editEpoch++;
   state=next;
   if(!ramp)return;
   // An answer can be stale even when the slide text is identical (μₖ = 0).
@@ -208,7 +241,7 @@ function commit(next,fit=false){
 }
 function changedState(changes){
   const pages=state.pages.slice();
-  pages[state.index]={...current(),...changes};
+  pages[state.index]=refreshLesson(current(),{...current(),...changes});
   return {...state,pages};
 }
 function change(changes,fit=false){return commit(changedState(changes),fit);}
@@ -277,14 +310,48 @@ function appendSection(p){
   syncSections();navigation();persist();
 }
 function openBook(next){
-  state=next;undo=[];redo=[];selected.clear();lastTap=null;
+  editEpoch++;
+  // A page ID is local to its class. Never carry a grant or a view across books.
+  stopSharing();
+  for(const view of views.values()){
+    view.reply?.abort();
+    view.section.remove();
+  }
+  views.clear();
+  revisionPage=null;
+  drag=null;lastTap=null;pointers.clear();
+  cancelAnimationFrame(frame);frame=0;
+  state=next;undo=[];redo=[];selected.clear();
   checkFileStatus(book(),state,()=>drag,true);
   refresh();choose('select');jump(book().offset||0);
+  restoredScroll=scrollArea.scrollTop;
   $('prompt').value='';setMode('chat');
 }
 function remove(ids){
   const list=withoutObjects(objects(),ids);
   if(list.length!==objects().length){selected.clear();update(list);}
+}
+// A copy can keep the local fallback drawing, never a live generation job.
+function copyArtwork(o){
+  if(!o.krea?.scene)return o;
+  const {krea,...fallback}=o;
+  return fallback;
+}
+function copyGroup(list){
+  const ids=new Map(list.map(o=>[o.id,uid()]));
+  const remap=key=>{
+    if(!ids.has(key))ids.set(key,uid());
+    return ids.get(key);
+  };
+  return list.map(source=>{
+    const copy={...copyArtwork(source),id:ids.get(source.id)};
+    if(copy.entityId)copy.entityId=uid();
+    if(copy.parts)copy.parts=copyGroup(copy.parts);
+    for(const key of ['labelFor','a','b','diagramId','vectorSource','sketch'])
+      if(copy[key])copy[key]=remap(copy[key]);
+    if(copy.relations)copy.relations=copy.relations.map(r=>({...r,other:remap(r.other)}));
+    return copy;
+  });
 }
 // A compressed image can fit the byte budget but exceed the aggregate
 // decoded pixel limit. Check the real image before placing another copy.
@@ -308,10 +375,10 @@ async function duplicate(){
       if(ids.has(o.a)&&ids.has(o.b))copies.push({...o,id:uid(),a:ids.get(o.a),b:ids.get(o.b),
         diagramId:ids.get(o.diagramId),sketch:ids.get(o.sketch),privateSketch:o.privateSketch||!!o.sketch});
     }else if(ids.has(o.id)){
-      const copy={...o,id:ids.get(o.id),x:o.x+24,y:o.y+24};
+      const copy={...copyArtwork(o),id:ids.get(o.id),x:o.x+24,y:o.y+24};
       if(o.diagramId)copy.diagramId=ids.get(o.diagramId);
-      if(o.type==='vector'&&o.diagramId&&o.diagramId===forceDiagram(current()))
-        copy.parts=o.parts.map(part=>({...part,id:uid()}));
+      if(o.type==='vector')copy.parts=copyGroup(o.parts);
+      if(o.entityId)copy.entityId=uid();
       // A duplicated stroke no longer belongs to the original force diagram.
       if(o.vectorSource&&book().incline&&current().lesson?.index===0)copy.vectorSource=ids.get(o.vectorSource)??copy.id;
       if(o.sketch){copy.sketch=ids.get(o.sketch);copy.privateSketch=true;}
@@ -326,6 +393,10 @@ async function duplicate(){
   update(list);
 }
 function drawSelection(ids=selected,area=null){
+  if(mode==='edit'){
+    if(selected.size)localEdit=true;
+    promptHint();
+  }
   activeView.selection.innerHTML=selectionMarkup(objects(),ids,area,camera.z);
   activeView.selectionZoom=camera.z;
 }
@@ -366,9 +437,18 @@ function drawAll(){
 // Hit targets live on the displayed SVG only. Both lessons share the
 // selection, pause, cancellation and board revision lifecycle.
 const questionHits=new WeakMap();
-let activeTarget=null,highlightTimer;
+let activeTarget=null,highlightTimer,focusEpoch=0;
 function bindTargets(view){
   const {page,layer}=view;
+  // Rebuilding the SVG on load or undo replaces the focused group.
+  if(view.focusFigure){
+    const primary=Array.from(layer.children).find(node=>node.dataset.id===view.focusFigure);
+    if(primary)primary.classList.add('focusFigure');
+    else{
+      view.focusFigure=null;
+      view.section.classList.remove('followFigure');
+    }
+  }
   for(const node of layer.querySelectorAll('[data-formula-part]')){
     const {formulaStep:stepId,formulaPart:part}=node.dataset;
     const lineId=node.closest('[data-id]').dataset.id;
@@ -449,6 +529,17 @@ function clearTarget(answered=false){
   if(answered)highlightTimer=setTimeout(removeTargetHighlight,1500);
   else removeTargetHighlight();
   if(!activeTarget)return;
+  if(activeTarget.object){
+    focusEpoch++;
+    if($('readingDialog').open)$('readingDialog').close();
+    $('tryReading').hidden=true;
+    $('objectReading').hidden=true;
+    $('objectReading').textContent='';
+    for(const turn of $('messages').querySelectorAll('.objectTurn'))turn.remove();
+    for(const node of activeTarget.nodes)node.classList.remove('questionFocus');
+    $('askHere').classList.remove('objectFocus');
+    $('forceName').removeAttribute('title');
+  }
   if(!answered)activeTarget.request?.abort();
   activeTarget=null;
   $('askHere').hidden=true;
@@ -456,14 +547,24 @@ function clearTarget(answered=false){
 }
 function askHere(target){
   if(controller&&!controller.signal.aborted&&!activeTarget?.request)return;
+  if(target===activeTarget&&target.object)return;
   if(activeTarget!==target)clearTarget();
+  if(target.ambiguous)return toast('This selection is ambiguous. Choose a distinct label.');
+  if(target.object){
+    if(!sameFocus(target,book(),current(),state.pages))return;
+    target.visibleSteps=visibleSteps(activeView.section,current());
+    $('tryReading').hidden=!measuredTarget(target);
+    target.epoch=++focusEpoch;
+    $('askHere').classList.add('objectFocus');
+    $('forceName').title=target.label;
+  }
   teacher.pauseReading();
   activeTarget=target;
-  for(const node of target.nodes)node.classList.add('forceTarget');
+  for(const node of target.nodes)node.classList.add(target.object?'questionFocus':'forceTarget');
   $('forceName').textContent=target.label;
-  $('forceName').style.color=target.color;
-  $('askDirection').textContent=target.shortcut||'Why this direction?';
-  $('askDirection').setAttribute('aria-label',target.shortcut||'Why does it point this way?');
+  $('forceName').style.color=target.color||'';
+  $('askDirection').textContent=target.concept?'Explain term':target.object?'Explain':target.shortcut||'Why this direction?';
+  $('askDirection').setAttribute('aria-label',target.concept?'Explain this term in general':target.object?'Explain this object':target.shortcut||'Why does it point this way?');
   $('askHere').hidden=false;
   setMode('chat');
 }
@@ -471,11 +572,15 @@ function questionSelection({page,stepId,objects}){
   return {pageId:page.id,stepId,selectedIds:[objects[0].id],revision:boardRevision(),requestId:uid(),objects};
 }
 $('clearForce').onclick=()=>clearTarget();
+$('tryReading').onclick=()=>{
+  const focus=activeTarget;
+  if(focus&&!controller)compareReading(focus,()=>focus===activeTarget&&sameFocus(focus,book(),current(),state.pages));
+};
 $('askDirection').onclick=()=>{
   if(!activeTarget||controller)return;
   const draft=$('prompt').value;
   $('prompt').value=$('askDirection').getAttribute('aria-label');
-  $('ask').requestSubmit();
+  submitQuestion('shortcut');
   $('prompt').value=draft;
 };
 
@@ -487,10 +592,12 @@ function boardCall(name,args,deadline){
   if(drag||activeView.preview||document.querySelector('dialog[open]'))throw Error('Finish the current interaction first.');
   if(args.revision&&args.revision!==boardRevision())throw Error('Section changed. Read the scene again.');
   if(name==='wb_get_scene')return scene(current(),boardRevision(),world,selected);
-  const result=propose(objects(),name,args);
+  return applyProposal(name,args,propose(objects(),name,args),{deadline});
+}
+function applyProposal(name,args,result,{deadline,save}){
   const {objects:list,changed,affectedLinks,movement}=result;
   if(changed.length){
-    const page={...current(),objects:list};
+    const page=refreshLesson(current(),{...current(),objects:list});
     const byId=new Map(list.map(o=>[o.id,o]));
     if(name==='wb_update_text'&&byId.get(args.target)?.type!=='followup'){
       boardText(args.text);
@@ -513,8 +620,10 @@ function boardCall(name,args,deadline){
     const patches=new Map();
     for(const id of dirty)patches.set(id,byId.has(id)?element(byId.get(id),byId,true,page):null);
     if(deadline&&Date.now()>deadline)throw Error('Edit expired. Read the scene again.');
+    const next={...state,pages};
+    if(save&&!save(next))return false;
     clearTarget();teacher.stopReading();
-    record({...state,pages});
+    record(next);
     syncSections();navigation();
     // Keep unrelated SVG nodes alive, including any decoded image and local UI state.
     const nodes=new Map([...world.children].map(n=>[n.dataset.id||n.dataset.link,n]));
@@ -523,7 +632,9 @@ function boardCall(name,args,deadline){
       if(html===null){node?.remove();selected.delete(id);continue;}
       if(node)node.outerHTML=html;else world.insertAdjacentHTML('afterbegin',html);
     }
-    bindTargets(activeView);promptHint();drawSelection();persist();
+    bindTargets(activeView);promptHint();drawSelection();
+    if(save)checkFileStatus(book(),state,()=>drag);
+    else persist();
   }
   return {page:current().id,revision:boardRevision(),changed,affectedLinks,movement};
 }
@@ -533,9 +644,9 @@ function stopSharing(message){
   if(message)toast(message);
 }
 function startSharing(){
-  const page=current().id;
+  const owner=book(),page=current().id;
   const close=shareSection((name,args,deadline)=>{
-    if(current().id!==page||shared?.close!==close)throw Error('Section changed.');
+    if(book()!==owner||current().id!==page||shared?.close!==close)throw Error('Section changed.');
     const result=boardCall(name,args,deadline);
     if(result.changed?.length)toast('MCP edited this section. Use Undo to revert.');
     return result;
@@ -556,6 +667,8 @@ const {applyCamera,fitView,fitPage,frameLesson,layoutBoard}=createViewport({
     camera=view.camera;
     autoFit=view.autoFit;
     $('scale').textContent=Math.round(100*camera.z)+'%';
+    $('fit').title=view.focusFigure||view.autoFit&&view.hasDetail&&!view.wholeBoard?
+      'Show full board (F)':view.wholeLesson||view.hasDetail?'Read diagram (F)':'Fit to content (F)';
     if(selected.size&&view.selectionZoom!==camera.z)drawSelection();
   }
 });
@@ -577,6 +690,7 @@ function focusSurface(index){
   const view=views.get(state.pages[index].id);
   if(view===activeView)return;
   lastTap=null; // Count double taps only within the same page.
+  editEpoch++;
   clearTarget();
   if(activeView){
     selected.clear();activeView.selection.replaceChildren();
@@ -589,10 +703,10 @@ function focusSurface(index){
 }
 function activate(index){
   if(state.index===index||drag)return;
+  clearTarget();
   state={...state,index};focusSurface(index);navigation();
   checkFileStatus(book(),state,()=>drag);
 }
-const rendering=new WeakSet();
 // The server has a single image worker. Keep the backlog in the saved class
 // instead of filling the server's queue as text pages arrive.
 let illustrationTail=Promise.resolve();
@@ -605,29 +719,43 @@ function illustrate(page,owner=book()){
   const artwork=page.objects.find(o=>o.krea?.scene);
   if(!artwork)return;
   const task=artwork.krea;
-  if(rendering.has(task))return;
-  rendering.add(task);
-  illustrationTail=illustrationTail.then(()=>{
-    if(!shelf.books.includes(owner))return;
-    const pages=owner===book()?state.pages:owner.state.pages;
-    if(!pages.some(p=>p.id===page.id&&p.objects.some(o=>o.krea===task)))return;
-    return resumeIllustration(page,task,owner);
-  }).catch(()=>toast('Could not display the illustration.')).finally(()=>rendering.delete(task));
+  if(liveImages.has(task))return;
+  const mountedStatus=()=>{
+    const view=owner===book()&&views.get(page.id);
+    if(view&&view.page.objects.some(o=>o.krea===task))return view.section.querySelector('.renderState');
+  };
+  const refreshStatus=()=>{
+    const label=mountedStatus();
+    if(label)label.outerHTML=illustrationStatus(task);
+  };
+  liveImages.add(task);
+  refreshStatus();
+  illustrationTail=illustrationTail.then(()=>resumeIllustration(page,task,owner,mountedStatus))
+    .catch(()=>toast('Could not display the illustration.'))
+    .finally(()=>{
+      liveImages.delete(task);
+      refreshStatus();
+    });
 }
-async function resumeIllustration(page,task,owner){
-  const status=()=>views.get(page.id)?.section.querySelector('.renderState');
+async function resumeIllustration(page,task,owner,status){
+  const target=()=>shelf.books.includes(owner)&&(owner===book()?state:owner.state).pages
+    .find(p=>p.id===page.id&&p.objects.some(o=>o.krea===task));
+  if(!target())return;
   const show=text=>{
     const label=status();
     if(label)label.textContent=text;
   };
   try{
     const id=await renderImage(task.scene,{progress:show,engine:owner.imageEngine,imageModel:owner.imageModel,
-      jobId:task.jobId,onSubmitted:jobId=>{task.jobId=jobId;persist();}});
+      onSubmitted:jobId=>{if(target()){task.jobId=jobId;persist();}}});
+    if(!target())return;
     task.id=id;
-    rememberImage(id,page.name);
+    rememberImage(id,target().name);
   }catch(error){
+    if(!target())return;
     task.error=error.message;
   }
+  if(activeTarget?.object&&activeTarget.page.objects.some(o=>o.krea===task))clearTarget();
   delete task.scene;
   delete task.jobId;
   backgroundEdit(owner);
@@ -640,8 +768,6 @@ async function resumeIllustration(page,task,owner){
       if(art)art.outerHTML=draw(obj);
     }
   }
-  const label=status();
-  if(label)label.outerHTML=illustrationStatus(task);
 }
 function createView(p){
   const section=document.createElement('article');
@@ -729,7 +855,7 @@ function syncSections(){
     }
     v.svg.setAttribute('aria-label','Section '+(i+1)+' · '+p.name);
   });
-  for(const v of added){fitView(v);if(v.page.lesson)illustrate(v.page);}
+  for(const v of added)fitView(v);
   focusSurface(state.index);
 }
 function jump(offset=0){
@@ -824,7 +950,7 @@ function beginFollowUp(id,question){
 }
 // A read-only tab must never write its copy of the shelf just to remember
 // a scroll position. Keep that position in this navigation entry instead.
-let scrollFrame,positionTimer;
+let scrollFrame,positionTimer,restoredScroll;
 function rememberPosition(){
   const view={book:book().id,page:current().id,offset:scrollArea.scrollTop-activeView.section.offsetTop};
   try{window.history.replaceState({...window.history.state,view},'');}catch{} // Optional in restricted browsers.
@@ -833,6 +959,10 @@ scrollArea.onscroll=()=>{
   if(scrollFrame)return;
   scrollFrame=requestAnimationFrame(()=>{
     scrollFrame=0;if(drag)return;
+    // Restoring the saved position must not write a migrated or repaired shelf.
+    const restored=scrollArea.scrollTop===restoredScroll;
+    restoredScroll=undefined;
+    if(restored)return;
     closeMenu();
     const mid=scrollArea.scrollTop+scrollArea.clientHeight*.45;
     let i=0;
@@ -1061,6 +1191,7 @@ function editObject(o){
   }
 }
 function choose(value){
+  editEpoch++;
   tool=value;for(const v of views.values())v.svg.dataset.mode=tool;selected.clear();closeMenu();
   document.querySelectorAll('[data-tool]').forEach(b=>{
     const active=tool===b.dataset.tool;
@@ -1097,6 +1228,7 @@ let lastTap=null;
 function marquee(d,done=false){
   const area=dragRect(d);
   const {ids,moved}=marqueeSelection(objects(),selected,area,d.add,camera.z);
+  if(moved&&activeTarget?.object)clearTarget();
   if(done)selected=ids;
   drawSelection(ids,moved&&!done?area:null);
 }
@@ -1109,6 +1241,14 @@ function startMove(p,o){
     drawSelection();return toast('This selection includes a locked object.');
   }
   drag=move;
+}
+function questionFocus(hit){
+  // Reuse the original reveal snapshot, history and request epoch only while
+  // the same live object (or part) is still mounted in this page.
+  const node=hit.closest('[data-part-id],[data-id],[data-link]');
+  if(activeTarget?.object&&node===activeTarget.nodes[0]&&sameFocus(activeTarget,book(),current(),state.pages))
+    return activeTarget;
+  return objectFocus(book(),current(),state.pages,hit,world);
 }
 function startGesture(e){
   if(e.button===2)return;
@@ -1126,9 +1266,13 @@ function startGesture(e){
   }
   if(tool==='select'){
     const target=pointerTarget(e,world);
-    const question=!e.shiftKey&&questionHits.get(target.closest('[data-force],[data-formula-part]'));
-    if(question!==activeTarget)clearTarget();
+    editEpoch++;
+    const question=!e.shiftKey&&(questionHits.get(target.closest('[data-force],[data-formula-part]'))||
+      (mode==='chat'&&!demo&&!book().inclineDemo&&questionFocus(target)));
     const o=hit(target,p);
+    // A blank tap deselects board handles without closing an object chat.
+    const blankTap=!o&&!question&&!e.shiftKey&&activeTarget?.object;
+    if(!blankTap&&question!==activeTarget)clearTarget();
     if(o?.type==='link'){
       e.stopPropagation(); // Keep the document's outside-click handler from closing this menu.
       return contextMenu(e);
@@ -1148,7 +1292,7 @@ function startGesture(e){
     const twice=isDoubleTap(e,target,o,lastTap);
     lastTap={id:o.id,time:e.timeStamp,x,y};
     if(twice){lastTap=null;editObject(o);return;}
-    if(question&&o.locked){
+    if(question&&(o.locked||question.ambiguous==='object')){
       selected=new Set([o.id]);drawSelection();
       askHere(question);return;
     }
@@ -1208,6 +1352,7 @@ function end(e){
     const p=point(e.clientX,e.clientY),dx=p.x-d.p.x,dy=p.y-d.p.y;
     if(d.question&&!d.moved&&Math.hypot(dx,dy)*camera.z<3){
       selected=new Set([d.o.id]);drawSelection();
+      if(d.o.layout==='recall')toggleCard(current(),d.nodes.get(d.o.id));
       askHere(d.question);
     }else if(dx||dy){
       lastTap=null;
@@ -1235,18 +1380,25 @@ function warnHiddenLinks(layer){
   if(layer.querySelector('[data-link]:empty'))toast('A connection is hidden. Move its endpoints farther apart.');
 }
 function contextMenu(e){
+  editEpoch++;
   e.preventDefault();if(drag)return;
   const o=hit(pointerTarget(e,world),point(e.clientX,e.clientY));if(!o)return;
-  clearTarget();
   if(o.type==='link'){
     selected.clear();drawSelection();
+    linkEpoch=editEpoch;
+    if(mode==='edit'){localEdit=true;promptHint();}
     const note=find(o.sketch);
+    const focus=!demo&&!book().inclineDemo&&questionFocus(e.target);
+    if(focus!==activeTarget)clearTarget();
     return popup({left:e.clientX,top:e.clientY,bottom:e.clientY},
+      (focus?row('ask','Ask about connection','spark'):'')+
       (note?row('replay','Replay answer','replay'):'')+row('remove','Delete connection','trash'),id=>{
+        if(id==='ask')return askHere(focus);
         if(id==='remove')remove(new Set([o.id]));
         else teacher.replayAnswer(world,note,objects());
       });
   }
+  clearTarget();
   if(!selected.has(o.id))selected=new Set([o.id]);
   drawSelection();
   const heading=selected.size>1?'<h3>'+selected.size+' selected</h3>':o.text!==undefined?row('edit','Edit text','edit'):'';
@@ -1303,6 +1455,7 @@ $('title').onclick=()=>{
   popup($('title'),'<h3 class="full-title">'+esc(book().topic)+'</h3><p>'+esc(current().name)+'</p><hr>'+
   (demo?'':row('shareBoard',shared?'Stop MCP sharing':'Allow MCP edits','spark',!!shared)+
   '<p>Local MCP clients can read and edit this section while sharing is on.</p>')+
+  (objects().length?row('layers','Inspect layers','copy'):'')+
   (options.length?row('arrange','Arrange diagram','auto'):'')+
   (current().lesson?row('editLesson','Edit lesson text','edit'):'')+
   (!demo&&current().graphic?row('editGraph','Edit graph data','edit'):'')+
@@ -1310,6 +1463,16 @@ $('title').onclick=()=>{
   row('clear','Clear page','eraser')+(state.pages.length>1?row('delete','Delete page','trash'):'')+
   '<hr><p>Double-click text to edit. Right-click an object for more options.</p>',async id=>{
   if(id==='shareBoard')return shared?stopSharing():startSharing();
+  if(id==='layers'){
+    if(drag||activeView.preview||controller)return toast('Finish the current action before inspecting layers.');
+    const source=current();
+    return inspectLayers($('layersDialog'),world,objects(),target=>{
+      if(source!==current()||!find(target))return toast('The section changed. Inspect the layers again.');
+      choose('select');
+      selected.add(target);
+      drawSelection();
+    });
+  }
   if(id==='editGraph')return graphicEditor(current().graphic);
   if(id==='editLesson')return editLesson();
   if(id==='arrange')return popup($('title'),'<h3>Arrange diagram</h3>'+
@@ -1325,7 +1488,7 @@ $('title').onclick=()=>{
     catch(error){return toast(error.message);}
     const proposed=original+' copy';
     const name=Array.from(proposed).length<=SECTION_NAME_LIMIT?proposed:original;
-    const before=state,source=current(),owner=book(),copy=page(name,renamed(objects(),name));
+    const before=state,source=current(),owner=book(),copy=page(name,renamed(copyGroup(objects()),name));
     const after={pages:[...state.pages,copy],index:state.pages.length};
     try{await checkClassEdit(owner,before,after);}
     catch(error){return toast(error.message);}
@@ -1341,14 +1504,14 @@ $('title').onclick=()=>{
   });
 };
 $('minus').onclick=()=>zoom(camera.z/1.2);$('plus').onclick=()=>zoom(camera.z*1.2);
-$('scale').onclick=()=>zoom(1);$('fit').onclick=fitPage;
-async function graphicEditor(previous,prompt='',autoPreview=false){
+$('scale').onclick=()=>zoom(1);$('fit').onclick=()=>fitPage(true);
+async function graphicEditor(previous,prompt='',prepared){
   const origin=current();
   let editor;
   try{editor=await import('./graphics.js');}
   catch{return toast('Restart Whitescroll to load the graph editor.');}
   const source=previous?{...previous.graph,title:origin.name}:null;
-  editor.openGraphic({source,prompt,autoPreview,save:(graph,items)=>{
+  editor.openGraphic({source,prompt,prepared,save:(graph,items)=>{
     const graphic={graph,ids:items.map(o=>o.id)};
     $('chat').hidden=true;
     if(previous&&current().id===origin.id){
@@ -1356,7 +1519,7 @@ async function graphicEditor(previous,prompt='',autoPreview=false){
       choose('select');
       change({name:graph.title,objects:[...items,...keep],graphic},true);
     }else insert({...page(graph.title,items),graphic},true);
-    if(prompt&&$('prompt').value.trim()===prompt)$('prompt').value='';
+    if(prompt&&$('prompt').value===prompt)$('prompt').value='';
   }});
 }
 function importPlan(){
@@ -1372,8 +1535,9 @@ function importPlan(){
   $('dialog').addEventListener('close',()=>{$('value').rows=2;},{once:true});
 }
 const openLibrary=library({shelf,layouts,markup:list=>markup(list,false,false),onPick:pickResource,
-  onRemove:async owner=>{
-    const removed=await teacher.removeBook(owner);
+  onRemove:async(owner,confirmed)=>{
+    const removed=await teacher.removeBook(owner,confirmed);
+    if(!confirmed())return false;
     if(!removed)$('removeError').textContent='The class is still in your library. '+
       ($('saveIssue').hidden?'Please try again.':$('saveReason').textContent);
     return removed;
@@ -1389,7 +1553,7 @@ function imageEditor(prompt=''){
   resetImageSelection($('imageEngine'));
   checkImageLogin();
   $('cancelImage').onclick=()=>dialog.close();
-  const toGraph=$('imageToGraph').onclick=()=>{
+  $('imageToGraph').onclick=()=>{
     dialog.close();
     graphicEditor(null,field.value.trim());
   };
@@ -1397,7 +1561,6 @@ function imageEditor(prompt=''){
     e.preventDefault();
     const scene=field.value.trim(),{engine,imageModel}=imageSelection($('imageEngine'));
     if(!scene)return field.focus();
-    if(chartRequest(scene))return toGraph();
     if(!engine)return;
     dialog.close();
     $('chat').hidden=true;
@@ -1407,7 +1570,7 @@ function imageEditor(prompt=''){
     try{
       const key=await renderImage(scene,{engine,imageModel});
       rememberImage(key,scene.slice(0,70));
-      if(prompt&&$('prompt').value.trim()===prompt)$('prompt').value='';
+      if(prompt&&$('prompt').value===prompt)$('prompt').value='';
       if(book()===owner&&current().id===origin.id&&!drag&&!document.querySelector('dialog[open]')&&$('chat').hidden){
         if(await pickResource('png-'+key))toast('Illustration added to the board.');
       }else toast('Illustration saved in Library → Resources.');
@@ -1476,8 +1639,8 @@ function download(blob,ext,name=current().name){
   a.download=(name.replace(/[^\p{L}\d _-]/gu,'').trim().slice(0,80)||'Whitescroll')+'.'+ext;
   a.href=URL.createObjectURL(blob);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-async function exportPage(format,questionsOnly=false){
-  const list=questionsOnly?objects().map(o=>o.layout==='recall'?{...o,questionsOnly:true}:o):objects();
+async function exportPage(format,questionsOnly=false,source=current()){
+  const list=questionsOnly?source.objects.map(o=>o.layout==='recall'?{...o,questionsOnly:true}:o):source.objects;
   const {x,y,w,h}=bounds(list),width=w+80,height=h+80;
   const scale=Math.min(2,4096/Math.max(width,height));
   const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+Math.ceil(width*scale)+'" height="'+Math.ceil(height*scale)+
@@ -1486,12 +1649,12 @@ async function exportPage(format,questionsOnly=false){
   let embedded;
   try{embedded=await embedImages(svg,list);}catch(error){return toast(error.message);}
   const blob=new Blob([embedded],{type:'image/svg+xml;charset=utf-8'});
-  if(format==='svg')return download(blob,'svg');
+  if(format==='svg')return download(blob,'svg',source.name);
   const img=new Image();img.src=URL.createObjectURL(blob);
   try{
     await img.decode();const c=document.createElement('canvas');c.width=img.width;c.height=img.height;
     c.getContext('2d').drawImage(img,0,0);
-    c.toBlob(data=>data?download(data,'png'):toast('Could not render image.'));
+    c.toBlob(data=>data?download(data,'png',source.name):toast('Could not render image.'));
   }catch{toast('Could not render image. Try SVG.');}finally{URL.revokeObjectURL(img.src);}
 }
 const showDraft=draftDialog(download);
@@ -1545,7 +1708,7 @@ document.addEventListener('keydown',e=>{
   if(k===' '&&!e.target.matches('button')){e.preventDefault();space=true;board.dataset.mode='hand';}
   if(k==='escape'){teacher.stopReading();if(controller)controller.abort();else $('chat').hidden=true;choose('select');}
   if(k==='pagedown'||k==='pageup'){e.preventDefault();go(state.index+(k==='pagedown'?1:-1));}
-  if(k==='f')fitPage();
+  if(k==='f')fitPage(true);
   if((k==='backspace'||k==='delete')&&selected.size){e.preventDefault();remove(selected);}
   if(k==='enter'&&selected.size===1&&!e.target.closest('button')){e.preventDefault();editObject(find([...selected][0]));}
   if(k==='/'){e.preventDefault();$('prompt').focus();}
@@ -1562,8 +1725,8 @@ $('layout').onclick=()=>popup($('layout'),'<h3>Diagram layout</h3>'+
   ['auto',...Object.keys(layouts)].map(id=>row(id,layouts[id]?.name||'Auto layout',id,id===layout)).join('')+
   '<hr>'+row('graphic','Chart or graph…','map')+row('image','Illustration…','spark')+
   row('context','Use current page text',includeContext?'check':'file',includeContext),id=>{
-    if(id==='graphic')return graphicEditor(null,$('prompt').value.trim());
-    if(id==='image')return imageEditor($('prompt').value.trim());
+    if(id==='graphic')return graphicEditor(null,$('prompt').value);
+    if(id==='image')return imageEditor($('prompt').value);
     if(id==='context')includeContext=!includeContext;
     else layout=id;
     layoutButton();$('hint').textContent=includeContext?'Using page text':'';
@@ -1685,11 +1848,29 @@ function drawProgress(signal){
 }
 let mode='chat';
 function promptHint(){
-  $('hint').textContent=mode==='edit'?'Uses section data':mode==='draw'?(includeContext?'Using section text':''):
+  if(mode==='edit'){
+    $('hint').textContent=localEdit?(selected.size===1?'Selected object only':'Select one object'):'Whole section';
+    $('prompt').placeholder=localEdit?'Describe a change to one object…':'Describe an edit to this section…';
+    return;
+  }
+  $('hint').textContent=mode==='draw'?(includeContext?'Using section text':''):
     ($('prompt').value||activeTarget?'':world?.querySelector('[data-formula-part]')?'Tap a line or term to ask':
       world?.querySelector('[data-force]')?'Click a force to ask':state.index===0&&state.pages.length>1?'Scroll down for more':'');
 }
 function setMode(next){
+  if(next==='edit'){
+    // M1 keeps a question reference after a blank tap clears the handles.
+    if(!selected.size&&activeTarget?.object&&activeTarget.parent.type!=='link'&&sameFocus(activeTarget,book(),current(),state.pages)){
+      selected.add(activeTarget.objectId);
+      drawSelection();
+    }
+    localEdit=Boolean(selected.size||activeTarget||linkEpoch===editEpoch);
+  }
+  if(mode!==next){
+    const link=linkEpoch===editEpoch;
+    editEpoch++;
+    if(link&&next==='edit')linkEpoch=editEpoch;
+  }
   if(next!=='chat')clearTarget();
   mode=next;
   const chat=mode==='chat';
@@ -1698,7 +1879,9 @@ function setMode(next){
   $('editMode').classList.toggle('active',mode==='edit');
   $('layout').hidden=mode!=='draw';
   const chatHint=demo?'Tap a label to ask why…':book().inclineDemo?'Ask about a force or switch direction…':'Ask a question or request a sketch…';
-  $('prompt').placeholder=mode==='edit'?'Describe an edit to this section…':chat?activeTarget?'Ask about '+activeTarget.label+'…':chatHint:'Describe a diagram, chart or illustration…';
+  const describing=activeTarget?.needsDescription;
+  $('askDirection').hidden=Boolean(describing&&!activeTarget.concept);
+  $('prompt').placeholder=describing?'Your description and question…':chat?activeTarget?'Ask about '+activeTarget.label+'…':chatHint:'Describe a diagram, chart or illustration…';
   if(!controller)$('send').title=mode==='edit'?'Preview board edit':chat?askTitle():'Draw a diagram';
   promptHint();
   if(!chat)$('chat').hidden=true;
@@ -1715,61 +1898,97 @@ async function checkNarrative(owner,page,text,signal){
   signal.throwIfAborted();
   if(owner!==book()||state!==before)throw Error(stale);
 }
-const teacher=classroom({clearTarget,page:current,state:()=>state,frameLesson,save:persist,transaction,toast,open:openBook,beginFollowUp,checkImageLogin,diagramPreview,
+const teacher=classroom({clearTarget,page:current,state:()=>state,frameLesson,save:persist,transaction,offerSlide,toast,open:openBook,beginFollowUp,checkImageLogin,diagramPreview,
+  confirmDescription:focus=>submitQuestion('confirm',focus),
   checkNarrative,checkAppend,backgroundEdit,draftOutline,append:appendSection,prepare:illustrate,chatMode:()=>setMode('chat'),busy:()=>Boolean(controller)});
-classPicker(async(owner,temporary)=>{
+classPicker(async(owner,temporary,confirmed)=>{
   if(drag)throw Error('Finish the current gesture before importing.');
   // Exercise the real renderer before committing imported data to storage.
   for(const page of owner.state.pages)markup(page.objects,false,false);
-  if(!await teacher.importBook(owner,temporary))throw Error($('saveIssue').hidden?'Could not import the class.':$('saveReason').textContent);
+  if(!await teacher.importBook(owner,temporary,confirmed))throw Error($('saveIssue').hidden?'Could not import the class.':$('saveReason').textContent);
   if(!temporary)toast('Class imported. The original is still in Library.');
 });
 $('chatMode').onclick=()=>teacher.showChat();
 $('drawMode').onclick=()=>{if(!controller){setMode('draw');$('prompt').focus();}};
 $('editMode').onclick=()=>{if(!controller){setMode('edit');$('prompt').focus();}};
-async function editBoard(prompt,signal){
-  const snapshot=boardCall('wb_get_scene',{});
-  $('progress').hidden=false;$('progress').textContent='Preparing an edit with '+(apiProvider()?.name||'Qwen')+'…';
+// Bind both phases to the same interaction. Undo can restore the exact page
+// reference, and a new selection can have exactly the same IDs.
+function captureEdit(){
+  if(drag||activeView.preview||changingClass||document.querySelector('dialog[open]'))
+    throw Error('Finish the current interaction first.');
+  const owner=book(),page=current(),epoch=editEpoch,revision=boardRevision();
+  const ownerId=owner.id,pageId=page.id,source=JSON.stringify(page);
+  const target=selected.size?editTarget(page,selected):null;
+  if(!target&&linkEpoch===epoch)throw Error('Connections cannot be edited here. Select an independent object.');
+  if(!target&&localEdit)throw Error('Select one object again, or tap Edit with nothing selected for a section edit.');
+  if(target&&(!ownerId||!pageId||state.pages.filter(p=>p.id===pageId).length!==1))
+    throw Error('Cannot identify a unique section.');
+  function check(){
+    if(epoch!==editEpoch||mode!=='edit'||owner!==book()||ownerId!==owner.id||
+       page!==current()||pageId!==page.id||revision!==boardRevision()||drag||activeView.preview||
+       document.querySelector('dialog[open]')||JSON.stringify(page)!==source||
+       (target?editTarget(page,selected)!==target:selected.size))
+      throw Error('The section or selection changed. Request the edit again.');
+  }
+  const snapshot=scene(target?{...page,objects:[target]}:page,revision,world,selected);
   const items=snapshot.objects.map(({render,diagramId,sketch,vectorSource,...o})=>o);
+  return {target,items,check};
+}
+async function editBoard(prompt,signal){
+  const {target,items,check}=captureEdit();
+  const instruction=target?localInstruction(target,prompt):prompt;
+  $('progress').hidden=false;$('progress').textContent='Preparing an edit with '+(apiProvider()?.name||'Qwen')+'…';
   const response=await apiFetch('/api/board/edit',{method:'POST',signal,
-    headers:{'Content-Type':'application/json',...modelHeaders()},body:JSON.stringify({prompt,objects:items})});
+    headers:{'Content-Type':'application/json',...modelHeaders()},body:JSON.stringify({prompt:instruction,objects:items})});
   const call=await response.json();
   if(!response.ok)throw Error(call.error);
   signal.throwIfAborted();
-  if(boardRevision()!==snapshot.revision||drag||document.querySelector('dialog[open]'))
-    throw Error('The section changed. Request the edit again.');
-  const preview=propose(objects(),call.name,call.arguments);
-  if(!preview.changed.length)return toast('No changes needed.');
+  check();
+  const prepare=()=>target?localProposal(current(),selected,call):
+    {proposal:propose(objects(),call.name,call.arguments)};
+  const review=prepare();
+  if(!review?.proposal.changed.length)return toast('No changes needed.');
+  const preview=review.proposal,after=review.after??JSON.stringify(preview.objects);
   const dialog=$('boardEdit');
   const area=bounds(preview.objects);
   const svg=$('editPreview');
   svg.setAttribute('viewBox',[area.x-18,area.y-18,area.w+36,area.h+36].join(' '));
   svg.innerHTML=markup(preview.objects,false,false);
   const n=preview.changed.length;
-  $('editSummary').textContent=n+(n===1?' object':' objects')+' affected'+
-    (preview.movement?' · Total movement '+Number(preview.movement.toFixed(2))+' board units':'');
+  $('editSummary').textContent=review.summary??(n+(n===1?' object':' objects')+' affected'+
+    (preview.movement?' · Total movement '+Number(preview.movement.toFixed(2))+' board units':''));
   dialog.querySelector('details').open=false;
   $('editArgs').textContent=JSON.stringify(call,null,2);
   dialog.returnValue='cancel';
-  dialog.onclose=()=>{
+  dialog.onclose=async()=>{
+    dialog.onclose=null;
     svg.replaceChildren();
     if(dialog.returnValue!=='apply')return;
     try{
-      boardCall(call.name,{...call.arguments,revision:snapshot.revision});
-      if($('prompt').value.trim()===prompt)$('prompt').value='';
-      toast('Edit applied. Use Undo to revert.');
+      // Validate again after waiting for the shelf lock. No await between
+      // checking the visible proposal, saving and recording one undo entry.
+      const saved=await transaction(save=>{
+        check();
+        // Section tools such as wb_connect allocate IDs. Reuse that exact
+        // preview after checking the snapshot instead of allocating twice.
+        const next=target?prepare():review;
+        if(!next||(next.after??JSON.stringify(next.proposal.objects))!==after)
+          throw Error('The proposal changed. Request the edit again.');
+        if(!applyProposal(call.name,call.arguments,next.proposal,{save}))return false;
+        if($('prompt').value===prompt)$('prompt').value='';
+        return true;
+      });
+      if(saved&&$('saveIssue').hidden)toast('Edit applied. Use Undo to revert.');
     }catch(error){toast(error.message);}
   };
   dialog.showModal();
 }
-// Route explicit changes only. Questions about a hypothetical reversal
-// should still go to the tutor without changing the lesson.
-function motionRequest(text){
-  const phrase=text.trim().replace(/[.!。！]+$/,'');
-  const en=phrase.match(/^(?:please )?(?:switch|change)(?: (?:it|the (?:motion|block)))? to (?:sliding )?(up|down)hill$/i);
-  if(en)return en[1].toLowerCase();
-  const zh=phrase.match(/^(?:请)?(?:把(?:它|木块|物块))?(?:改成|改为|换成|切换到|切换为)(?:向)?([上下])滑(?:动)?$/);
-  if(zh)return zh[1]==='上'?'up':'down';
+async function reviewVisual(proposal,origin,prompt){
+  if(current()!==origin||drag||document.querySelector('dialog[open]'))
+    return toast('The board changed. Submit again to review the proposal.');
+  if(proposal.motion&&book().incline)return reverseRamp(proposal.motion,prompt);
+  if(proposal.image)return imageEditor(prompt);
+  if(proposal.graphic)return graphicEditor(null,prompt,proposal.graphic);
 }
 async function reverseRamp(requested,prompt){
   const owner=book(),motion=owner.incline.motion==='down'?'up':'down';
@@ -1818,28 +2037,27 @@ async function reverseRamp(requested,prompt){
   record({...state,pages,index},{incline,outline,history});
   refresh(true);
   if(owner.inclineDemo)toast('Use Undo to restore the previous motion.');
-  if(prompt&&$('prompt').value.trim()===prompt)$('prompt').value='';
+  if(prompt&&$('prompt').value===prompt)$('prompt').value='';
   persist();
 }
 
-$('ask').onsubmit=async e=>{
-  e.preventDefault();closeMenu();
+$('ask').onsubmit=e=>{e.preventDefault();return submitQuestion();};
+$('prompt').onkeydown=e=>{
+  if(e.key!=='Enter'||e.shiftKey||e.isComposing||e.keyCode===229)return;
+  e.preventDefault();
+  if(!e.repeat)$('ask').requestSubmit();
+};
+async function submitQuestion(action,focus){
+  const confirming=action==='confirm';
+  if(confirming&&(controller||mode!=='chat'||focus!==activeTarget||!focus.needsDescription))return;
+  closeMenu();
   if(controller){controller.abort();return;}
-  const prompt=$('prompt').value.trim();
-  if(!prompt){$('prompt').focus();return;}
+  // Confirmation uses the original message, never an unsent draft.
+  const prompt=confirming?focus.unanswered:$('prompt').value;
+  if(!prompt.trim()){$('prompt').focus();return;}
   const origin=current(),requestMode=mode,target=activeTarget;
-  if(requestMode==='chat'&&book().incline){
-    const motion=motionRequest(prompt);
-    if(motion)return reverseRamp(motion,prompt);
-  }
+  const shown=requestMode==='chat'&&!target?visibleSteps(activeView.section,origin):undefined;
   if(requestMode==='chat')teacher.pauseReading();
-  const command=prompt.replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i,'');
-  const automatic=(demo||target||requestMode==='edit'||(requestMode==='chat'&&book().inclineDemo))?false:requestMode==='draw'?layout==='auto':
-    /^(?:draw|make|create|generate|plot|show|illustrate|paint|render)\b|^(?:请)?(?:绘制|画|生成|制作)/i.test(command)||
-    /^(?:(?:bar|column|line|scatter)[ -]?(?:chart|graph|plot)|chart|illustration|image|picture) (?:of|for|with|showing)\b/i.test(command);
-  if(automatic&&chartRequest(prompt))return graphicEditor(null,prompt,true);
-  if(automatic&&/^(?:illustrate|paint)\b|\b(?:image|picture|illustration|painting|photo) of\b|^(?:请)?(?:画|生成|绘制).*?(?:插图|图片|照片)/i.test(command))
-    return imageEditor(prompt);
   controller=new AbortController();
   teacher.updatePlayback();
   $('send').innerHTML=icon('stop');$('send').title='Cancel';
@@ -1848,24 +2066,46 @@ $('ask').onsubmit=async e=>{
     if(requestMode==='edit'){
       await editBoard(prompt,controller.signal);
     }else if(requestMode==='chat'){
-      $('prompt').value='';
+      if(!confirming)$('prompt').value='';
       if(target){
         target.request=controller;
         $('askDirection').disabled=true;
       }
-      await teacher.chat(prompt,controller.signal,target?questionSelection(target):undefined);
-      if(target&&target===activeTarget)clearTarget(true);
+      if(target?.object){
+        const requestId=uid();
+        target.requestId=requestId;
+        const valid=()=>target===activeTarget&&target.epoch===focusEpoch&&target.requestId===requestId&&
+          sameFocus(target,book(),current(),state.pages);
+        if(!valid()){
+          clearTarget();
+          if(!confirming)$('prompt').value=prompt;
+          return toast('Selection changed. Select the object again.');
+        }
+        await teacher.askObject(prompt,controller.signal,target,requestId,valid,action);
+      }else{
+        const proposal=await teacher.chat(prompt,controller.signal,target?questionSelection(target):undefined,shown);
+        controller.signal.throwIfAborted();
+        if(proposal&&!target)return await reviewVisual(proposal,origin,prompt);
+        if(target&&target===activeTarget)clearTarget(true);
+      }
     }else{
       const context=includeContext?excerpt([origin.name,...origin.objects.map(o=>[o.text,o.detail].filter(Boolean).join(' '))].join(' '),600):'';
       $('progress').hidden=false;$('progress').textContent='Planning your diagram…';
       await teacher.waitForLesson(controller.signal);
       const preview=drawProgress(controller.signal);
-      const answer=await stream('plan',{layout,context,prompt},controller.signal,
+      const visuals=layout==='auto'&&!demo&&!target;
+      const answer=await stream('plan',{layout,context,prompt,...(visuals?{visuals:true}:{})},controller.signal,
         event=>event.event==='preview'?preview(event.plan):undefined);
-      await preview(answer.plan);
+      controller.signal.throwIfAborted();
+      if(visuals&&(answer.plan.graphic||answer.plan.image))
+        return await reviewVisual(answer.plan,origin,prompt);
+      const sketch=visuals&&answer.plan.drawing;
+      if(sketch&&(current()!==origin||drag||document.querySelector('dialog[open]')))
+        return toast('Board changed. Please draw again.');
+      if(!sketch)await preview(answer.plan);
       controller.signal.throwIfAborted();
       stats=answer.stats;
-      const result=page(answer.plan.title,diagram(answer.plan));
+      const result=page(answer.plan.title,sketch?publicSketch(answer.plan):diagram(answer.plan));
       if(current()!==origin||drag||$('dialog').open){
         checkAppend(book(),result);
         appendSection(result);toast('Diagram added in section '+state.pages.length);
@@ -1873,11 +2113,11 @@ $('ask').onsubmit=async e=>{
         if(!insert(result,true))return;
         $('hint').textContent=stats.source==='memory'?'Plan cache hit':(stats.ms/1000).toFixed(1)+' s · Check facts';
       }
-      if($('prompt').value.trim()===prompt)$('prompt').value='';
+      if($('prompt').value===prompt)$('prompt').value='';
     }
   }catch(err){
     if(target&&target!==activeTarget)return;
-    if(requestMode==='chat'&&!$('prompt').value)$('prompt').value=prompt;
+    if(requestMode==='chat'&&!confirming&&!$('prompt').value)$('prompt').value=prompt;
     toast(err.name==='AbortError'?'Request cancelled':err.message);
   }finally{
     if(target){
@@ -1888,7 +2128,7 @@ $('ask').onsubmit=async e=>{
     $('editMode').disabled=false;
     $('send').title=mode==='edit'?'Preview board edit':mode==='chat'?askTitle():'Draw a diagram';controller=null;teacher.updatePlayback();ping();
   }
-};
+}
 $('prompt').oninput=promptHint;
 document.querySelectorAll('[data-icon]').forEach(b=>{
   b.insertAdjacentHTML('afterbegin',icon(b.dataset.icon,b.id==='saved'?18:20));
@@ -1901,8 +2141,20 @@ layoutButton();openBook(state);ping();
 if(resumeIndex>=0)jump(lastView.offset);
 if(shelfError)saveFailure(shelfError);
 if(demo){
+  $('demoLabel').textContent='Local rules · No AI';
+  // The mobile answer view hides chat and its motion shortcut.
+  const predict=document.createElement('button');
+  predict.id='demoPredict';
+  predict.type='button';
+  predict.textContent='Predict friction';
+  predict.setAttribute('aria-haspopup','dialog');
+  predict.onclick=()=>{
+    if(!controller&&!drag&&book().inclineDemo)activeView.section.querySelector('.reverseRamp')?.click();
+  };
+  $('hint').after(predict);
   $('demoSwitch').hidden=false;
   $('demoSwitch').onclick=()=>{
+    $('toast').hidden=true;
     const ramp=isAlgebra(book());
     const last=ramp?shelf.lastRamp:shelf.lastAlgebra;
     const matches=owner=>ramp?owner.inclineDemo:isAlgebra(owner);
@@ -1912,8 +2164,26 @@ if(demo){
     if(ramp)teacher.openInclineDemo();
     else teacher.openSquare();
   };
-  if(firstDemoVisit&&!shelfError){
-    persist();
+  if(firstDemoVisit){
+    // Use the existing force binding even before the animated label appears.
+    // Resolve it on each click because edits can replace the SVG nodes.
+    const intro=activeView,guide=intro.section.querySelector('.rampGuide');
+    const friction='[data-force="Friction"][data-force-part="label"]';
+    if(guide&&intro.layer.querySelector(friction)){
+      guide.innerHTML='<button type="button" class="demoFriction">Friction</button>'+
+        '<span>Start here, then choose <b>Why this direction?</b></span>';
+      guide.querySelector('button').onclick=()=>{
+        if(controller||drag)return;
+        const target=questionHits.get(intro.layer.querySelector(friction));
+        if(!target)return toast('Restore the original ramp to ask about friction.');
+        const index=state.pages.indexOf(intro.page);
+        if(index<0||target.page.id!==intro.page.id)return;
+        activate(index);
+        askHere(target);
+        $('askDirection').focus({preventScroll:true});
+      };
+    }
+    if(!shelfError)persist();
     if(!document.hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
       teacher.storyControl($('scroll').querySelector('.replay'));
   }

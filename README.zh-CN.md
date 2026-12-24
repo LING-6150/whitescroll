@@ -1,12 +1,16 @@
 # Whitescroll
 
-**一堂随时可以打断的白板课。** 点一下受力图上的箭头，或者公式里的某一项，问清楚为什么，再从刚才停下的地方继续。
+**一堂随时可以打断的 AI 白板课。** AI 边画电路图，边讲两个电阻如何分压。点一下图上的 **4 Ω**，问「为什么这里是 4 V？」看完回答，点 **Resume**，从刚才打断的那句话重新听。
 
-[看 30 秒演示](docs/whitescroll.mp4) · [离线试玩](#离线试玩) · [完整指南](docs/guide.md) · [English](README.md)
+[看 30 秒课堂实录](docs/ai-lesson.mp4) · [离线试玩](#离线试玩) · [接入模型](#接入模型自由追问) · [完整指南](docs/guide.md) · [English](README.md)
 
-[![木块上滑时，先画出你预测的摩擦力方向，再对照正确答案。切换到代数课，手写负二，拖动抛物线顶点，观察两个公式同步变化。](docs/whitescroll.gif)](docs/whitescroll.mp4)
+[![电路图随讲解逐步画出。学生点选 4 Ω 标签，问清电压降的来由，继续听 8 Ω 电阻的讲解。](docs/ai-lesson.gif)](docs/ai-lesson.mp4)
+
+*视频录自完整版，课程和 AI 回答均已提前生成，剪辑时缩短了等待时间。上方动图为加速预览。* [中英对照文字版](docs/demo.md)
 
 ## 离线试玩
+
+离线版提供 **斜面摩擦力** 和 **配方法** 两堂互动课，使用内置的中英文回答。试玩不含视频中的电路课，也不支持和 AI 自由对话。
 
 在仓库根目录用 Python 3.11 或更高版本运行下面这条命令。无需安装额外依赖、下载模型或配置 API 密钥。
 
@@ -14,9 +18,9 @@
 python -B -m src.trial
 ```
 
-用桌面版 Chrome 打开 **`tmp/whitescroll-trial.html`**。如果你的命令是 `python3`，把上面的 `python` 换成 `python3`。这个文件自带两堂课，第一次打开就可以断网。
+用桌面版 Chrome 打开 **`tmp/whitescroll-trial.html`**。如果你的命令是 `python3`，把上面的 `python` 换成 `python3`。首次打开也无需联网。
 
-视频展示的是离线版，使用内置的中英文讲解。界面和快捷提问为英文，也可以直接输入下面的中文例句。视频含可选中文字幕，另有[中英对照文字版](docs/demo.md)。
+界面和快捷提问为英文，也可以输入下面的中文例句。[离线试玩视频](docs/whitescroll.mp4)含可选中文字幕，另有[中英对照文字版](docs/demo.md#offline-demo)。
 
 ### 木块上滑时，摩擦力指向哪里？
 
@@ -28,7 +32,7 @@ python -B -m src.trial
 
 ### 配方时，为什么加了 4 又要减 4？
 
-1. 点 **Try algebra**，或从 **Library → Resources → Complete the square** 新开一堂课。在第二行点 **+ 4**，发送 `这个 4 是怎么来的？` 或 `为什么不加 2？`。如果回答后 **Class chat** 仍然开着，点右上角的 **×（Back to lesson）** 返回课程笔记。再点 **− 4**，问 `为什么又要减 4？`。离线版支持和选中项相关的部分中英文问法，也可以点 **Why this term?** 快捷提问。一次项系数 −4 的一半是 −2，平方得 4。加上它能凑成完全平方，再减去它就保持了原式的值。
+1. 点 **Try algebra**，或从 **Library → Resources → Complete the square** 新开一堂课。在第二行点 **+ 4**，发送 `这个 4 是怎么来的？` 或 `为什么不加 16？`。如果回答后 **Class chat** 仍然开着，点右上角的 **×（Back to lesson）** 返回课程笔记。再点 **− 4**，问 `为什么又要减 4？`。离线版支持和选中项相关的部分中英文问法，也可以点 **Why this term?** 快捷提问。一次项系数 −4 的一半是 −2，平方得 4。加上它能凑成完全平方，再减去它就保持了原式的值。
 2. 点行标题，选 **Why this step?** 了解整步推导。回到课程笔记后，如果讲解已暂停，点 **Resume** 继续。点 **Replay** 旁的 **Line 2**，看下划线标出加、减的两个 4，右上角会显示它们如何抵消。原式 `y = x² − 4x + 3` 变成了 `y = (x − 2)² − 1`，顶点就在 (2, −1)。
 3. 在课程笔记里点 **Explore graph**。手机上往下滚动到公式下方就能找到它。拖动顶点或调整 **h**、**k** 滑块。把顶点从 (2, −1) 移到 (−2, 3)，图下会显示向左 4 个单位、向上 4 个单位。看看公式是否变成 `y = (x + 2)² + 3`。也可以点参数旁的 **Write**，手写 −5 到 5 之间的整数，用 **Lasso** 连同负号一起圈选。核对识别结果，必要时从列表中改选，再点 **Confirm**。
 4. 在 **Explore graph** 里点 **Predict vertex**。试着判断 `y = (x + 3)² − 2` 的顶点在哪里。选一个坐标，点 **Verify on graph** 看图验证。点 **Back to graph** 回到刚才编辑的图。
@@ -67,9 +71,13 @@ python -B -m src.server --no-model
 - **云端模型**　点 **Chat** 旁的模型名，进入 **Model settings → Instruction model**，选择可用的服务，填写 API 密钥或使用已登录的 Codex CLI，点 **Apply**。服务商会收到问题和相关课堂上下文，可能产生费用。详见[模型设置](docs/guide.md#model-settings)和[密钥管理](docs/guide.md#save-api-keys-with-a-master-password)。
 - **本地 Qwen**　仓库不含模型权重或 llama.cpp。先停服，再按[机器配置](docs/guide.md#machine-settings)填写本机路径。在 Windows PowerShell 运行 `.\run.cmd check`，检查通过后运行 `.\run.cmd`。默认优先使用已转换的 27B Q4，缺少时回退到 Q8。详见[本地运行环境](docs/guide.md#local-runtime)。
 
-验证实时问答时，选 **Library → Resources → Friction on a ramp → Create lesson**，点 **Friction**，输入 `如果木块质量加倍，摩擦力的大小和方向分别会怎么变？`。看回答旁是否出现 **Tutor · Model**。即使接了模型，**Ramp demo · No model** 和 **Why this direction?** 快捷提问仍使用本地规则。
+接好模型后，点 **New class**，输入主题并选择难度。想试试视频里的例子，可以问「在 12 V 串联电路中，为什么 8 Ω 电阻两端的电压是 4 Ω 电阻的两倍？」
 
-更多操作见英文文档中的[白板编辑与快捷键](docs/guide.md#draw-and-edit)、[课程分享](docs/guide.md#share-an-editable-class)、[白板布局检查](docs/layout-audit.md)和 [MCP 客户端示例](docs/guide.md#reuse-from-an-mcp-client)。
+点 **Replay** 看板书逐步展开，或配置好 [Kokoro](docs/guide.md#take-a-class) 后点 **Listen** 听讲解。点选图上的标签再提问，模型就能知道你指的是哪一处。点 **Resume** 会从刚才打断的那句话开始重读。
+
+想用现成的课验证实时问答，选 **Library → Resources → Friction on a ramp → Create lesson**，点 **Friction**，输入 `如果木块质量加倍，摩擦力的大小和方向分别会怎么变？`。看回答旁是否出现 **Tutor · Model**。即使接了模型，**Ramp demo · No model** 和 **Why this direction?** 快捷提问仍使用本地规则。
+
+更多操作见英文文档中的[白板编辑与快捷键](docs/guide.md#draw-and-edit)、[课程分享](docs/guide.md#share-an-editable-class)、[白板布局检查](docs/layout-audit.md)、[MCP 客户端示例](docs/guide.md#reuse-from-an-mcp-client)、[开发检查](docs/guide.md#development-and-checks)和[设计与实测](RESEARCH.md)。
 
 ## 许可证
 

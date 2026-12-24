@@ -12,6 +12,7 @@ import time
 from urllib.request import Request, build_opener, ProxyHandler
 
 from .settings import ROOT, CONFIG
+from . import operation_spec
 
 TMP = ROOT / "tmp"
 CACHES = ROOT / "caches"
@@ -56,6 +57,7 @@ SCHEMA = obj(layout={"type": "string", "enum": list(LAYOUTS)}, title=STRING,
 INPUT = {
     **obj(prompt={"type": "string", "minLength": 1, "maxLength": 600},
           layout={"enum": ["auto", *LAYOUTS], "type": "string"},
+          visuals={"type": "boolean", "description": "With auto layout allow an editable drawing, a graph or an image suggestion."},
           context={"type": "string", "maxLength": 600}),
     "required": ["prompt"]
 }
@@ -74,14 +76,19 @@ Available layouts:
 VERSION = hashlib.sha256(encode([SYSTEM, SCHEMA])).hexdigest()[:12]
 
 
-def clean(value, limit, optional=False):
+def verbatim(value, limit, optional=False):
+    """Validate a bounded input without changing the user's text."""
     if not isinstance(value, str) or len(value) > limit:
         raise ValueError(f"Expected text up to {limit} characters.")
     value.encode("utf-8")
-    value = " ".join(value.split())
-    if not optional and not value:
+    if not optional and not value.strip():
         raise ValueError("Text cannot be blank.")
     return value
+
+
+def clean(value, limit, optional=False):
+    """Normalize compact display text, never a user request."""
+    return " ".join(verbatim(value, limit, optional).split())
 
 
 def normalize(data):
@@ -90,8 +97,12 @@ def normalize(data):
     layout = data.get("layout", "auto")
     if not isinstance(layout, str) or layout not in ("auto", *LAYOUTS):
         raise ValueError("Unknown layout.")
-    return {"layout": layout, "context": clean(data.get("context", ""), 600, True),
-            "prompt": clean(data.get("prompt"), 600)}
+    visuals = data.get("visuals", False)
+    if type(visuals) is not bool or (visuals and layout != "auto"):
+        raise ValueError("Visual selection requires auto layout.")
+    return {"layout": layout, **({"visuals": True} if visuals else {}),
+            "context": verbatim(data.get("context", ""), 600, True),
+            "prompt": verbatim(data.get("prompt"), 600)}
 
 
 def validate(plan, requested="auto"):
@@ -117,11 +128,13 @@ def validate(plan, requested="auto"):
 def grammar(layout):
     # Keep delimiters out of free text so a missed quote cannot swallow the next card.
     alternatives = []
+    suffix = ' "]}"'
     for kind in LAYOUTS if layout == "auto" else [layout]:
         rest = {"compare": '"," pair', "cycle": '("," pair){2,5}'}.get(kind, '("," pair){1,5}')
         alternatives.append(json.dumps('{"layout":"' + kind + '","title":') +
-                            r' title ",\"items\":[" pair ' + rest + ' "]}"')
-    return 'root ::= ' + ' | '.join(alternatives) + r'''
+                            r' title ",\"items\":[" pair ' + rest + suffix)
+    root = 'root ::= ' + ' | '.join(alternatives)
+    return root + r'''
 pair ::= "[" label "," detail "]"
 title ::= "\"" char{1,75} "\""
 label ::= "\"" char{1,48} "\""
@@ -131,6 +144,11 @@ char ::= [^\x00-\x1f\x22\x5b-\x5d\x7b\x7d]
 
 
 def model_request(data):
+    if data.get("visuals"):
+        return {"model": ALIAS, "messages": [{"role": "system", "content": VISUAL_SYSTEM},
+                {"role": "user", "content": encode({"prompt": data["prompt"], "context": data["context"]}).decode()}],
+                "stream": True, "temperature": 0, "max_tokens": 1400, "id_slot": 0,
+                "cache_prompt": True, "grammar": VISUAL_GRAMMAR}
     return {"model": ALIAS, "messages": [{"role": "system", "content": SYSTEM},
              {"role": "user", "content": encode(data).decode()}],
             "stream": True, "temperature": 0, "max_tokens": 320,
@@ -229,28 +247,107 @@ class Busy(Exception):
     pass
 
 
-GRAPHIC_SYSTEM = """Plan data for a local chart or directed graph. Output ONE compact JSON object only.
+GRAPHIC_SYSTEM = """Chart and directed graph data must each be one compact JSON object.
 For bar, line or scatter use this field order and shape:
 {"title":"Distance","type":"line","xLabel":"Time (s)","yLabel":"Distance (m)","points":[[0,0],[1,2],[3,5]]}
 Omit axis labels when unspecified. Copy every supplied point exactly, in order. Use numeric x for quantities,
 or unique category names for x, e.g. [["A",5],["B",2]]. Use numbers for y. Use at most 12 categories or bars.
-For diagrams use this shape:
-{"title":"Growth","nodes":[{"id":"a","label":"Seed"},{"id":"b","label":"Plant"}],"edges":[{"source":"a","target":"b"}]}
-Use 1-12 nodes with unique short ids. Each directed edge connects two distinct existing ids.
-Use the requested language for titles and labels. Include no markup, styling or screen positions.
-Do not invent measurements. Use a diagram when there is no numerical data unless sample data is requested."""
-GRAPHIC_GRAMMAR = r'''root ::= "{\"title\":" title "," (chart | network) "}"
-chart ::= "\"type\":" ("\"bar\"" | "\"line\"" | "\"scatter\"") (",\"xLabel\":" label)? (",\"yLabel\":" label)? ",\"points\":[" point ("," point){0,95} "]"
-point ::= "[" (number | id) "," number "]"
-number ::= "-"? ("0" | [1-9] [0-9]{0,11}) ("." [0-9]{1,12})? ([eE] [+-]? [0-9]{1,2})?
-network ::= "\"nodes\":[" node ("," node){0,11} "],\"edges\":[" (edge ("," edge){0,23})? "]"
-node ::= "{\"id\":" id ",\"label\":" label "}"
-edge ::= "{\"source\":" id ",\"target\":" id "}"
-title ::= "\"" char{1,110} "\""
-label ::= "\"" char{1,48} "\""
-id ::= "\"" char{1,32} "\""
-char ::= [^\x00-\x1f\x22\x5c]
+For a flow network with a single inlet and outlet, prefer complete physical routes. Use this field order:
+{"title":"Network","checks":["parallel"],"nodes":[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"C"},{"id":"d","label":"D"}],"paths":[["a","b","d"],["a","c","d"]],"blocked":[]}
+Each path starts at the same inlet ID and ends at the same outlet ID. Include every component and route,
+even if inactive. Every declared node ID must occur on a route. Copy each ID exactly.
+Use one snapshot at the requested time. Omit edges in this form, they are computed locally.
+For other directed diagrams, including labeled edges and cycles, use this field order:
+{"title":"Growth","checks":[],"nodes":[{"id":"a","label":"Seed"},{"id":"b","label":"Plant"}],"edges":[{"source":"a","target":"b"}],"blocked":[]}
+Interpret intent from the entire request, respecting negation and distinguishing a proposed change from the current state.
+First declare the required structural checks as an array of these strings. Use [] only for a simple network.
+split = one node with multiple successors. merge = multiple predecessors reaching a shared node.
+parallel = separate branches from a common fork to a common merge. return = directed cycle.
+choice = distinct labels on alternative exits. retry = a labeled choice where one exit returns and the other leaves.
+ordered = every leg has a unique number from 1 and the sequence is continuous.
+blockage = at least one component is unavailable in this snapshot. Include exactly when blocked is nonempty.
+Ignore past or hypothetical obstructions outside the requested snapshot.
+Use 1-12 nodes with unique short ids. Use each directed pair of existing ids at most once.
+When an event keeps the same state, use that id for source and target and label the edge
+with the event. Only add requested states. Physical routes require at least two distinct nodes.
+Reuse the same id at a merge or return. Represent each branch by its own route between the split and merge.
+For a decision attach a short condition to EACH outgoing edge using its optional "label" field (1-24 characters).
+For a retry, one decision exit can return to that decision and the other cannot.
+Keep shared destinations unique. For an ordered trip label edges with leg numbers.
+Always include blocked. Use [] if no component is unavailable. Otherwise keep ALL physical edges, use a
+separate node for each obstruction, and list its ID in blocked. A blocked flow network must be acyclic with
+one inlet and one outlet. The renderer computes active paths. Avoid claims about flow in the labels.
+If the user specifies an exact walk, optionally include paths as arrays of consecutive node IDs after blocked.
+Use the requested language for titles and labels. Do not invent measurements unless sample data is requested.
+Optional fields after the data: color (blue, green, orange, red or purple), then showValues (boolean,
+charts only) or layout (horizontal, vertical or circular, networks only). No markup or screen positions."""
+GRAPHIC_GRAMMAR = r'''root ::= "{\"title\":" gtitle "," (gchart | gnetwork) (",\"color\":" gcolor)? (",\"showValues\":" gbool | ",\"layout\":" glayout)? "}"
+gcolor ::= "\"" ("blue" | "green" | "orange" | "red" | "purple") "\""
+gbool ::= "true" | "false"
+glayout ::= "\"" ("horizontal" | "vertical" | "circular") "\""
+gchart ::= "\"type\":" ("\"bar\"" | "\"line\"" | "\"scatter\"") (",\"xLabel\":" glabel)? (",\"yLabel\":" glabel)? ",\"points\":[" gpoint ("," gpoint){0,95} "]"
+gpoint ::= "[" (gnumber | gid) "," gnumber "]"
+gnumber ::= "-"? ("0" | [1-9] [0-9]{0,11}) ("." [0-9]{1,12})? ([eE] [+-]? [0-9]{1,2})?
+gnetwork ::= "\"checks\":[" (gcheck ("," gcheck){0,7})? "],\"nodes\":[" gnode ("," gnode){0,11} "]," (gedges "," gblocked ("," gpaths)? | gpaths "," gblocked)
+gblocked ::= "\"blocked\":[" (gid ("," gid){0,11})? "]"
+gedges ::= "\"edges\":[" gedge ("," gedge){0,23} "]"
+gpaths ::= "\"paths\":[" gwalk ("," gwalk){0,23} "]"
+gcheck ::= "\"" ("split" | "merge" | "parallel" | "return" | "choice" | "retry" | "blockage" | "ordered") "\""
+gwalk ::= "[" gid ("," gid){1,24} "]"
+gnode ::= "{\"id\":" gid ",\"label\":" glabel "}"
+gedge ::= "{\"source\":" gid ",\"target\":" gid (",\"label\":" gcondition)? "}"
+gcondition ::= "\"" gchar{1,24} "\""
+gtitle ::= "\"" gchar{1,110} "\""
+glabel ::= "\"" gchar{1,48} "\""
+gid ::= "\"" gchar{1,32} "\""
+gchar ::= [^\x00-\x1f\x22\x5c]
 '''
+
+
+VISUAL_SYSTEM = operation_spec.system(ART)
+VISUAL_GRAMMAR = operation_spec.grammar()
+VISUAL_VERSION = hashlib.sha256(encode([VISUAL_SYSTEM, VISUAL_GRAMMAR])).hexdigest()[:12]
+
+
+STYLE_SYSTEM = """Translate only the requested presentation changes to one compact JSON object.
+Use the following optional fields in order. Omit unrequested fields. Color is blue, green, orange, red
+or purple. For charts, type is bar, line or scatter and showValues is a boolean. For networks, layout
+is horizontal, vertical or circular. No other fields. Return {} if no change is supported."""
+STYLE_GRAMMAR = r"""root ::= "{" (field ("," field){0,2})? "}"
+field ::= "\"color\":" gcolor | "\"type\":\"" ("bar" | "line" | "scatter") "\"" | "\"showValues\":" gbool | "\"layout\":" glayout
+""" + "\n".join(rule for rule in GRAPHIC_GRAMMAR.splitlines()
+                if rule.startswith(("gcolor ::=", "gbool ::=", "glayout ::=")))
+
+
+ICON_ID = {"type": "string", "enum": ["-", *ART]}
+VISUAL_CARDS = {**SCHEMA, "properties": {**SCHEMA["properties"], "art": ICON_ID,
+                "icons": {"type": "array", "items": ICON_ID, "minItems": 2, "maxItems": 6}}}
+
+
+def visual_cards(value):
+    """Keep the ordinary card contract and validate optional illustration IDs separately."""
+    if not isinstance(value, dict):
+        raise ValueError("Invalid visual plan.")
+    cards = validate({k: v for k, v in value.items() if k not in ("art", "icons")})
+    if "art" in value:
+        if value["art"] not in ICON_ID["enum"]:
+            raise ValueError("Unknown subject illustration.")
+        cards["art"] = value["art"]
+    if "icons" in value:
+        icons = value["icons"]
+        if (not isinstance(icons, list) or len(icons) != len(cards["items"])
+                or any(icon not in ICON_ID["enum"] for icon in icons)):
+            raise ValueError("Expected a library icon ID or a dash per card.")
+        cards["icons"] = icons
+    return cards
+
+
+def visual_plan(value):
+    """Dispatch by validated model output fields. The prompt is never parsed here."""
+    from . import graphics
+    if isinstance(value, dict) and set(value) == {"image"} and value["image"] is True:
+        return {"image": True}
+    return {"graphic": graphics.model_graph(value)}
 
 
 class Planner:
@@ -279,11 +376,11 @@ class Planner:
         finally:
             self.slot.release()
 
-    def plan_graphic(self, instruction, remote=None, *, preview=None):
-        """Only instruction-only requests enter the model slot. Never send supplied graph data."""
+    def plan_graphic(self, instruction, remote=None, *, preview=None, style=False):
+        """Only the instruction enters the model slot. Never send supplied graph data."""
         request = {"model": ALIAS, "stream": True, "temperature": 0, "max_tokens": 1024,
-                   "id_slot": 0, "cache_prompt": True, "grammar": GRAPHIC_GRAMMAR,
-                   "messages": [{"role": "system", "content": GRAPHIC_SYSTEM},
+                   "id_slot": 0, "cache_prompt": True, "grammar": STYLE_GRAMMAR if style else GRAPHIC_GRAMMAR,
+                   "messages": [{"role": "system", "content": STYLE_SYSTEM if style else GRAPHIC_SYSTEM},
                                 {"role": "user", "content": instruction}]}
         if not self.slot.acquire(blocking=False):
             raise Busy("The model is busy. Try again in a moment.")
@@ -317,7 +414,9 @@ class Planner:
     def generate(self, data, remote=None):
         start = time.perf_counter()
         elapsed = lambda: round((time.perf_counter() - start) * 1000, 1)
-        identity = hashlib.sha256(encode([VERSION, remote.identity if remote else None, data])).digest()
+        visuals = data.get("visuals", False)
+        version = VISUAL_VERSION if visuals else VERSION
+        identity = hashlib.sha256(encode([version, remote.identity if remote else None, data])).digest()
         with self.lock:
             hit = self.cache.get(identity)
             if hit:
@@ -332,41 +431,61 @@ class Planner:
                 self.prefixes.activate("draw")
             raw, timings = "", {}
             seen, first, first_card = -1, None, None
-            if remote:
-                request = model_request(data)
-                request["messages"][0]["content"] += (
-                    "\nReturn only the JSON object. Use exactly 2 pairs for compare, 3–6 for cycle, "
-                    "2–6 otherwise. Keep the field order shown above.")
-                stream = remote.complete(request)
-            else:
-                stream = chunks(data, self.key)
-            with closing(stream):
-                for token, timing in stream:
+            if visuals:
+                from .operations import generate
+
+                def tick(token, timing):
+                    nonlocal first
                     timings.update(timing)
-                    if not token:
-                        continue
-                    if first is None:
+                    if token and first is None:
                         first = elapsed()
-                    raw += token
-                    if (seen < 0 and '"' in token) or "]" in token:
-                        draft = preview(raw)
-                        if draft and len(draft["items"]) > seen:
-                            seen = len(draft["items"])
-                            if seen and first_card is None:
-                                first_card = elapsed()
-                            yield {"event": "preview", "plan": draft}
-            plan = generated_json(raw)
-            if not isinstance(plan, dict) or not isinstance(plan.get("items"), list) or not all(
-                    isinstance(pair, list) and len(pair) == 2 for pair in plan["items"]):
-                raise ValueError("Invalid pairs")
-            plan["items"] = [dict(zip(("label", "detail"), pair)) for pair in plan["items"]]
-            plan = validate(plan, data["layout"])
+
+                request = model_request(data)
+                if remote:
+                    request["json_object"] = True
+                complete = remote.complete if remote else lambda req: completion(req, self.key)
+                trace = {}
+                plan, corrections = generate(request, complete, tick=tick, trace=trace)
+            else:
+                if remote:
+                    request = model_request(data)
+                    request["messages"][0]["content"] += (
+                        "\nReturn only the JSON object. Use exactly 2 pairs for compare, 3–6 for cycle, "
+                        "2–6 otherwise. Keep the field order shown above.")
+                    stream = remote.complete(request)
+                else:
+                    stream = chunks(data, self.key)
+                with closing(stream):
+                    for token, timing in stream:
+                        timings.update(timing)
+                        if not token:
+                            continue
+                        if first is None:
+                            first = elapsed()
+                        raw += token
+                        if (seen < 0 and '"' in token) or "]" in token:
+                            draft = preview(raw)
+                            if draft and len(draft["items"]) > seen:
+                                seen = len(draft["items"])
+                                if seen and first_card is None:
+                                    first_card = elapsed()
+                                yield {"event": "preview", "plan": draft}
+                plan = generated_json(raw)
+                if not isinstance(plan, dict) or not isinstance(plan.get("items"), list):
+                    raise ValueError("Invalid pairs")
+                if all(isinstance(pair, list) and len(pair) == 2 for pair in plan["items"]):
+                    plan["items"] = [dict(zip(("label", "detail"), pair)) for pair in plan["items"]]
+                else:
+                    raise ValueError("Invalid pairs")
+                plan = validate(plan, data["layout"])
             with self.lock:
                 self.cache[identity] = plan
                 if len(self.cache) > 64:
                     self.cache.popitem(last=False)
             stats = {k: timings.get(k) for k in ("cache_n", "prompt_n", "prompt_ms",
                                                  "predicted_n", "predicted_per_second")}
+            if visuals:
+                stats.update(corrections=corrections, **trace)
             yield {"event": "done", "plan": plan, "stats": dict(
                 stats, source=remote.provider if remote else "qwen", first_ms=first, card_ms=first_card, ms=elapsed())}
         finally:

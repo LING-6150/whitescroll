@@ -52,6 +52,16 @@ Use a small standalone SVG editor. Keep OpenMAIC's separation of model intent fr
 
 The browser and MCP share eight diagram templates, 50 vector illustrations and the diagram schema. Catalog reads, template insertion and keyword matching need no model call. MCP uses the same inference process as the browser. Adding a new template means updating the catalog and its deterministic renderer together.
 
+## Lean 4 for directed graphs
+
+[DirectedGraph.lean](src/DirectedGraph.lean) proves that the closure of a finite directed graph with valid endpoints detects exactly the nonempty walks. A vertex can reach itself only via a cycle. This distinction matters for a retry, where the branch that exits must have no route back to the same decision. The same Boolean expressions generate [the Python predicates](src/graph_rules.py) used by the [graph renderer](src/graphics.py). The server works without a Lean installation.
+
+In automatic Draw and ordinary board Chat the model chooses the operation in its response. For a physical network the model can describe all complete routes and name the blocked node IDs. Whitescroll expands consecutive pairs into a single directed relation and checks the structure before rendering. The renderer ignores prose when deciding which links carry flow.
+
+The proof covers the mathematical operations. In particular, `active_spec` characterizes an active edge by an open walk up to its source and another from its target to the outlet, allowing the edge to start at the inlet or finish at the outlet. The Python emitter, model interpretation, choice of required checks and final screen geometry are separate responsibilities. The renderer checks the projected link indices, directions and labels against the source relation.
+
+For release testing, compare closure to an independent graph search on all 4,096 loop-free directed graphs on four vertices. Repeat with excluded intermediate vertices. Check that a simple cycle fails `retry`, a shortcut through the other arm fails `parallel`, and two imports of a valid [review graph](README.md#reuse-from-an-mcp-client) preserve the path while using different IDs. Block each branch separately and then block both. No arrow should survive on a route that cannot reach the outlet.
+
 ## Lean 4 for whiteboard layout
 
 [BoardLayout.lean](src/BoardLayout.lean) generates the rectangles and connector endpoints for all eight diagram templates. The [browser](web/scene.js) ships with that table and uses it for Draw, library templates, pasted plans, class pages, previews and explicit rearrangement. Each entry has a layout name, card count and mode. The 86 entries cover 35 ordinary layouts, 16 variants with a title icon and 35 with an illustration. Waiting for a PNG and displaying it use the same reserved square.

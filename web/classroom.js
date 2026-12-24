@@ -163,10 +163,18 @@ export function stepPacer(signal){
 }
 
 export function lessonPage(result, index, topic, picture) {
-  const {plan, notes, narrative, question, answer, example, steps} = result;
+  const {plan, notes, narrative, question, answer, example, steps, study, imageCue} = result;
+  if(study&&!picture?.entities)picture={...picture,svg:true,drawing:result.drawing,entities:new Map()};
   const objects=plan?diagram(plan,topic,result.imageId,result.icons,picture):starter();
+  // Only changes to these public lesson cues belong in subsequent requests.
+  const stepCues=steps?.map((step,i)=>{
+    const card=step.card===undefined?i:step.card;
+    return excerpt((card!==null&&plan?.items?.[card]?.label)||step.text,36);
+  });
   return {id:uid(), name:plan?.title || result.title, objects,
-          lesson:{index, notes, narrative, question, answer, example, steps}};
+          lesson:{index, notes, narrative, question, answer, example, steps,
+            ...(stepCues?{stepCues}:{}),
+            ...(result.cardCues?{cardCues:result.cardCues}:{}),...(study?{study,entities:[...picture.entities]}:{}),...(imageCue?{imageCue}:{})}};
 }
 
 function example() {
@@ -191,23 +199,209 @@ export {shelf,book,saveBooks,shelfError};
 
 // Only shorten the context sent to the tutor, never the editable source.
 // The API counts code points, so a request must not end halfway through a pair.
-export const excerpt=(value,limit)=>Array.from(value).slice(0,limit).join('');
+export function excerpt(value,limit){return Array.from(value).slice(0,limit).join('');}
+
+// Apply only committed changes, on the same immutable page as the edit. This
+// keeps save, undo and redo in sync without a second history or a model call.
+export function refreshLesson(before,page){
+  const lesson=page.lesson;
+  if(!lesson?.steps||before.lesson?.index!==lesson.index)return page;
+  const old=lessonCards(before),now=lessonCards(page);
+  const cues=lesson.stepCues?.slice()??lesson.steps.map(s=>excerpt(s.text,36));
+  let changed=false;
+  const steps=lesson.steps.map((step,i)=>{
+    const index=step.card===undefined?i:step.card;
+    const card=index!==null&&old.find(o=>o.diagramId&&(o.storyIndex??o.index)===index);
+    const next=card&&now.find(o=>o.id===card.id);
+    let cue;
+    if(step.text!==before.lesson.steps?.[i]?.text)cue=step.text;
+    else if(card&&!next)cue=step.text;
+    else if(next&&next.text!==card.text)cue=next.text;
+    else if(next&&next.layout!=='recall'&&next.detail!==card.detail)cue=next.detail||next.text;
+    if(!cue)return step;
+    changed=true;
+    cues[i]=excerpt(cue,36);
+    return {...step,edited:true};
+  });
+  const updated=changed?{...lesson,steps,stepCues:cues}:lesson;
+  if(lesson.study){
+    // A moved/resized illustration retains its internal marks. Detached,
+    // replaced or deleted marks no longer justify the original calculation.
+    const vector=studyVector(before);
+    if(!vector||!page.objects.some(o=>o.id===vector.id&&o.parts===vector.parts)){
+      const {study,entities,...rest}=updated;
+      return {...page,lesson:rest};
+    }
+  }
+  return changed?{...page,lesson:updated}:page;
+}
+
+// Older locally saved classes may already have detached their study before
+// this check was added. Never revive it from a copy or a dangling ID.
+function studyVector(page){
+  const title=page.objects.find(o=>o.type==='title'&&o.diagramId===o.id);
+  const vectors=page.objects.filter(o=>o.type==='vector'&&o.diagramId&&o.diagramId===title?.id);
+  if(vectors.length===1&&vectors[0].parts.length===page.lesson.steps.at(-1)?.strokes)return vectors[0];
+}
+
+function currentStudy(page){
+  return page?.lesson?.study&&studyVector(page)?page.lesson.study:undefined;
+}
+
+export function measuredTarget(focus){
+  if(demo||!focus?.partId||focus.visibleSteps!==undefined||studyVector(focus.page)!==focus.parent)return;
+  const {page,item,parent}=focus,study=currentStudy(page);
+  if(!study)return;
+  const entity=(item.labelFor?parent.parts.find(p=>p.id===item.labelFor):item)?.entityId;
+  const target=entity&&page.lesson.entities?.find(([,id])=>id===entity)?.[0];
+  if(!target)return;
+  const {op,args}=study;
+  if(op==='circuit'&&(!Object.hasOwn(args.ohms??{},target)||args.routes.length!==1||args.blocked.length||!args.volts))return;
+  if(op==='flow'||op==='annotate')return;
+  const unit=op==='circuit'?'Resistance (Ω)':op==='secant'?'x coordinate':'Value in the displayed unit';
+  return {target,study,unit};
+}
+
+// A temporary comparison has its own display and audio lifecycle. Never add
+// proposed marks, cues or text to the class, its history or exported graphics.
+export function compareReading(focus,valid){
+  const source=measuredTarget(focus);
+  if(!source||!valid())return;
+  const {target,study,unit}=source,dialog=$('readingDialog'),input=$('readingInput');
+  const status=$('readingStatus'),result=$('readingResult'),list=$('readingCues'),diagram=$('readingDiagram');
+  const listen=$('listenReading');
+  const language=/\p{Script=Han}/u.test(focus.page.lesson.narrative)?'zh':'en';
+  let request,voice,preview;
+  function show(count){
+    diagram.innerHTML=previewDrawing(preview.drawing.slice(0,count),true);
+  }
+  function stop(){
+    voice?.abort();voice=null;
+    listen.textContent='Listen';
+    listen.removeAttribute('aria-busy');
+    for(const li of list.children)li.classList.remove('currentReading');
+    if(preview)show(preview.drawing.length);
+  }
+  function reset(){
+    request?.abort();request=null;
+    preview=null;stop();
+    result.hidden=true;
+    list.replaceChildren();diagram.replaceChildren();
+    $('readingBefore').textContent=$('readingAfter').textContent='';
+    status.textContent='This comparison leaves the lesson unchanged.';
+  }
+  reset();
+  $('readingTarget').textContent=focus.label;
+  $('readingUnit').textContent=unit;
+  input.value='';
+  input.oninput=reset;
+  $('closeReading').onclick=()=>dialog.close();
+  dialog.onclose=()=>{
+    reset();
+    $('readingTarget').textContent=input.value='';
+    $('readingForm').onsubmit=input.oninput=listen.onclick=dialog.onclose=null;
+  };
+  $('readingForm').onsubmit=async event=>{
+    event.preventDefault();
+    reset();
+    if(!valid())return dialog.close();
+    const controller=request=new AbortController();
+    status.textContent='Calculating…';
+    try{
+      const response=await apiFetch('/api/measure',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({study,target,value:input.valueAsNumber,language}),signal:controller.signal});
+      const data=await response.json();
+      if(controller!==request||!dialog.open)return;
+      if(!valid())return dialog.close();
+      if(!response.ok)throw Error(data.error);
+      preview=data.preview;
+      $('readingBefore').textContent=data.before.join('\n');
+      $('readingAfter').textContent=[...data.steps,data.answer].join('\n');
+      for(const cue of preview.cues){
+        const li=document.createElement('li');
+        li.textContent=cue.text;list.append(li);
+      }
+      show(preview.drawing.length);
+      result.hidden=false;
+      status.textContent='The diagram and narration use the proposed value.';
+    }catch(e){if(controller===request)status.textContent=e.message;}
+  };
+  listen.onclick=async()=>{
+    if(voice)return stop();
+    if(!valid())return dialog.close();
+    const controller=voice=new AbortController();
+    listen.textContent='Stop';
+    const frames=[...list.children];
+    try{
+      await narrate({frames,start:0,end:frames.length,show(i){
+        frames.forEach((li,j)=>li.classList.toggle('currentReading',i===j));
+        show(preview.cues[i].strokes);
+      }},language,listen,controller.signal);
+    }catch(e){if(voice===controller)status.textContent=e.message;}
+    finally{if(voice===controller)stop();}
+  };
+  dialog.showModal();
+}
+
+export function stepHistory(owner,index,pages=owner.state?.pages){
+  if(!index)return;
+  const history=[];
+  for(let i=0;i<index;i++){
+    const matches=pages?.filter(p=>p.lesson?.index===i);
+    const lesson=matches?.length===1&&matches[0].lesson;
+    // An older saved class may have no stable IDs. Preserve its excerpt-only protocol.
+    if(!lesson?.steps?.length||lesson.steps.some(step=>!step.stepId||!Number.isInteger(step.strokes)))return;
+    const steps=lesson.steps.map(({stepId,strokes,text,edited},j)=>
+      ({stepId,strokes,cue:lesson.stepCues?.[j]||excerpt(text,36),...(edited?{edited:true}:{})}));
+    const study=owner.svgOnly&&currentStudy(matches[0]);
+    history.push({steps,...(study?{study}:{})});
+  }
+  return history;
+}
+
+// Take the prefix before pausing narration removes the reveal classes.
+// A partial vector cannot supply the complete study, even within its last cue.
+export function visibleSteps(section,page){
+  const steps=page.lesson?.steps;
+  if(!steps?.length||!section.classList.contains('playingStory'))return;
+  const cues=section.querySelectorAll('.narrative > [data-step-id]');
+  let shown=0;
+  while(shown<steps.length&&cues[shown]&&!cues[shown].classList.contains('upcoming'))shown++;
+  if(shown<steps.length||section.querySelector('.slideIllustration .upcoming'))return shown;
+}
+
+export function tutorContext(owner,pages,page,shown,context,selected=false){
+  const lesson=page.lesson;
+  if(!lesson?.steps?.length)return {context};
+  const {index,steps}=lesson;
+  const complete=shown===undefined;
+  const history=stepHistory(owner,index+Number(complete),pages);
+  const result=history?{lessonIndex:index,stepHistory:history}:{};
+  if(selected||!complete){
+    // Include only public narration, even for legacy lessons without study
+    // IDs. Never send the quiz key, later steps or a private exchange here.
+    const visible=steps.slice(0,shown??steps.length).map(s=>s.text).join(' ');
+    const labels=selected?context:'';
+    context=excerpt([labels,visible&&'Revealed lesson text: '+visible].filter(Boolean).join(' '),1800);
+  }
+  return {...result,context};
+}
 
 // Lesson indices survive inserted drawings, renames and a paused class.
-// The saved shelf may still be waiting for a lock. Never send superseded
-// lesson text when the visible board already contains a newer edit.
-function storyContext(state,index){
+function storyContext(pages,index){
   if(!index)return {};
-  const lessonAt=i=>state.pages.find(p=>p.lesson?.index===i)?.lesson;
+  const lessonAt=i=>pages.find(p=>p.lesson?.index===i)?.lesson;
   const first=lessonAt(0), prior=lessonAt(index-1);
   const opening=excerpt(first?.narrative||first?.notes||'',240);
   return {opening:opening.match(/^.*[.?!。？！](?=\s|$|[^\x00-\x7f])/u)?.[0]||opening,
           previous:excerpt(prior?.notes||'',220)};
 }
 
+export const liveImages=new WeakSet();
 export function illustrationStatus(task){
   if(!task||task.png)return '';
   if(task.id)return '<button class="renderState viewPicture" data-picture="'+esc(task.id)+'">View illustration '+icon('fit',14)+'</button>';
+  if(task.scene&&!liveImages.has(task))return '<p class="renderState">Illustration paused. Using the diagram.</p>';
   return '<p class="renderState" role="status">'+(task.error?esc(task.error)+' Using the diagram.':'Preparing illustration…')+'</p>';
 }
 
@@ -217,8 +411,9 @@ export function notesHTML(p, topic) {
   const n = String(lesson.index+1).padStart(2,'0');
   const motion=lesson.index===0&&book().incline?.motion;
   const guess=lesson.prediction;
+  const missing=lesson.steps?.flatMap((step,i)=>step.drawingOmitted?[i+1]:[]);
   const illustration=p.objects.find(o=>o.type==='art'&&o.krea)?.krea;
-  return '<aside class="lesson"><div class="eyebrow"><b>'+n+'</b><span>'+esc(topic)+'</span></div>'+
+  return '<aside class="lesson"'+(lesson.imageCue?.containsAnswer?' data-answer-image':'')+'><div class="eyebrow"><b>'+n+'</b><span>'+esc(topic)+'</span></div>'+
     '<h2>'+esc(p.name)+'</h2>'+
     (lesson.completeSquare?'<p class="formulaGuide">'+(intactSquare(p.objects)?
       'Tap a line or a colored term to pause and ask why.':
@@ -243,6 +438,8 @@ export function notesHTML(p, topic) {
     '<p class="summaryText"'+(lesson.narrative?' hidden':'')+'>'+esc(lesson.notes)+'</p>'+
     (lesson.completeSquare?'<div class="squarePreview">'+graphNotes(p)+'</div>':'')+
     illustrationStatus(illustration)+
+    (missing?.length?'<p class="drawingNotice">Drawing omitted during generation for '+
+      (missing.length===1?'step ':'steps ')+missing.join(', ')+'.</p>':'')+
     (lesson.imageError?'<p class="renderState" role="status">'+esc(lesson.imageError)+' Using the diagram.</p>':'')+
     (lesson.example?'<div class="worked"><h3>Worked example</h3><p>'+esc(lesson.example)+'</p></div>':'')+
     '<div class="check"><h3>'+icon('check',16)+' Quick check</h3><p>'+esc(lesson.question)+'</p>'+
@@ -318,8 +515,9 @@ function clarificationIdeas(topic){
 
 export function classroom(ui) {
   const dialog = $('classDialog'), buildBar = $('building');
-  const svgOnly=$('svgOnly'),svgKey='whitescroll.svgOnly';
+  const svgOnly=$('svgOnly'),teachAloud=$('teachAloud'),svgKey='whitescroll.svgOnly';
   svgOnly.onchange=()=>{
+    if(!svgOnly.checked)teachAloud.checked=false;
     $('classImageEngine').onchange?.();
     if(!svgOnly.checked)ui.checkImageLogin();
   };
@@ -419,7 +617,7 @@ export function classroom(ui) {
     const passage=panel.querySelector('.narrative'), summary=panel.querySelector('.summaryText');
     const listen=panel.querySelector('.listen');
     const original=button.innerHTML;
-    const {opening,previous}=storyContext(owner===book()?ui.state():owner.state,page.lesson.index);
+    const {opening,previous}=storyContext(ui.state().pages,page.lesson.index);
     const labels=page.objects.filter(o=>o.type==='card').map(o=>[o.text,o.detail].join(' '));
     const context=excerpt([page.lesson.notes,opening&&'Opening: '+opening,previous&&'Previous: '+previous,
                    ...labels,page.lesson.example].filter(Boolean).join('\n'),1800);
@@ -445,6 +643,7 @@ export function classroom(ui) {
       const text=result.answer.trim();
       if(!text)throw Error('No narrative returned. Try again.');
       await ui.checkNarrative(owner,page,text,signal);
+      if(page===ui.page())ui.clearTarget();
       page.lesson.narrative=text;
       passage.textContent=text;
       passage.hidden=false;
@@ -463,7 +662,7 @@ export function classroom(ui) {
       panel.querySelector('.replayBar').hidden=false;
     }
   }
-  function storyControl(button,resume){
+  function storyControl(button,resume,automatic=false){
     ui.clearTarget();
     const lesson=button.closest('.lesson');
     const listen=lesson.querySelector('.listen');
@@ -511,7 +710,7 @@ export function classroom(ui) {
       listen.title='Stop reading';
       listen.innerHTML=icon('stop',14)+' Stop';
       if(story.start===0)story.focusEquation();
-      narrate(story,lang,listen,voice.signal).catch(error=>{
+      narrate(story,lang,listen,voice.signal,automatic).catch(error=>{
         if(session===reading){pauseReading();ui.toast(error.message);}
       }).finally(()=>{
         if(session===reading)stopReading();
@@ -610,15 +809,135 @@ export function classroom(ui) {
     }
   };
 
-  async function chat(question, signal, selection) {
+  function offerDescriptionConfirmation(answer,focus){
+    const button=document.createElement('button');
+    button.type='button';
+    button.textContent='Use my message as description';
+    button.onclick=async()=>{
+      if(!button.isConnected||ui.busy()||focus.confirmButton!==button)return;
+      button.disabled=true;
+      try{await ui.confirmDescription(focus);}
+      finally{button.disabled=false;}
+    };
+    focus.confirmButton=button;
+    answer.after(button);
+    $('messages').scrollTop=$('messages').scrollHeight;
+  }
+
+  function offerDescriptionUpdate(answer,focus){
+    const update=document.createElement('button');
+    update.type='button';
+    update.textContent='Update description';
+    update.onclick=()=>{
+      if(ui.busy()||!update.isConnected)return;
+      // Keep the transcript visible, but retire the old premise for the model.
+      focus.history.length=0;
+      focus.description=undefined;
+      focus.unanswered=undefined;
+      focus.needsDescription=true;
+      update.remove();
+      ui.chatMode();
+      $('prompt').focus();
+    };
+    answer.after(update);
+  }
+
+  // Object turns belong to this selection only. They never enter the lesson,
+  // its shared history or the drawing stream.
+  async function askObject(question,signal,focus,requestId,valid,action){
+    const {owner,object,history,context,limitation}=focus;
+    $('objectReading').hidden=true;
+    const page=excerpt(focus.page.name,110);
+    showChat();
+    // Never turn a duplicate's ordinal, neighboring labels, or a visual
+    // placeholder into evidence. A description lives only on this focus.
+    const shortcut=action==='shortcut',confirmed=action==='confirm';
+    const concept=focus.concept&&shortcut;
+    const describing=focus.needsDescription&&!shortcut&&(confirmed||question!==focus.unanswered);
+    const description=describing?question:focus.description;
+    const basis=concept?'concept':description?'student':undefined;
+    const clarify=limitation&&!basis;
+    const student=confirmed?null:message('student',question,page+' · '+focus.label+(describing?' · Your description':''));
+    const answer=message('tutor',clarify?limitation+' Send a description below. I’ll keep your question.':'Thinking…');
+    const label=answer.previousElementSibling;
+    student?.parentElement.classList.add('objectTurn');
+    answer.parentElement.classList.add('objectTurn');
+    if(clarify){
+      label.textContent='Selection';
+      focus.needsDescription=true;
+      focus.unanswered=question;
+      focus.confirmButton?.remove();
+      if(!shortcut)offerDescriptionConfirmation(answer,focus);
+      ui.chatMode();
+      return;
+    }
+    let delivered=false;
+    try{
+      const selected=basis?{type:object.type,label:object.label}:object;
+      // A clarification supplies the missing reference for the pending question.
+      // Keep it as reference data and retain the question in subsequent history.
+      const asked=describing&&focus.unanswered?focus.unanswered:question;
+      const data={topic:owner.topic,level:owner.level,page,outline:'',history:concept?[]:history,question:asked,board:true,
+        ...(basis?{context:concept?'':description}:tutorContext(owner,ui.state().pages,focus.page,focus.visibleSteps,context,true)),
+        selection:{kind:'object',requestId,objects:[selected],step:basis?undefined:focus.step,basis}};
+      // Only a complete and still-attached study can supply a mark reference.
+      // The server resolves the subject from its own checked drawing.
+      if(!basis&&focus.partId&&focus.visibleSteps===undefined&&data.stepHistory?.at(-1)?.study&&
+         studyVector(focus.page)===focus.parent){
+        data.selection.markIndex=focus.parent.parts.indexOf(focus.item);
+      }
+      let interruptId;
+      if(background?.id&&!composing){
+        interruptId=background.id;
+        background.yielding=true;
+      }else if(background||composing)await waitForLesson(signal);
+      signal.throwIfAborted();
+      if(!valid())return;
+      const reply=await stream('chat',data,signal,()=>{},{interruptId});
+      signal.throwIfAborted();
+      if(!valid())return;
+      if(reply.requestId!==requestId)throw Error('Reply did not match this selection. Ask again.');
+      const text=reply.result.answer?.trim();
+      if(!text)throw Error('No answer returned. Try again.');
+      label.textContent=tutorLabel(reply.source)+(concept?' · General meaning':description?' · Based on your text':'');
+      if(describing){
+        focus.confirmButton?.remove();
+        focus.confirmButton=undefined;
+        focus.unanswered=undefined;
+        focus.description=description;
+        focus.needsDescription=false;
+        offerDescriptionUpdate(answer,focus);
+        ui.chatMode();
+      }
+      answer.textContent=text;
+      if(['measure_study','solve_science','calculate'].includes(reply.tool)){
+        label.textContent='Calculated · '+focus.label;
+        const reading=$('objectReading');
+        reading.textContent=text;
+        reading.hidden=false;
+      }
+      history.push({page,question:asked,answer:excerpt(text,2500)});
+      delivered=true;
+      if(history.length>4)history.shift();
+      $('messages').scrollTop=$('messages').scrollHeight;
+    }finally{
+      if(!delivered){
+        student?.parentElement?.remove();
+        answer.parentElement?.remove();
+      }
+    }
+  }
+
+  async function chat(question, signal, selection, shown) {
     const owner = book(), page = ui.page();
     const pageName = excerpt(page.name,110);
     const titles = ui.state().pages.map(p=>p.name);
     if (owner.outline&&!owner.resumedDraft) titles.push(...owner.outline.slice(owner.completed));
     const outline = excerpt(titles.map((title,i)=>(i+1)+'. '+title).join(' | '),1100);
     const context=excerpt(chatContext(page),1800);
-    const data = {topic:owner.topic,level:owner.level,outline,page:pageName,context,question,board:true,
-                  history:owner.history.slice(-4).map(turn=>({page:turn.page,question:excerpt(turn.question,600),answer:excerpt(turn.answer,2500)}))};
+    const data = {topic:owner.topic,level:owner.level,outline,page:pageName,question,board:true,
+                  ...(selection?{context}:tutorContext(owner,ui.state().pages,page,shown,context)),
+                  history:owner.history.slice(-4).map(turn=>({page:turn.page,question:Array.from(turn.question).slice(0,600).join(''),answer:excerpt(turn.answer,2500)}))};
     if(owner.incline){
       const {mass,gravity,mu,motion}=owner.incline;
       // The calculator accepts "2." while the tutor expects "2". Keep all
@@ -628,6 +947,10 @@ export function classroom(ui) {
         ' a 30° ramp, μₖ = '+decimal(mu)+', g = '+decimal(gravity)+' m/s².';
     }
     if(selection)data.selection=selection;
+    else if(!demo&&!owner.inclineDemo){
+      data.visuals=true;
+      if(owner.incline)data.rampMotion=owner.incline.motion;
+    }
     const graph=savedGraph(page);
     if(graph)data.squareGraph={h:graph.h,k:graph.k};
     const heading=selection?selection.objects[0].label+' · '+question:question;
@@ -696,6 +1019,11 @@ export function classroom(ui) {
       if(selection&&requestId!==selection.requestId)throw Error('Reply did not match this selection. Ask again.');
       if(!result.answer?.trim())throw Error('No answer returned. Try again.');
       target.textContent = result.answer;
+      if(data.visuals&&(result.graphic||result.image||result.motion)){
+        writing.cancel();
+        if(owner!==book()||ui.page()!==page)throw Error('Page changed. Submit again to review the proposal.');
+        return result;
+      }
       if(curve){
         await addStroke(curve,source);
         signal.throwIfAborted();
@@ -732,6 +1060,8 @@ export function classroom(ui) {
     }
   }
   const preview=$('slidePreview'), liveSlide=$('liveSlide');
+  // Keep previews off across generation pauses without saving a class preference.
+  const teachingClasses=new WeakSet();
   // Only reopen later previews if the reader explicitly expanded one.
   let autoPreview=false;
   $('buildLabel').onclick=()=>{
@@ -748,21 +1078,21 @@ export function classroom(ui) {
     buildBar.querySelector('button').textContent=!active?(owner.completed?'Open':'Show'):(running?'Pause':'Resume');
   }
 
-  function resetPreview(owner,index){
+  function resetPreview(owner,index,teaching){
     delete preview.dataset.started;
     preview.classList.remove('guided');
-    $('previewHeading').textContent=owner.outline[index]||'Slide '+(index+1);
+    $('previewHeading').textContent=teaching?'':owner.outline[index]||'Slide '+(index+1);
     for(const id of ['previewDiagram','previewNotes','previewNarrative','previewRender','previewQuestion','previewExample',
                      'previewPoints','previewDrawing'])$(id).replaceChildren();
     $('previewArt').hidden=true;
     $('previewArt').removeAttribute('src');
     if(index===0)$('classStatus').after(preview);
     else liveSlide.append(preview);
-    preview.hidden=false;
+    preview.hidden=teaching;
     preview.scrollTop=0;
   }
 
-  async function makeSlide(owner, signal, previewSignal){
+  async function makeSlide(owner, signal, previewSignal, teaching){
     const index=owner.completed,state=owner===book()?ui.state():owner.state;
     if(owner.resumedDraft){
       const outline=ui.draftOutline(owner,state);
@@ -770,16 +1100,36 @@ export function classroom(ui) {
       owner.outline=outline;
     }
     const images=!owner.svgOnly&&owner.autoArt?(owner.artScope||'spotlight'):'none';
-    const request={topic:owner.topic,level:owner.level,outline:owner.outline,index,sequential:true,guided:true,
-                   slide_count:owner.slideCount??'auto',images,...storyContext(state,index)};
-    if(owner.svgOnly)request.svg=true;
-    resetPreview(owner,index);
+    performance.mark("whitescroll.lesson.submit");
+    // An edit may still be waiting for the debounced shelf write. Read the
+    // live pages both at submission and when committing the response.
+    const pages=()=>owner===book()?ui.state().pages:owner.state?.pages;
+    const material=()=>({
+      ...storyContext(pages(),index),
+      stepHistory:stepHistory(owner,index,pages()),
+      outline:owner.outline.map((name,i)=>i<index?
+        excerpt(pages().find(p=>p.lesson?.index===i)?.name??name,90):name)
+    });
+    const current=material();
+    const request={topic:owner.topic,level:owner.level,index,sequential:true,guided:true,sceneVersion:1,
+                   slide_count:owner.slideCount??'auto',images,...current};
+    const prior=()=>pages()?.find(p=>p.lesson?.index===index-1);
+    const source=prior();
+    const baseline=currentStudy(source);
+    const submitted=JSON.stringify(current);
+    if(owner.svgOnly){
+      request.svg=true;
+      if(baseline)request.priorStudy=baseline;
+    }
+    resetPreview(owner,index,teaching);
     const step=name=>{
       const status=owner.slideCount?'Slide '+(index+1)+' of '+owner.slideCount+' · '+name:'Choosing class length…';
-      if(!index&&$('classStatus').textContent!==status)$('classStatus').textContent=status;
+      const message=teaching?owner.topic+'\n'+status:status;
+      if(!index&&$('classStatus').textContent!==message)$('classStatus').textContent=message;
       if(!paused&&$('buildLabel').textContent!==status)$('buildLabel').textContent=status;
     };
-    step('Heading');
+    const firstStep=teaching?'Preparing slide':'Heading';
+    step(firstStep);
     let art=null, imageError='';
     const points=$('previewPoints'), review=index===owner.slideCount-1;
     const plan={items:[]}, pace=stepPacer(previewSignal);
@@ -831,13 +1181,14 @@ export function classroom(ui) {
     let painting=false;
     function receive(event){
       if(previewSignal.aborted)return;
-      if(index&&!preview.dataset.started&&autoPreview&&!reading&&owner===book()&&!ui.busy()&&$('chat').hidden)
+      if(!teaching&&index&&!preview.dataset.started&&autoPreview&&!reading&&owner===book()&&!ui.busy()&&$('chat').hidden)
         liveSlide.open=true;
       preview.dataset.started='true';
       if(event.event==='slide_count'){
-        if(!index&&validCount(event.count)){owner.slideCount=event.count;step('Heading');}
+        if(!index&&validCount(event.count)){owner.slideCount=event.count;step(firstStep);}
         return;
       }
+      if(teaching)return;
       if(event.event==='scene'){
         // Never retry a slide that already started an image job. If chat
         // raced this scene, the validated result can still launch it below.
@@ -881,7 +1232,7 @@ export function classroom(ui) {
         }
         case 'notes':
           if(!readyForImage&&preview.clientHeight&&preview.classList.contains('guided'))await pace(550);
-          readyForImage=true;
+          if(!request.sceneVersion)readyForImage=true;
           showImage();
           $('previewNotes').textContent=event.text;step('Summary');break;
         case 'narrative': $('previewNarrative').textContent=event.text;step('Narrative');break;
@@ -929,10 +1280,13 @@ export function classroom(ui) {
           return null;
         }
         ({result,cached}=response);
+        performance.mark("whitescroll.lesson.validated");
       }
       finally{background=null;}
     }
     signal.throwIfAborted();
+    if(submitted!==JSON.stringify(material()))
+      throw Error('The earlier steps changed. Resume to rebuild this slide.');
     if(!index){
       // A cache hit has no preview events. Older servers omitted the count entirely.
       owner.slideCount=result.slide_count??owner.slideCount??legacyCount;
@@ -941,15 +1295,20 @@ export function classroom(ui) {
     // The server only sends done after validation. Cached and local results
     // already have all their steps, so play them on the committed board.
     const autoplay=!index&&(owner.incline||cached===true)&&result.steps?.length>0;
-    readyForImage=true;
+    readyForImage=!result.imageCue?.containsAnswer;
     showImage();
     if(owner.svgOnly||result.drawing?.length){
-      return {page:lessonPage(result,index,owner.topic,{svg:true,drawing:result.drawing}),autoplay};
+      if(request.priorStudy&&currentStudy(prior())!==baseline)throw Error('The previous diagram changed. Resume to rebuild this slide.');
+      const entities=result.study?new Map(baseline?.op===result.study.op?source.lesson.entities:[]):undefined;
+      return {page:lessonPage(result,index,owner.topic,{svg:true,drawing:result.drawing,entities}),autoplay};
     }
     if(!art&&images!=='none'&&(result.scene||images==='all'||result.plan.layout==='spotlight')){
-      const scene=result.scene||[owner.topic,result.plan.title,result.notes].join('. ').slice(0,600);
+      const scene=result.scene||excerpt([owner.topic,result.plan.title,result.notes].join('. '),600);
       // The validated text can be read and used as context while the image renders.
-      if(backgroundArt)return {page:lessonPage(result,index,owner.topic,{pendingImage:{scene}}),autoplay};
+      if(backgroundArt){
+        const pendingImage={scene};
+        return {page:lessonPage(result,index,owner.topic,{pendingImage}),autoplay};
+      }
       if(!preview.dataset.started){
         $('previewHeading').textContent=result.plan.title;
         $('previewNotes').textContent=result.notes;
@@ -969,7 +1328,7 @@ export function classroom(ui) {
   }
 
   async function build(owner,controller){
-    const signal=controller.signal;
+    const signal=controller.signal,teaching=teachingClasses.has(owner);
     let error='',retryOpening=false;
     try{
       // Do not start generating another class over unsaved edits.
@@ -979,11 +1338,6 @@ export function classroom(ui) {
         return;
       }
       signal.throwIfAborted();
-      // A resumed class may still have images in flight.
-      const live=owner===book()?ui.state():owner.state;
-      for(const page of live?.pages||[]){
-        if(page.objects.some(o=>o.krea?.scene))ui.prepare(page,owner);
-      }
       while(!owner.completed||owner.completed<owner.slideCount){
         signal.throwIfAborted();
         while((ui.busy()||composing)&&!paused){await pause(120);signal.throwIfAborted();}
@@ -992,7 +1346,7 @@ export function classroom(ui) {
         const previewController=new AbortController();
         let slide;
         const previewSignal=AbortSignal.any([signal,previewController.signal]);
-        try{slide=await makeSlide(owner,signal,previewSignal);}
+        try{slide=await makeSlide(owner,signal,previewSignal,teaching);}
         finally{previewController.abort();}
         signal.throwIfAborted();
         liveSlide.open=false;
@@ -1013,7 +1367,10 @@ export function classroom(ui) {
           owner.state={index:0,pages:[page]};
           const added=await ui.transaction(()=>{
             if(signal.aborted)return false;
-            addBook(owner,dialog.open,imageId,page.name);
+            const opening=dialog.open;
+            addBook(owner,opening,imageId,page.name);
+            if(opening&&teaching&&job===controller&&!document.hidden&&book()===owner)
+              storyControl($('scroll').querySelector('.listen'),null,true);
             return true;
           },{background:!dialog.open,dialog});
           if(!added){
@@ -1023,6 +1380,7 @@ export function classroom(ui) {
               shelf.books.push(owner);
               if(imageId)shelf.imageNames={...shelf.imageNames,[imageId]:page.name};
               ui.backgroundEdit(owner);
+              ui.offerSlide(page);
               ui.toast('The new class is paused. Retry saving or recover the background class.');
               ui.save();
             }
@@ -1032,7 +1390,8 @@ export function classroom(ui) {
           }
           if(owner===book()){
             dialog.close();
-            if(autoplay&&!reducedMotion.matches&&!document.hidden)
+            requestAnimationFrame(()=>performance.mark("whitescroll.lesson.board"));
+            if(!teaching&&autoplay&&!reducedMotion.matches&&!document.hidden)
               storyControl($('scroll').querySelector('.replay'));
           }
         }else{
@@ -1045,11 +1404,11 @@ export function classroom(ui) {
             owner.state.pages.push(page);
             ui.backgroundEdit(owner);
           }
-          if(!await ui.save())return controller.abort();
+          if(!await ui.save()){ui.offerSlide(page);return controller.abort();}
         }
         showProgress();
-        // Open pages already start their own images when mounted.
-        if(owner!==book())ui.prepare(page,owner);
+        signal.throwIfAborted();
+        ui.prepare(page,owner);
         await pause(100);
       }
     }catch(err){
@@ -1074,7 +1433,7 @@ export function classroom(ui) {
         $('editClass').hidden=!retryOpening;
         $('createClass').textContent=retryOpening?'Retry slide':'Create class';
         liveSlide.open=false;
-        preview.hidden=!retryOpening;
+        preview.hidden=teaching||!retryOpening;
         showProgress(error);
       }
     }
@@ -1117,7 +1476,7 @@ export function classroom(ui) {
   }
   function switchBook(index){
     const target=shelf.books[index];
-    return ui.transaction(()=>{
+    return ui.transaction((save,temporary)=>{
       if(ui.busy()){
         ui.toast('Finish or stop your current request first.');
         return false;
@@ -1125,11 +1484,11 @@ export function classroom(ui) {
       // Another queued action may already have removed this book.
       const active=shelf.books.indexOf(target);
       if(active<0)return false;
-      if(active!==shelf.active)activateBook({active});
+      if(active!==shelf.active)activateBook({active},temporary);
       return true;
-    });
+    },{trial:true});
   }
-  async function importBook(owner,temporary){
+  async function importBook(owner,temporary,confirmed){
     if(ui.busy()||job||composing)throw Error('Finish or pause the current request before importing.');
     let full;
     const opened=await ui.transaction(()=>{
@@ -1148,11 +1507,11 @@ export function classroom(ui) {
         }
       }
       return true;
-    },{dialog:$('importReview')});
+    },{dialog:$('importReview'),confirmed});
     if(full)throw full;
     return opened;
   }
-  function removeBook(owner){
+  function removeBook(owner,confirmed){
     return ui.transaction(()=>{
       if(owner===book()||!shelf.books.includes(owner))return false;
       const books=shelf.books.filter(b=>b!==owner);
@@ -1162,7 +1521,7 @@ export function classroom(ui) {
         buildBar.hidden=true;
       }
       return true;
-    },{dialog:$('removeClassDialog')});
+    },{dialog:$('removeClassDialog'),confirmed});
   }
   async function openSquare(){
     if(ui.busy())return ui.toast('Finish or stop your current request first.');
@@ -1178,11 +1537,11 @@ export function classroom(ui) {
         answer:'At x = 2, the square is zero. The minimum value of y is −1.'}};
     const owner={id:uid(),topic:'Complete the square',level:'Intermediate',history:[],completed:1,
       state:{index:0,pages:[page]}};
-    const added=await ui.transaction(()=>{
+    const added=await ui.transaction((save,temporary)=>{
       if(ui.busy())return false;
-      addBook(owner);
+      activateBook({books:[...shelf.books,owner],active:shelf.books.length},temporary);
       return true;
-    });
+    },{trial:true});
     if(added&&owner===book()&&!reducedMotion.matches&&!document.hidden)
       storyControl($('scroll').querySelector('.replay'));
     return added;
@@ -1204,6 +1563,7 @@ export function classroom(ui) {
     }catch{ui.toast('The volcanic islands example could not be opened.');}
   }
   function showSetup(){
+    teachAloud.checked=false;
     $('classStatus').textContent='Your current work will stay in Library.';
     $('classSetup').hidden=false;
     $('editClass').hidden=true;
@@ -1296,8 +1656,10 @@ export function classroom(ui) {
     const svg=svgOnly.checked;
     try{localStorage.setItem(svgKey,String(svg));}catch{}
     const {engine,imageModel}=svg?{}:imageSelection($('classImageEngine'));
-    start({id:uid(),topic,level:$('level').value,svgOnly:svg,autoArt:!svg&&$('autoArt').checked&&!$('autoArt').disabled,
-      artScope:$('artScope').value,imageEngine:engine,imageModel,outline:[],history:[],completed:0});
+    const owner={id:uid(),topic,level:$('level').value,svgOnly:svg,autoArt:!svg&&$('autoArt').checked&&!$('autoArt').disabled,
+      artScope:$('artScope').value,imageEngine:engine,imageModel,outline:[],history:[],completed:0};
+    if(svg&&teachAloud.checked)teachingClasses.add(owner);
+    start(owner);
   }
   function checkRefinement(){
     const value=refined.value.trim();
@@ -1340,6 +1702,6 @@ export function classroom(ui) {
   $('cancelClass').onclick = () => {job?.abort();dialog.close();};
   dialog.oncancel = () => job?.abort();
   showProgress();
-  return {chat,showChat,resetRamp,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,importBook,removeBook,openExample,openSquare,openIncline,
+  return {askObject,chat,showChat,resetRamp,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,importBook,removeBook,openExample,openSquare,openIncline,
     openInclineDemo,generating:()=>Boolean(job||composing)};
 }

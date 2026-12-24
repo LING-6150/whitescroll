@@ -13,14 +13,14 @@ from .vectors import RAMP
 
 WEB = ROOT / "web"
 ASSETS = (
-    "index.html", "style.css", "app.js", "runtime.js", "demo-data.js",
+    "index.html", "style.css", "app.js", "runtime.js", "demo-data.js", "demo-start.css",
     "viewport.js", "selection.js", "gestures.js",
     "stroke.js",
     "board.js", "graphics.js", "icons.js", "repair.js", "scene.js",
     "classroom.js", "classroom.css", "class-file.js", "class-transfer.js", "library.js", "library.css",
     "shelf.js", "class-capacity.js", "draft-parts.js", "draft-transfer.js",
     "narration.js", "lesson-playback.js", "lesson-stream.js",
-    "force-playback.js", "ramp-change.js", "ramp-prediction.js",
+    "force-playback.js", "vector-playback.js", "ramp-change.js", "ramp-prediction.js",
     "square-lab.js", "square-graph.js", "square-graph.css", "square-ink.js", "square-ink.css",
     "krea.js", "model-settings.js",
 )
@@ -110,7 +110,8 @@ def assets():
             notice = (ROOT / "LICENSE").read_bytes().strip()
             if content.count(b"</head>") != 1 or b"--" in notice:
                 raise ValueError("Cannot embed the code license in index.html")
-            content = content.replace(b"</head>", b"<!-- Whitescroll\n" + notice +
+            content = content.replace(b"</head>", b'<link rel="stylesheet" href="demo-start.css">\n'
+                                      b"<!-- Whitescroll\n" + notice +
                                       b"\n-->\n</head>")
         yield name, content
     yield "demo.json", encode(data)

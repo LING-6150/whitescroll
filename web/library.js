@@ -95,21 +95,25 @@ export function library({shelf,layouts,markup,onPick,onRemove}){
     if(query)showMatches();
   }
 
+  let removalTicket=0;
   function askToRemove(button){
+    const ticket=++removalTicket;
+    const confirmed=()=>removal.open&&ticket===removalTicket;
+    confirmRemove.disabled=false;
     const owner=shelf.books[Number(button.dataset.remove)];
     const error=document.getElementById('removeError');
     error.hidden=true;
     document.getElementById('removeTopic').textContent=owner.topic;
-    const back=removal.querySelector('[autofocus]');
-    removal.oncancel=e=>{if(confirmRemove.disabled)e.preventDefault();};
     confirmRemove.onclick=async()=>{
-      confirmRemove.disabled=back.disabled=true;
+      confirmRemove.disabled=true;
       let removed;
-      try{removed=await onRemove(owner);}
-      finally{confirmRemove.disabled=back.disabled=false;}
+      try{removed=await onRemove(owner,confirmed);}
+      finally{if(confirmed())confirmRemove.disabled=false;}
+      if(!confirmed())return;
       if(!removed){
         error.hidden=false;
         return;
+
       }
       const rows=()=>Array.from(list.querySelectorAll('.bookRow:not([hidden])'));
       const index=rows().indexOf(button.closest('.bookRow'));
@@ -123,7 +127,7 @@ export function library({shelf,layouts,markup,onPick,onRemove}){
     };
     removal.showModal();
   }
-  removal.onclose=()=>confirmRemove.onclick=null;
+  removal.onclose=()=>{if(!removal.open)confirmRemove.onclick=null;};
 
   let classQuery;
   dialog.onclick=e=>{

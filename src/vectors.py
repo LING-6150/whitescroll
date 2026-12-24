@@ -66,12 +66,17 @@ def measured_vector(color, fields, width=900):
         angle = float(bearing) % 360
     else:
         return None
+    return angled_vector(color, (x, y), length, angle, width)
+
+
+def angled_vector(color, origin, length, angle, width=900):
+    angle %= 360
     if angle % 90 == 0:
         axis = [(1, 0), (0, -1), (-1, 0), (0, 1)][int(angle//90)]
     else:
         radians = math.radians(angle)
         axis = math.cos(radians), -math.sin(radians)
-    return project(color, (x, y), axis, length, width)
+    return project(color, origin, axis, length, width)
 
 
 def ramp_inputs(topic):

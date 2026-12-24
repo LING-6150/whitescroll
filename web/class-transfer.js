@@ -206,7 +206,7 @@ export function classPicker(onImport){
     review.close();
   }
   const back=$('cancelImport');
-  review.oncancel=e=>{e.preventDefault();if(!back.disabled)cancel();};
+  review.oncancel=e=>{e.preventDefault();cancel();};
   back.onclick=cancel;
   $('importClass').onclick=e=>{
     e.stopPropagation();
@@ -250,19 +250,22 @@ export function classPicker(onImport){
   };
   confirm.onclick=async()=>{
     if(!candidate||confirm.disabled)return;
-    confirm.disabled=back.disabled=true;
+    const ticket=read;
+    confirm.disabled=true;
     try{
-      await onImport(candidate,temporary);
+      await onImport(candidate,temporary,()=>review.open&&ticket===read);
+      if(ticket!==read)return;
       cancel();
       library.close();
       library.querySelector('.resources').replaceChildren();
     }catch(err){
+      if(ticket!==read)return;
       if(err.code==='quota'&&canOpen){
         temporary=true;
         confirm.textContent='Open in this tab';
         error('Browser storage is full. Keep the file. You can open this copy here and export edits while the browser retries saving.');
       }else error(err.message);
     }
-    finally{back.disabled=false;confirm.disabled=!candidate;}
+    finally{if(ticket===read)confirm.disabled=!candidate;}
   };
 }

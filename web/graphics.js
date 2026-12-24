@@ -25,13 +25,14 @@ function boardObjects(marks){
         points:points.map((v,i)=>v-(i%2?y:x))});
     }else if(['text','title','node','bar','dot'].includes(type)){
       const height=type==='title'?84:h;
-      objects.push({id:uid(),type,x:x-w/2,y:y-height/2,w,h:height,color,text,size});
+      objects.push({id:uid(),type,x:x-w/2,y:y-height/2,w,h:height,color,text,size,...(mark.symbol?{symbol:mark.symbol}:{})});
     }
   }
   const nodes=objects.filter(o=>o.type==='node');
   const links=marks.filter(m=>m.type==='link').map(m=>{
     const a=nodes[m.a],b=nodes[m.b];
-    return {id:uid(),type:'link',a:a.id,b:b.id,color:m.color,arrow:true,dx:b.x-a.x,dy:b.y-a.y,
+    return {id:uid(),type:'link',a:a.id,b:b.id,color:m.color,arrow:m.arrow??true,
+      ...(m.wire?{wire:m.wire}:{}),...(m.label?{label:m.label}:{}),dx:b.x-a.x,dy:b.y-a.y,
       via:m.via.map((v,i)=>v-(i%2?a.y:a.x))};
   });
   return [...links,...objects];
@@ -44,7 +45,7 @@ function sourceText(graph){
   }).join(',\n')+'\n}';
 }
 
-export function openGraphic({source,prompt,autoPreview,save}){
+export function openGraphic({source,prompt,prepared,save}){
   const $=id=>document.getElementById(id);
   const dialog=$('graphicDialog'),form=$('graphicForm'),instruction=$('graphicInstruction'),data=$('graphicData');
   const apply=$('applyGraphic'),status=$('graphicStatus'),preview=$('graphicPreview'),image=preview.querySelector('img');
@@ -60,7 +61,7 @@ export function openGraphic({source,prompt,autoPreview,save}){
     status.className='';
     status.textContent=source?'Updating redraws the graph from its data. Other drawings stay in place.':'';
     $('graphicRoute').textContent=data.value.trim()?
-      'Rendered locally. Try “purple line with values” or “vertical green diagram”.':
+      'Data stays local. A style instruction goes to the selected text model. Clear it for offline rendering.':
       provider==='local'?'Local Qwen can plan the graph from an instruction. Paste data to skip the model.':
       provider==='codex-plan'?'With no graph data, the instruction goes to your Codex plan.':
       'With no graph data, the instruction goes to '+headers['X-Whitescroll-Model']+' via API.';
@@ -77,13 +78,13 @@ export function openGraphic({source,prompt,autoPreview,save}){
   async function render(){
     reset();
     const input=instruction.value.trim(),raw=data.value.trim(),payload={};
-    if(input)payload.instruction=input;
+    if(input)payload.instruction=instruction.value;
     const request=pending=new AbortController();
     try{
       if(raw)payload.graph=JSON.parse(raw);
       else if(!input)throw Error('Describe a chart or diagram, paste data or pick an example.');
       busy(true);
-      status.textContent=raw?'Rendering locally…':'Planning the graph…';
+      status.textContent=raw?(input?'Planning style changes…':'Rendering locally…'):'Planning the graph…';
       const pace=stepPacer(request.signal);
       let steps=0;
       const {result:answer}=await stream('graphic',payload,request.signal,async event=>{
@@ -95,7 +96,7 @@ export function openGraphic({source,prompt,autoPreview,save}){
       });
       if(steps)await pace(170);
       if(request.signal.aborted)return;
-      if(!raw){
+      if(input){
         data.value=sourceText(answer.graph);
         instruction.value='';
         reset();
@@ -132,5 +133,13 @@ export function openGraphic({source,prompt,autoPreview,save}){
     save(result.graph,objects);
   };
   reset();dialog.showModal();
-  if(source||autoPreview)render();
+  if(prepared){
+    instruction.value='';
+    data.value=sourceText(prepared.graph);
+    reset();
+    result=prepared;
+    picture(result.svg,result.graph.title);
+    status.textContent='Check the generated data. Edit it here and preview again to make changes.';
+    apply.disabled=false;
+  }else if(source)render();
 }

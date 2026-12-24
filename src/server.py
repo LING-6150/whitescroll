@@ -49,7 +49,7 @@ STATIC = {"index.html": "text/html", "style.css": "text/css", "app.js": "text/ja
           "square-ink.js": "text/javascript", "square-ink.css": "text/css",
           "narration.js": "text/javascript", "lesson-playback.js": "text/javascript",
           "lesson-stream.js": "text/javascript",
-          "force-playback.js": "text/javascript",
+          "force-playback.js": "text/javascript", "vector-playback.js": "text/javascript",
           "ramp-change.js": "text/javascript", "ramp-prediction.js": "text/javascript",
           "library.js": "text/javascript", "library.css": "text/css", "krea.js": "text/javascript",
           "shelf.js": "text/javascript", "class-capacity.js": "text/javascript",
@@ -367,24 +367,30 @@ class Handler(BaseHTTPRequestHandler):
             send_event(event="preview", svg=svg, status=status)
 
         def show_draft(graph):
+            if "nodes" in graph:
+                return  # A partial network has no validated flow state.
             try:
-                svg, status = graphics.draft_picture(graph, data["instruction"])
+                svg, status = graphics.draft_picture(graph)
             except ValueError:
                 return  # Check the full graph separately before allowing a save.
             preview(svg, status)
 
         try:
             if "graph" in data:
-                result = graphics.render(**data, preview=preview if stream else None)
+                graph = data["graph"]
+                if data["instruction"]:
+                    style = PLANNER.plan_graphic(data["instruction"], remote, style=True)
+                    graph = graphics.apply_style(graph, style)
+                result = graphics.render(graph, preview=preview if stream else None)
             else:
                 graph = PLANNER.plan_graphic(data["instruction"], remote, preview=show_draft if stream else None)
-                result = graphics.render(graph, data["instruction"])
+                result = graphics.model_graph(graph)
             if stream:
                 return send_event(event="done", result=result)
             return self.send(result)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return
-        except (Busy, ModelError) as exc:
+        except (Busy, ModelError, graphics.GraphError) as exc:
             message = str(exc)
         except (ValueError, RuntimeError, OSError, RecursionError) as exc:
             message = (str(exc) if "graph" in data and type(exc) is ValueError else
@@ -404,15 +410,19 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path not in ("/api/plan", "/api/validate", "/api/outline", "/api/lesson", "/api/chat",
                              "/api/illustrate", "/api/graphic", "/api/model-settings", "/api/coding-plans",
-                             "/api/speech", "/api/board/call", "/api/board/exchange", "/api/board/edit"):
+                             "/api/speech", "/api/measure", "/api/board/call", "/api/board/exchange", "/api/board/edit"):
             return self.send({"error": "Unknown endpoint"}, 404)
         kind = self.path.split("/")[-1]
         try:
             size = int(self.headers.get("Content-Length", -1))
-            limit = 4194304 if kind == "exchange" else 65536 if kind in ("chat", "graphic", "call", "edit") else 16384
+            limit = 4194304 if kind == "exchange" else 65536 if kind in ("chat", "graphic", "call", "edit", "lesson") else 16384
             if not 0 < size <= limit:
                 raise ValueError("Invalid request size")
             payload = json.loads(self.rfile.read(size))
+            if kind == "measure":
+                # The browser may only preview this read-only MCP tool.
+                return self.send(mcp_tools.TOOLS["measure_study"].call(
+                    dict(op="study_reading", title="Compare", args=payload)))
             if kind == "exchange":
                 return self.send(BOARD.exchange(payload))
             if kind == "call":
@@ -445,7 +455,7 @@ class Handler(BaseHTTPRequestHandler):
                 data = payload
             elif kind == "graphic":
                 data = graphics.validate_request(payload)
-                if "graph" in data:
+                if "graph" in data and not data["instruction"]:
                     return self.graphic(data)
             elif kind == "model-settings":
                 CREDENTIALS.update(payload)
@@ -489,12 +499,12 @@ class Handler(BaseHTTPRequestHandler):
         except TokenError as exc:
             return self.send({"error": str(exc)}, 400)
         except (ValueError, RecursionError) as exc:
-            if kind in ("call", "exchange", "edit"):
+            if kind in ("call", "exchange", "edit", "measure"):
                 return self.send({"error": str(exc) if type(exc) is ValueError else "Invalid board request."}, 400)
             if kind == "speech":
                 return self.send({"error": "Supply up to 600 characters of English or Chinese text."}, 400)
             if kind == "graphic":
-                message = str(exc) if type(exc) is ValueError else "Expected valid graph JSON."
+                message = str(exc) if type(exc) in (ValueError, graphics.GraphError) else "Expected valid graph JSON."
                 return self.send({"error": message}, 400)
             if kind == "model-settings":
                 return self.send({"error": "Check the provider and API key. Remove spaces and line breaks."}, 400)
@@ -571,7 +581,7 @@ class Handler(BaseHTTPRequestHandler):
                 message = f"{name} slide {data['index'] + 1}. {exc} Please retry."
                 self.log_error("%s", message)
             else:
-                message = str(exc) if isinstance(exc, (Busy, ModelError, PlotError)) else (
+                message = str(exc) if isinstance(exc, (Busy, ModelError, PlotError, graphics.GraphError)) else (
                     f"{name} returned an incomplete or invalid response. Please retry.")
                 self.log_error("Plan error: %s", type(exc).__name__)
             self.wfile.write(encode({"event": "error", "error": message}) + b"\n")
@@ -630,10 +640,18 @@ def main():
         finally:
             PLANS.close()
             RENDERER.close()
-            if model and model.poll() is None:
-                model.terminate()
-                model.wait(timeout=10)
-            TOKEN.unlink(missing_ok=True)
+            try:
+                if model and model.poll() is None:
+                    model.terminate()
+                    try:
+                        model.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        # Releasing a large model can take longer than ten seconds.
+                        # TimeoutExpired includes the private process arguments.
+                        model.kill()
+                        model.wait()
+            finally:
+                TOKEN.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
