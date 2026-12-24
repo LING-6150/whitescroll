@@ -472,6 +472,40 @@ export function publicSketch(plan){
   return [title(plan.title,0,-115,900),...sketchParts(plan.drawing,900,1)];
 }
 
+// Unequal branches can skip entire rows in a measured flow or circuit.
+// Route those wires between rows and through a clear vertical corridor.
+function routeStudyLinks(objects,width){
+  const boxes=objects.filter(o=>o.type==='box'&&o.entityId);
+  const nodes=new Map(boxes.map(o=>[o.id,o])),lanes=[];
+  for(const link of objects){
+    if(link.type!=='link')continue;
+    const a=nodes.get(link.a),b=nodes.get(link.b);
+    if(!a||!b||a.y+a.h>=b.y)continue;
+    const across=boxes.filter(o=>o.y>=a.y+a.h&&o.y+o.h<=b.y);
+    if(!across.length)continue;
+    const ax=a.x+a.w/2,ay=a.y+a.h/2,bx=b.x+b.w/2,by=b.y+b.h/2;
+    const at=y=>ax+(bx-ax)*(y-ay)/(by-ay);
+    if(!across.some(o=>{
+      const x=at(o.y),end=at(o.y+o.h);
+      return Math.min(x,end)<o.x+o.w+6&&Math.max(x,end)>o.x-6;
+    }))continue;
+    const top=a.y+a.h,bottom=b.y;
+    const leave=top+Math.min(18,Math.min(...across.map(o=>o.y))-top-6);
+    const enter=bottom-Math.min(18,bottom-Math.max(...across.map(o=>o.y+o.h))-6);
+    if(leave<=top+6||enter>=bottom-6)continue;
+    const free=x=>x>=2&&x<=width-2&&across.every(o=>x<=o.x-6||x>=o.x+o.w+6);
+    const cost=x=>Math.abs(ax-x)+Math.abs(bx-x)+
+      (lanes.some(r=>r.start<enter&&r.end>leave&&Math.abs(r.x-x)<7)?width*3:0);
+    const options=[ax,bx,...across.flatMap(o=>[o.x-10,o.x+o.w+10,o.x-6,o.x+o.w+6]),2,width-2];
+    const x=options.filter(free).sort((p,q)=>cost(p)-cost(q))[0];
+    if(x===undefined)continue;
+    lanes.push({x,start:leave,end:enter});
+    const port=(box,c)=>Math.max(c-box.w/4,Math.min(x,c+box.w/4));
+    const via=[port(a,ax),leave,x,leave,x,enter,port(b,bx),enter];
+    Object.assign(link,{via:via.map((v,i)=>v-(i%2?a.y:a.x)),dx:b.x-a.x,dy:b.y-a.y});
+  }
+}
+
 function sketchParts(strokes,width,scale,entities){
   const objects=[],subjects=new Map();
   for(const stroke of strokes){
@@ -525,6 +559,7 @@ function sketchParts(strokes,width,scale,entities){
     }
     objects.push(o);
   }
+  if(entities&&width===400)routeStudyLinks(objects,width*scale);
   if(!entities&&!strokes.some(s=>s.cell))placeSketchLabels(objects,width*scale,400*scale);
   return objects;
 }
@@ -691,7 +726,10 @@ export function ungroupVector(vector,steps,keepIds=false){
     const exact=steps?.findIndex(s=>i<s.strokes)??-1;
     const step=exact>=0?exact:part.step??Math.round(i*((steps?.length||1)-1)/Math.max(1,vector.parts.length-1));
     const common={...part,id:ids.get(part.id),vectorSource:vector.diagramId||vector.id,vectorStep:step};
-    if(part.type==='link')return {...common,a:ids.get(part.a),b:ids.get(part.b)};
+    if(part.type==='link'){
+      if(part.via)Object.assign(common,{via:part.via.map(n=>n*scale),dx:part.dx*scale,dy:part.dy*scale});
+      return {...common,a:ids.get(part.a),b:ids.get(part.b)};
+    }
     if(part.labelFor)common.labelFor=ids.get(part.labelFor);
     const o={...common,
       x:vector.x+(part.x+10)*scale,y:vector.y+(part.y+10)*scale,w:part.w*scale,h:part.h*scale};
