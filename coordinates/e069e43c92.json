@@ -1,0 +1,172 @@
+{
+  "case": "C08",
+  "entry": "Chat",
+  "revision": "983442fb10e2f0e9486c17e682ad99d0d0f4e331",
+  "screenshot": "e069e43c92",
+  "generated": [
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        375.0,
+        176.0
+      ],
+      "text": "Maya ordered tea and Leo",
+      "cell": 462
+    },
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        666.0,
+        176.0
+      ],
+      "text": "coffee",
+      "cell": 120
+    },
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        741.0,
+        176.0
+      ],
+      "text": ".",
+      "cell": 30
+    },
+    {
+      "type": "line",
+      "color": "blue",
+      "points": [
+        606.0,
+        199.0,
+        606.0,
+        208.0,
+        726.0,
+        208.0,
+        726.0,
+        199.0
+      ]
+    },
+    {
+      "type": "text",
+      "color": "blue",
+      "points": [
+        666.0,
+        229.0
+      ],
+      "text": "missing verb",
+      "cell": 228
+    },
+    {
+      "type": "line",
+      "color": "purple",
+      "points": [
+        666.0,
+        160.0,
+        666.0,
+        119.0,
+        375.0,
+        119.0
+      ]
+    },
+    {
+      "type": "arrow",
+      "color": "purple",
+      "points": [
+        375.0,
+        119.0,
+        375.0,
+        160.0
+      ]
+    }
+  ],
+  "board": [
+    {
+      "type": "text",
+      "x": 219,
+      "y": 405,
+      "w": 462,
+      "h": 36,
+      "text": "Maya ordered tea and Leo",
+      "color": "#233239",
+      "size": 27
+    },
+    {
+      "type": "text",
+      "x": 681,
+      "y": 405,
+      "w": 120,
+      "h": 36,
+      "text": "coffee",
+      "color": "#233239",
+      "size": 27
+    },
+    {
+      "type": "text",
+      "x": 801,
+      "y": 405,
+      "w": 30,
+      "h": 36,
+      "text": ".",
+      "color": "#233239",
+      "size": 27
+    },
+    {
+      "type": "pen",
+      "x": 681,
+      "y": 446,
+      "w": 120,
+      "h": 9,
+      "points": [
+        0,
+        0,
+        0,
+        9,
+        120,
+        9,
+        120,
+        0
+      ],
+      "color": "#246cba"
+    },
+    {
+      "type": "text",
+      "x": 627,
+      "y": 458,
+      "w": 228,
+      "h": 36,
+      "text": "missing verb",
+      "color": "#246cba",
+      "size": 27
+    },
+    {
+      "type": "pen",
+      "x": 450,
+      "y": 366,
+      "w": 291,
+      "h": 41,
+      "points": [
+        291,
+        41,
+        291,
+        0,
+        0,
+        0
+      ],
+      "color": "#8051b3"
+    },
+    {
+      "type": "arrow",
+      "x": 450,
+      "y": 366,
+      "w": 0,
+      "h": 41,
+      "ax": 0,
+      "ay": 0,
+      "bx": 0,
+      "by": 41,
+      "color": "#8051b3"
+    }
+  ]
+}

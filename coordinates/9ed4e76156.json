@@ -1,0 +1,252 @@
+{
+  "case": "C08",
+  "entry": "Draw",
+  "revision": "983442fb10e2f0e9486c17e682ad99d0d0f4e331",
+  "screenshot": "9ed4e76156",
+  "generated": [
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        162.0,
+        176.0
+      ],
+      "text": "Maya",
+      "cell": 84
+    },
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        282.0,
+        176.0
+      ],
+      "text": "ordered",
+      "cell": 156
+    },
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        402.0,
+        176.0
+      ],
+      "text": "tea",
+      "cell": 84
+    },
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        486.0,
+        176.0
+      ],
+      "text": "and",
+      "cell": 84
+    },
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        570.0,
+        176.0
+      ],
+      "text": "Leo",
+      "cell": 84
+    },
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        681.0,
+        176.0
+      ],
+      "text": "coffee",
+      "cell": 138
+    },
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        765.0,
+        176.0
+      ],
+      "text": ".",
+      "cell": 30
+    },
+    {
+      "type": "line",
+      "color": "blue",
+      "points": [
+        120.0,
+        199.0,
+        120.0,
+        208.0,
+        750.0,
+        208.0,
+        750.0,
+        199.0
+      ]
+    },
+    {
+      "type": "text",
+      "color": "blue",
+      "points": [
+        435.0,
+        229.0
+      ],
+      "text": "clause",
+      "cell": 120
+    },
+    {
+      "type": "line",
+      "color": "purple",
+      "points": [
+        282.0,
+        160.0,
+        282.0,
+        119.0,
+        570.0,
+        119.0
+      ]
+    },
+    {
+      "type": "arrow",
+      "color": "purple",
+      "points": [
+        570.0,
+        119.0,
+        570.0,
+        160.0
+      ]
+    }
+  ],
+  "board": [
+    {
+      "type": "text",
+      "x": 120,
+      "y": 158,
+      "w": 84,
+      "h": 36,
+      "text": "Maya",
+      "color": "#233239",
+      "size": 27
+    },
+    {
+      "type": "text",
+      "x": 204,
+      "y": 158,
+      "w": 156,
+      "h": 36,
+      "text": "ordered",
+      "color": "#233239",
+      "size": 27
+    },
+    {
+      "type": "text",
+      "x": 360,
+      "y": 158,
+      "w": 84,
+      "h": 36,
+      "text": "tea",
+      "color": "#233239",
+      "size": 27
+    },
+    {
+      "type": "text",
+      "x": 444,
+      "y": 158,
+      "w": 84,
+      "h": 36,
+      "text": "and",
+      "color": "#233239",
+      "size": 27
+    },
+    {
+      "type": "text",
+      "x": 528,
+      "y": 158,
+      "w": 84,
+      "h": 36,
+      "text": "Leo",
+      "color": "#233239",
+      "size": 27
+    },
+    {
+      "type": "text",
+      "x": 612,
+      "y": 158,
+      "w": 138,
+      "h": 36,
+      "text": "coffee",
+      "color": "#233239",
+      "size": 27
+    },
+    {
+      "type": "text",
+      "x": 750,
+      "y": 158,
+      "w": 30,
+      "h": 36,
+      "text": ".",
+      "color": "#233239",
+      "size": 27
+    },
+    {
+      "type": "pen",
+      "x": 120,
+      "y": 199,
+      "w": 630,
+      "h": 9,
+      "points": [
+        0,
+        0,
+        0,
+        9,
+        630,
+        9,
+        630,
+        0
+      ],
+      "color": "#246cba"
+    },
+    {
+      "type": "text",
+      "x": 375,
+      "y": 211,
+      "w": 120,
+      "h": 36,
+      "text": "clause",
+      "color": "#246cba",
+      "size": 27
+    },
+    {
+      "type": "pen",
+      "x": 282,
+      "y": 119,
+      "w": 288,
+      "h": 41,
+      "points": [
+        0,
+        41,
+        0,
+        0,
+        288,
+        0
+      ],
+      "color": "#8051b3"
+    },
+    {
+      "type": "arrow",
+      "x": 570,
+      "y": 119,
+      "w": 0,
+      "h": 41,
+      "ax": 0,
+      "ay": 0,
+      "bx": 0,
+      "by": 41,
+      "color": "#8051b3"
+    }
+  ]
+}

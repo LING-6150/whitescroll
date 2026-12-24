@@ -1,0 +1,227 @@
+{
+  "case": "A07",
+  "entry": "Chat",
+  "revision": "ed138f8413ce33b812ebac342dc4890207382e3b",
+  "screenshot": "54d75101f1",
+  "generated": [],
+  "board": [
+    {
+      "type": "link",
+      "color": "#246cba",
+      "arrow": true,
+      "label": "reports to"
+    },
+    {
+      "type": "link",
+      "color": "#246cba",
+      "arrow": true,
+      "label": "reports to"
+    },
+    {
+      "type": "link",
+      "color": "#087563",
+      "arrow": true,
+      "label": "mentors"
+    },
+    {
+      "type": "link",
+      "color": "#087563",
+      "arrow": true,
+      "label": "mentors"
+    },
+    {
+      "type": "node",
+      "x": 467.55999999999995,
+      "y": 132,
+      "w": 208,
+      "h": 80,
+      "color": "#246cba",
+      "text": "Ada",
+      "size": 23
+    },
+    {
+      "type": "node",
+      "x": 915.12,
+      "y": 535.92,
+      "w": 208,
+      "h": 80,
+      "color": "#246cba",
+      "text": "Luz",
+      "size": 23
+    },
+    {
+      "type": "node",
+      "x": 20,
+      "y": 535.92,
+      "w": 208,
+      "h": 80,
+      "color": "#246cba",
+      "text": "Ben",
+      "size": 23
+    },
+    {
+      "type": "pen",
+      "x": 251.56192867579784,
+      "y": 655.9200000000001,
+      "w": 36,
+      "h": 0,
+      "color": "#246cba",
+      "points": [
+        0,
+        0,
+        36,
+        0
+      ]
+    },
+    {
+      "type": "text",
+      "x": 299.56192867579784,
+      "y": 641.6700000000001,
+      "w": 270,
+      "h": 28.5,
+      "color": "#246cba",
+      "text": "reports to",
+      "size": 19
+    },
+    {
+      "type": "pen",
+      "x": 591.5619286757978,
+      "y": 655.9200000000001,
+      "w": 36,
+      "h": 0,
+      "color": "#087563",
+      "points": [
+        0,
+        0,
+        36,
+        0
+      ]
+    },
+    {
+      "type": "text",
+      "x": 639.5619286757978,
+      "y": 641.6700000000001,
+      "w": 270,
+      "h": 28.5,
+      "color": "#087563",
+      "text": "mentors",
+      "size": 19
+    }
+  ],
+  "graph": {
+    "title": "Team map: reporting and mentoring",
+    "color": "blue",
+    "nodes": [
+      {
+        "id": "Ada",
+        "label": "Ada"
+      },
+      {
+        "id": "Luz",
+        "label": "Luz"
+      },
+      {
+        "id": "Ben",
+        "label": "Ben"
+      }
+    ],
+    "edges": [
+      {
+        "source": "Luz",
+        "target": "Ada",
+        "label": "reports to"
+      },
+      {
+        "source": "Ben",
+        "target": "Ada",
+        "label": "reports to"
+      },
+      {
+        "source": "Luz",
+        "target": "Ben",
+        "label": "mentors"
+      },
+      {
+        "source": "Ada",
+        "target": "Luz",
+        "label": "mentors"
+      }
+    ],
+    "layout": "circular",
+    "legend": true
+  },
+  "screen_css_px": [
+    {
+      "text": "reports to",
+      "x": 1006.315673828125,
+      "y": 371.7591552734375,
+      "width": 80.0439453125,
+      "height": 23.000030517578125,
+      "shown": true
+    },
+    {
+      "text": "reports to",
+      "x": 501.7940979003906,
+      "y": 444.5483703613281,
+      "width": 80.04397583007812,
+      "height": 23.000030517578125,
+      "shown": true
+    },
+    {
+      "text": "mentors",
+      "x": 727.826171875,
+      "y": 642.56884765625,
+      "width": 66.73388671875,
+      "height": 23.00006103515625,
+      "shown": true
+    },
+    {
+      "text": "mentors",
+      "x": 881.54931640625,
+      "y": 517.3375854492188,
+      "width": 66.73394775390625,
+      "height": 23.00006103515625,
+      "shown": true
+    },
+    {
+      "text": "Ada",
+      "x": 739.7481079101562,
+      "y": 243.0868682861328,
+      "width": 41.5,
+      "height": 30.000015258789062,
+      "shown": true
+    },
+    {
+      "text": "Luz",
+      "x": 1182.499755859375,
+      "y": 639.1279296875,
+      "width": 35.1796875,
+      "height": 29.99993896484375,
+      "shown": true
+    },
+    {
+      "text": "Ben",
+      "x": 302.7854919433594,
+      "y": 639.1279296875,
+      "width": 38.765625,
+      "height": 29.99993896484375,
+      "shown": true
+    },
+    {
+      "text": "reports to",
+      "x": 584.6723022460938,
+      "y": 720.273193359375,
+      "width": 84,
+      "height": 24.99993896484375,
+      "shown": true
+    },
+    {
+      "text": "mentors",
+      "x": 925.024658203125,
+      "y": 720.273193359375,
+      "width": 70.03118896484375,
+      "height": 24.99993896484375,
+      "shown": true
+    }
+  ]
+}

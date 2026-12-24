@@ -1,0 +1,352 @@
+{
+  "case": "A07",
+  "entry": "Chat",
+  "revision": "983442fb10e2f0e9486c17e682ad99d0d0f4e331",
+  "screenshot": "38cac5011a",
+  "generated": [
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        450,
+        30
+      ],
+      "text": "Team map"
+    },
+    {
+      "type": "box",
+      "color": "blue",
+      "points": [
+        380,
+        70,
+        140,
+        50
+      ]
+    },
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        450,
+        95
+      ],
+      "text": "Ada"
+    },
+    {
+      "type": "box",
+      "color": "green",
+      "points": [
+        180,
+        250,
+        140,
+        50
+      ]
+    },
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        250,
+        275
+      ],
+      "text": "Luz"
+    },
+    {
+      "type": "box",
+      "color": "green",
+      "points": [
+        620,
+        250,
+        140,
+        50
+      ]
+    },
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        690,
+        275
+      ],
+      "text": "Ben"
+    },
+    {
+      "type": "arrow",
+      "color": "blue",
+      "points": [
+        450,
+        120,
+        250,
+        250
+      ]
+    },
+    {
+      "type": "arrow",
+      "color": "blue",
+      "points": [
+        450,
+        120,
+        690,
+        250
+      ]
+    },
+    {
+      "type": "arrow",
+      "color": "orange",
+      "points": [
+        250,
+        250,
+        450,
+        120
+      ]
+    },
+    {
+      "type": "arrow",
+      "color": "orange",
+      "points": [
+        690,
+        250,
+        250,
+        250
+      ]
+    },
+    {
+      "type": "line",
+      "color": "ink",
+      "points": [
+        60,
+        330,
+        60,
+        370
+      ]
+    },
+    {
+      "type": "arrow",
+      "color": "blue",
+      "points": [
+        60,
+        330,
+        110,
+        330
+      ]
+    },
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        120,
+        335
+      ],
+      "text": "Reporting to manager"
+    },
+    {
+      "type": "line",
+      "color": "ink",
+      "points": [
+        60,
+        370,
+        400,
+        370
+      ]
+    },
+    {
+      "type": "arrow",
+      "color": "orange",
+      "points": [
+        60,
+        370,
+        110,
+        370
+      ]
+    },
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        120,
+        375
+      ],
+      "text": "Mentoring to learner"
+    }
+  ],
+  "board": [
+    {
+      "type": "text",
+      "x": 444.859375,
+      "y": 347,
+      "w": 160.28125,
+      "h": 44,
+      "text": "Team map",
+      "color": "#233239"
+    },
+    {
+      "type": "box",
+      "x": 455,
+      "y": 409,
+      "w": 140,
+      "h": 50,
+      "color": "#246cba"
+    },
+    {
+      "type": "text",
+      "x": 489.6044921875,
+      "y": 412,
+      "w": 70.791015625,
+      "h": 44,
+      "text": "Ada",
+      "color": "#233239"
+    },
+    {
+      "type": "box",
+      "x": 255,
+      "y": 589,
+      "w": 140,
+      "h": 50,
+      "color": "#087563"
+    },
+    {
+      "type": "text",
+      "x": 293.434326171875,
+      "y": 592,
+      "w": 63.13134765625,
+      "h": 44,
+      "text": "Luz",
+      "color": "#233239"
+    },
+    {
+      "type": "box",
+      "x": 695,
+      "y": 589,
+      "w": 140,
+      "h": 50,
+      "color": "#087563"
+    },
+    {
+      "type": "text",
+      "x": 731.193115234375,
+      "y": 592,
+      "w": 67.61376953125,
+      "h": 44,
+      "text": "Ben",
+      "color": "#233239"
+    },
+    {
+      "type": "arrow",
+      "x": 325,
+      "y": 459,
+      "w": 200,
+      "h": 130,
+      "ax": 200,
+      "ay": 0,
+      "bx": 0,
+      "by": 130,
+      "color": "#246cba"
+    },
+    {
+      "type": "arrow",
+      "x": 525,
+      "y": 459,
+      "w": 240,
+      "h": 130,
+      "ax": 0,
+      "ay": 0,
+      "bx": 240,
+      "by": 130,
+      "color": "#246cba"
+    },
+    {
+      "type": "arrow",
+      "x": 325,
+      "y": 459,
+      "w": 200,
+      "h": 130,
+      "ax": 0,
+      "ay": 130,
+      "bx": 200,
+      "by": 0,
+      "color": "#d57a0b"
+    },
+    {
+      "type": "arrow",
+      "x": 325,
+      "y": 589,
+      "w": 440,
+      "h": 0,
+      "ax": 440,
+      "ay": 0,
+      "bx": 0,
+      "by": 0,
+      "color": "#d57a0b"
+    },
+    {
+      "type": "pen",
+      "x": 135,
+      "y": 669,
+      "w": 0,
+      "h": 40,
+      "points": [
+        0,
+        0,
+        0,
+        40
+      ],
+      "color": "#233239"
+    },
+    {
+      "type": "arrow",
+      "x": 135,
+      "y": 669,
+      "w": 50,
+      "h": 0,
+      "ax": 0,
+      "ay": 0,
+      "bx": 50,
+      "by": 0,
+      "color": "#246cba"
+    },
+    {
+      "type": "text",
+      "x": 207,
+      "y": 652,
+      "w": 319.76318359375,
+      "h": 44,
+      "text": "Reporting to manager",
+      "color": "#233239"
+    },
+    {
+      "type": "pen",
+      "x": 135,
+      "y": 709,
+      "w": 340,
+      "h": 0,
+      "points": [
+        0,
+        0,
+        340,
+        0
+      ],
+      "color": "#233239"
+    },
+    {
+      "type": "arrow",
+      "x": 135,
+      "y": 709,
+      "w": 50,
+      "h": 0,
+      "ax": 0,
+      "ay": 0,
+      "bx": 50,
+      "by": 0,
+      "color": "#d57a0b"
+    },
+    {
+      "type": "text",
+      "x": 531,
+      "y": 692,
+      "w": 302.7958984375,
+      "h": 44,
+      "text": "Mentoring to learner",
+      "color": "#233239"
+    }
+  ]
+}

@@ -1,0 +1,202 @@
+{
+  "case": "C08",
+  "entry": "Chat",
+  "revision": "ed138f8413ce33b812ebac342dc4890207382e3b",
+  "screenshot": "4a866fd85d",
+  "generated": [
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        102.0,
+        176.0
+      ],
+      "text": "Maya ",
+      "cell": 102
+    },
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        222.0,
+        176.0
+      ],
+      "text": "ordered",
+      "cell": 138
+    },
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        405.0,
+        176.0
+      ],
+      "text": " tea and Leo",
+      "cell": 228
+    },
+    {
+      "type": "text",
+      "color": "purple",
+      "points": [
+        606.0,
+        176.0
+      ],
+      "text": "[ordered]",
+      "cell": 174
+    },
+    {
+      "type": "text",
+      "color": "ink",
+      "points": [
+        771.0,
+        176.0
+      ],
+      "text": " coffee.",
+      "cell": 156
+    },
+    {
+      "type": "line",
+      "color": "purple",
+      "points": [
+        606.0,
+        160.0,
+        606.0,
+        119.0,
+        222.0,
+        119.0
+      ]
+    },
+    {
+      "type": "arrow",
+      "color": "purple",
+      "points": [
+        222.0,
+        119.0,
+        222.0,
+        160.0
+      ]
+    }
+  ],
+  "board": [
+    {
+      "type": "text",
+      "x": 126,
+      "y": 405,
+      "w": 102,
+      "h": 36,
+      "text": "Maya ",
+      "color": "#233239",
+      "size": 27
+    },
+    {
+      "type": "text",
+      "x": 228,
+      "y": 405,
+      "w": 138,
+      "h": 36,
+      "text": "ordered",
+      "color": "#233239",
+      "size": 27
+    },
+    {
+      "type": "text",
+      "x": 366,
+      "y": 405,
+      "w": 228,
+      "h": 36,
+      "text": " tea and Leo",
+      "color": "#233239",
+      "size": 27
+    },
+    {
+      "type": "text",
+      "x": 594,
+      "y": 405,
+      "w": 174,
+      "h": 36,
+      "text": "[ordered]",
+      "color": "#8051b3",
+      "size": 27
+    },
+    {
+      "type": "text",
+      "x": 768,
+      "y": 405,
+      "w": 156,
+      "h": 36,
+      "text": " coffee.",
+      "color": "#233239",
+      "size": 27
+    },
+    {
+      "type": "pen",
+      "x": 297,
+      "y": 366,
+      "w": 384,
+      "h": 41,
+      "points": [
+        384,
+        41,
+        384,
+        0,
+        0,
+        0
+      ],
+      "color": "#8051b3"
+    },
+    {
+      "type": "arrow",
+      "x": 297,
+      "y": 366,
+      "w": 0,
+      "h": 41,
+      "ax": 0,
+      "ay": 0,
+      "bx": 0,
+      "by": 41,
+      "color": "#8051b3"
+    }
+  ],
+  "screen_css_px": [
+    {
+      "text": "Maya ",
+      "x": 283.41748046875,
+      "y": 651.6683959960938,
+      "width": 92.12503051757812,
+      "height": 44,
+      "shown": true
+    },
+    {
+      "text": "ordered",
+      "x": 418.2253112792969,
+      "y": 651.6683959960938,
+      "width": 120.10940551757812,
+      "height": 44,
+      "shown": true
+    },
+    {
+      "text": " tea and Leo",
+      "x": 612.1453247070312,
+      "y": 651.6683959960938,
+      "width": 186.109375,
+      "height": 44,
+      "shown": true
+    },
+    {
+      "text": "[ordered]",
+      "x": 883.2681274414062,
+      "y": 651.6683959960938,
+      "width": 142.34368896484375,
+      "height": 44,
+      "shown": true
+    },
+    {
+      "text": " coffee.",
+      "x": 1103.4775390625,
+      "y": 651.6683959960938,
+      "width": 111.125,
+      "height": 44,
+      "shown": true
+    }
+  ]
+}
