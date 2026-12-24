@@ -196,7 +196,7 @@ export function prepareStory(lesson,page,passage,lang,selected,resume){
   }
   // Compare the saved teaching cues with the current lesson, ignoring new ink,
   // tutor replies, camera changes and card positions.
-  const cues=frames.map((frame,i)=>JSON.stringify([frame.dataset.stepId,frame.textContent,steps?.[i]?.strokes,steps?.[i]?.hold,imageAt,
+  const cues=frames.map((frame,i)=>JSON.stringify([frame.dataset.stepId,frame.textContent,steps?.[i]?.strokes,steps?.[i]?.hold,steps?.[i]?.view,imageAt,
     cards.filter((_,j)=>narrative&&cardAt[j]===i).map(o=>[o.id,o.text,o.detail])]));
   let start=target;
   if(resume){
@@ -210,7 +210,9 @@ export function prepareStory(lesson,page,passage,lang,selected,resume){
     const vectors=page.objects.filter(o=>o.type==='vector');
     if(vectors.length===1&&steps.at(-1).strokes===vectors[0].parts.length&&
        steps.every((s,i)=>Number.isInteger(s.strokes)&&s.strokes>=(steps[i-1]?.strokes??0))){
-      pen=createVectorPlayback(steps,staged);
+      pen=createVectorPlayback(steps,staged,i=>{
+        if(steps[i]?.view)section.dispatchEvent(new CustomEvent('lessonframe',{detail:steps[i].stepId}));
+      });
     }
     // prepareStory runs synchronously, before the first clip is fetched.
     // Completed cues remain visible when resuming or replaying a single card.

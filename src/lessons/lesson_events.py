@@ -12,7 +12,7 @@ SLIDE_FIELD = re.compile(
     r'|"(items|steps)"\s*:\s*\[')
 CARD_START = re.compile(r'\[\s*("(?:[^"\\]|\\.)*")\s*,\s*"((?:[^"\\]|\\.)*)')
 STEP_START = re.compile(r'\s*,?\s*\{')
-STEP_VALUE = re.compile(r'\s*,?\s*"(say|label|fact|icon)"\s*:\s*"((?:[^"\\]|\\.)*)("?)')
+STEP_VALUE = re.compile(r'\s*,?\s*"(say|label|fact|icon|view)"\s*:\s*"((?:[^"\\]|\\.)*)("?)')
 STEP_ADD = re.compile(r'\s*,?\s*"add"\s*:\s*')
 STEP_END = re.compile(r'\s*\}')
 DECODER = json.JSONDecoder()

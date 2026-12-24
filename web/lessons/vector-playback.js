@@ -126,10 +126,10 @@ function trace(node,part){
   };
 }
 
-export function createVectorPlayback(steps,staged){
+export function createVectorPlayback(steps,staged,onReveal){
   const timed=staged.filter(s=>s.part||s.node instanceof SVGElement&&(s.card||s.node.hasAttribute('data-link')));
   const owned=new Set(timed.map(s=>s.node));
-  let frame,queue=[];
+  let frame,queue=[],held;
   function clear(reveal){
     cancelAnimationFrame(frame);
     for(const entry of queue){
@@ -137,6 +137,8 @@ export function createVectorPlayback(steps,staged){
       if(reveal)entry.node.classList.remove('upcoming');
     }
     queue=[];
+    if(reveal&&held!==undefined)onReveal?.(held);
+    held=undefined;
   }
   function show(i,durationMs,elapsedMs,buffer){
     clear(true);
@@ -148,6 +150,8 @@ export function createVectorPlayback(steps,staged){
     // colour inference is needed to place the marks on the audio timeline.
     const guided=steps[i].stepId!==undefined;
     const hold=guided?steps[i].hold:question(text);
+    if(hold)held=i;
+    else onReveal?.(i);
     const times=guided?parts.map((_,j)=>hold?duration:duration*.72*j/parts.length):
       beats(text,parts,buffer,duration);
     const cardAt=hold?duration:Math.max(0,times.at(-1)??0,duration-.42);

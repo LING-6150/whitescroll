@@ -585,11 +585,20 @@ function lessonData(source){
         step.card=s.card;
       }
       if(s.hold!==undefined)step.hold=flag(s.hold);
+      if(s.view!==undefined){
+        check(step.stepId&&['figure','change','keep'].includes(s.view)&&(i||s.view!=='keep'),
+          'Invalid lesson view.');
+        step.view=s.view;
+      }
       if(s.drawingOmitted!==undefined)step.drawingOmitted=flag(s.drawingOmitted);
       if(s.edited!==undefined)step.edited=flag(s.edited);
       if(s.strokes!==undefined)step.strokes=strokes=integer(s.strokes,64,strokes);
       return step;
     });
+    if(lesson.steps.some(s=>s.view)){
+      check(lesson.steps.length>=2&&lesson.steps.length<=6&&strokes>0&&
+        lesson.steps.every(s=>s.view&&s.strokes!==undefined),'Incomplete lesson framing sequence.');
+    }
   }
   if(source.cardCues!==undefined)lesson.cardCues=list(source.cardCues,6).map(i=>integer(i,23));
   if(source.imageCue!==undefined){
@@ -608,6 +617,12 @@ function section(page,budget){
   for(const o of result.objects)if(o.type==='vector'||o.krea)o.description=result.name;
   if(page.lesson!==undefined){
     result.lesson=lessonData(page.lesson);
+    if(result.lesson.steps?.[0].view){
+      const heading=result.objects.find(o=>o.type==='title'&&o.diagramId===o.id);
+      const vectors=result.objects.filter(o=>o.type==='vector'&&o.diagramId&&o.diagramId===heading?.id);
+      check(vectors.length===1&&vectors[0].parts.length===result.lesson.steps.at(-1).strokes,
+        'The lesson view needs one complete diagram.');
+    }
     studyData(result,page.lesson,budget);
   }
   if(page.squareGraph!==undefined){

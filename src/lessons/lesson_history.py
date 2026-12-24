@@ -3,6 +3,7 @@ from ..drawing.figures import array, fields, fmt, passage, require, secant_data
 from ..lean.runtime import appendable, quadratic_line
 from ..engine.operations import MAX_MARKS
 from ..planner import clean, encode
+from .lesson_validation import STEP_VIEWS, SlideError
 from .study import playback, secant_ends
 from ..subjects.science import QUANTITIES
 
@@ -81,14 +82,32 @@ def _short(value, limit):
     return value + "…"
 
 
+def bind_views(steps, views, index, total):
+    """Bind the model's choices only after the final drawing schedule is known."""
+    last = 0
+    for i, (step, view) in enumerate(zip(steps, views, strict=True)):
+        marks = step["strokes"]
+        page, ordinal = map(int, step["stepId"].split("."))
+        if not appendable(page, index, ordinal, i, last, marks, total):
+            raise SlideError("Invalid lesson framing boundary.")
+        step["view"] = view
+        last = marks
+    if last != total:
+        raise SlideError("Incomplete lesson framing sequence.")
+
+
 def summarize(pages, index, svg, prior):
     array(pages, index, index)
     result, edits = [], {}
     for completed, page in enumerate(pages):
         fields(page, "steps", "study" if svg else "")
-        cues, boundaries = [], []
+        cues, boundaries, views = [], [], []
         for previous, step in enumerate(array(page["steps"], 2, 6)):
-            fields(step, "stepId strokes cue", "edited")
+            fields(step, "stepId strokes cue", "edited view")
+            if "view" in step:
+                require(svg and step["view"] in STEP_VIEWS and (previous or step["view"] != "keep"),
+                        "Invalid lesson view.")
+                views.append(step["view"])
             key = clean(step["stepId"], 8)
             version, sep, ordinal = key.partition(".")
             marks = step["strokes"]
@@ -105,6 +124,8 @@ def summarize(pages, index, svg, prior):
                     # Preserve the correction separately. Prose cannot change
                     # the model-independent measurements in a typed study.
                     edits[key] = cues[-1]
+        require(not views or len(views) == len(boundaries) and boundaries[-1] > 0,
+                "Incomplete lesson framing sequence.")
         if "study" in page:
             cues = list(_reveals(page["study"], completed+1, boundaries))
         result.append(cues)
@@ -114,6 +135,8 @@ def summarize(pages, index, svg, prior):
     # Up to 12 pages including the current one in chat. Retain every step in order.
     limit = min(90, 1200 // sum(map(len, result)))
     context = {"pastSteps": [[_short(cue, limit) for cue in row] for row in result]}
+    if views:
+        context["priorViews"] = views
     if edits:
         context["editedCues"] = {k: _short(v, min(120, 900 // len(edits))) for k, v in edits.items()}
     if prior and prior["op"] == "secant":

@@ -2,7 +2,7 @@
 from ..engine.completeness import Missing, arguments, check_repair, local_defaults
 from ..drawing.drawing_commands import SKETCH_REF
 from .lesson_prompts import STUDY_OPS
-from .lesson_validation import SlideError, lesson_text, titles
+from .lesson_validation import STEP_VIEWS, SlideError, lesson_text, titles
 from ..planner import ART
 from ..subjects.science import QUANTITIES
 
@@ -79,7 +79,11 @@ def _study(raw, data, gaps):
             if previous is None:
                 _local_ids(args)
             labels = args.get("labels")
-            if isinstance(labels,dict):
+            if previous and "labels" in args and (not isinstance(labels,dict)
+                    or not previous["labels"].items() <= labels.items()):
+                gaps.add(("study","args","labels"), "Complete labels object. Copy every existing ID and "
+                         "label from priorStudy.args.labels unchanged. Keep any new IDs used by the routes.")
+            elif isinstance(labels,dict):
                 for k,label in labels.items():
                     if SKETCH_REF.fullmatch(k) and not _usable(label,12):
                         gaps.add(("study","args","labels",k),"Short component name only, up to 12 characters including spaces")
@@ -140,6 +144,13 @@ def _steps(raw, gaps, measured):
     if measured:
         # bind() owns every word, card and reading. Only use the model's
         # scheduling information, never provisional amounts or incomplete prose.
+        if isinstance(rows, list) and any(not isinstance(row, dict) for row in rows):
+            if (not 2 <= len(rows) <= 6 or not all(type(row) is bool for row in rows)
+                    or sum(rows) < 2 or raw["layout"] == "compare" and sum(rows) != 2):
+                raise SlideError("Use two to six booleans with at least two cards, exactly two for compare.")
+            if raw["study"].get("language") not in ("en", "zh"):
+                gaps.add(("study", "language"), "Language of the requested lesson, en or zh")
+            return len(rows)
         count = len(rows) if isinstance(rows,list) and 2<=len(rows)<=6 else 4
         return count
     compare = raw["layout"] == "compare"
@@ -177,6 +188,12 @@ def _steps(raw, gaps, measured):
     return 0
 
 
+def _valid_views(views, rows, count):
+    size = count or (len(rows) if isinstance(rows, list) else 0)
+    return (isinstance(views, list) and 2 <= len(views) == size <= 6 and views[0] != "keep"
+            and all(view in STEP_VIEWS for view in views))
+
+
 def prepare(raw, data, title, need_title, detailed, request, complete, trace):
     """Collect all addressable gaps before spending the one permitted follow-up."""
     gaps = Missing()
@@ -188,6 +205,21 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace):
         gaps.add(("slide_count",),"Integer class length from 3 to 12")
     measured = data.get("svg") and _study(raw, data, gaps)
     count = _steps(raw,gaps,measured)
+    rows = raw.get("steps")
+    if data.get("svg") and isinstance(rows, list) and any(isinstance(r,dict) and "view" in r for r in rows):
+        inline = [r.pop("view", None) if isinstance(r,dict) else None for r in rows]
+        # Equal declarations have a single interpretation. Conflicting ones
+        # need a correction to just the framing sequence, never the study.
+        if "views" in raw and raw["views"] != inline:
+            raw["views"] = {"inline": inline, "separate": raw["views"]}
+        else:
+            raw["views"] = inline
+    framed = data.get("svg") and ("views" in raw or request.get("json_object"))
+    if framed and not _valid_views(raw.get("views"), rows, count):
+        size = count or (len(rows) if isinstance(rows, list) else 0)
+        length = f"exactly {size} entries" if 2 <= size <= 6 else "one entry per final step"
+        gaps.add(("views",), f"JSON string array with {length}, including continuations. "
+                 'First entry "figure" or "change". Later entries "figure", "change" or "keep".')
     if not measured:
         fields = dict(notes=(12,220),question=(1,250),answer=(1,250))
         if detailed:
@@ -228,4 +260,6 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace):
                 for k in ("label","fact","icon"):
                     row.pop(k,None)
         _compact(rows)
+    if framed and not _valid_views(raw.get("views"), raw.get("steps"), count):
+        raise SlideError("Invalid lesson framing sequence.")
     return raw, title, count

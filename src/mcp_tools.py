@@ -7,6 +7,7 @@ import json
 
 from .lessons.classroom import (COUNT, INKS, LEVELS, MAX_SLIDES, MIN_SLIDES,
                         normalize_request, titles)
+from .lessons.lesson_validation import STEP_VIEWS
 from .providers.illustrations import ENGINES, image_engine, image_path, validate_request as validate_illustration
 from .planner import INPUT, PORT, SCHEMA, STRING, VISUAL_CARDS, clean, encode, normalize, obj, validate, visual_cards
 from .drawing.plots import MAX_LINE_POINTS
@@ -62,8 +63,10 @@ SKETCH = {"type": "array", "minItems": 1, "maxItems": MAX_MARKS,
           "description": "Local IDs bind links (from, to) and labels (owner) on a 900 by 400 board."}
 STUDY = obj(version=SLIDES | {"minimum": 1}, op={"enum": ["secant", "flow", "circuit", "annotate", *science.QUANTITIES]},
             args={"type": "object", "maxProperties": 8})
+STEP_VIEW = {"type": "string", "enum": list(STEP_VIEWS),
+             "description": "Copy for every framed diagram step. Only later steps can keep a previous view."}
 PAST_STEP = optional(obj(stepId=text(8), strokes={"type": "integer", "minimum": 0, "maximum": MAX_MARKS},
-                         cue=text(36)), edited={"const": True})
+                         cue=text(36)), edited={"const": True}, view=STEP_VIEW)
 PAST_PAGE = optional(obj(steps={"type": "array", "minItems": 2, "maxItems": 6, "items": PAST_STEP}), study=STUDY)
 CHAT = optional(CHAT, lessonIndex={"type": "integer", "minimum": 0, "maximum": MAX_SLIDES - 1},
                 stepHistory={"type": "array", "items": PAST_PAGE, "minItems": 1, "maxItems": MAX_SLIDES,
@@ -79,7 +82,7 @@ LESSON = optional(LESSON, guided={"type": "boolean"}, sceneVersion={"type": "int
                                               "short public cues and any studies. Repeat the last study as priorStudy."})
 STEP = optional(obj(text=text(178), strokes={"type": "integer", "minimum": 0, "maximum": MAX_MARKS}),
                 stepId=text(8), card={"type": ["integer","null"], "minimum": 0, "maximum": 5},
-                drawingOmitted={"type": "boolean"}, hold={"type":"boolean"})
+                drawingOmitted={"type": "boolean"}, hold={"type":"boolean"}, view=STEP_VIEW)
 SLIDE_MARK = SKETCH["items"]["oneOf"][0]
 PAGE = optional(
     obj(plan=SCHEMA, notes=STRING, narrative=STRING, question=STRING, answer=STRING),

@@ -100,6 +100,17 @@ def _worksheet(state, marks, zh):
             marks[-1]["text"])
 
 
+def measured_steps(rows, count):
+    """Retain only the positions of explicit card-free steps in a measured lesson."""
+    steps = [{} for _ in range(count)]
+    if isinstance(rows, list) and len(rows) == count:
+        for step, row in zip(steps, rows):
+            if row is False or (isinstance(row, dict) and row.keys() <= {"say", "add", "hold"}
+                                and isinstance(row.get("say"), str) and row["say"].strip()):
+                step["card"] = None
+    return steps
+
+
 def bind(raw, state, drawing, steps, language):
     """No model-supplied amounts enter speech, cards, summary or quiz."""
     require(language in ("en", "zh"), "Choose en or zh for measured narration.")
@@ -109,7 +120,7 @@ def bind(raw, state, drawing, steps, language):
     # A numerical study supplies its own cards, including on pages where the
     # model used continuation steps only. Keep explicit pauses when possible.
     slots = [i for i, s in enumerate(steps) if s.get("card", i) is not None]
-    if raw["layout"] == "compare":
+    if raw["layout"] == "compare" and len(slots) != 2:
         slots = [0, len(steps)-1]
     elif len(slots) < 2:
         slots = list(range(len(steps)))

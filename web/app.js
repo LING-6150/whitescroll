@@ -446,7 +446,8 @@ function bindTargets(view){
     if(primary)primary.classList.add('focusFigure');
     else{
       view.focusFigure=null;
-      view.section.classList.remove('followFigure');
+      layer.classList.remove('readingFigure');
+      view.section.classList.remove('followFigure','figureLayout');
     }
   }
   for(const node of layer.querySelectorAll('[data-formula-part]')){
@@ -667,7 +668,7 @@ const {applyCamera,fitView,fitPage,frameLesson,layoutBoard}=createViewport({
     camera=view.camera;
     autoFit=view.autoFit;
     $('scale').textContent=Math.round(100*camera.z)+'%';
-    $('fit').title=view.focusFigure||view.autoFit&&view.hasDetail&&!view.wholeBoard?
+    $('fit').title=!view.autoFit?'Fit to content (F)':view.focusFigure||view.hasDetail&&!view.wholeBoard?
       'Show full board (F)':view.wholeLesson||view.hasDetail?'Read diagram (F)':'Fit to content (F)';
     if(selected.size&&view.selectionZoom!==camera.z)drawSelection();
   }

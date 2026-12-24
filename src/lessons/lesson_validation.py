@@ -8,6 +8,7 @@ from ..drawing.vectors import ramp_inputs
 
 COUNT = 10  # Earlier saved classes and clients without a slide count.
 LEVELS = ("Beginner", "Intermediate", "Advanced")
+STEP_VIEWS = ("figure", "change", "keep")
 # Give successive sections different teaching jobs even when a small model
 # would otherwise repeat a mind map for every page.
 SECTIONS = (
