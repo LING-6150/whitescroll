@@ -308,8 +308,6 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None):
 
 def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None, selection=None, source=None):
     """Independently check the final hosted proposal before publishing any result."""
-    from tests.observe_marks import observe
-    complete = observe(complete, source, chat)
     result, corrections, proposal = _plan(request, complete, chat=chat, ramp=ramp, tick=tick,
                                           trace=trace, selection=selection, source=source)
     if request.get("json_object") and source and selection is None:
