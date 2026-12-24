@@ -71,6 +71,8 @@ To open the file, choose **Library → Import class**, select the `.whitescroll.
 
 **Review before sharing.** The file includes every section, lesson text, quiz answers, personal notes, ink, completed pictures and underlying chart data. Check pictures and annotations, especially detached drawings in older classes. Erasing a chart mark can leave its data in the file. Review points and labels in the full app’s **Edit graph data**.
 
+Classes with attached quadratic, circuit, flow or science studies use file version 2. They include the calculation inputs and the links between those inputs and drawing objects. Import gives each copy fresh IDs and keeps a shared object's identity across sections. In the full app you can select a supported point, series resistor or worksheet input to try a new value. Temporary comparisons stay private. Version 1 files still open with their original drawing and playback data. Older readers need an update to open version 2.
+
 The file omits chat, tutor follow-ups and their sketches, prediction results, undo history, machine settings and credentials. Finish generating the class and resolve or remove any pending or missing pictures. The finished volcanic islands example shares its single section without the optional generation plan. Completed pictures are embedded as PNGs. Standard files support up to 64 sections, 512 objects per section, 2,000 objects in total, and 65,536 UTF-16 units of board text within 2 MiB.
 
 ### Recover a large class or unsaved edits
@@ -279,7 +281,7 @@ During replay Whitescroll frames the main illustration when the whole board woul
 
 Guided slides support two to six spoken steps. A continuation can share a card with an earlier sentence. A step can hold new marks until the end of its sentence. A ready illustration with an explicit cue appears on the sentence that first needs it. An illustration flagged as an answer stays hidden during replay. Open **Show answer** after playback to see it. Older illustrations without cue information keep their previous timing.
 
-Versioned SVG slides can reuse a quadratic, flow network, simple circuit or annotated sentence. The server checks the preceding page version and derives a new drawing in the same response as the text. Shared class files retain the rendered marks, ownership and playback schedule. The editable generation state stays in the local class. The browser waits for whole-page validation before automatic teaching. Browser performance marks under `whitescroll.lesson.*` record submission, validation, board display, first audio readiness and audio scheduling.
+Versioned SVG slides can reuse a quadratic, flow network, simple circuit or annotated sentence. The server checks the preceding page version and derives a new drawing in the same response as the text. Shared class files retain the rendered marks, ownership and playback schedule. They also retain [supported measurement inputs](#share-an-editable-class). The extra sentence analysis stays local. The browser waits for whole-page validation before automatic teaching. Browser performance marks under `whitescroll.lesson.*` record submission, validation, board display, first audio readiness and audio scheduling.
 
 ## Charts and directed graphs
 

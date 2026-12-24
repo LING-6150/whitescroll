@@ -7,7 +7,7 @@ import {inclineLesson} from './classroom.js';
 export const CLASS_FILE_LIMIT=2*1024*1024;
 export const RECOVERY_FILE_LIMIT=16*1024*1024;
 export const SECTION_NAME_LIMIT=110;
-const format='whitescroll-class',recoveryFormat='whitescroll-recovery',draftFormat='whitescroll-draft',version=1;
+const format='whitescroll-class',recoveryFormat='whitescroll-recovery',draftFormat='whitescroll-draft';
 const standardLimits={pages:64,perPage:512,objects:2000,letters:65536};
 export const recoveryLimits=Object.freeze({pages:128,perPage:4096,objects:8192,letters:262144});
 const standardErrors={
@@ -449,6 +449,122 @@ function graphData(source,title){
   return graph;
 }
 
+// Only typed public operands belong in a file. Never copy a study, selection,
+// prediction, conversation, or temporary comparison wholesale.
+const worksheetInputs=new Map([
+  ['amount',['massG','molarMassGPerMol']],['molarity',['moles','volumeL']],
+  ['dilution',['initialMolPerL','initialML','finalML']],['net_force',['massKg','accelerationMps2']],
+  ['kinetic_energy',['massKg','velocityMps']],['motion_1d',['initialMps','accelerationMps2','seconds']],
+  ['linear_equation',['a','b','c']]
+]);
+function measuredInputs(op,source){
+  const a=record(source),nums=(v,max,min=max)=>list(v,max,min).map(x=>number(x));
+  if(op==='secant'){
+    const args={coefficients:nums(a.coefficients,3),anchor:number(a.anchor),samples:nums(a.samples,4,1),
+      tangent:flag(a.tangent)};
+    check(new Set(args.samples).size===args.samples.length);
+    if(a.domain!==undefined){
+      const [lo,hi]=args.domain=nums(a.domain,2);
+      check(lo<hi&&[args.anchor,...args.samples].every(x=>lo<=x&&x<=hi));
+    }
+    if(a.names!==undefined){
+      args.names=list(a.names,2,2).map(n=>text(n,4));
+      check(args.names[0]!==args.names[1]);
+    }
+    const points=args.samples.filter(x=>x!==args.anchor);
+    check(points.length||args.tangent);
+    return {args,type:'circle',names:['anchor',...points.map((_,i)=>'p'+i)]};
+  }
+  if(worksheetInputs.has(op)){
+    const keys=worksheetInputs.get(op);
+    const args=Object.fromEntries(keys.map(k=>[k,number(a[k])]));
+    for(const k of ['massKg','volumeL','molarMassGPerMol','initialML','finalML'])if(k in args)check(args[k]>0);
+    for(const k of ['massG','moles','initialMolPerL','seconds'])if(k in args)check(args[k]>=0);
+    if(op==='linear_equation')check(args.a!==0);
+    return {args,type:'text',names:keys.map((_,i)=>'q'+i)};
+  }
+  check(op==='circuit'||op==='flow','Unsupported study in this class.');
+  const names=Object.keys(record(a.labels));
+  check(names.length>=2&&names.length<=12&&names.every(k=>/^[a-z][a-z0-9]{0,7}$/.test(k)));
+  const ref=id=>choice(id,names);
+  const refs=(values,min=0)=>{
+    const result=list(values,12,min).map(ref);
+    check(new Set(result).size===result.length);
+    return result;
+  };
+  const mapping=(obj,read)=>Object.fromEntries(Object.entries(record(obj)).map(([id,v])=>[ref(id),read(v)]));
+  const args={labels:mapping(a.labels,v=>text(v,12)),routes:list(a.routes,24,1).map(path=>refs(path,2)),
+              blocked:refs(a.blocked)};
+  check(new Set(args.routes.flat()).size===names.length);
+  if(a.parallel!==undefined)args.parallel=flag(a.parallel);
+  for(const k of ['split','merge'])if(a[k]!==undefined)args[k]=ref(a[k]);
+  if(op==='circuit'){
+    const rating=v=>number(v,Number.MIN_VALUE,1e6);
+    const start=args.routes[0][0],end=args.routes[0].at(-1);
+    check(args.routes.every(path=>path[0]===start&&path.at(-1)===end));
+    if(a.volts!==undefined)args.volts=rating(a.volts);
+    if(a.ohms!==undefined)args.ohms=mapping(a.ohms,rating);
+    if(a.loads!==undefined)args.loads=refs(a.loads,1);
+    if(a.components!==undefined){
+      const roles=args.components=mapping(a.components,v=>choice(v,[...circuitRoles,'switch']));
+      for(const k of names){
+        if(k===start||k===end)check(!Object.hasOwn(roles,k)||roles[k]===(k===start?'positive':'negative'));
+        else check(Object.hasOwn(roles,k)&&!['positive','negative'].includes(roles[k]));
+      }
+      check(args.blocked.every(k=>roles[k]==='switch'));
+      check([...Object.keys(args.ohms??{}),...(args.loads??[])].every(k=>['resistor','lamp'].includes(roles[k])));
+    }
+  }
+  return {args,type:'box',names};
+}
+
+function studyData(page,source,budget){
+  const {lesson,objects}=page;
+  if(!budget.studies||source.study===undefined)return;
+  const {op,version,args:inputs}=record(source.study);
+  // A text annotation has no editable numerical operands. Its public marks
+  // already travel with the vector. Do not publish additional source text.
+  if(!budget.reading&&(op==='annotate'||source.entities===undefined))return;
+  const heading=objects.find(o=>o.type==='title'&&o.diagramId===o.id);
+  const vectors=objects.filter(o=>o.type==='vector'&&o.diagramId&&o.diagramId===heading?.id);
+  const attached=vectors.length===1&&vectors[0].parts.length===lesson.steps?.at(-1)?.strokes;
+  // Detached legacy pages export as plain drawings. An imported binding,
+  // however, must always refer to a complete diagram in this section.
+  if(!budget.reading&&!attached)return;
+  check(attached,'The study needs one complete lesson diagram.');
+  check(version===lesson.index+1,'Stale study version.');
+  const {args,type,names}=measuredInputs(op,inputs);
+  const parts=vectors[0].parts,subjects=parts.filter(o=>o.entityId);
+  check(subjects.length===names.length&&subjects.every(o=>o.type===type),'Study objects do not match the diagram.');
+  const byId=new Map(subjects.map(o=>[o.entityId,o.id])),bound=new Map(),used=new Set();
+  for(const pair of list(source.entities,64,1)){
+    const [name,old]=list(pair,2,2);
+    // A later page may retain earlier target names in the local identity map.
+    if(!budget.reading&&!names.includes(name))continue;
+    const id=budget.entities.get(key(old));
+    check(names.includes(name)&&!bound.has(name)&&byId.has(id)&&!used.has(id),
+      'Unknown or duplicate study target.');
+    bound.set(name,id);
+    used.add(id);
+  }
+  check(bound.size===names.length,'Missing study target.');
+  if(type==='box'){
+    const owners=parts.filter(o=>o.type==='text'&&o.labelFor).map(o=>o.labelFor);
+    check(owners.length===names.length&&subjects.every(o=>owners.includes(o.id)),
+      'Each study node needs one attached label.');
+    const links=parts.filter(o=>o.type==='link');
+    const expected=new Set();
+    for(const path of args.routes)for(let i=1;i<path.length;i++){
+      const a=byId.get(bound.get(path[i-1])),b=byId.get(bound.get(path[i]));
+      check(links.some(o=>o.a===a&&o.b===b),'A study path does not match its links.');
+      expected.add(a+' '+b);
+    }
+    check(links.length===expected.size);
+  }else check(names.every((k,i)=>bound.get(k)===subjects[i].entityId),'Study targets are out of order.');
+  lesson.study={op,version,args};
+  lesson.entities=names.map(k=>[k,bound.get(k)]);
+}
+
 function lessonData(source){
   record(source);
   const lesson={index:integer(source.index,11)};
@@ -470,6 +586,7 @@ function lessonData(source){
       }
       if(s.hold!==undefined)step.hold=flag(s.hold);
       if(s.drawingOmitted!==undefined)step.drawingOmitted=flag(s.drawingOmitted);
+      if(s.edited!==undefined)step.edited=flag(s.edited);
       if(s.strokes!==undefined)step.strokes=strokes=integer(s.strokes,64,strokes);
       return step;
     });
@@ -489,7 +606,10 @@ function section(page,budget){
   const result={id:uid(),name,objects:scene.objects};
   // A slide vector's accessible name is derived from its section heading.
   for(const o of result.objects)if(o.type==='vector'||o.krea)o.description=result.name;
-  if(page.lesson!==undefined)result.lesson=lessonData(page.lesson);
+  if(page.lesson!==undefined){
+    result.lesson=lessonData(page.lesson);
+    studyData(result,page.lesson,budget);
+  }
   if(page.squareGraph!==undefined){
     check(result.lesson?.completeSquare);
     const {h,k}=record(page.squareGraph);
@@ -560,11 +680,11 @@ function draftMetadata(owner,book,reading){
   }else book.draft=true;
 }
 
-function portable(owner,state,recovery,{reading=false,draft=false}={}){
+function portable(owner,state,recovery,{reading=false,draft=false,studies=true}={}){
   record(owner);
   const pages=record(state).pages;
   check(Array.isArray(pages)&&pages.length,'A class file needs at least one section.');
-  const budget={entities:new Map(),reading,recovery,reason:'',objects:0,letters:0,payload:0,pixels:16*1024*1024};
+  const budget={entities:new Map(),reading,studies,recovery,reason:'',objects:0,letters:0,payload:0,pixels:16*1024*1024};
   checkCount(budget,'pages',pages.length);
   check(new Set(pages.map(p=>key(record(p).id))).size===pages.length,'Duplicate section ID.');
   const book={topic:text(owner.topic,200),level:choice(owner.level,['Beginner','Intermediate','Advanced']),
@@ -613,8 +733,11 @@ function sizeError(message){
 const utf8=new TextEncoder();
 // Serialize the normalized book once. Both envelopes are ASCII and the first
 // occurrence of the format name is always the one in our own header.
+function fileVersion(book){
+  return book.state.pages.some(p=>p.lesson?.study)?2:1;
+}
 function pack({book,reason},recovery,limitMessage='Choose a Whitescroll class file up to 2 MiB.'){
-  const data=JSON.stringify({format,version,book});
+  const data=JSON.stringify({format,version:fileVersion(book),book});
   if(data.length>RECOVERY_FILE_LIMIT)throw sizeError(recovery?recoveryErrors.bytes:limitMessage);
   const bytes=utf8.encode(data).length;
   if(bytes>CLASS_FILE_LIMIT){
@@ -645,7 +768,7 @@ export function encodeBackup(owner,state){
 }
 
 function packDraft(book){
-  const data=JSON.stringify({format:draftFormat,version,book});
+  const data=JSON.stringify({format:draftFormat,version:fileVersion(book),book});
   if(data.length>RECOVERY_FILE_LIMIT)throw sizeError(recoveryErrors.bytes);
   const bytes=utf8.encode(data).length;
   if(bytes>RECOVERY_FILE_LIMIT)throw sizeError(recoveryErrors.bytes);
@@ -670,14 +793,17 @@ export function reviewClass(text,fileBytes=0){
   try{file=JSON.parse(text);}catch{throw Error('This is not a valid JSON class file.');}
   const draft=file?.format===draftFormat,recovery=draft||file?.format===recoveryFormat;
   check(recovery||file?.format===format,'Choose a Whitescroll class, recovery or draft file.');
-  check(file.version===version,'This version of the class file is not supported.');
+  check(file.version===1||file.version===2,'This version of the class file is not supported.');
   check(recovery||size<=CLASS_FILE_LIMIT,'Choose a class file up to 2 MiB.');
-  const normalized=portable(file.book,file.book?.state,recovery,{reading:true,draft});
+  const normalized=portable(file.book,file.book?.state,recovery,{reading:true,draft,studies:file.version===2});
   // Rebuilt IDs have fixed widths. Measure them before offering an import,
   // including the extra index digits a later section could require.
   const {bytes,reason=''}=draft?packDraft(normalized.book):pack(normalized,true);
   const owner={id:uid(),history:[],...normalized.book};
   const {pages,index}=owner.state;
+  // Derive the study protocol from a validated, attached vector. Never
+  // restore arbitrary model or generation settings from a shared file.
+  if(pages.some(p=>p.lesson?.study))owner.svgOnly=true;
   const largest=bytes+String(pages.length-1).length-String(index).length;
   if(draft){
     if(!owner.draft)owner.resumedDraft=true;
