@@ -125,7 +125,7 @@ def _compact(rows):
         choices = []
         for i,(a,b) in enumerate(zip(rows,rows[1:])):
             if not all(isinstance(r,dict) and _usable(r.get("say"),178)
-                       and not r.get("hold") and not r.get("add") for r in (a,b)):
+                       and "fold" not in r and not r.get("hold") and not r.get("add") for r in (a,b)):
                 continue
             if all("label" in r or "fact" in r for r in (a,b)):
                 continue
@@ -229,6 +229,9 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace):
                 gaps.add((k,), f"Slide {k}, {low}–{high} characters")
     if data.get("illustrate") and not _usable(raw.get("scene"),360):
         gaps.add(("scene",), "Illustration description, up to 360 characters")
+    if data.get("illustrate") and "imageCue" not in raw:
+        gaps.add(("imageCue",), 'Object with first (zero-based first step discussing the image) and '
+                 'containsAnswer (boolean, true if it gives away an answer).')
     if gaps:
         context = dict(topic=data["topic"], layout=data["layout"], heading=title,
                        previous=data["outline"], draft=raw)

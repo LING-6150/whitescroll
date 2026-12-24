@@ -170,7 +170,7 @@ function unique(list,id){
   if(matches.length===1)return matches[0];
 }
 function visible(node){
-  if(!node?.isConnected||node.closest('.upcoming'))return false;
+  if(!node?.isConnected||node.closest('.upcoming,.folded'))return false;
   const style=getComputedStyle(node);
   return style.visibility==='visible'&&style.display!=='none'&&Number(style.opacity)>0;
 }

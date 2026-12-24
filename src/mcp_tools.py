@@ -82,11 +82,14 @@ LESSON = optional(LESSON, guided={"type": "boolean"}, sceneVersion={"type": "int
                                               "short public cues and any studies. Repeat the last study as priorStudy."})
 STEP = optional(obj(text=text(178), strokes={"type": "integer", "minimum": 0, "maximum": MAX_MARKS}),
                 stepId=text(8), card={"type": ["integer","null"], "minimum": 0, "maximum": 5},
-                drawingOmitted={"type": "boolean"}, hold={"type":"boolean"}, view=STEP_VIEW)
+                drawingOmitted={"type": "boolean"}, hold={"type":"boolean"}, view=STEP_VIEW,
+                fold={"type":"array", "minItems":2, "maxItems":2,
+                      "items":{"type":"integer","minimum":0,"maximum":MAX_MARKS-1},
+                      "description":"Inclusive text mark range collapsed only during this step."})
 SLIDE_MARK = SKETCH["items"]["oneOf"][0]
 PAGE = optional(
     obj(plan=SCHEMA, notes=STRING, narrative=STRING, question=STRING, answer=STRING),
-    slide_count=SLIDES, example=STRING, scene=STRING, study=STUDY,
+    slide_count=SLIDES, example=STRING, scene=STRING, study=STUDY, figureReason=text(110),
     imageCue=obj(first={"type":"integer","minimum":0,"maximum":5}, containsAnswer={"type":"boolean"}),
     steps={"type":"array","minItems":2,"maxItems":6,"items":STEP},
     drawing={"type":"array", "maxItems":MAX_MARKS,

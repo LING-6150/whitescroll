@@ -369,7 +369,7 @@ function snapshot(node,clip,item,parent,backdrop=false){
   if(!rect)return;
   const copy=node.cloneNode(true);
   // Do not serialize unrevealed flashcard answers or future lesson strokes.
-  for(const hidden of copy.querySelectorAll('.upcoming,[aria-expanded=false] .answer'))hidden.remove();
+  for(const hidden of copy.querySelectorAll('.upcoming,[aria-expanded=false] .answer,.folded text:not(.foldMarker)'))hidden.remove();
   if(node.getAttribute('aria-expanded')==='false'){
     copy.querySelector('.answer')?.remove();
     copy.querySelector('.reveal')?.removeAttribute('display');

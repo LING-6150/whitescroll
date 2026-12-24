@@ -312,7 +312,7 @@ def lesson_grammar(layout, detailed=False, *, new_title=False, early_image=False
             end = ""
             if svg:
                 if scene:
-                    end += r' ",\"view\":" framing'
+                    end += r' ",\"view\":" framing (",\"fold\":" [0-9])?'
                 end += r' (",\"add\":" sketch)?' if scene else r' ",\"add\":" sketch'
             if scene:
                 end += r' (",\"hold\":" ("true" | "false"))?'
@@ -665,6 +665,9 @@ Use circuit for a circuit lesson. Start with the stated configuration, including
 A series comparison uses a SINGLE route with both loads, even when the lesson compares their readings.
 The board supplies the measured narration, values, cards and quiz for numerical studies only.
 For annotate, supply at least one span or pointer on every slide, including the introduction.
+To temporarily collapse a clause, annotate the complete clause as one span. On the step that
+folds it, include "fold" after view with the zero-based index in study.args.spans. Keep the
+original sentence unchanged. Omit fold on the next step to restore it. Only annotate can fold.
 Use two to six steps on this page even for a longer course. Include at least two complete card steps.
 Each card step needs say, label, fact and icon.
 Give each slide a distinct heading and teach a different aspect even when reusing one sentence.

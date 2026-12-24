@@ -166,11 +166,23 @@ def worked_cards(state, steps):
     return cards
 
 
+def fold_range(args, drawing, ordinal):
+    """Resolve a checked span to complete text marks, preserving original positions."""
+    data = passage(args)
+    require(type(ordinal) is int and 0 <= ordinal < len(data.spans), "Choose an existing span to fold.")
+    a, b, _ = data.spans[ordinal]
+    ids = set(data.ids[a:b+1])
+    marks = [i for i, mark in enumerate(drawing) if mark.get("id") in ids and mark["type"] == "text"]
+    require(marks and len(marks) == marks[-1]-marks[0]+1, "Fold one contiguous text range.")
+    return [marks[0], marks[-1]]
+
+
 def transition(change, previous, index, steps):
     """Apply a change without mutating prior state. Only public fields survive."""
     fields(change, "base op args", "reason")
     base = change["base"]
     require(type(base) is int and base == (previous["version"] if previous else 0), "Stale lesson operation.")
+    require(not previous or previous["version"] == index, "Stale lesson snapshot.")
     op, args = change["op"], change["args"]
     require(isinstance(args, dict), "Expected study arguments.")
     if op == "approach":
