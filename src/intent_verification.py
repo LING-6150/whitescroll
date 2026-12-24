@@ -1,4 +1,5 @@
 """Check independent, typed readings of hosted automatic diagrams before publication."""
+from collections import Counter
 from contextlib import closing, nullcontext
 import json
 from time import monotonic
@@ -18,12 +19,16 @@ transition once. Each field is a string. For source and destination use the keys
 Use the supplied event names where they match the user request. These names are an unordered
 vocabulary, not evidence that a relation exists. If a name is missing, use the original name.
 An unchanged state is the same ID twice. Returning to another state changes the destination."""
-_FLOW = """Return {"blocked":[ID],"placements":[[valve,neighbor,side]]}. List all currently
+_FLOW = """Return {"blocked":[ID],"placements":[[valve,neighbor,side]],"branches":[[ID]]}. List all currently
 closed or unavailable IDs. For any valve placed relative to a component, include one placement.
 The side of the valve is "before" if encountered first along water travel, "after" if encountered
 second. If beside a component with no side specified use "unknown". Do not omit ambiguous placements.
-Use exact IDs from identifiers when available. The list contains names only. Determine state
-and order from the request. For an unnamed closed valve use "". Use [] when none apply."""
+For branches list the ordered device IDs on each independent route, including idle routes.
+Exclude common pipes, inlet, outlet and shared junctions. Retain empty paths as [] inside branches.
+For one path list its interior devices. Include only devices explicitly requested. A device on one
+branch does not imply a matching device on another. The unordered identifiers are spelling hints
+only. Use exact IDs when available. Determine state and order from the request. For an unnamed closed
+valve use "" consistently. Use [] for absent blockages or placements."""
 _GAP = """For a supplied verb with an arrow return {"gaps":[[verb,left,tail,head]]}.
 Copy just the verb to insert and the word or name immediately before it into verb and left.
 Use "inserted" and "printed" once each as tail and head. Use the direction of the arrow,
@@ -113,7 +118,7 @@ def _node(labels, name):
 
 
 def _flow(args, reading):
-    if reading.keys() != {"blocked", "placements"}:
+    if reading.keys() != {"blocked", "placements", "branches"}:
         raise ValueError
     blocked = reading["blocked"]
     if not isinstance(blocked, list) or not all(isinstance(k, str) for k in blocked):
@@ -126,6 +131,24 @@ def _flow(args, reading):
 
     wanted = [("blocked", node(k), "", "") for k in blocked]
     actual = [("blocked", k, "", "") for k in args["blocked"]]
+    branches = reading["branches"]
+    if not isinstance(branches, list) or not 1 <= len(branches) <= 24:
+        raise ValueError
+    # The independent reader may include boundary IDs in its paths. Compare
+    # both projections on the same domain, retaining every branch-local device.
+    visits = Counter(k for route in args["routes"] for k in route)
+    shared = {k for k, count in visits.items() if count > 1}
+    shared.update((args["routes"][0][0], args["routes"][0][-1]))
+
+    def interior(keys):
+        return tuple(k for k in keys if k not in shared)
+
+    for branch in branches:
+        if not isinstance(branch, list) or not all(isinstance(k, str) for k in branch):
+            raise ValueError
+        wanted.append(("branch", interior(map(node, branch)), "", ""))
+    for route in args["routes"]:
+        actual.append(("branch", interior(route), "", ""))
     edges = {(a,b) for path in args["routes"] for a,b in zip(path, path[1:])}
     for valve, neighbor, side in _rows(reading["placements"], 3, 24):
         if side == "unknown":
@@ -190,8 +213,12 @@ def _compare(kind, args, reading):
         wanted = _rows(reading[kind], 4, 10)
         actual = _annotations(kind, args)
     # Sorting drops presentation order only. Endpoints and multiplicity are significant.
-    if len(wanted) != len(actual) or not all(intent_rules.relation(*x, *y)
-                                             for x, y in zip(sorted(wanted), sorted(actual))):
+    if len(wanted) != len(actual):
+        raise GraphError("The number of requested relationships differs from the diagram. " + _HINT[kind])
+    if not all(intent_rules.relation(*x, *y) for x, y in zip(sorted(wanted), sorted(actual))):
+        if kind == "flow" and sorted(r for r in wanted if r[0] == "branch") != sorted(
+                r for r in actual if r[0] == "branch"):
+            raise GraphError("The devices on a branch or their order differ from the requested flow.")
         raise GraphError("The proposed diagram disagrees with the independent relation check. " + _HINT[kind])
     return kind, len(wanted)
 
