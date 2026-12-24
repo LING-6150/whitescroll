@@ -2,7 +2,7 @@
 from contextlib import closing, nullcontext
 import json
 
-from . import constructions, graphics, optics, vectors
+from . import circuits, constructions, graphics, optics, vectors
 from .drawing_commands import INKS, SKETCH_REF, sketch_stroke
 from .figures import FIGURES, InvalidFigure, array, fields, flag, fmt, number, require
 from .planner import ART, clean, generated_json, verbatim, visual_cards
@@ -15,66 +15,11 @@ GEOMETRY = {name: FIGURES[name] for name in
 GEOMETRY.update(plane=constructions.plane, attachments=constructions.attachments)
 
 
-def _circuit(args, paths, labels, closed):
-    """Only independent series branches across one ideal source have a known current here."""
-    positive, negative = paths[0][0], paths[0][-1]
-    require(all(len(set(p)) == len(p) for p in paths),
-            "Circuit routes cannot repeat components. Use two distinct supply terminal IDs. Start each "
-            "route at positive and stop at negative. Reuse junction IDs across routes only.")
-    parts = set().union(*(set(p[1:-1]) for p in paths))
-    require(positive != negative and not {positive,negative}.intersection(closed),
-            "The two terminals must be distinct and available.")
-    # Factor out common leads and switches. Recombining the branches a second
-    # time would require a general circuit solver, which is outside this adapter.
-    def common_length(rows):
-        for i, column in enumerate(zip(*rows)):
-            if len(set(column)) != 1:
-                return i
-        return min(map(len,rows))
-    prefix = 1 if len(paths) == 1 else common_length(paths)
-    suffix = 1 if len(paths) == 1 else common_length([p[::-1] for p in paths])
-    branches = [set(p[prefix:-suffix]) for p in paths]
-    require(sum(map(len, branches)) == len(set().union(*branches)),
-            "Circuit branches must be independent after splitting.")
-    leads = parts - set().union(*branches)
-    resistance = args.get("ohms", {})
-    require(isinstance(resistance, dict) and resistance.keys() <= set(parts),
-            "Resistance must reference a component.")
-    resistance = {k: number(v) for k, v in resistance.items()}
-    require(all(v > 0 for v in resistance.values()), "Resistances must be positive.")
-    loads = array(args.get("loads", list(resistance)), 1, 10)
-    require(all(isinstance(k, str) and k in parts for k in loads) and len(set(loads)) == len(loads),
-            "Supply distinct load IDs on the branches.")
-    volts = number(args["volts"]) if "volts" in args else None
-    require(volts is None or volts > 0, "Supply a positive source voltage.")
-    labels[positive] = "+ "+labels[positive]
-    labels[negative] = "− "+labels[negative]
-    require(resistance.keys() <= set(loads), "Declare each resistance as a load.")
-    for ids in branches:
-        require(ids.intersection(loads), "Each branch needs a load. Short circuits are unsupported.")
-    active = [ids for ids in branches if not (ids | leads).intersection(closed)]
-    known = volts and set(loads) <= resistance.keys()
-    current = {}
-    if active and known:
-        series = sum(resistance.get(k, 0) for k in leads)
-        totals = [sum(resistance.get(k,0) for k in ids) for ids in active]
-        parallel = 1 / sum(1 / r for r in totals)
-        total = volts / (series + parallel)
-        current.update({k: total for k in leads})
-        for ids, r in zip(active, totals):
-            current.update({k: total*parallel/r for k in ids})
-    for k in loads:
-        if not active or k not in leads and not any(k in ids for ids in active):
-            labels[k] += " · 0 A"
-        elif k in current:
-            labels[k] += " · "+fmt(current[k])+" A"
-
-
 def network(op, title, args):
     if op == "network":
-        fields(args, "labels links checks", "layout split merge")
+        fields(args, "labels links checks", "layout split merge legend")
     else:
-        fields(args, "labels routes blocked", "parallel split merge" + (" volts ohms loads" if op == "circuit" else ""))
+        fields(args, "labels routes blocked", "parallel split merge" + (" volts ohms loads components" if op == "circuit" else ""))
     minimum = 1 if op == "network" else 2
     require(isinstance(args["labels"], dict) and minimum <= len(args["labels"]) <= graphics.MAX_NODES,
             f"Supply a label map for {minimum}–{graphics.MAX_NODES} distinct node IDs.")
@@ -90,6 +35,8 @@ def network(op, title, args):
         require(all(isinstance(k, str) and k in labels for pair in pairs for k in pair),
                 "Edge endpoints must match node IDs.")
         graph.update(edges=edges, checks=args["checks"], layout=args.get("layout", "horizontal"))
+        if "legend" in args:
+            graph["legend"] = flag(args["legend"])
     else:
         routes = array(args["routes"], 1, graphics.MAX_EDGES)
         blocked = array(args["blocked"], 0, len(labels))
@@ -105,7 +52,14 @@ def network(op, title, args):
         if flag(args.get("parallel", False)):
             checks.append("parallel")
         if op == "circuit":
-            _circuit(args, routes, labels, blocked)
+            state = circuits.solve(args, routes, labels, blocked)
+            if state.types:
+                # A physical wire remains valid when a switch closes. The active
+                # paths follow blocked, so do not persist a required blockage.
+                checks = [key for key in checks if key != "blockage"]
+                graph["circuit"] = {"components": state.types, **{k:args[k] for k in ("ohms","volts") if k in args}}
+            else:
+                labels = state.labels
         graph.update(paths=routes, checks=checks, blocked=blocked)
     # A named junction must be the node where the wires actually meet.
     # Shared route segments and self-loops cannot supply a second branch.
@@ -280,9 +234,9 @@ def compose_board(value):
     return _figure(title, *FIGURES[op](args))
 
 
-def execute(value, *, chat=False, ramp=False, trace=None):
+def execute(value, *, chat=False, ramp=False, trace=None, selection=None):
     """Both model transports call the same allowlisted MCP handlers as stdio."""
-    from .mcp_tools import OPERATION_TOOLS, TOOLS
+    from .mcp_tools import OPERATION_TOOLS, TOOLS, planner_tools
 
     fields(value, "op title args")
     op = value["op"]
@@ -290,12 +244,26 @@ def execute(value, *, chat=False, ramp=False, trace=None):
             (op != "cards" or not chat) and (op != "answer" or chat) and
             (op != "motion" or chat and ramp), "Choose a supported operation for this entry point.")
     name = OPERATION_TOOLS[op]
+    if selection is not None:
+        target = selection["selection"].get("target")
+        require(name in planner_tools("study" if target else "object") and op != "motion",
+                "Choose an available reading or a qualitative answer for this selection.")
+        if name == "measure_study":
+            args = value["args"]
+            require(isinstance(args, dict) and args.get("target") == target and
+                    args.get("study") == selection["lessonState"]["currentStudy"],
+                    "Use the exact selected ID and the complete current study.")
+    else:
+        require(name != "measure_study", "Select a measured object first.")
     result = TOOLS[name].call(value)
     if trace is not None:
         trace.update(tool=name, operation=op)
-    if op == "calculate":
+    if name in ("calculate", "solve_science", "measure_study"):
         if chat:
-            return dict(answer="\n".join([*result["steps"], result["answer"]]), expand=False)
+            lines = [*result["steps"], result["answer"]]
+            if "before" in result:
+                lines = ["Original", *result["before"], "Proposed", *lines]
+            return dict(answer="\n".join(lines), expand=False)
         lines = result["steps"]
         require(all(len(s) <= 48 for s in [*lines, result["answer"]]),
                 "Calculation is too long for the board.")
@@ -316,11 +284,26 @@ def execute(value, *, chat=False, ramp=False, trace=None):
     return result
 
 
-def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None):
-    """At most one fresh proposal after a validation failure. Never retry transport failures."""
+def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None, selection=None):
+    """Keep the original operation and validated inputs. Allow one completion call."""
+    from .completeness import Missing, arguments, local_defaults
+    from .mcp_tools import planner_tools, OPERATION_TOOLS
+
+    mode = "chat" if chat else "draw"
+    if selection is not None:
+        mode = "study" if "target" in selection["selection"] else "object"
     if request.get("json_object"):
         # Only automatic Draw and board Chat can request these local renderers.
-        request = dict(request, visual_tools="chat" if chat else "draw")
+        request = dict(request, visual_tools=mode)
+    def dispatch(proposal):
+        # Newly generated schematics need roles. Direct MCP clients and saved
+        # graphs may still use the original untyped network representation.
+        if isinstance(proposal, dict) and proposal.get("op") == "circuit":
+            args = proposal.get("args")
+            require(isinstance(args, dict) and "components" in args,
+                    "Specify the electrical role of each component.")
+        return execute(proposal, chat=chat, ramp=ramp, trace=trace, selection=selection)
+
     for attempt in range(2):
         pieces = []
         native = False
@@ -333,8 +316,12 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
                 if token:
                     pieces.append(token)
         raw = "".join(pieces)
+        proposal = None
         try:
-            result = execute(generated_json(raw), chat=chat, ramp=ramp, trace=trace)
+            proposal = generated_json(raw)
+            if isinstance(proposal, dict):
+                local_defaults(proposal.get("op"), proposal.get("args"))
+            result = dispatch(proposal)
             if trace is not None:
                 trace["transport"] = "native" if native else "structured"
             return result, attempt
@@ -347,9 +334,39 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
                 reason = "Invalid operation arguments. Check types, lengths and references."
             if attempt:
                 raise graphics.GraphError(reason) from None
-            # Replace the last user message so history roles still alternate. No raw output is echoed.
             messages = request["messages"]
+            op = proposal.get("op") if isinstance(proposal, dict) else None
+            if isinstance(op, str) and op in OPERATION_TOOLS:
+                if (OPERATION_TOOLS[op] not in planner_tools(mode) or op == "study_reading" or
+                        set(proposal) - {"op","title","args"}):
+                    raise graphics.GraphError(reason) from None
+                gaps = Missing()
+                if not isinstance(proposal.get("title"),str) or not proposal["title"].strip():
+                    gaps.add(("title",), "Brief topic title without calculations")
+                args = proposal.get("args")
+                if isinstance(args,dict):
+                    arguments(gaps, op, args, ("args",), schematic=True)
+                elif "args" not in proposal:
+                    from .completeness import argument_schema
+                    gaps.add(("args",), argument_schema(op, {}))
+                if not gaps:
+                    # No unambiguous writable component. Never regenerate a
+                    # valid graph, user data or measurement to evade a check.
+                    raise graphics.GraphError(reason) from None
+                try:
+                    fixed = gaps.fill(proposal, request, complete, dict(
+                        input=messages[-1]["content"], operation=op, arguments=args, diagnostic=reason))
+                    result = dispatch(fixed)
+                except InvalidFigure as error:
+                    raise graphics.GraphError(str(error)) from None
+                except (TypeError, ArithmeticError, RecursionError):
+                    raise graphics.GraphError("Invalid component type or value.") from None
+                if trace is not None:
+                    trace.update(transport="native" if native else "structured", repaired=list(gaps.fields))
+                return result, 1
+            # Nothing was decoded into an operation. There is no partial
+            # document to patch or echo back to the model.
             last = dict(messages[-1], content=messages[-1]["content"] +
                         "\nValidation rejected your first proposal: " + reason +
-                        " Re-read the original request and return a corrected complete operation.")
+                        " Supply the missing operation.")
             request = dict(request, messages=[*messages[:-1], last])

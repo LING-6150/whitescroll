@@ -25,14 +25,14 @@ function boardObjects(marks){
         points:points.map((v,i)=>v-(i%2?y:x))});
     }else if(['text','title','node','bar','dot'].includes(type)){
       const height=type==='title'?84:h;
-      objects.push({id:uid(),type,x:x-w/2,y:y-height/2,w,h:height,color,text,size});
+      objects.push({id:uid(),type,x:x-w/2,y:y-height/2,w,h:height,color,text,size,...(mark.symbol?{symbol:mark.symbol}:{})});
     }
   }
   const nodes=objects.filter(o=>o.type==='node');
   const links=marks.filter(m=>m.type==='link').map(m=>{
     const a=nodes[m.a],b=nodes[m.b];
     return {id:uid(),type:'link',a:a.id,b:b.id,color:m.color,arrow:m.arrow??true,
-      ...(m.label?{label:m.label}:{}),dx:b.x-a.x,dy:b.y-a.y,
+      ...(m.wire?{wire:m.wire}:{}),...(m.label?{label:m.label}:{}),dx:b.x-a.x,dy:b.y-a.y,
       via:m.via.map((v,i)=>v-(i%2?a.y:a.x))};
   });
   return [...links,...objects];

@@ -265,6 +265,10 @@ Versioned SVG slides can reuse a quadratic, flow network, simple circuit or anno
 
 ## Charts and directed graphs
 
+When a graph would shrink labels below 14 CSS pixels, the board can open in a detail view. Use the arrows above the diagram to move through overlapping regions. The outline in the miniature shows the current region. Select the miniature or press **F** for the full board. Press **F** again to read the details. On a narrow screen, a lesson can open focused on its main vector drawing. Use the same shortcut to see the other cards. Changing views leaves the saved positions alone.
+
+For a DC schematic, the editable graph stores component roles in `circuit.components`. Use `lamp`, `resistor`, `switch`, `junction` or `wire` between the `positive` and `negative` terminals. Each route in `paths` runs between those two terminals. Keep the directed `edges` consistent with the routes. To open a switch, put its ID in `blocked`. To close the last open switch, remove the `blocked` field and preview the graph. The circuit keeps all its wires. Current arrows mark only complete conducting paths. Enter known ratings as `circuit.volts` and `circuit.ohms`. The renderer does not estimate lamp brightness.
+
 Open **Library → Resources → + Graph** or **Draw → Auto layout → Chart or graph**. Choose **Bars**, **Line** or **Network** to try example data. Change the instruction or JSON, select **Preview**, then **Add to board**. Drag individual elements, double-click labels or export the section as SVG or PNG. Links follow their nodes.
 
 Watch the chart build as each point, bar or connection arrives. For pasted data, the preview sets the scale first, then plots the values in order. In chat, try “Plot a sine wave” to see the axes and labels appear before the curve is traced. Lesson slides and Draw previews also connect diagram cards as the tutor writes them. Cancelling discards the unfinished drawing.
@@ -294,7 +298,11 @@ Send JSON to `POST /api/graphic` on the local board server or use [MCP](#reuse-f
 
 A directed graph can branch, join or form a cycle.
 
-In **Draw → Auto** and ordinary board **Chat**, the model chooses a structured operation. The application checks that operation before adding marks. It can ask for one corrected proposal when validation fails. The second failure stops the request. Transport failures do not trigger a correction. A visual request may therefore use two model calls. Explicit card layouts retain their existing planner.
+In **Draw → Auto** and ordinary board **Chat**, the model chooses a structured operation. Whitescroll checks the arguments locally before adding marks. If the operation is known, one follow-up can supply missing fields such as a pointer endpoint or a link label. The reply must contain exactly the requested fields. Whitescroll merges them into a copy and runs the same tool validation again. If the first response has no recognizable operation, the planner can ask once for that operation. Transport failures stop the request. Explicit card layouts retain their existing planner.
+
+Versioned guided lessons check the previous study, steps, cards and quiz before presenting the steps. Measured studies generate readings, narration and cards from checked inputs. A comparison with more than two complete cards can ask for two step indices and keep all the spoken steps. A follow-up can include the original request and relevant draft content for context. Only the listed fields can change. The model can still misunderstand a request or omit a requirement when it first describes the task.
+
+The app assigns each missing value a numbered key and keeps the mapping to the draft locally. It rejects extra keys, duplicates and missing values. On a successful repair, `repaired` lists the field paths in the final event for Chat and guided lessons, or in `stats` for Draw. For example, `args.links.1.2` identifies the label on the second link. Direct MCP tool calls use the same validators and return errors directly to the caller.
 
 Each fresh proposal goes through an offline MCP tool. DeepSeek uses a required native function call with thinking disabled. The adapter rejects plain text, mixed answers and multiple calls. Other model adapters supply a structured operation that selects the same handler. The planner cannot use tools to change the active board, call another model or start an image job. Look for `tool`, `operation` and `transport` in the final HTTP event under `stats` for Draw or at the top level for Chat. A Draw cache hit reports `source: memory` and makes no new call.
 
@@ -302,7 +310,9 @@ The model still chooses the tool, operands and descriptive text. Review the sele
 
 A freehand or calculated Draw result creates an editable section. Its 900 × 400 drawing uses the same lines, arrows, text, icons and links as a Chat sketch. Each local `id` names one subject. A label references its `owner` and a link references `from` and `to`. These references are distinct from the editable object's browser ID. Chat sketches stay private.
 
-For a quadratic, the server computes points, secant slopes and the tangent from the supplied coefficients. Coincident points never define a secant. Other operations cover number lines, piecewise constant functions, series intersections, projections, displacements, fractions, rectangular insets, message sequences and text spans. Span coordinates use zero-based token indices. The circuit adapter covers one ideal DC source, common leads and a single group of independent branches with positive resistances. It calculates current only when the required values are known. Check that the model chose the correct inputs, direction, endpoints and labels. The validator cannot prove the original request was interpreted correctly.
+For a quadratic, the server computes points, secant slopes and the tangent from the supplied coefficients. Coincident points never define a secant. Other operations cover number lines, piecewise constant functions, series intersections, projections, displacements, fractions, rectangular insets, message sequences and [text annotations](#text-annotations). The circuit adapter covers one ideal DC source, common leads and a single group of independent branches with positive resistances. It calculates current only when the required values are known. Check that the model chose the correct inputs, direction, endpoints and labels. The validator cannot prove the original request was interpreted correctly.
+
+When placing a sketch, the browser keeps nearby labels aligned with a ticked axis. A label may move away from the axis to clear a tick. Point labels stay near their original markers. Only explicit `owner` references create lasting attachments. For a perpendicular projection, use the fixed coordinate of the line as `axis`. A horizontal line has `axis` set to `y` and a vertical line has it set to `x`.
 
 In **Draw → Auto**, ask for a flowchart with a retry, a split and merge, or a directed graph. Check the generated data in the graph editor before adding it. Choosing a card layout explicitly keeps the card planner. Ordinary **Chat** sketches remain private. A graph proposed in Chat becomes a board section only when you choose **Add to board**.
 
@@ -362,6 +372,11 @@ For HTTP previews, send `Accept: application/x-ndjson`. Each `preview` event con
 - In **Chat**, try “Draw three icons for roots, a plant and a leaf. Connect them with arrows and label each one.” When the tutor supplies icon references, dragging an icon moves its labels and redraws its connections. Drag a label on its own to change its offset. Click a connection to replay the answer or remove the connection. Deleting an icon leaves its labels as editable text. Older coordinate sketches and free arrows keep their original behavior.
 - Clearing or deleting a section or changing its title or lesson content cancels a pending Chat reply there. Adding ink, moving cards or navigating to another section lets the reply finish on its original page.
 - Open the section title and choose **Arrange diagram** to change the layout or select the current one to reset positions. The menu shows compatible layouts for the current card count and artwork. Ink, notes and loose copies stay where you put them. Saved diagrams retain their positions until you explicitly rearrange them.
+- Choose **Inspect layers** from the section title menu to check the visible board. Magenta marks show where painted pixels overlap. The inspector counts pixels at half opacity or more, adjusted for translucent highlighters. Touching arrowheads and crossing lines can be intentional. The illustration background stays out of the overlap counts.
+- Choose an overlapping pair to see both objects, or **Solo** to see one. Visibility and **Reverse order** affect only the preview. Use **Select** to reach a covered object on the board. Selecting part of a grouped illustration selects the whole illustration. Reopen the inspector after moving objects, scrolling or zooming to measure the new view.
+- On localhost or HTTPS, the inspector shows the first eight characters of each local SHA-256 hash. Hover for the full value. **Object** includes the visible SVG, position, size and text. **Text** uses the exact source string for a text object, including spaces, or the visible SVG text for other objects. A move changes the object hash while zoom leaves both unchanged. The hashes stay in the browser.
+- In a fully revealed guided lesson, select a measured point, resistor or worksheet input in the original illustration. Choose **Try value**, enter a number in the displayed unit and choose **Compare**. **Listen** reads the recalculated steps as the diagram changes. Closing the comparison preserves the original lesson, its history and the saved board.
+- If the tutor asks you to describe a selected object, send just the missing description. The tutor keeps your original question and uses the description to identify the object.
 - Double-click a card to change its label, detail or icon. Use **Edit lesson text** in the section menu to correct the spoken steps, summary, example and quiz. Card text and spoken steps can differ.
 - Right-click a generated SVG and choose **Ungroup illustration** to edit individual labels, arrows and shapes. The pieces keep their reveal steps. Arrange the diagram before ungrouping or undo the ungroup to restore the illustration as a single object.
 - **+** adds a blank section. **Library → Resources** contains individual templates, illustrations and diagram JSON import.
@@ -470,6 +485,8 @@ Use `tools/list` to discover the [tools and their schemas](https://modelcontextp
 | `render_geometry` | Pass a [measured diagram](#measured-diagrams) as `op`, `title` and `args`. The tool computes the drawing locally. |
 | `render_plot` | Choose `chart`, `wave`, `square`, `rotary`, `secant` or `vectors`. Charts return a graphic. Other plots return editable marks. |
 | `calculate` | Calculate ordered [arithmetic steps](#arithmetic-and-plots) with exact rational intermediates. |
+| `solve_science` | Calculate a [science or algebra problem](#science-and-measured-objects) from quantities in specified units. |
+| `measure_study` | Read a measured object or preview a change with synchronized diagram and narration cues. |
 | `compose_board` | Validate an image suggestion, message sequence, text annotation or free sketch. |
 | `compose_cards` | Validate Draw cards with a layout and label/detail pairs. |
 | `compose_reply` | Validate a conversational answer or propose a direction change for a ramp. |
@@ -535,6 +552,67 @@ The server summarizes the steps in playback order within a fixed byte budget. It
 When the model chooses an approach to the tangent, Whitescroll starts at the proposed moving point and halves the horizontal gap twice. The returned `study` uses the normal `secant` format with the three sample coordinates and a tangent. Explicit comparisons keep their own coordinates. On a worked timeline with one sample per spoken card, the server computes the fraction and slope on each card from the displayed points. The history records whether the samples actually get closer. These checks cannot establish that the model chose the intended inputs or that every spoken sentence is accurate. The summary travels with the existing slide request, including when you select a cloud model.
 
 Check for a JSON-RPC `error` or `result.isError` before using a reply. Successful calls return JSON text in `result.content[0].text` and the same object in `result.structuredContent` from revision 2025-06-18 onward. Paste diagram JSON into **Library → Resources → Paste diagram JSON**. For a layout resource, use `result.contents[0].text`.
+
+### Text annotations
+
+Use `compose_board` with `op` set to `annotate`. In `args.lines`, give each original sentence its own `source` and ordered `parts`. Use one line for a sentence or two to compare versions. Give each part a unique ID across both lines. Start with a lowercase letter and use up to seven more lowercase letters or digits.
+
+```json
+{
+  "op": "annotate",
+  "title": "A missing verb",
+  "args": {
+    "lines": [{
+      "source": "I chose red and Jo blue.",
+      "parts": [
+        {"id":"a","text":"I"}, {"id":"v","text":"chose"},
+        {"id":"b","text":"red and Jo"}, {"id":"gap","insert":"chose"},
+        {"id":"c","text":"blue."}
+      ]
+    }],
+    "spans": [{"start":"gap","label":"supplied verb"}],
+    "pointers": [{"from":"gap","to":"v"}]
+  }
+}
+```
+
+Text parts must cover the source exactly once in order. Copy punctuation and internal spaces exactly. You can omit spaces between parts because Whitescroll reads them from the source. Use `insert` for supplied words. They appear in purple brackets and stay separate from the original sentence in lesson history.
+
+Use up to 32 parts in total. Each text part can contain up to 32 characters and each insertion up to 24. Supply both arrays, leaving an unused one empty. Include at least one annotation.
+
+For a completeness check, set `args.requirements.spans` and `args.requirements.pointers` to the requested counts. Spaces between text parts come from the original sentence. A whitespace-only part cannot serve as an arrow or bracket endpoint.
+
+On the board, `requirements.example` can require a shared illustration. In `args.example`, give a `count` of 1 to 8 objects, a `subject`, state labels `on` and `off`, and one claim per source line. Each claim gives a `rule` of `all`, `none`, `some` or `notAll`, the `state` it describes (`on` or `off`) and a Boolean `truth`. The renderer shows both states whenever the claims permit it. Contradictory claims produce an error.
+
+- `spans` accepts up to ten brackets with a `start` ID, an optional inclusive `end` ID and a label of up to 18 characters. Brackets must run forward within a line. They can nest or sit side by side.
+- `pointers` accepts up to four distinct arrows between different part IDs. Arrows can connect the two versions.
+
+Split crowded examples across steps. When continuing a lesson, keep the same lines and part IDs and send the changed annotations. Older calls using `tokens` still accept zero-based ranges, with `pointers` addressing tokens or `links` addressing spans.
+
+### Science and measured objects
+
+Pass `op`, `title` and `args` to `solve_science`. Supply all listed quantities as numbers in the named units. The tool uses exact rational arithmetic and returns worked `steps` and an `answer`.
+
+| Operation | Arguments in input order | Calculation |
+| --- | --- | --- |
+| `amount` | `massG`, `molarMassGPerMol` | Amount of substance in mol, n = m/M |
+| `molarity` | `moles`, `volumeL` | Concentration in mol/L using the total solution volume |
+| `dilution` | `initialMolPerL`, `initialML`, `finalML` | c₁V₁ = c₂V₂ with conserved solute and no decrease in volume |
+| `net_force` | `massKg`, `accelerationMps2` | Signed force in N along one axis |
+| `kinetic_energy` | `massKg`, `velocityMps` | K = mv²/2 in J |
+| `motion_1d` | `initialMps`, `accelerationMps2`, `seconds` | Final velocity in m/s and signed displacement in m at constant acceleration |
+| `linear_equation` | `a`, `b`, `c` | Unique solution of ax + b = c for nonzero a |
+| `series_dc` | `volts`, `ohms` | Ideal DC source, total resistance, current and voltage drops across one to six positive resistances in order |
+
+For `series_dc`, supply `ohms` as an array. Optionally include `"change":{"index":0,"ohms":8}` in `args` to compare the circuit with an 8 Ω first resistor. Guided lessons use a `circuit` study with component IDs for this case.
+
+For `measure_study`, set `op` to `study_reading`. Include the original `study` and a `target` in `args`. Omit `value` to read the current result. Supply a new numeric `value` for a comparison with `before` readings and a `preview`. Each preview cue gives the spoken text and cumulative drawing count in `strokes`. Set `language` to `en` (default) or `zh`.
+
+- On a worksheet, `q0`, `q1` and `q2` identify inputs in the table's order, starting at zero.
+- On a quadratic, use `anchor` or a sample such as `p0` in displayed order. Specify an x coordinate within the domain. A secant needs two distinct points.
+- In a closed series `circuit`, use the resistor's ID and its proposed resistance in ohms. The source voltage and every load resistance must be known.
+
+The [Lean specification](../src/Science.lean) checks algebraic identities used by these calculations. Run `lean --run src/Science.lean --check` at the repository root to check the proofs and compare the generated Python rules with the specification. The model still chooses the operation and supplies the quantities. Check that the inputs match the question.
 
 ### Arithmetic and plots
 

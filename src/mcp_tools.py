@@ -12,7 +12,7 @@ from .planner import INPUT, PORT, SCHEMA, STRING, VISUAL_CARDS, clean, encode, n
 from .plots import MAX_LINE_POINTS
 from .operations import (MAX_MARKS, compose_board, compose_cards, compose_reply, render_geometry, render_plot,
                          render_relationships, render_shadow, validate_drawing)
-from . import board, calculations, constructions, figures, graphics, optics
+from . import board, calculations, constructions, figures, graphics, optics, science
 
 CANCELLED = ContextVar("mcp_cancelled", default=None)
 
@@ -57,7 +57,7 @@ SKETCH = {"type": "array", "minItems": 1, "maxItems": MAX_MARKS,
           "items": {"oneOf": [optional(STROKE, id=SKETCH_ID, owner=SKETCH_ID,
                                       cell={"type":"number", "exclusiveMinimum":0, "maximum":900}), SKETCH_LINK]},
           "description": "Local IDs bind links (from, to) and labels (owner) on a 900 by 400 board."}
-STUDY = obj(version=SLIDES | {"minimum": 1}, op={"enum": ["secant", "flow", "circuit", "annotate"]},
+STUDY = obj(version=SLIDES | {"minimum": 1}, op={"enum": ["secant", "flow", "circuit", "annotate", *science.QUANTITIES]},
             args={"type": "object", "maxProperties": 8})
 PAST_STEP = optional(obj(stepId=text(8), strokes={"type": "integer", "minimum": 0, "maximum": MAX_MARKS},
                          cue=text(36)), edited={"const": True})
@@ -236,11 +236,16 @@ PROVIDER = " Uses the server's default text model, which may send inputs to a cl
 RELATIONSHIP_TOOL = "render_relationships"
 SHADOW_TOOL = "render_shadow"
 GEOMETRY_TOOL = "render_geometry"
-SHARED_TOOLS = (RELATIONSHIP_TOOL, SHADOW_TOOL, GEOMETRY_TOOL, "render_plot", "calculate", "compose_board")
-VISUAL_TOOLS = (*SHARED_TOOLS, "compose_cards", "compose_reply")
+SHARED_TOOLS = (RELATIONSHIP_TOOL, SHADOW_TOOL, GEOMETRY_TOOL, "render_plot", "calculate",
+                "solve_science", "compose_board")
+VISUAL_TOOLS = (*SHARED_TOOLS, "compose_cards", "compose_reply", "measure_study")
 
 
 def planner_tools(mode):
+    if mode == "study":
+        return ("measure_study", "compose_reply")
+    if mode == "object":
+        return ("solve_science", "calculate", "compose_reply")
     return (*SHARED_TOOLS, "compose_reply" if mode == "chat" else "compose_cards")
 
 
@@ -263,6 +268,24 @@ def calculation_schema():
     step = obj(kind={"type": "string", "enum": list(calculations.SYMBOLS)}, left=operand, right=operand)
     args = optional(obj(steps=sequence(step, 1, calculations.MAX_STEPS)), unit=text(12))
     return obj(op={"type": "string", "enum": ["calculate"]}, title=text(110), args=args)
+
+
+def science_schema():
+    def parameter(key):
+        n = {"type": "number", "minimum": -1000000, "maximum": 1000000}
+        if key in science.POSITIVE:
+            n.update(exclusiveMinimum=0)
+        if key in science.NONNEGATIVE:
+            n.update(minimum=0)
+        return n
+    choices = {name: obj(**{k: parameter(k) for k in keys}) for name, keys in science.QUANTITIES.items()}
+    change = obj(index={"type": "integer", "minimum": 0, "maximum": 5}, ohms=parameter("ohms"))
+    choices["series_dc"] = optional(obj(volts=parameter("volts"), ohms=sequence(parameter("ohms"),1,6)),
+                                    change=change)
+    return operation_schema(choices)
+
+
+READING = optional(obj(answer=STRING, steps=sequence(STRING,1,8)), before=sequence(STRING,1,8))
 
 
 def plot_schema():
@@ -292,12 +315,31 @@ def composition_schema():
     idx = {"type": "integer", "minimum": 0, "maximum": 31}
     pointer = sequence(sequence(idx, 2, 2), 0, 4)
     labels = obj(tokens=sequence(text(32), 1, 32), spans=sequence(row(idx, idx, text(18)), 1, 10))
+    part = {"oneOf": [obj(id=SKETCH_ID, text=text(32)), obj(id=SKETCH_ID, insert=text(24))]}
+    passage = obj(
+        lines=sequence(obj(source=text(256), parts=sequence(part, 1, 32)), 1, 2),
+        spans=sequence(optional(obj(start=SKETCH_ID, label=text(18)), end=SKETCH_ID), 0, 10),
+        pointers=sequence(obj(**{"from": SKETCH_ID, "to": SKETCH_ID}), 0, 4))
+    count = {"type":"integer", "minimum":0}
+    claim = obj(rule={"enum":["all","none","some","notAll"]}, state={"enum":["on","off"]},
+                truth={"type":"boolean"})
+    passage = optional(passage, requirements=optional(obj(), spans={**count,"maximum":10},
+                                                      pointers={**count,"maximum":4}, example={"type":"boolean"}),
+                       example=obj(count={"type":"integer","minimum":1,"maximum":8}, subject=text(16),
+                                   on=text(16), off=text(16), claims=sequence(claim,1,2)))
+    passage["description"] = ("Use distinct IDs for up to 32 parts in total. Cover each source exactly "
+                              "in order. Omit spaces between parts, which come from source. Supply missing "
+                              "words in insert, separate from the original text. Brackets "
+                              "use inclusive IDs on one line. Declare requested counts in requirements. "
+                              "For a shared binary example include example with one claim per line in order. "
+                              "Each rule quantifies objects in that claim's state. The tool computes the assignment.")
+    legacy = [{**labels, "properties": {**labels["properties"], k:pointer},
+               "required": [*labels["required"],k]} for k in ("pointers","links")]
     return operation_schema(dict(
         image=obj(),
         sequence=obj(actors=sequence(text(16), 2, 2),
                      messages=sequence(row({"enum":[0,1]}, text(22)), 1, 5)),
-        annotate={"oneOf":[{**labels, "properties": {**labels["properties"], k:pointer},
-                            "required": [*labels["required"],k]} for k in ("pointers","links")]},
+        annotate={"oneOf":[passage, *legacy]},
         sketch=obj(commands=sequence(text(12+8*MAX_LINE_POINTS), 1, MAX_MARKS))))
 
 
@@ -315,16 +357,16 @@ def relationship_schema():
     checks = {"type": "string", "enum": list(graphics.CHECKS)}
     network = optional(obj(labels=mapping(text(48), 1), links=sequence(link, 1, graphics.MAX_EDGES),
                            checks={**sequence(checks, 0, len(graphics.CHECKS)), "uniqueItems": True}),
-                       layout={"type": "string", "enum": list(graphics.LAYOUTS)}, **junctions)
+                       layout={"type": "string", "enum": list(graphics.LAYOUTS)},
+                       legend={"type":"boolean","description":"Show a local key for labeled edge types."}, **junctions)
     route = {**sequence(node, 2, graphics.MAX_NODES), "uniqueItems": True,
              "description": "Complete path. Use each ID at most once. All routes share their first and last IDs."}
     routes = sequence(route, 1, graphics.MAX_EDGES)
     flow = optional(obj(labels=mapping(text(48), 2), routes=routes,
                         blocked={**sequence(node, 0, graphics.MAX_NODES), "uniqueItems": True}),
                     parallel={"type": "boolean"}, **junctions)
-    rating = {"type": "number", "exclusiveMinimum": 0, "maximum": 1000000}
     circuit = optional(flow, loads={**sequence(node, 1, 10), "uniqueItems": True},
-                       volts=rating, ohms=mapping(rating, 0))
+                       **graphics.CIRCUIT["properties"])
     return operation_schema(dict(network=network,flow=flow,circuit=circuit))
 
 
@@ -353,7 +395,8 @@ def geometry_schema():
                                optional(obj(start=n,changes=sequence(n,1,5)),unit=text(6,0))]},
         shares=obj(groups=sequence(row(text(12),n,n),1,4)),
         inset=optional(obj(width=n,height=n,margin=n),unit=text(6,0)),
-        projection=optional(obj(point=point,axis={"enum":["x","y"]},value=n),
+        projection=optional(obj(point=point,axis={"enum":["x","y"],
+                            "description":"Fixed coordinate in the line equation. y for horizontal, x for vertical."},value=n),
                             name={**name,"description":"Original given point name. Copy exactly."},
                             footName={**name,"description":"Optional separate name for the computed foot."}))
     return operation_schema(kinds)
@@ -389,7 +432,8 @@ TOOLS = {
                       shadow_schema(), obj(title=text(110), drawing=SKETCH), render_shadow),
     RELATIONSHIP_TOOL: Tool("Render directed relationships locally. Use network for labeled links or cycles, "
                             "flow for complete physical paths, circuit for one DC supply. Reuse node IDs at "
-                            "junctions and specify split and merge when shown. For circuits list load IDs and "
+                            "junctions and specify split and merge when shown. For circuits supply components "
+                            "(ID to type), list lamp and resistor IDs in loads, block only open switches and "
                             "give the supply two different terminal IDs. Every path starts at positive and "
                             "ends at negative. Never repeat a node within a path. "
                             "Use only supplied ratings. No inference or board changes.",
@@ -399,12 +443,26 @@ TOOLS = {
                         "Copy the inputs. The tool computes the coordinates.",
                         plot_schema(), {"type":"object", "oneOf":[MEASURED,obj(graphic=graphics.OUTPUT)]},
                         render_plot),
+    "solve_science": Tool("Compute amount, molarity, dilution, force, kinetic energy, constant acceleration, "
+                          "a series DC circuit or a linear equation. Use the declared units. Pass original "
+                          "measurements only. For a replacement use the original series order and zero-based index.",
+                          science_schema(), READING, science.solve),
+    "measure_study": Tool("Read a quadratic point, series resistor or science input from a checked study. Copy the current "
+                          "study and selected target unchanged. For a hypothetical change set value to the "
+                          "new x coordinate, resistance in ohms or input in its stated unit. No saved board changes.",
+                          operation_schema(dict(study_reading=optional(obj(study=STUDY,target=SKETCH_ID),
+                              value={"type":"number","minimum":-1000000,"maximum":1000000},
+                              language={"enum":["en","zh"]}))),
+                          optional(READING,preview=obj(drawing=PAGE["properties"]["drawing"],
+                              cues=sequence(obj(text=text(178),strokes={"type":"integer","minimum":0,"maximum":64}),4,4))),
+                          science.measure),
     "calculate": Tool("Calculate numerical answers locally. Pass the original operands and ordered binary "
                       "steps. Use r1 for the first result, r2 for the second and so on. Percent means "
                       "left percent of right. Never supply an answer.",
                       calculation_schema(), obj(answer=STRING, steps=sequence(STRING,1,calculations.MAX_STEPS)),
                       calculations.calculate),
     "compose_board": Tool("Compose a sequence, annotation, image proposal or free sketch. "
+                          "For annotate use lines with source and named parts, spans and pointers. "
                           "For measurements or calculations use a dedicated tool.",
                           composition_schema(), {"type":"object", "oneOf":[obj(title=text(110),drawing=SKETCH),
                           obj(image={"const":True})]}, compose_board),

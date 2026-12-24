@@ -82,10 +82,36 @@ When the relationships are known, call `render_relationships` with `op`, `title`
 {"op":"flow","title":"Water filters","args":{"labels":{"a":"Inlet","b":"Divider","c":"Filter C","d":"Filter D","e":"Collector","f":"Outlet"},"routes":[["a","b","c","e","f"],["a","b","d","e","f"]],"blocked":[],"parallel":true,"split":"b","merge":"e"}}
 ```
 
+For an editable DC schematic, use the following arguments with `render_relationships`. Give each component a type in `components`. Use a single route through every load in series, or one complete route per parallel branch. Routes start at the positive terminal and end at the negative terminal. An open switch belongs in `blocked`. Its branch retains its wires and loses its current arrows.
+
+```json
+{"op":"circuit","title":"Parallel branches","args":{"labels":{"p":"Supply","k":"Switch","a":"Lamp","b":"Heater","n":"Return"},"components":{"p":"positive","k":"switch","a":"lamp","b":"resistor","n":"negative"},"routes":[["p","k","a","n"],["p","b","n"]],"blocked":["k"],"loads":["a","b"],"parallel":true,"volts":12,"ohms":{"b":6}}}
+```
+
+Use `junction` where wires meet and `wire` for an intermediate connection. The returned graph keeps ratings and types under `circuit`. Its `paths` and `edges` describe the external wiring. The separate `cell` mark draws the source. With insufficient ratings, the renderer leaves unknown currents unnumbered. Older graphs without component types retain their general network layout.
+
+For a color key, set `legend` to `true` and label every link. The renderer assigns one color per distinct label, up to five.
+
+```json
+{"op":"network","title":"Access","args":{"labels":{"a":"Reader","b":"Record","c":"Log"},"links":[["a","b","reads"],["b","c","updates"]],"checks":[],"legend":true}}
+```
+
 Call `calculate` with the original operands and up to eight steps. Use `r1` to reference the first result, `r2` for the second and so on. The tool returns the worked `steps` and final `answer`. This call computes a subtotal and takes a percentage of it.
 
 ```json
 {"op":"calculate","title":"Materials allowance","args":{"steps":[{"kind":"add","left":42.5,"right":17.5},{"kind":"percent","left":15,"right":"r1"}],"unit":"kg"}}
+```
+
+Call `solve_science` with quantities in the indicated units. Diluting 25 mL of a 0.6 mol/L solution to 100 mL gives 0.15 mol/L.
+
+```json
+{"op":"dilution","title":"Dilution","args":{"initialMolPerL":0.6,"initialML":25,"finalML":100}}
+```
+
+Call `measure_study` with the original study and a selected input. Here changing the velocity of a 3 kg mass from 2 to 4 m/s changes its kinetic energy from 6 to 24 J. The response includes the original readings, proposed calculation, diagram and narration cues. See [science and measured objects](docs/guide.md#science-and-measured-objects) for target IDs and units.
+
+```json
+{"op":"study_reading","title":"Change velocity","args":{"study":{"version":1,"op":"kinetic_energy","args":{"massKg":3,"velocityMps":2}},"target":"q1","value":4}}
 ```
 
 Use `render_plot` for [charts, functions and measured arrows](docs/guide.md#arithmetic-and-plots). A vector starts at a board coordinate and its angle increases counterclockwise from the right.
@@ -122,6 +148,18 @@ For non-calculation proposals, use `compose_board` for a sketch, sequence, annot
 
 ```json
 {"op":"answer","title":"Clarification","args":{"answer":"Which unit should the graph use?"}}
+```
+
+To annotate a sentence, call `compose_board` with a separate ID for each part. Whitescroll reads the spaces between parts from `source`. A bracket includes both endpoints. An arrow connects two specific occurrences, even when the same word appears twice. See [Text annotations](docs/guide.md#text-annotations) for comparisons and missing words.
+
+```json
+{"op":"annotate","title":"Verb phrase","args":{"lines":[{"source":"I can swim.","parts":[{"id":"i","text":"I"},{"id":"aux","text":"can"},{"id":"verb","text":"swim"},{"id":"stop","text":"."}]}],"spans":[{"start":"aux","end":"verb","label":"verb phrase"}],"pointers":[{"from":"aux","to":"verb"}]}}
+```
+
+Use `requirements` to check the number of brackets and arrows. A shared example can illustrate two statements about the same objects. The renderer finds a state for every object that satisfies the declared truth values. Direct MCP calls validate the supplied data locally and report missing fields to the caller.
+
+```json
+{"op":"annotate","title":"Motors","args":{"requirements":{"spans":1,"pointers":1,"example":true},"lines":[{"source":"Not all run","parts":[{"id":"a","text":"Not all"},{"id":"b","text":"run"}]},{"source":"None run","parts":[{"id":"c","text":"None"},{"id":"d","text":"run"}]}],"spans":[{"start":"a","label":"quantity"}],"pointers":[{"from":"a","to":"c"}],"example":{"count":3,"subject":"Motors","on":"Running","off":"Still","claims":[{"rule":"notAll","state":"on","truth":true},{"rule":"none","state":"on","truth":false}]}}}
 ```
 
 For an editable decision diagram, call `render_graphic` with the following arguments. The local renderer checks the labeled retry and every consecutive pair in the required path before producing SVG. Removing the return edge makes the call fail.

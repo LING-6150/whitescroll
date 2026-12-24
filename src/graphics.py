@@ -5,7 +5,7 @@ import math
 import re
 import unicodedata
 
-from . import graph_rules
+from . import circuits, graph_rules
 from .planner import obj, verbatim
 
 COLORS = {"blue": "#246cba", "green": "#087563", "orange": "#c46214",
@@ -47,7 +47,15 @@ CHECKS = {
 }
 EDGE = {**obj(source=_text(32), target=_text(32), label=_text(24)), "required": ["source", "target"],
         "description": "Each directed pair is unique. A self-loop needs a label naming the event that keeps the state."}
+RATING = {"type": "number", "exclusiveMinimum": 0, "maximum": 1000000}
+RATINGS = {"type": "object", "propertyNames": _text(32), "maxProperties": MAX_NODES,
+           "additionalProperties": RATING}
+CIRCUIT = {**obj(components={**RATINGS, "minProperties": 1,
+                            "additionalProperties": {"enum": list(circuits.COMPONENTS)},
+                            "description": "Map each circuit ID to its electrical role."},
+                 ohms=RATINGS, volts=RATING), "required": ["components"]}
 NETWORK = _graph(["nodes", "edges"], layout={"type": "string", "enum": list(LAYOUTS)},
+                 legend={"type": "boolean"}, circuit=CIRCUIT,
                  nodes=_array(obj(id=_text(32), label=_text(48)), 1, MAX_NODES),
                  edges=_array(EDGE, 0, MAX_EDGES),
                  blocked={**_array(_text(32), 1, MAX_NODES), "uniqueItems": True},
@@ -296,8 +304,27 @@ def _network(graph):
         relation[pair] = link.get("label", "")
         links.append(link)
     requirements = _requirements(graph, list(labels), relation)
+    if "legend" in graph:
+        if type(graph["legend"]) is not bool:
+            raise ValueError("Use a Boolean legend flag.")
+        if graph["legend"] and (not links or any("label" not in e for e in links)
+                               or len(set(relation.values())) > len(COLORS) or "blocked" in graph):
+            raise GraphError("A relationship legend requires one to five labeled edge types and no blocked paths.")
+        requirements["legend"] = graph["legend"]
     nodes = [dict(id=k, label=v) for k, v in labels.items()]
     layout = _choice(graph, "layout", LAYOUTS, "horizontal")
+    if "circuit" in graph:
+        spec = graph["circuit"]
+        if (not isinstance(spec, dict) or not {"components"} <= spec.keys() <= CIRCUIT["properties"].keys()
+                or "paths" not in requirements or layout != "horizontal" or graph.get("legend")):
+            raise GraphError("Use complete paths, typed components and horizontal layout for a circuit.")
+        routes = requirements["paths"]
+        expected = {(e["source"], e["target"]) for e in _route_edges(routes)}
+        if (expected != relation.keys() or any(relation.values())
+                or {k for path in routes for k in path} != labels.keys()):
+            raise GraphError("The wiring must match the complete circuit routes exactly.")
+        state = circuits.solve(spec, routes, labels, requirements.get("blocked", []))
+        requirements["circuit"] = dict(spec, components=state.types)
     if not _layers(nodes, links):
         layout = "circular"
     return dict(nodes=nodes, edges=links, layout=layout, **requirements)
@@ -514,21 +541,119 @@ def _network_marks(graph):
             marks[-1]["label"] = edge["label"]
         if (a, b) not in active:
             marks[-1].update(arrow=False, color="#899b9e")
-    return width, height+120, marks
+    height += 120
+    if graph.get("legend"):
+        kinds = dict.fromkeys(e["label"] for e in graph["edges"])
+        palette = dict(zip(kinds, COLORS.values()))
+        for edge in marks:
+            if edge["type"] == "link":
+                edge["color"] = palette[edge["label"]]
+        for i,(caption,tint) in enumerate(palette.items()):
+            x, y = width/2 + (i%2-1)*340+20, height+28+48*(i//2)
+            marks.extend([_line([(x,y),(x+36,y)], tint, 5), _text_mark(caption,x+183,y,270,19,tint)])
+        height += 48*((len(palette)+1)//2)+14
+    return width, height, marks
 
 
-def _check_links(graph, marks):
+def _circuit_marks(graph, state):
+    """Place the two buses around independent rows and keep the source outside the load paths."""
+    paths = graph["paths"]
+    left, right = paths[0][:state.prefix], paths[0][-state.suffix:]
+    rows = [p[state.prefix:-state.suffix] for p in paths]
+    span = max(map(len, rows)) + 1
+    width = max(740, 240 + (len(left) + len(right) + span - 2)*186)
+    pitch = (width-240)/(len(left)+len(right)+span-2)
+    x0 = 120 + pitch*(len(left)-1)
+    x1 = x0 + pitch*span
+    positions = {key:(120+i*pitch, 216) for i,key in enumerate(left)}
+    positions.update({key:(x1+i*pitch, 216) for i,key in enumerate(right)})
+    for j, row in enumerate(rows):
+        for i,key in enumerate(row, 1):
+            positions[key] = (x0 + (x1-x0)*i/(len(row)+1), 216+138*j)
+    marks = [_text_mark(graph["title"], width/2, 39, width-20, 32, kind="title")]
+    ids = {}
+    for i,node in enumerate(graph["nodes"]):
+        key = node["id"]
+        ids[key] = i
+        symbol = state.symbol(key, graph.get("blocked", ()))
+        color = COLORS["red" if symbol == "open" else graph["color"]]
+        mark = _text_mark(state.labels[key], *positions[key], 176, 21, color, kind="node", height=110)
+        marks.append(dict(mark, symbol=symbol))
+    active = _active_edges(graph)
+    for edge in graph["edges"]:
+        a,b = edge["source"],edge["target"]
+        wire = "out" if a == left[-1] else "in" if b == right[0] else "lead"
+        on = (a,b) in active
+        marks.append(dict(type="link", a=ids[a], b=ids[b], via=[], wire=wire,
+                          color=COLORS["green"] if on else MUTED, arrow=on))
+    marks.append(dict(type="link", a=ids[left[0]], b=ids[right[-1]], via=[],
+                      wire="cell", color=INK, arrow=False))
+    return width, 292+138*(len(rows)-1), marks
+
+
+def _wire_svg(mark, a, b):
+    # Match scene.js. The symbols sit 24 units below the centre of the label box.
+    x,y = a["x"],a["y"]+24
+    u,v = b["x"],b["y"]+24
+    if mark["wire"] == "cell":
+        m,t = (x+u)/2,min(y,v)-136
+        d = (f"M{x} {y} h-100 V{t} H{m-7} M{m-7} {t-24} v48 "
+             f"M{m+7} {t-13} v26 M{m+7} {t} H{u+100} V{v} H{u} "
+             f"M{m-36} {t-16} h14 m-7 -7 v14 M{m+22} {t-16} h14")
+    else:
+        if a["symbol"] in PARTS:
+            x += 32
+        if b["symbol"] in PARTS:
+            u -= 32
+        level = v if mark["wire"] == "out" else y
+        d = f"M{x} {y} V{level} H{u} V{v}"
+        if mark["arrow"]:
+            d += f"M{(x+u)/2-6} {level-7} l12 7 -12 7"
+    return f'<path d="{d}" fill="none" stroke="{mark["color"]}" stroke-width="3"/>'
+
+
+PARTS = {
+    "lamp": "M-32 0 H-20 A20 20 0 1 1 20 0 A20 20 0 1 1 -20 0 M20 0 H32 M-14 -14 L14 14 M-14 14 L14 -14",
+    "resistor": "M-32 0 H-24 V-11 H24 V11 H-24 V0 M24 0 H32",
+    "open": "M-32 0 H-19 L16 -20 M19 0 H32",
+    "closed": "M-32 0 H32",
+}
+
+
+def _symbol_svg(symbol, color, x, y):
+    shape = f'<g transform="translate({x} {y+24})" fill="{color}">'
+    if symbol in PARTS:
+        shape += f'<path d="{PARTS[symbol]}" stroke="{color}" fill="none" stroke-width="3"/>'
+    if symbol in ("open", "closed"):
+        shape += '<circle cx="-19" r="4"/><circle cx="19" r="4"/>'
+    elif symbol not in PARTS and symbol != "wire":
+        shape += '<circle r="6"/>'
+    return shape + '</g>'
+
+
+def _check_links(graph, marks, state=None):
     """Validate the projection back to semantic IDs, independent of node position."""
     ids = [n["id"] for n in graph["nodes"]]
     for mark in marks:
         if mark["type"] == "link" and any(type(mark.get(k)) is not int or not 0 <= mark[k] < len(ids)
                                           for k in ("a", "b")):
             raise GraphError("A drawn link has an invalid endpoint.")
-    nodes = [m["text"] for m in marks if m["type"] == "node"]
+    parts = [m for m in marks if m["type"] == "node"]
+    nodes = [m["text"] for m in parts]
+    captions = [_node_caption(n, graph) for n in graph["nodes"]]
+    if state:
+        captions = [state.labels[k] for k in ids]
+        cells = [m for m in marks if m.get("wire") == "cell"]
+        route = graph["paths"][0]
+        if (len(cells) != 1 or cells[0].get("arrow", True)
+                or [ids[cells[0][key]] for key in ("a","b")] != [route[0],route[-1]]
+                or [m.get("symbol") for m in parts] != [state.symbol(k,graph.get("blocked",())) for k in ids]):
+            raise GraphError("The electrical symbols or source terminals do not match the circuit.")
+        marks = [m for m in marks if m.get("wire") != "cell"]
     expected = [(e["source"], e["target"], e.get("label")) for e in graph["edges"]]
     actual = [(ids[m["a"]], ids[m["b"]], m.get("label")) for m in marks if m["type"] == "link"]
     active = {(ids[m["a"]], ids[m["b"]]) for m in marks if m["type"] == "link" and m.get("arrow", True)}
-    if (nodes != [_node_caption(n, graph) for n in graph["nodes"]] or expected != actual
+    if (nodes != captions or expected != actual
             or active != _active_edges(graph)):
         raise GraphError("The drawing lost a node, direction or condition. Check the graph data.")
 
@@ -538,6 +663,8 @@ def _svg_mark(mark, nodes):
     if kind in ("line", "link"):
         if kind == "link":
             a, b = nodes[mark["a"]], nodes[mark["b"]]
+            if "wire" in mark:
+                return _wire_svg(mark, a, b)
             via = mark["via"]
 
             def border(node, x, y):
@@ -574,7 +701,10 @@ def _svg_mark(mark, nodes):
     if kind == "dot":
         return f'<circle cx="{x}" cy="{y}" r="{w/2}" fill="{color}" stroke="white" stroke-width="2"/>'
     shape = ""
-    if kind in ("bar", "node"):
+    if "symbol" in mark:
+        shape = _symbol_svg(mark["symbol"], color, x, y)
+        y -= 27
+    elif kind in ("bar", "node"):
         rect = f'<rect x="{x-w/2}" y="{y-h/2}" width="{w}" height="{h}"'
         if kind == "bar":
             return rect + f' fill="{color}"/>'
@@ -644,8 +774,9 @@ def _render(graph, preview=None):
         width, height = 1020, 600
         marks = [_text_mark(graph["title"], width/2, 43, 980, 36, kind="title"), *_chart_marks(graph)]
     else:
-        width, height, marks = _network_marks(graph)
-        _check_links(graph, marks)
+        state = circuits.for_graph(graph) if "circuit" in graph else None
+        width, height, marks = _circuit_marks(graph, state) if state else _network_marks(graph)
+        _check_links(graph, marks, state)
     nodes = [m for m in marks if m["type"] == "node"]
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -20 {width+40} {height+40}" '
            'font-family="Segoe UI, sans-serif" font-weight="600" text-anchor="middle" '
@@ -654,7 +785,8 @@ def _render(graph, preview=None):
     if nodes:
         svg += ('<defs><marker id="arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">'
                 f'<path d="M0 0L5 3L0 6Z" fill="{MUTED}"/></marker></defs>')
-    marks.sort(key=lambda mark: mark["type"] == "link", reverse=True)
+    # Draw live leads last on a shared bus, above any idle branch on the same rail.
+    marks.sort(key=lambda m: (m["type"] != "link", bool(m.get("wire") and m.get("arrow"))))
 
     def picture(frame):
         return svg + "".join(_svg_mark(m, nodes) for m in frame) + "</svg>"
@@ -670,11 +802,13 @@ TINT = {"type": "string", "pattern": "^#[0-9a-f]{6}$"}
 BOX = dict(x=COORD, y=COORD, w=COORD, h=COORD, color=TINT)
 INDEX = {"type": "integer", "minimum": 0, "maximum": MAX_NODES-1}
 MARK = {"oneOf": [
+    obj(type={"const": "node"}, symbol={"enum": [*PARTS, "wire", "junction", "positive", "negative"]},
+        text=_text(110), size=COORD, **BOX),
     obj(type={"enum": ["node", "title", "text"]}, text=_text(110), size=COORD, **BOX),
     obj(type={"enum": ["dot", "bar"]}, **BOX),
     obj(type={"const": "line"}, points=_array(COORD, 4, MAX_POINTS*2), weight=COORD, color=TINT),
     {**obj(type={"const": "link"}, a=INDEX, b=INDEX, via=_array(COORD, 0, 8), color=TINT, label=_text(24),
-           arrow={"type": "boolean"}),
+           arrow={"type": "boolean"}, wire={"enum": ["cell","lead","out","in"]}),
      "description": "When a equals b, via holds two cubic Bézier control points [x1,y1,x2,y2]. "
                     "Other links use via as polyline waypoints.",
      "required": ["type", "a", "b", "via", "color"]},

@@ -15,11 +15,11 @@ const palette = [
   ['#f3e8ff','#8b61ae'], ['#ffeae2','#c86947'], ['#dff6f8','#318896']
 ];
 
-function line(value, x, y, size, color, width, font=hand, weight=600, anchor='middle') {
+function line(value, x, y, size, color, width, font=hand, weight=600, anchor='middle', preserve=false) {
   measure.font = weight+' '+size+'px '+font;
   const fit = measure.measureText(value).width > width ? ' textLength="'+width+'" lengthAdjust="spacingAndGlyphs"' : '';
   return '<text x="'+x+'" y="'+y+'" fill="'+color+'" font-family="'+font+'" font-size="'+size+
-    '" font-weight="'+weight+'" text-anchor="'+anchor+'"'+fit+'>'+escape(value)+'</text>';
+    '" font-weight="'+weight+'" text-anchor="'+anchor+'"'+fit+(preserve?' xml:space="preserve"':'')+'>'+escape(value)+'</text>';
 }
 
 // Reflow long words and text without spaces, including CJK.
@@ -244,6 +244,34 @@ function gridRow(o,{cells,step,left}){
   return cells.map((s,i)=>line(s,left+(i+.5)*step,o.h/2+size*.33,size,o.color,step*.85,sans)).join('');
 }
 
+// A ticked scale fixes the coordinate along the shaft regardless of what
+// the caption says. Use only real strokes, before expanding links into lines.
+function tickedAxes(arrows,lines){
+  const axes=[];
+  for(const shaft of [...arrows,...lines]){
+    if(shaft.type==='pen'&&shaft.points.length!==4)continue;
+    const horizontal=shaft.h===0;
+    if(!horizontal&&shaft.w!==0)continue;
+    const [along,across,length,extent]=horizontal?['x','y','w','h']:['y','x','h','w'];
+    const start=shaft[along],end=start+shaft[length],level=shaft[across];
+    const ticks=lines.filter(t=>t.points.length===4&&t[length]===0&&t[extent]>0&&
+      t[extent]<shaft[length]/4&&t[along]>=start&&t[along]<=end&&
+      t[across]<=level&&level<=t[across]+t[extent]);
+    if(new Set(ticks.map(t=>t[along])).size>=2)axes.push({along,start,end,level});
+  }
+  return o=>{
+    const x=o.x+o.w/2,y=o.y+o.h/2;
+    const band=Math.max(o.h+6,32);
+    const fixed={};
+    for(const {along,start,end,level} of axes){
+      const [u,v]=along==='x'?[x,y]:[y,x];
+      if(u>=start&&u<=end&&Math.abs(v-level)<=band&&
+         (!(along in fixed)||Math.abs(v-level)<Math.abs(v-fixed[along])))fixed[along]=level;
+    }
+    return fixed;
+  };
+}
+
 // Only explicit owners persist. Older sketches use these hints for initial placement.
 function placeSketchLabels(items,width,height){
   const labels=items.filter(o=>o.type==='text');
@@ -253,14 +281,17 @@ function placeSketchLabels(items,width,height){
   // axes before adding synthetic segments for connectors and polylines.
   const lines=items.filter(o=>o.type==='pen');
   const horizontal=arrows.find(a=>a.w&&!a.h),vertical=arrows.find(a=>a.h&&!a.w);
+  const tickAxes=tickedAxes(arrows,lines);
   function scaleAxis(o){
-    if(!lines.length||!horizontal||!vertical||o.labelFor||!/^[+−-]?\d+(?:\.\d+)?(?: (?:s|秒))?$/.test(o.text))return;
+    const fixed=tickAxes(o);
+    if('x' in fixed||'y' in fixed||!lines.length||!horizontal||!vertical||o.labelFor||
+       !/^[+−-]?\d+(?:\.\d+)?(?: (?:s|秒))?$/.test(o.text))return fixed;
     const x=o.x+o.w/2,y=o.y+o.h/2;
     // Calculated plots put x labels below the vertical shaft and y labels
     // beside it. Within the axes, prefer the nearest scale.
-    if(y>vertical.y+vertical.h||y<vertical.y)return 'x';
-    if(x<horizontal.x||x>horizontal.x+horizontal.w)return 'y';
-    return Math.abs(y-horizontal.y)<=Math.abs(x-vertical.x)?'x':'y';
+    if(y>vertical.y+vertical.h||y<vertical.y)return {x:horizontal.y};
+    if(x<horizontal.x||x>horizontal.x+horizontal.w)return {y:vertical.x};
+    return Math.abs(y-horizontal.y)<=Math.abs(x-vertical.x)?{x:horizontal.y}:{y:vertical.x};
   }
   const byId=new Map(items.filter(o=>o.type!=='link').map(o=>[o.id,o]));
   for(const edge of items.filter(o=>o.type==='link')){
@@ -280,6 +311,7 @@ function placeSketchLabels(items,width,height){
     }
   }
   const frames=items.filter(o=>o.type==='box'||o.type==='circle');
+  const points=frames.filter(p=>p.type==='circle'&&p.w<=32);
   const slide=width===400&&height===400;
   // Segment crossings alone miss moves through a vertex or along an edge.
   // Closed slide paths also have an inside, even when drawn as a polyline.
@@ -364,29 +396,38 @@ function placeSketchLabels(items,width,height){
     // A scale value can clear a tick by moving perpendicular to its axis.
     // Do not move it along the scale or send it to a distant free space.
     const axis=scaleAxis(o);
-    const xs=axis==='x'?[o.x]:labelOffsets(o.x,o.w,width,occupied,'x','w');
-    const ys=axis==='y'?[o.y]:labelOffsets(o.y,o.h,height,occupied,'y','h');
+    const pinX='x' in axis,pinY='y' in axis;
+    const xs=pinX?[o.x]:labelOffsets(o.x,o.w,width,occupied,'x','w');
+    const ys=pinY?[o.y]:labelOffsets(o.y,o.h,height,occupied,'y','h');
     // Moving a connector label inside a frame can change what it describes.
     const side=(b,x,y)=>regionSide(b,x+o.w/2,y+o.h/2);
     const original=regions.map(b=>side(b,o.x,o.y));
     // Leaving a frame, passing a label or crossing a line changes the reading.
     // A slide caption may identify a branch or enclosed region. Prefer its
     // original position to a clear but unrelated space elsewhere on the slide.
-    const local=slide&&!o.labelFor&&!axis;
+    // A point name must stay on its side of the bisector between two
+    // points. For legacy labels protect the initial nearest point without
+    // creating a persistent ownership relation.
+    const distance=(p,x,y)=>Math.hypot(x+o.w/2-p.x-p.w/2,y+o.h/2-p.y-p.h/2);
+    const owner=byId.get(o.labelFor);
+    const nearest=owner??(!icon&&points.reduce((a,p)=>
+      !a||distance(p,o.x,o.y)<distance(a,o.x,o.y)?p:a,null));
+    const point=points.includes(nearest)&&(!!owner||distance(nearest,o.x,o.y)<=Math.max(o.w/2,o.h)+12);
+    const local=point||(!o.labelFor&&!pinX&&!pinY&&(slide||horizontal&&vertical));
     // A caption covered by an icon must be able to clear the icon's edge.
     // Keep the region and reading-order checks even for that longer move.
     const onIcon=icons.some(b=>overlaps(o,b,o.x,o.y));
     // Allow a full row plus the same clearance used by labelOffsets, even
     // for two wrapped captions that start at essentially the same center.
-    const reach=local&&!onIcon?Math.max(o.size*2,o.h+6):Infinity;
+    const reach=local&&!onIcon?Math.max((o.size||27)*2,o.h+6):Infinity;
     const reorders=orderBounds(o);
     const crowded=labels.some(p=>p!==o&&overlaps(o,p,o.x,o.y))||onIcon;
     // A wide y value can straddle the axis at the left canvas edge.
     // Allow room to put it on the other side, at exactly the same height.
-    const straddles=axis==='y'&&o.x<vertical.x&&o.x+o.w>vertical.x;
+    const straddles=pinY&&o.x<axis.y&&o.x+o.w>axis.y;
     let best=Infinity,left=o.x,top=o.y;
-    if(axis==='x')best=o.h/2+30;
-    if(axis==='y')best=(straddles?o.w:o.w/2)+30;
+    if(pinX)best=o.h/2+30;
+    if(pinY)best=(straddles?o.w:o.w/2)+30;
     for(const y of ys){
       if(Math.abs(y-o.y)>=best)break;
       // Cull whole rows of long polylines before testing individual positions.
@@ -400,6 +441,7 @@ function placeSketchLabels(items,width,height){
           cost+=(dx+dy)*(o.labelFor?2:.5);
         }
         if(cost>=best||blocked(o,x,y,nearby))continue;
+        if(point&&points.some(p=>p!==nearest&&distance(p,x,y)<distance(nearest,x,y)))continue;
         const changedFrame=regions.some((b,i)=>side(b,x,y)!==original[i]);
         const changes=Number(changedFrame)+Number(reorders(x,y))+Number(jumps(o,x,y));
         if(changes&&(local||!crowded))continue;
@@ -421,9 +463,9 @@ export function tutorSketch(note,strokes){
     {...o,x:left+o.x,y:top+o.y,sketch:note.id});
 }
 
-export function previewDrawing(strokes){
+export function previewDrawing(strokes,measured=false){
   return draw({type:'vector',description:'Slide illustration in progress',w:230,h:230,
-               parts:sketchParts(strokes,400,1)});
+               parts:sketchParts(strokes,400,1,measured?new Map():undefined)});
 }
 
 export function publicSketch(plan){
@@ -713,9 +755,47 @@ export function footprint(o){
   return [o,{x:o.x+x,y:o.y+y,w:Math.max(u+r,0)-x,h:Math.max(v+r,0)-y}];
 }
 
+// Fixed local symbol outlines match the standalone SVG in src/graphics.py.
+// Files contain role names only. Route the wires again after each move.
+const circuitParts={
+  "lamp": "M-32 0 H-20 A20 20 0 1 1 20 0 A20 20 0 1 1 -20 0 M20 0 H32 M-14 -14 L14 14 M-14 14 L14 -14",
+  "resistor": "M-32 0 H-24 V-11 H24 V11 H-24 V0 M24 0 H32",
+  "open": "M-32 0 H-19 L16 -20 M19 0 H32",
+  "closed": "M-32 0 H32"
+};
+
+function component(o){
+  const {symbol:s,w,h,color}=o;
+  let body=Object.hasOwn(circuitParts,s)?path(circuitParts[s],color,3):'';
+  if(s==='open'||s==='closed')body+='<circle cx="-19" r="4"/><circle cx="19" r="4"/>';
+  else if(!body&&s!=='wire')body='<circle r="6"/>';
+  return '<g transform="translate('+w/2+' '+(h/2+24)+')" fill="'+color+'">'+body+'</g>'+
+    block(o.text,w/2,h/2-27,w-4,52,o.size||21,color,sans,600);
+}
+
+function circuitWire(edge,a,b){
+  let x=a.x+a.w/2,y=a.y+a.h/2+24,u=b.x+b.w/2,v=b.y+b.h/2+24;
+  if(edge.wire==='cell'){
+    const m=(x+u)/2,t=Math.min(y,v)-136;
+    return path('M'+x+' '+y+' h-100 V'+t+' H'+(m-7)+' M'+(m-7)+' '+(t-24)+' v48 '+
+      'M'+(m+7)+' '+(t-13)+' v26 M'+(m+7)+' '+t+' H'+(u+100)+' V'+v+' H'+u+
+      ' M'+(m-36)+' '+(t-16)+' h14 m-7 -7 v14 M'+(m+22)+' '+(t-16)+' h14',edge.color,3);
+  }
+  if(Object.hasOwn(circuitParts,a.symbol))x+=32;
+  if(Object.hasOwn(circuitParts,b.symbol))u-=32;
+  const level=edge.wire==='out'?v:y;
+  let d='M'+x+' '+y+' V'+level+' H'+u+' V'+v;
+  if(edge.arrow){
+    const sign=Math.sign(u-x);
+    d+=' M'+((x+u)/2-6*sign)+' '+(level-7)+' l'+12*sign+' 7 '+(-12*sign)+' 7';
+  }
+  return path(d,edge.color,3);
+}
+
 export function linkPath(edge,byId){
   const a=byId.get(edge.a), b=byId.get(edge.b);
   if(!a||!b)return '';
+  if(edge.wire&&a.symbol&&b.symbol)return circuitWire(edge,a,b);
   const stroke=d=>edge.arrow===false&&edge.via?
     '<g stroke-dasharray="8 7">'+path(d,edge.color,3)+'</g>':path(d,edge.color,3);
   const via=waypoints(edge,a,b);
@@ -831,7 +911,7 @@ export function draw(o,byId,live=false){
         '<rect x="-9" y="-9" width="418" height="418" rx="25" fill="#f3f9f6" stroke="#cee4dc" stroke-width="2"/>'+
         o.parts.map(part=>'<g'+(live?' data-part-id="'+escape(part.id??'')+'"':'')+' transform="translate('+(part.x??0)+' '+(part.y??0)+')">'+render(part)+'</g>').join('')+'</svg>';
     }
-    case 'node':return '<rect width="'+w+'" height="'+h+'" rx="16" stroke="'+color+'" stroke-width="3" fill="white"/>'+
+    case 'node':return o.symbol?component(o):'<rect width="'+w+'" height="'+h+'" rx="16" stroke="'+color+'" stroke-width="3" fill="white"/>'+
       block(text,w/2,h/2,w-24,h-12,23,color,sans,600);
     case 'bar':return '<rect width="'+w+'" height="'+h+'" fill="'+color+'"/>';
     case 'dot':return '<circle cx="'+w/2+'" cy="'+h/2+'" r="'+w/2+'" fill="'+color+'" stroke="white" stroke-width="2"/>';
@@ -903,6 +983,10 @@ export function draw(o,byId,live=false){
     case 'note':return '<g transform="scale('+w/200+' '+h/180+')"><path fill="#ffed9d" d="M0 0H200V151L171 180H0Z"/><path fill="#e8c75b" d="M171 180V151H200Z"/></g>'+
       block(text,w/2,h/2-5,w-22,h-44,22,color,hand);
     case 'text':{
+      // Source fragments are already measured. Wrapping would trim the
+      // spaces that belong to this part of an annotated sentence.
+      if(o.entityId&&o.size&&!text.includes('\n')&&o.size*1.32<=h)
+        return line(text,w/2,h/2+o.size*.33,o.size,color,w,sans,600,'middle',true);
       if(o.gridColumns){
         const cells=text.trim().split(/\s+/);
         if(cells.length===o.gridColumns&&cells.every(n=>numericCell.test(n)))
@@ -921,10 +1005,16 @@ export function bounds(objs){
     for(const part of footprint(o)){
       x=Math.min(x,part.x);y=Math.min(y,part.y);r=Math.max(r,part.x+part.w);b=Math.max(b,part.y+part.h);
     }
-  }else if(o.via?.length){
+  }else if(o.via?.length||o.wire==="cell"){
     byId??=new Map(objs.map(item=>[item.id,item]));
     const start=byId.get(o.a),end=byId.get(o.b);
     if(!start||!end)continue;
+    if(o.wire==='cell'){
+      x=Math.min(x,start.x+start.w/2-104);
+      r=Math.max(r,end.x+end.w/2+104);
+      y=Math.min(y,Math.min(start.y+start.h/2,end.y+end.h/2)-140);
+      continue;
+    }
     const points=waypoints(o,start,end);
     if(start===end&&points.length===4){
       y=Math.min(y,points[1]-16);b=Math.max(b,points[1]+16);

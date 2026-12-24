@@ -1,4 +1,104 @@
 import {bounds, footprint, linkPath} from './scene.js';
+import {projectLayers,paintLayers} from './viewport.js';
+
+// Inspection never rewrites the section. A nested part selects its editable
+// illustration, while connector paths follow their existing endpoints.
+export async function inspectLayers(dialog,world,objects,select){
+  const node=id=>dialog.querySelector('#'+id);
+  const body=node('layersBody'),status=node('layersStatus'),canvas=node('layerPreview');
+  const list=node('layerList'),pairs=node('layerPairs');
+  const abort=new AbortController(),options={signal:abort.signal};
+  const mark=node('markLayers'),reverse=node('reverseLayers');
+  const button=(text,action)=>{
+    const b=document.createElement('button');
+    b.type='button';b.textContent=text;b.onclick=action;
+    return b;
+  };
+  body.hidden=true;
+  status.textContent='Measuring visible objects…';
+  dialog.addEventListener('close',()=>{
+    abort.abort();
+    list.replaceChildren();pairs.replaceChildren();
+    canvas.width=canvas.height=0;
+  },{once:true});
+  node('closeLayers').addEventListener('click',()=>dialog.close(),options);
+  dialog.showModal();
+  try{
+    const projection=await projectLayers(world,objects,abort.signal);
+    if(!dialog.open||abort.signal.aborted)return;
+    const original=projection.layers;
+    const label=l=>l.number+' · '+(l.name.length>46?l.name.slice(0,45)+'…':l.name);
+    let highlight=true,reversed=false;
+    const rows=new Map();
+    function show(...only){
+      for(const l of original)l.hidden=only.length>0&&!only.includes(l);
+      redraw();
+    }
+    function redraw(){
+      mark.setAttribute('aria-pressed',String(highlight));
+      reverse.setAttribute('aria-pressed',String(reversed));
+      const hits=paintLayers(canvas,projection,highlight);
+      const count=original.filter(l=>!l.hidden).length;
+      status.textContent=count+' of '+original.length+' layers enabled · '+hits.length+
+        (hits.length===1?' overlapping pair':' overlapping pairs');
+      for(const [l,{input,details}] of rows){
+        input.checked=!l.hidden;
+        const covered=!l.hidden&&l.covered;
+        details.textContent=l.type+' · '+l.area.toLocaleString()+' px'+
+          (covered?(l.covered===l.area?' · fully covered':' · '+l.covered.toLocaleString()+' covered'):'');
+        details.classList.toggle('covered',!!covered);
+      }
+      pairs.replaceChildren();
+      if(!hits.length)pairs.textContent='No overlapping paint in this view.';
+      for(const {under,over,pixels} of hits){
+        const b=button('',()=>show(under,over));
+        const names=document.createElement('span'),size=document.createElement('b');
+        names.textContent=label(over)+' over '+label(under);
+        size.textContent=pixels.toLocaleString()+' px';
+        b.append(names,size);pairs.append(b);
+      }
+    }
+    function order(){
+      // Keep the illustration paper behind its contents in both previews.
+      projection.layers=reversed?[...original.filter(l=>l.backdrop),...original.filter(l=>!l.backdrop).reverse()]:original;
+      list.replaceChildren(...projection.layers.slice().reverse().map(l=>rows.get(l).row));
+      redraw();
+    }
+    for(const l of original){
+      const row=document.createElement('div'),name=document.createElement('label');
+      const input=document.createElement('input'),details=document.createElement('small');
+      const text=document.createElement('span');
+      row.className='layerRow';
+      input.type='checkbox';
+      input.onchange=()=>{l.hidden=!input.checked;redraw();};
+      text.textContent=label(l);
+      text.append(details);
+      if(l.objectHash){
+        row.dataset.objectHash=l.objectHash;
+        if(l.textHash)row.dataset.textHash=l.textHash;
+        const hashes=document.createElement('small');
+        hashes.textContent='Object '+l.objectHash.slice(0,8)+(l.textHash?' · Text '+l.textHash.slice(0,8):'');
+        hashes.title='SHA-256 object '+l.objectHash+(l.textHash?'\nSHA-256 text '+l.textHash:'');
+        text.append(hashes);
+      }
+      name.append(input,text);
+      row.append(name,button('Solo',()=>show(l)));
+      if(l.type!=='link'||l.id!==l.owner){
+        const pick=button('Select',()=>{dialog.close();select(l.owner);});
+        if(l.id!==l.owner)pick.title='Select the containing illustration';
+        row.append(pick);
+      }
+      rows.set(l,{row,input,details});
+    }
+    node('allLayers').addEventListener('click',()=>show(),options);
+    mark.addEventListener('click',()=>{highlight=!highlight;redraw();},options);
+    reverse.addEventListener('click',()=>{reversed=!reversed;order();},options);
+    order();
+    body.hidden=false;
+  }catch(error){
+    if(!abort.signal.aborted)status.textContent='Cannot inspect this view. '+error.message;
+  }
+}
 
 // Keep selection feedback above the drawing, outside saved and exported objects.
 export function selectionMarkup(objects,ids,area,zoom){

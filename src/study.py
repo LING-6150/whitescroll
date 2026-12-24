@@ -1,8 +1,8 @@
 """Versioned, public lesson state. The only inputs are typed operations and a prior snapshot."""
 from fractions import Fraction
 
-from . import graphics
-from .figures import annotation, fields, fmt, mark, number, require, secant, secant_data, text
+from . import circuits, graphics, science
+from .figures import annotation, fields, fmt, mark, number, passage, require, secant, secant_data, text
 from .history_rules import toward
 from .operations import network
 from .planner import clean, encode
@@ -41,9 +41,16 @@ def _paths(op, args, count):
     graph = network(op, "Flow", args)["graph"]
     ranks = graphics._layers(graph["nodes"], graph["edges"])
     labels = {o["id"]: o["label"] for o in graph["nodes"]}
+    if "circuit" in graph:
+        labels = circuits.for_graph(graph).labels
+    series = science.series_readings(args) if op == "circuit" else None
+    if series:
+        labels[args["routes"][0][0]] += f" · {fmt(number(args['volts']))} V"
+        for key, drop in series[2].items():
+            labels[key] += f" · {fmt(number(args['ohms'][key]))} Ω · {fmt(drop)} V"
     require(len(ranks) <= 6 and all(len(group) <= 3 for group in ranks),
             "Use up to six stages and three branches in a slide.")
-    require(all(SKETCH_REF.fullmatch(k) and len(label) <= 12 for k, label in labels.items()),
+    require(all(SKETCH_REF.fullmatch(k) and len(args["labels"][k]) <= 12 for k in labels),
             "Use short lowercase IDs and labels of at most 12 characters in a slide.")
     active = graphics._active_edges(graph)
     edges = [(e["source"], e["target"]) for e in graph["edges"]]
@@ -52,10 +59,14 @@ def _paths(op, args, count):
         y = 32 + 336*i/(len(ranks)-1)
         for j, key in enumerate(group):
             x = 200+(j-(len(group)-1)/2)*130
+            # The computed current can lengthen a short component label.
+            # A single component has the entire row to itself.
+            width = 360 if op == "circuit" and len(group) == 1 else 116
+            require(width > 116 or len(labels[key]) <= 12, "Shorten the parallel branch labels.")
             stopped = key in args["blocked"]
             color = "red" if stopped else "blue"
-            out += [mark("box", color, x-58, y-21, 116, 42, id=key),
-                    text(x, y, ("× " if stopped else "")+labels[key], color, owner=key)]
+            out += [mark("box", color, x-width/2, y-21, width, 42, id=key),
+                    text(x, y, ("× " if stopped else "")+labels[key], color, owner=key, cell=width-8)]
         for a,b in edges:
             if b in group:
                 require(a in visible, "A flow connection must go forward.")
@@ -71,8 +82,18 @@ def _sentence(args, count):
     return out, [ends[round(i*(len(ends)-1)/(count-1))] for i in range(count)], ""
 
 
+def _sentence_identity(args):
+    """Keep word boundaries and IDs stable even if a separator changes cells."""
+    data = passage(args)
+    words = [word if i in data.insertions else word.strip() for i, word in enumerate(data.tokens)]
+    return data.source, data.breaks, data.ids, data.insertions, words
+
+
 def render(op, args, count):
     require(len(encode(args)) <= 2048, "Use a smaller study operation.")
+    require(isinstance(op, str), "Choose a study operation.")
+    if op in science.QUANTITIES:
+        return science.worksheet(op, args, count)
     if op == "secant":
         return _function(args, count)
     if op == "annotate":
@@ -164,10 +185,21 @@ def transition(change, previous, index, steps):
                     and old.get("names", ["A", "B"]) == args.get("names", ["A", "B"]),
                     "Keep the same function and domain or explain the change.")
         elif op == "annotate":
-            require(old["tokens"] == args["tokens"], "Preserve the original sentence or explain the change.")
-        else:
+            if "lines" in old:
+                if args["lines"] != old["lines"]:
+                    require(_sentence_identity(args) == _sentence_identity(old),
+                            "Preserve the original sentence, part IDs and boundaries or explain the change.")
+                    # Preserve the original cell widths and arrow anchors on later pages.
+                    args["lines"] = old["lines"]
+            else:
+                require(old["tokens"] == args["tokens"], "Preserve the original sentence or explain the change.")
+        elif op not in science.QUANTITIES:
             require(isinstance(args.get("labels"), dict) and old["labels"].items() <= args["labels"].items(),
                     "Keep the same node IDs and labels or explain the change.")
+            if op == "circuit" and "components" in old:
+                require(isinstance(args.get("components"), dict)
+                        and old["components"].items() <= args["components"].items(),
+                        "Keep the same component types or explain the change.")
     if op == "secant" and "domain" not in args:
         # Freeze the initial viewport even when later samples move toward the anchor.
         secant(args)

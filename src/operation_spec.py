@@ -4,6 +4,15 @@ import json
 # The grammar controls the envelope. Semantic bounds are enforced by the same
 # dispatcher for providers with and without constrained decoding.
 OPERATIONS = {
+    "amount": "amount of substance. args: massG, molarMassGPerMol.",
+    "molarity": "molar concentration. args: moles, volumeL.",
+    "dilution": "final concentration with conserved solute. args: initialMolPerL, initialML, finalML.",
+    "net_force": "net force along one axis. args: massKg, accelerationMps2.",
+    "kinetic_energy": "translational kinetic energy. args: massKg, velocityMps.",
+    "motion_1d": "final velocity and displacement at constant acceleration. args: initialMps, accelerationMps2, seconds.",
+    "linear_equation": "solve a x + b = c. args: a, b, c.",
+    "series_dc": """closed series circuit readings. args: volts, ohms (ordered array of 1–6 resistances).
+For a replacement include change:{index:zero-based resistor position,ohms:new resistance}. Use the original values in ohms.""",
     "calculate": """numerical answer or arithmetic working. args: steps (1–8 ordered objects with
 kind, left, right) and optional unit (short label only). kind is add, subtract, multiply, divide,
 power (integer exponent −12 to 12), or percent (left percent of right). Each operand is a supplied
@@ -28,9 +37,12 @@ node for a condition. Reuse IDs at junctions. Include all routes in physical ord
     "circuit": """one ideal DC source with parallel or series branches. Same fields as flow. Give the
 supply two DIFFERENT terminal IDs. Every complete route starts at the positive terminal and ends at
 the negative terminal. Never repeat an ID on one route. Reuse the same split and merge IDs across
-parallel routes. Use a separate ID per load or switch. Optional volts and
-ohms (ID to positive resistance). ALWAYS specify loads (list of load IDs). Shared junctions
-are allowed before splitting and after merging. Use this operation for current flow. Do not guess ratings.""",
+parallel routes. Series means parallel:false with ONE route through ALL loads in physical order.
+Parallel means parallel:true with one complete route per branch. Use a separate ID per load or switch.
+Set components to an ID-to-type object for every part (positive, negative, lamp, resistor, switch,
+junction, wire). Only a terminal or junction can split or merge. Supply blocked with only OPEN switch IDs,
+[] when closed. List every lamp and resistor in loads. Optional volts and ohms (load ID to positive
+resistance). Use this operation for current flow. Do not guess ratings.""",
     "network": """directed relationships. args: labels (ID to name), links (list of [fromID,toID]
 or [fromID,toID,short condition]), checks (default []), optional layout horizontal/vertical/circular.
 For an event that keeps the current state, use [id,id,condition] on that state. Only include
@@ -76,17 +88,27 @@ positive magnitude. For a pause use hold with distance 0. Only when the input al
 offsets may you supply changes (array of signed numbers) instead of moves.""",
     "inset": "nested rectangles. args: width, height, margin (uniform inward offset), optional unit.",
     "shares": """aligned fraction bars. args: groups (array of [label,part,total]).""",
-    "projection": """perpendicular to horizontal or vertical line. args: point [x,y], axis x or y
-(the fixed coordinate of the line), value (number), name (copy given point's name exactly).
+    "projection": """perpendicular to horizontal or vertical line. args: point [x,y], axis
+(copy the left side of the line equation: y for horizontal y=value, x for vertical x=value),
+value (number on the right side), name (copy given point's name exactly).
 Only use optional footName for a separately named foot. Compute no coordinates.""",
     "sequence": """time downward between two participants. args: actors [name,name],
 messages array of [sender index 0 or 1,short message] in time order.""",
-    "annotate": """annotate original text. args: tokens (array of exact fragments, including spaces
-and punctuation), spans (array of [first token index,last token index inclusive,role label]),
-pointers (array of [source token index,destination token index]). Index tokens directly starting at zero.
-Put any spaces INSIDE adjacent fragments. Use short labels. For nested spans put inner spans first.
-Link the exact words requested independently of bracketed phrases. Keep repeated words
-as distinct tokens. Split at every boundary. Preserve the text in order, use nested spans if needed.""",
+    "annotate": """annotate text with named parts. args has lines, spans, pointers and optional requirements.
+Declare requested counts in requirements {spans, pointers}. Count the requested marks before writing them.
+lines: one or two {source,parts} objects. Copy each original sentence exactly into source.
+Use a separate line per version. parts: ordered {id,text} objects that cover the source exactly once.
+Copy punctuation and internal spacing. Omit spaces between parts, the tool reads those from source.
+Use unique short IDs (lowercase letter then up to
+7 lowercase letters or digits) across both lines. Different occurrences need different IDs.
+Split only at required boundaries. Isolate each pointer endpoint, speaker or word being labeled.
+Exclude particles from isolated verbs. Connect each speaker to the first word of their quotation.
+For missing words put {id,insert} at the gap in parts. Use the plain missing word without brackets.
+Point from that insertion ID to the original word when requested. Keep supplied words out of source.
+spans: array of {start,label} for one part or {start,end,label} for an inclusive range on one line.
+Use part IDs, only the requested ranges and short role labels (1–18 characters). Put inner spans first.
+pointers: array of {from,to} using exact part IDs. Link corresponding parts directly across versions.
+Use [] for unused spans or pointers. At least one mark. No indices or newline tokens.""",
     "sketch": """general spatial drawing. args: commands array of single strings on a 900x400 canvas,
 y downward, integers. Draw real geometry and short labels. Allowed commands:
 line COLOR x y x y ... | arrow COLOR x y x y | box COLOR left top width height | circle COLOR cx cy radius
@@ -95,6 +117,13 @@ link COLOR fromID toID | label COLOR ownerID cx cy text. Icon IDs short lowercas
 green, orange, red, purple. Use explicit links for icons. No empty frames as substitutes for content.""",
     "image": "explicit request for a pictorial illustration or photo. args: {}.",
 }
+
+BOARD_EXAMPLE = """For a requested shared set of binary objects illustrating quantified statements use
+annotate with requirements.example=true and args.example {count, subject, on, off, claims}.
+Use the given set size, short subject and two state labels. claims has one {rule,state,truth} per source
+line in order. Copy its quantifier (all, none, some or notAll) and its predicate state (on or off)
+separately. Keep the original predicate even for false statements. truth is the requested Boolean.
+The renderer computes a witness and draws the objects."""
 
 RULES = """Choose ONE operation from the user's goal. When tools are available, call exactly one
 matching tool with the following arguments and no other text. Otherwise emit only this JSON object
@@ -106,18 +135,22 @@ as reference. Use a typed calculation when one is available. In particular, use 
 measurements and a network for directed links. Use shadow for aligned cast shadows and eclipses.
 Light rays are physical lines, never graph nodes. Only use sketch when no other operation covers the task. Use sketch for composite
 drawings beyond one typed operation. Use compact single-line labels. Verify all values and endpoints. Never add example values.
+For network use legend:true when a key is requested. Give every edge a short label for its type.
 For network, flow or circuit, supply split and merge IDs in args when showing junctions. A split is one
 shared ID with multiple outgoing neighbors. A merge is one shared ID with multiple incoming neighbors.
 Reuse those IDs on every branch. If render_relationships is available, call it once with the operation
 object for these three operations. For shadow call render_shadow when available. For plane, attachments,
 series, piecewise, interval, displacement, shares, inset or projection call render_geometry when available.
 For chart, wave, square, rotary, vectors and secant call render_plot. For arithmetic call calculate.
+Use solve_science for amount, molarity, dilution, net_force, kinetic_energy, motion_1d, linear_equation
+and series_dc. Respect field units. Never supply an unstated physical constant. For circuit diagrams
+use render_relationships with circuit instead.
 Every numerical result must come from a tool. Copy given inputs and delegate computations. For a
 requested diagram choose the corresponding rendering tool. Give it a topic title without measurements
 or answers. Do not put calculations in free text, cards, labels or sketch commands. Use compose_board
 for sequence, annotate, sketch and image. If a computation is unsupported or
 missing data, state what is needed without guessing a result.
-""" + "\n".join(f"{op}: {rule}" for op, rule in OPERATIONS.items())
+""" + "\n".join(f"{op}: {rule}" for op, rule in OPERATIONS.items()) + "\n" + BOARD_EXAMPLE
 
 CARDS = """Draw mode. Use compose_cards for cards: summaries and lists. args: layout
 (flow/map/table/spotlight/timeline/cycle/compare/recall), items (2–6 pairs [label,detail],
@@ -132,8 +165,8 @@ def system(art, *, chat=False, motion=False):
     return RULES + "\n" + (ANSWER if chat else CARDS) + extra + "\nLibrary IDs: " + " ".join(art)
 
 
-def grammar(*, chat=False, motion=False):
-    names = [*OPERATIONS, "answer" if chat else "cards"]
+def grammar(*, chat=False, motion=False, selected=None):
+    names = list(selected) if selected else [*OPERATIONS, "answer" if chat else "cards"]
     if motion:
         names.append("motion")
     return (r'''root ::= "{\"op\":\"" operation "\",\"title\":" string ",\"args\":" object "}"
