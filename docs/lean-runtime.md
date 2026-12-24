@@ -37,7 +37,23 @@ One Python process shares a single worker across threads. Calls are serialized a
 | Language | Inclusive single-line ranges, disjoint or nested brackets, exact text, insertion anchors, copied words and unique speaker attribution |
 | Lessons | Page and step order, nondecreasing visible marks and upper bounds |
 
+The sketch verifier computes mark bounds in Python and uses the geometry interval predicate to check positions and containment. It uses the relationship predicates for declared link endpoints and ordered hanging chains. The text verifier uses the language predicates to compare literal captions and unchanged text on both sides of a punctuation edit. The model remains responsible for identifying the user's intended objects, text and relations.
+
 Dense graph predicates such as fork and retry stay in process using the generated functions. Browser layout, placement repair and incline diagrams continue to use generated assets. The Lean proofs cover the identities and predicates in their specifications under the stated assumptions. They do not certify the model's reading of a prompt, every arithmetic expression, or the final screen layout.
+
+## Linear theorems
+
+Automatic Draw and board Chat ask the selected model to translate a mathematical request into a typed `linear_theorem`. A separate call to the same model reads only the original request, without the proposed theorem, its title or a proof. Both calls use the [MCP contracts](../README.md#reuse-from-an-mcp-client). The second call must supply an exact excerpt and agree on the domain, variables, hypotheses and conclusion. The score in `verification` is the fraction of matching dimensions. Every dimension must match.
+
+The comparison allows reordered variables and hypotheses, reversed comparisons with swapped sides, and moving a term across a comparison. It preserves multiplicity, strictness and the signed coefficient differences. An incomplete proposal can request only missing fields. A disagreement stops publication. The reviewer cannot edit the theorem.
+
+[The compiler](../src/lean/linear.py) accepts one to three distinct lowercase Latin variables in a single domain, zero to four assumptions and one conclusion. Comparisons use `<`, `<=`, `=`, `>=` or `>`. Each side is an affine expression with integer coefficients from −999 to 999 and the constant last. Natural-number expressions require nonnegative coefficients. Products of variables, existential quantifiers and mixed domains are outside this language.
+
+The compiler freezes the declaration, records its SHA-256 identifier and generates only fixed proof tactics. It invokes a separate Lean 4 process over standard input with a 15-second timeout. The process receives a bounded declaration made from validated data. No prompt text, model-authored source or custom tactic enters Lean. The compiler uses `Nat` and `Int` directly. For real and rational claims it proves the stronger generic result over linearly ordered commutative rings using Lean's standard library. No Mathlib download is required. A preliminary tactic checks for derivable contradictions. Proof attempts use the same declaration and run locally. An unsuccessful proof does not establish that the claim is false.
+
+The portable backend can emit an unverified script through MCP. Automatic drawing and chat require native Lean to publish a proof. A verified proof establishes the formal implication. Matching readings can still share an interpretation error.
+
+For ordinary hosted `calculate` and `solve_science` calls in automatic Draw and board Chat, the reviewer receives the operation and inputs before publication. It independently evaluates the goal, givens, conditions and units without seeing the computed answer. Missing evidence, ambiguity or a mismatch blocks publication. Direct calls and selected-object readings retain their existing deterministic checks.
 
 ## Source layout
 

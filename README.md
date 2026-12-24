@@ -69,6 +69,72 @@ The [Lean runtime](docs/lean-runtime.md) handles structured calculations and che
 
 Start the stdio adapter with `python -B -m src.mcp_stdio` or `.\run.cmd mcp`. Read `whitescroll://layout/flow` and call `validate_diagram` to try a model-free round trip. To edit a shared board, first call `wb_get_scene` for the current object IDs and revision.
 
+To validate a quantified reading locally, read `whitescroll://schema/claims` and call `validate_claims` with arguments like these.
+
+```json
+{"reading":{"count":4,"claims":[{"source":"Some indicators are on.","delimiters":"","requestedTruth":true,"quantifier":"some","state":"on"}]}}
+```
+
+Use one or two statements in order. Each `requestedTruth` refers to the whole sentence, including any negation. Use `{"reading":{"status":"unclear"}}` when the facts are ambiguous. Both MCP handshakes return valid arguments unchanged. The tool checks structure offline. Comparing the reading with a proposed drawing is a separate step.
+
+For a sentence with a single copied word, read `whitescroll://schema/word-copy` and call `validate_word_copy` with the prefixes immediately before the printed word and the insertion point. Keep all internal spaces. The arrow direction is independent of the copying direction.
+
+```json
+{"reading":{"source":"Ray chose figs and Lu dates.","delimiters":"","word":"chose","beforePrinted":"Ray","beforeGap":"Ray chose figs and Lu","direction":"gap_to_original","labels":[{"role":"verb","occurrence":"inserted"}]}}
+```
+
+For an isolated direction check, read `whitescroll://schema/copy-link` and call `validate_copy_link` with `{"reading":{"evidence":"Point back to the printed verb.","tail":"inserted","head":"printed"}}`. The tool checks the endpoint roles and excerpt format. In Chat and Draw the independent verifier also checks that the excerpt occurs verbatim in the request.
+
+Use `validate_sketch` with `whitescroll://schema/sketch` for a reading of the final drawing. Number the marks from one. Give each object a shape number, a caption number or zero, the requested literal label or an empty string, and a verbatim excerpt. For each relation, `first` is positioned relative to `second`. Use `via` for an arrow's connector and zero for a position.
+
+```json
+{"reading":{"objects":[{"mark":1,"label":3,"literal":"A  1!","evidence":"circle"},{"mark":2,"label":0,"literal":"","evidence":"box"}],"relations":[{"first":1,"second":2,"kind":"left","via":0,"evidence":"circle left of box"},{"first":1,"second":2,"kind":"arrow","via":4,"evidence":"circle to box"}],"coverage":"match","placement":"match","labels":"match","connections":"match"}}
+```
+
+For a beam with suspended objects, the same tool accepts `{"reading":{"stations":[{"position":0,"items":["cup","key"]}],"supports":[{"position":0.5,"label":"pivot"}]}}`. Positions run from zero at the left end to one at the right end. List each chain from top to bottom. The MCP tool checks the reading's structure and references. Hosted Draw and board Chat also compare it with the proposed arrangement.
+
+For an omitted caption association, the component schema at `whitescroll://schema/component` accepts `{"reading":{"captions":[3,0]}}`. Supply one caption number per unresolved shape in the given order. Zero means that shape has no label.
+
+Use `validate_sources` with `whitescroll://schema/sources` to check the marking instruction and one or two original passages before assigning character IDs. Copy the complete passage, including repeated spaces and punctuation. Set `wrapped` to true when the literal includes the pair of delimiters enclosing the entire passage.
+
+```json
+{"reading":{"directive":"标出最后一个字","lines":[{"literal":"「出发  吧？！」","wrapped":true}]}}
+```
+
+Use `validate_text_marks` with `whitescroll://schema/text-marks` to check a reading against one or two original lines. Each location specifies a line, exact text and the first character ID. Lines and Unicode code points are numbered from one. Count spaces and punctuation. Use an empty `at` only for a unique occurrence on its line. In this example the second word begins after two spaces.
+
+```json
+{"reading":{"sources":["echo  echo"],"spans":[{"role":"repeat","range":{"line":1,"exact":"echo","at":"c7"}}],"quotations":[],"links":[]}}
+```
+
+With an existing character table, omit `sources` and provide inclusive `first` and `last` IDs for every range. The same second word can be selected with this call.
+
+```json
+{"reading":{"spans":[{"role":"repeat","range":{"line":1,"first":"c7","last":"c10"}}],"quotations":[],"links":[]}}
+```
+
+The standalone validator checks ID syntax, ordering, nesting and ownership. Draw and Chat also check the selections against the actual source length and reject endpoints on whitespace. When using `compose_board` with named parts, supply `start` and optionally `end` for an original bracket. Its literal comes from those parts. If you also provide `exact`, it has to match.
+
+A quotation carries a role, a range including delimiters and a speaker location. It implies a directed arrow from the speaker to the opening. Other links use `tail`, `head` and `mode` (`directed` or `either`). These additional MCP commands validate structured evidence offline.
+
+| Tool | Resource | Example arguments |
+| --- | --- | --- |
+| `validate_relations` | `whitescroll://schema/relations` | `{"reading":{"links":[["a","b","supplies"]]}}` |
+| `validate_component` | `whitescroll://schema/component` | `{"reading":{"at":"c7"}}` |
+| `validate_operands` | `whitescroll://schema/operands` | `{"reading":{"name":"Cart","initial":9,"target":0,"speed":3,"evidence":"Cart moves from 9 to 0 at speed 3."}}` |
+
+For plain, directed associations use `validate_relations` with `{"reading":{"pairs":[["a","b"]]}}`. Use triples for labels, conditions and events. To check a single interval use `validate_component` with `{"reading":{"bounds":[{"line":1,"first":"c7","last":"c10"}]}}`. For two disputed roles, `{"reading":{"selections":["r2","r3"]}}` chooses the second option in the first row and the first option in the second row. Each row has two distinct IDs in order. The application binds these IDs to the options for this call and verifies the chosen ranges.
+
+For uniform motion, `render_geometry` accepts `{"op":"series","title":"Motion","args":{"lines":[{"name":"Cart","initial":9,"target":0,"speed":3}]}}`. Specify either a positive speed toward the target or a signed `rate`. A signed rate must already point toward the target. Use `points` for paths with turns or pauses. The renderer computes the coordinates.
+
+To draw a single copied word with one arrow, call `compose_board` with the compact `annotate` form.
+
+```json
+{"op":"annotate","title":"Missing verb","args":{"copy":{"source":"Ray chose figs and Lu dates.","word":"chose","beforeGap":"Ray chose figs and Lu","from":"inserted","to":"printed"}}}
+```
+
+Use the original sentence, including punctuation and internal spaces. Copy the text preceding the insertion into `beforeGap`. If the word occurs more than once, supply `beforePrinted` with the prefix up to the intended original occurrence. Choose distinct `from` and `to` roles. For additional marks use the full `lines`, `spans` and `pointers` form.
+
 For automatic visual selection, call `plan_diagram` with `{"prompt":"Map the dependencies in a publishing workflow","visuals":true}`. The model can return a card plan, an editable `title` and `drawing`, a validated `graphic` or an `image` suggestion. A suggestion does not submit an image job. Optional `art` and `icons` fields on automatic cards reference the illustration library. Omit `visuals` for the original card-only result. In board chat, `ask_tutor` accepts `"board":true,"visuals":true` to enable the same graph and image proposals.
 
 For a guided SVG lesson, call `generate_lesson` with `{"topic":"Reading a quadratic graph","level":"Intermediate","index":0,"outline":[],"slide_count":"auto","svg":true,"images":"none","guided":true,"sceneVersion":1}`. On the next page, increment `index`, append the returned heading to `outline` and reuse `slide_count`. If the result has a `study`, pass it unchanged as `priorStudy`. To include all earlier guided steps, send `stepHistory` in page order. Each entry contains `steps` with the original `stepId`, cumulative `strokes` and a short public `cue` of up to 36 characters, plus that page’s `study` if present. The server checks the order and recalculates supported marks. Use the same arguments with either MCP handshake. See the [protocol and drawing examples](docs/guide.md#reuse-from-an-mcp-client).
@@ -102,6 +168,22 @@ For a color key, set `legend` to `true` and label every link. The renderer assig
 
 ```json
 {"op":"network","title":"Access","args":{"labels":{"a":"Reader","b":"Record","c":"Log"},"links":[["a","b","reads"],["b","c","updates"]],"checks":[],"legend":true}}
+```
+
+For English or Chinese linear proofs, use automatic Draw or board Chat with [native Lean enabled](docs/lean-runtime.md#linear-theorems). Draw shows the variables, hypotheses and checked conclusion. Chat returns the Lean source. A second request reads the original claim independently before proof search.
+
+An MCP client can read `whitescroll://schema/linear-theorem` and call `formalize_linear` directly with a typed statement. Each side lists one integer coefficient per variable, then the constant term. This example asserts that adding one to a positive real yields a positive real.
+
+```json
+{"op":"linear_theorem","title":"正数加一","args":{"domain":"real","variables":["x"],"assumptions":[{"left":[1,0],"relation":">","right":[0,0]}],"conclusion":{"left":[1,1],"relation":">","right":[0,0]}}}
+```
+
+Check `verified` before presenting the result as a proof. Without native Lean, the tool returns a proposed script with `verified: false`. The `statementId` identifies the exact declaration. Direct MCP calls work offline and do not ask a model to interpret prose.
+
+Read `whitescroll://schema/statement` and call `validate_statement` to validate a second reading. This tool checks the input structure. The planner separately checks the excerpt against the request and compares the formalizations. For a theorem, use `{"reading":{"statement":…,"evidence":"…"}}` with the theorem's `args` as `statement`. For a calculation, supply a verdict on each dimension.
+
+```json
+{"reading":{"goal":"match","givens":"match","conditions":"match","units":"match","evidence":"Find the sum of 2 and 3."}}
 ```
 
 Call `calculate` with the original operands and up to eight steps. Use `r1` to reference the first result, `r2` for the second and so on. The tool returns the worked `steps` and final `answer`. This call computes a subtotal and takes a percentage of it.

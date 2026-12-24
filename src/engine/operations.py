@@ -113,7 +113,19 @@ def render_shadow(value):
 def render_geometry(value):
     fields(value, "op title args")
     require(isinstance(value["op"], str) and value["op"] in GEOMETRY, "Choose a geometry operation.")
-    return _figure(value["title"], *GEOMETRY[value["op"]](value["args"]))
+    op, args = value["op"], value["args"]
+    if op == "series" and isinstance(args,dict) and isinstance(args.get("lines"),list):
+        lines = []
+        for row in array(args["lines"],1,3):
+            if isinstance(row,dict) and "speed" in row:
+                fields(row,"name initial speed target")
+                a, v, b = (number(row[k]) for k in ("initial","speed","target"))
+                require(v>0 and a!=b, "A speed needs distinct endpoints and a positive magnitude.")
+                row = dict(row,rate=row["speed"] if a<b else -row["speed"])
+                del row["speed"]
+            lines.append(row)
+        args = dict(args,lines=lines)
+    return _figure(value["title"], *GEOMETRY[op](args))
 
 
 def _figure(title, drawing, facts=""):
@@ -216,6 +228,11 @@ def sketch(args):
     for i, command in enumerate(array(args["commands"], 1, MAX_MARKS)):
         stroke = sketch_stroke(command)
         require(stroke, f"Invalid drawing command {i+1}. Check names and coordinates.")
+        if stroke["type"] == "text":
+            # The command prefix is whitespace-delimited. The caption is literal.
+            caption = command.split(None, 5 if "owner" in stroke else 4)[-1].rstrip()
+            require(len(caption) <= 48 and caption.isprintable(), "Use one printable sketch caption.")
+            stroke["text"] = caption
         (links if stroke["type"] == "link" else drawing).append(stroke)
     return sorted(drawing, key=lambda s: "owner" in s) + links
 
@@ -253,6 +270,9 @@ def compose_board(value):
     if op == "sketch":
         return _figure(title, sketch(args))
     require(op in ("sequence", "annotate"), "Choose a non-calculation operation.")
+    if op == "annotate" and isinstance(args, dict) and "copy" in args:
+        from .text_verification import expand_copy
+        args = expand_copy(args)
     return _figure(title, *FIGURES[op](args))
 
 
@@ -280,7 +300,14 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None):
     result = TOOLS[name].call(value)
     if trace is not None:
         trace.update(tool=name, operation=op)
-    if name in ("calculate", "solve_science", "measure_study"):
+    if name == "formalize_linear":
+        require(result["verified"], "Native Lean is required to verify this theorem. Configure paths.lean.")
+        if trace is not None:
+            trace.update(statementId=result["statementId"], leanVerified=True)
+        if chat:
+            return dict(answer=result["lean"], expand=False)
+        result["answer"] = "⊢ " + result["answer"] + "  ✓ Lean"
+    if name in ("calculate", "solve_science", "measure_study", "formalize_linear"):
         if chat:
             lines = [*result["steps"], result["answer"]]
             if "before" in result:
@@ -312,7 +339,7 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
                                           trace=trace, selection=selection, source=source)
     if request.get("json_object") and source and selection is None:
         from .intent_verification import verify
-        fixed = verify(proposal, source, complete, trace)
+        fixed = verify(proposal, source, complete, trace, drawing=result.get("drawing"))
         if fixed is not None:
             from .completeness import generated_requirements
             generated_requirements(fixed["op"], fixed["args"], source)
@@ -341,7 +368,20 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
             args = proposal.get("args")
             require(isinstance(args, dict) and "components" in args,
                     "Specify the electrical role of each component.")
-        return execute(proposal, chat=chat, ramp=ramp, trace=trace, selection=selection)
+        op = proposal.get("op") if isinstance(proposal, dict) else None
+        tool = OPERATION_TOOLS.get(op) if isinstance(op, str) else None
+        if tool == "formalize_linear" and selection is None:
+            from .intent_verification import review_statement
+            fields(proposal, "op title args")
+            verbatim(proposal["title"], 110)
+            require(source, "A generated theorem requires the original statement.")
+            review_statement(proposal, source, request, complete, trace)
+        result = execute(proposal, chat=chat, ramp=ramp, trace=trace, selection=selection)
+        if (tool in ("calculate", "solve_science") and request.get("json_object")
+                and source and selection is None):
+            from .intent_verification import review_statement
+            review_statement(proposal, source, request, complete, trace)
+        return result
 
     for attempt in range(2):
         pieces = []
@@ -364,10 +404,26 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
             proposal = generated_json(raw)
             if isinstance(proposal, dict):
                 local_defaults(proposal.get("op"), proposal.get("args"))
+                if (proposal.get("op") == "network" and request.get("json_object") and source
+                        and selection is None and isinstance(proposal.get("args"),dict)):
+                    from .intent_verification import canonical_network
+                    mapped = canonical_network(proposal["args"])
+                    if trace is not None and mapped != proposal["args"]:
+                        trace["canonicalized"] = [k for k in mapped if mapped[k] != proposal["args"][k]]
+                    proposal = dict(proposal,args=mapped)
                 if (proposal.get("op") == "annotate" and request.get("json_object") and source
                         and selection is None and isinstance(proposal.get("args"), dict)
                         and isinstance(proposal["args"].get("lines"), list)):
                     from .text_verification import prepare_copy
+                    from .completeness import (bind_spans, complete_literal, separate_versions,
+                                               speaker_arrows, split_span_boundaries)
+                    bind_spans(proposal["args"])
+                    complete_literal(proposal["args"])
+                    split_span_boundaries(proposal["args"],verified=True)
+                    if separate_versions(proposal["args"]) and trace is not None:
+                        trace["repaired"] = ["args.spans"]
+                    if speaker_arrows(proposal["args"]) and trace is not None:
+                        trace["repaired"] = ["args.pointers"]
                     prepared = prepare_copy(proposal["args"])
                     if prepared is not None and prepared != proposal["args"]:
                         if trace is not None:
@@ -401,6 +457,19 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 elif "args" not in proposal:
                     from .completeness import argument_schema
                     gaps.add(("args",), argument_schema(op, {}))
+                if (not gaps and op in ("series","shares","piecewise") and isinstance(args,dict)
+                        and request.get("json_object") and source and selection is None):
+                    from .intent_verification import verify_operand
+                    evidence = {}
+                    correction = verify_operand(op,args,source,complete,evidence)
+                    if correction:
+                        updated, path = correction
+                        fixed = dict(proposal,args=updated)
+                        result = dispatch(fixed)
+                        if trace is not None:
+                            trace.update(transport="native" if native else "structured", repaired=[path],
+                                         verification=dict(kind="operands", **evidence))
+                        return result, 1, fixed
                 if not gaps:
                     # No unambiguous writable component. Never regenerate a
                     # valid graph, user data or measurement to evade a check.
@@ -408,8 +477,25 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 try:
                     fixed = gaps.fill(proposal, request, complete, dict(
                         input=messages[-1]["content"], operation=op, arguments=args, diagnostic=reason))
+                    if fixed == proposal:
+                        if op != "annotate" or not request.get("json_object") or not source or selection is not None:
+                            raise graphics.GraphError(reason)
+                        from .intent_verification import recover_repeated
+                        recovered = recover_repeated(args,gaps,source,complete)
+                        if recovered is None:
+                            raise graphics.GraphError(reason)
+                        fixed = dict(proposal,args=recovered)
+                        result = dispatch(fixed)
+                        if trace is not None:
+                            trace.update(transport="native" if native else "structured",
+                                         repaired=list(gaps.fields), repeated_component=True)
+                        return result, 2, fixed
                     if op == "annotate":
                         local_defaults(op, fixed["args"])
+                        if request.get("json_object") and source and selection is None and "lines" in fixed["args"]:
+                            from .completeness import bind_spans, split_span_boundaries
+                            bind_spans(fixed["args"])
+                            split_span_boundaries(fixed["args"],verified=True)
                     result = dispatch(fixed)
                     check_repair(op, args, fixed["args"], gaps.fields)
                 except InvalidFigure as error:

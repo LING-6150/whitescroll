@@ -40,6 +40,19 @@ PROVIDERS = {
 }
 
 
+def _strict_parameters(schema):
+    """DeepSeek strict mode omits length keywords. MCP still checks the full contract."""
+    result = {k: v for k, v in schema.items()
+              if k not in ("minLength", "maxLength", "minItems", "maxItems")}
+    if "properties" in schema:
+        result["properties"] = {key: _strict_parameters(value) for key, value in schema["properties"].items()}
+    if "items" in schema:
+        result["items"] = _strict_parameters(schema["items"])
+    if "anyOf" in schema:
+        result["anyOf"] = [_strict_parameters(option) for option in schema["anyOf"]]
+    return result
+
+
 class ModelError(RuntimeError):
     """Safe to display. Never include keys, provider response bodies or request data."""
 
@@ -189,7 +202,7 @@ class RemoteModel:
             pass
         raise ModelError(f"{spec.name} did not return an instruction model list.")
 
-    def request(self, messages, *, json_object=False, visual_tools=False):
+    def request(self, messages, *, json_object=False, visual_tools=False, verification_tool=None):
         spec = PROVIDERS[self.provider]
         endpoint = spec.endpoint.format(self.model)
         limit = MODEL_API["max_output_tokens"]
@@ -209,7 +222,18 @@ class RemoteModel:
             body = dict(model=self.model, messages=messages, max_tokens=limit, stream=True)
             if self.provider == "deepseek":
                 body["thinking"] = {"type": "disabled"}
-                if visual_tools:
+                if verification_tool is not None:
+                    from ..mcp_tools import TOOLS, VERIFICATION_TOOLS
+                    if visual_tools or verification_tool not in VERIFICATION_TOOLS:
+                        raise ModelError("The independent verifier requires exactly one permitted tool.")
+                    tool = TOOLS[verification_tool]
+                    endpoint = spec.base_url + "/beta" + spec.generation_path
+                    body["tools"] = [dict(type="function", function=dict(
+                        name=verification_tool, description=tool.description, strict=True,
+                        parameters=_strict_parameters(tool.input_schema)))]
+                    body["tool_choice"] = "required"
+                    body["temperature"] = 0
+                elif visual_tools:
                     # Only expose the offline renderers. Never offer recursive planning
                     # or commands that change a board to the automatic planner.
                     from ..mcp_tools import planner_tools, TOOLS
@@ -322,7 +346,9 @@ class RemoteModel:
         try:
             structured = self.provider in ("deepseek", "minimax") and request.get("json_object", False)
             visual_tools = self.provider == "deepseek" and request.get("visual_tools", False)
-            upstream = self.request(request["messages"], json_object=structured, visual_tools=visual_tools)
+            verifier = request.get("verification_tool") if self.provider == "deepseek" else None
+            upstream = self.request(request["messages"], json_object=structured, visual_tools=visual_tools,
+                                    verification_tool=verifier)
             sent = monotonic()
             with self._open(upstream) as response:
                 started = False
@@ -332,14 +358,18 @@ class RemoteModel:
                 def first_delta():
                     if "delta_ms" not in timing:
                         timing["delta_ms"] = elapsed()
-                for token in tokens(self.provider, response, visual_tools=visual_tools, on_delta=first_delta):
+                for token in tokens(self.provider, response, visual_tools=visual_tools,
+                                    verification_tool=verifier, on_delta=first_delta):
                     if not isinstance(token, str):
                         raise ValueError("Invalid text delta")
                     if structured and not started and not token.strip():
                         continue
                     if token:
                         started = True
-                        yield token, dict(timing, native_tool=True) if visual_tools else {}
+                        if verifier:
+                            yield token, dict(timing, strict_tool=verifier)
+                        else:
+                            yield token, dict(timing, native_tool=True) if visual_tools else {}
                 if structured and not started:
                     raise ModelError(f"{name} returned empty JSON. Please retry.")
         except (ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError):
@@ -375,8 +405,9 @@ class RemoteModel:
             raise ModelError("ImageGen returned an invalid image response.") from None
 
 
-def tokens(provider, response, *, visual_tools=False, on_delta=None):
+def tokens(provider, response, *, visual_tools=False, verification_tool=None, on_delta=None):
     """Yield only final-answer text. A dropped stream must never become a saved reply."""
+    use_tools = visual_tools or verification_tool
     finished = False
     call = None
     for line in response:
@@ -417,28 +448,32 @@ def tokens(provider, response, *, visual_tools=False, on_delta=None):
                         yield part["text"]
                 finished |= candidate.get("finishReason") == "STOP"
         else:
-            if visual_tools and len(event.get("choices", [])) > 1:
-                raise ModelError("Expected a single board tool call.")
+            if use_tools and len(event.get("choices", [])) > 1:
+                raise ModelError("Expected a single tool call.")
             for choice in event.get("choices", [])[:1]:
                 delta = choice.get("delta", {})
                 text = delta.get("content") or ""
                 reason = choice.get("finish_reason")
-                if visual_tools:
+                if use_tools:
                     parts = delta.get("tool_calls") or []
                     if finished or text.strip() or len(parts) > 1 or reason not in (None, "tool_calls"):
-                        raise ModelError("Expected one complete board tool call without text.")
+                        raise ModelError("Expected one complete tool call without text.")
                     if parts:
                         if on_delta:
                             on_delta()
                         if call is None:
                             from ..mcp_tools import planner_tools
-                            call = VisualCall(planner_tools(visual_tools))
+                            allowed = (verification_tool,) if verification_tool else planner_tools(visual_tools)
+                            call = VisualCall(allowed)
                         call.append(parts[0])
                     if reason == "tool_calls":
                         if call is None:
-                            raise ModelError("The board tool call was missing.")
+                            raise ModelError("The required tool call was missing.")
                         finished = True
-                        yield call.operation()
+                        if verification_tool:
+                            yield call.verification(verification_tool)
+                        else:
+                            yield call.operation()
                     continue
                 if reason not in (None, "stop"):
                     raise ModelError("The model stopped early. Check the request and output token limit.")
@@ -460,21 +495,29 @@ class VisualCall:
 
     def append(self, delta):
         if delta.get("index") != 0 or delta.get("type", "function") != "function":
-            raise ModelError("Expected a single drawing function.")
+            raise ModelError("Expected a single function call.")
         if delta.get("id"):
             if self.id is not None and delta["id"] != self.id:
-                raise ModelError("The model returned multiple drawing calls.")
+                raise ModelError("The model returned multiple tool calls.")
             self.id = delta["id"]
         function = delta.get("function", {})
         if function.get("name"):
             if function["name"] not in self.allowed or (self.name and self.name != function["name"]):
-                raise ModelError("Unknown diagram tool.")
+                raise ModelError("The model called an unlisted tool.")
             self.name = function["name"]
         fragment = function.get("arguments")
         if fragment is not None:
             if not isinstance(fragment, str):
-                raise ModelError("Invalid drawing arguments.")
+                raise ModelError("Invalid tool arguments.")
             self.parts.append(fragment)
+
+    def verification(self, expected):
+        # Preserve raw arguments until the verifier rejects duplicate keys,
+        # validates the shared MCP contract and compares the evidence.
+        if (self.name != expected or not isinstance(self.id, str) or not self.id
+                or not self.parts or sum(map(len, self.parts)) > 8192):
+            raise ModelError("The independent verification call was incomplete.")
+        return "".join(self.parts)
 
     def operation(self):
         from ..mcp_tools import OPERATION_TOOLS

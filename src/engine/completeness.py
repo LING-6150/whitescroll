@@ -1,8 +1,10 @@
 """Bounded completion of typed data. Only the caller chooses writable paths."""
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from contextlib import closing, nullcontext
 from copy import deepcopy
 import json
+from unicodedata import category
 
 from ..lean import runtime as rules
 from ..subjects.geometry import InvalidFigure, require
@@ -38,6 +40,10 @@ class Missing:
                   "Reply with a single JSON object. Its only keys are "+", ".join(fields)+". "
                   "For each key output the actual value in the expected type. Do not output field "
                   "paths, descriptions, a parent object, the original draft or any commentary.")
+        if any(len(path) >= 3 and path[-3] == "spans" and path[-1] == "label"
+               for path, _ in self.fields.values()):
+            system += (" For a missing or invalid bracket label, replace the caption with one brief role "
+                       "word of at most 10 characters. Do not repeat an overlong label. Preserve its meaning.")
         keys = [json.dumps(json.dumps(name)+":") + ' (value | "null")' for name in fields]
         grammar = 'root ::= "{" ' + ' "," '.join(keys) + ' "}"\n' + JSON_GRAMMAR
         request = {k:v for k,v in original.items() if k not in ("visual_tools","response_format")}
@@ -94,6 +100,8 @@ def argument_schema(op, args):
             break
     if op == "annotate":
         variants = schema["oneOf"]
+        if "copy" in args:
+            return next(v for v in variants if "copy" in v["properties"])
         schema = variants[0] if "tokens" not in args else variants[2 if "links" in args else 1]
     return schema
 
@@ -163,7 +171,84 @@ def _short_part_ids(args):
         item[field] = rename.get(item[field], item[field])
 
 
-def split_span_boundaries(args):
+def _anchored_range(parsed, a, b, exact):
+    """A unique literal on the declared line may resolve one stale endpoint."""
+    lo = max((cut for cut in parsed.breaks if cut <= a), default=0)
+    hi = min((cut for cut in parsed.breaks if cut > a), default=len(parsed.tokens))
+    line = "".join(parsed.tokens[lo:hi])
+    offset = line.find(exact)
+    if not exact.strip() or offset < 0 or offset != line.rfind(exact):
+        return None
+    # Keep one declared boundary fixed. Never move a bracket to another
+    # occurrence, speaker, or line by searching the user's instructions.
+    boundaries = [0]
+    for token in parsed.tokens[lo:hi]:
+        boundaries.append(boundaries[-1] + len(token))
+    start = lo + bisect_right(boundaries, offset) - 1
+    end = lo + bisect_left(boundaries, offset + len(exact)) - 1
+    if start == a or end == b:
+        return start, end
+    return None
+
+
+def _restore_punctuation(args):
+    """Recover omitted separators from the declared source, without altering any supplied part."""
+    from ..drawing.figures import passage
+
+    lines = args["lines"]
+    if not 1 <= len(lines) <= 2 or not all(
+            isinstance(line, dict) and isinstance(line.get("source"), str) and len(line["source"]) <= 256
+            and isinstance(line.get("parts"), list) and 1 <= len(line["parts"]) <= 32 for line in lines):
+        return
+    parts = [p for line in lines for p in line["parts"]]
+    if len(parts) >= 32 or not all(isinstance(p, dict) and isinstance(p.get("id"), str)
+            and isinstance(p.get("text"), str) and p["text"].strip() for p in parts):
+        return
+    ids = {p["id"] for p in parts}
+    # Never give a dangling reference a valid target by allocating a new ID.
+    for key, fields in (("pointers", ("from", "to")), ("spans", ("start", "end", "speaker"))):
+        items = args.get(key, [])
+        if not isinstance(items, list) or len(items) > 10 or any(
+                not isinstance(item, dict) or any(not isinstance(item[k], str) or item[k] not in ids
+                                                  for k in fields if k in item) for item in items):
+            return
+    names = (f"s{i}" for i in range(64) if f"s{i}" not in ids)
+    rebuilt = []
+    added = 0
+    for line in lines:
+        source, cursor, out = line["source"], 0, []
+        for part in [*line["parts"], None]:
+            while cursor < len(source) and source[cursor].isspace():
+                cursor += 1
+            word = part["text"].strip() if part else ""
+            start = cursor
+            while cursor < len(source) and (not word or not source.startswith(word, cursor)):
+                if not (source[cursor].isspace() or category(source[cursor]).startswith("P")):
+                    return
+                cursor += 1
+            if cursor != start:
+                added += 1
+                if len(parts) + added > 32:
+                    return
+                if word and category(word[0]).startswith("P") and source.rfind(word) != cursor:
+                    # Never align one closing mark to an earlier duplicate.
+                    return
+                out.append(dict(id=next(names), text=source[start:cursor].rstrip()))
+            if part:
+                if not source.startswith(word, cursor):
+                    return
+                cursor += len(word)
+                out.append(part)
+        rebuilt.append(dict(line, parts=out))
+    if added:
+        try:
+            passage(dict(lines=rebuilt, spans=[], pointers=[]), check_marks=False)
+        except InvalidFigure:
+            return
+        args["lines"] = rebuilt
+
+
+def split_span_boundaries(args, *, verified=False):
     """Split a boundary part only where the declared exact range forces the cut."""
     from ..drawing.figures import passage
 
@@ -188,6 +273,14 @@ def split_span_boundaries(args):
         exact = span["exact"]
         if selected.strip() == exact:
             continue
+        if (verified or "example" in args and not args.get("pointers")) and "speaker" not in span:
+            endpoints = _anchored_range(parsed, a, b, exact)
+            if endpoints is None:
+                return
+            if endpoints != (a, b):
+                a, b = endpoints
+                selected = "".join(parsed.tokens[a:b+1])
+                aligned[i] = dict(span, start=parsed.ids[a], end=parsed.ids[b])
         offset = selected.find(exact)
         # A declared range can be short by one adjacent fragment. Require a
         # unique continuation, still covering both of the original endpoints.
@@ -235,6 +328,14 @@ def split_span_boundaries(args):
 
 def local_defaults(op, args):
     """Normalize model drafts using only explicit operands."""
+    if op == "sketch" and isinstance(args, dict) and isinstance(args.get("commands"), list):
+        from ..drawing.drawing_commands import PAIR, PAIRED_COMMAND, sketch_stroke
+        import re
+        for i, command in enumerate(args["commands"][:64]):
+            if isinstance(command, str) and len(command) <= 800 and PAIRED_COMMAND.fullmatch(command):
+                normalized = re.sub(PAIR, r"\1 \2", command)
+                if sketch_stroke(normalized):
+                    args["commands"][i] = normalized
     if op == "network" and isinstance(args, dict) and isinstance(args.get("links"), list):
         for link in args["links"]:
             if (isinstance(link, list) and len(link) == 3 and link[2] is None
@@ -244,12 +345,123 @@ def local_defaults(op, args):
         for line in args["lines"][:2]:
             _align_insertions(line)
         _short_part_ids(args)
+        _restore_punctuation(args)
         split_span_boundaries(args)
     if op == "annotate" and isinstance(args, dict) and isinstance(args.get("requirements"), dict):
         for key in ("spans", "pointers"):
             count = args["requirements"].get(key)
             if type(count) is int and count == 0:
                 args.setdefault(key, [])
+
+
+def bind_spans(args):
+    """Derive generated literals from original boundaries, never from captions."""
+    from ..drawing.figures import passage
+    spans = args.get("spans")
+    if (not isinstance(spans,list) or not all(isinstance(s,dict) for s in spans)
+            or not any("exact" not in s for s in spans)):
+        return
+    try:
+        parsed = passage(dict(lines=args["lines"],spans=spans,pointers=[]), check_marks=False)
+    except InvalidFigure:
+        return
+    for item,(a,b,_) in zip(spans,parsed.spans):
+        if "speaker" in item and "exact" not in item and isinstance(args.get("pointers"),list):
+            # The same declared owner can identify an opening inside a
+            # larger unbound reporting phrase. Keep its arrow and closing ID.
+            heads = [p.get("to") for p in args["pointers"] if isinstance(p,dict)
+                     and p.get("from") == item["speaker"]]
+            if len(heads) == 1 and heads[0] in parsed.ids[a+1:b+1]:
+                a = parsed.ids.index(heads[0])
+                item["start"] = heads[0]
+        if "exact" not in item and not any(i in parsed.insertions for i in range(a,b+1)):
+            item["exact"] = "".join(parsed.tokens[a:b+1]).strip()
+
+
+def speaker_arrows(args):
+    """Complete only explicitly declared owners. A separate reading must verify the result."""
+    if not isinstance(args,dict) or not isinstance(args.get("lines"),list):
+        return
+    spans, pointers, counts = args.get("spans"), args.get("pointers",[]), args.get("requirements",{})
+    if (not isinstance(spans,list) or not isinstance(pointers,list) or not isinstance(counts,dict)
+            or len(spans)>10 or len(pointers)>4 or not all(isinstance(p,dict) for p in spans+pointers)):
+        return
+    missing = []
+    for span in spans:
+        who, start = span.get("speaker"), span.get("start")
+        if (not isinstance(who,str) or not isinstance(start,str)
+                or any(p.get("to")==start or p.get("from")==start and p.get("to")==who for p in pointers)):
+            continue
+        missing.append({"from":who,"to":start})
+    if missing and len(missing)+len(pointers)<=4:
+        if "pointers" in counts and (type(counts["pointers"]) is not int or
+                                      counts["pointers"] not in (len(pointers),len(pointers)+len(missing))):
+            return
+        args["pointers"] = pointers + missing
+        if "pointers" in counts:
+            counts["pointers"] = len(args["pointers"])
+        return True
+
+
+def complete_literal(args):
+    """Finish a single cut-off cell only from an explicit, matching span and source."""
+    if args.get("pointers") or not isinstance(args.get("spans"),list) or len(args["spans"])!=1:
+        return
+    span = args["spans"][0]
+    if not isinstance(span,dict) or "end" in span or "speaker" in span:
+        return
+    for line in args["lines"][:2]:
+        if not isinstance(line,dict) or not isinstance(line.get("parts"),list) or len(line["parts"])!=1:
+            continue
+        cell, original = line["parts"][0], line.get("source")
+        if (isinstance(cell,dict) and cell.get("id")==span.get("start") and isinstance(original,str)
+                and len(original)<=32 and isinstance(cell.get("text"),str) and cell["text"].strip()
+                and isinstance(span.get("exact"),str) and span["exact"].startswith(cell["text"])
+                and len(cell["text"])<len(span["exact"]) and original.startswith(span["exact"])):
+            cell["text"] = original
+            return
+
+
+def separate_versions(args):
+    """A generated cross-line bracket needs two local ranges and an explicit correspondence."""
+    from ..drawing.figures import passage
+
+    lines, spans, pointers = args.get("lines"), args.get("spans"), args.get("pointers")
+    counts = args.get("requirements",{})
+    if (not isinstance(lines,list) or len(lines)!=2 or not isinstance(counts,dict)
+            or not isinstance(spans,list) or not 1<=len(spans)<=10
+            or not isinstance(pointers,list) or not 1<=len(pointers)<=4
+            or type(counts.get("spans",0)) is not int or counts.get("spans",len(spans))!=len(spans)):
+        return
+    try:
+        parsed = passage(dict(lines=lines,spans=[],pointers=pointers))
+    except InvalidFigure:
+        return
+    if parsed.insertions:
+        return
+    split, = parsed.breaks
+    values = dict(zip(parsed.ids,parsed.tokens))
+    rows = []
+    for s in spans:
+        if not isinstance(s,dict) or not s.keys() <= {"start","end","exact","label"}:
+            return
+        a,b = s.get("start"),s.get("end")
+        if a not in parsed.ids[:split] or b not in parsed.ids[split:]:
+            rows.append(s)
+            continue
+        if not any(p["from"]==a and p["to"]==b for p in pointers):
+            return
+        x,y = values[a].strip(),values[b].strip()
+        literal = s.get("exact")
+        if "exact" in s and (not isinstance(literal,str) or not literal.startswith(x) or not literal.endswith(y)):
+            return
+        rows.extend((dict(s,start=a,end=a,exact=x),dict(s,start=b,end=b,exact=y)))
+    if len(spans)<len(rows)<=10:
+        args["spans"] = rows
+        bind_spans(args)
+        if "spans" in counts:
+            counts["spans"] = len(rows)
+        return True
 
 
 def _loops(args):
@@ -313,6 +525,22 @@ def check_repair(op, before, after, fields):
     """A correction can group existing anchors or complete missing route segments."""
     if not isinstance(before, dict) or not isinstance(after, dict):
         return
+    if op == "sketch" and isinstance(before.get("commands"), list):
+        from ..drawing.drawing_commands import sketch_stroke
+        old, new = before["commands"], after["commands"]
+        require(len(new) == len(old) or not old, "Keep the sketch command order.")
+        for i, (a,b) in enumerate(zip(old,new)):
+            if a == b:
+                continue
+            require(f"args.commands.{i}" in fields, "Keep each complete sketch command unchanged.")
+            if previous := sketch_stroke(a):
+                current = sketch_stroke(b)
+                ids = {s["id"] for cmd in old if (s := sketch_stroke(cmd)) and "id" in s}
+                editable = {k for k in ("from","to","owner") if k in previous and previous[k] not in ids}
+                require(editable and current and previous.keys() == current.keys()
+                        and all(previous[k] == current[k] for k in previous.keys()-editable)
+                        and ("owner" not in editable or a.split(None,5)[-1] == b.split(None,5)[-1]),
+                        "Correct only undeclared sketch references.")
     if op == "attachments" and "args.anchors" in fields and isinstance(before.get("anchors"), list):
         from ..drawing.constructions import POSITIONS
         def inventory(stations):
@@ -400,6 +628,24 @@ def arguments(gaps, op, args, prefix, *, prior=None, schematic=False, failure=No
                 gaps.add((*prefix,"example"),spec)
         return
     _missing_fields(gaps,schema,source,prefix)
+    if op == "annotate" and isinstance(source.get("copy"), dict):
+        copy = source["copy"]
+        sentence, word = copy.get("source"), copy.get("word")
+        if (isinstance(sentence, str) and len(sentence) <= 256 and isinstance(word, str)
+                and word.strip() and len(word) <= 24):
+            # A copied word may occur more than once. Only the model can
+            # disambiguate it. Preserve the sentence, insertion and arrow.
+            occurrences = [sentence[:i].rstrip() for i in range(len(sentence)) if sentence.startswith(word, i)]
+            before = copy.get("beforePrinted")
+            if occurrences and (len(occurrences) > 1 or "beforePrinted" in copy) and not (
+                    isinstance(before, str) and sentence.startswith(before)
+                    and sentence[len(before):].lstrip().startswith(word)):
+                gaps.add((*prefix, "copy", "beforePrinted"),
+                         {"type": "string", "enum": occurrences, "description": "Prefix BEFORE the printed word."})
+            if copy.get("beforeGap") is not None and not (
+                    isinstance(copy["beforeGap"], str) and sentence.startswith(copy["beforeGap"])):
+                gaps.add((*prefix, "copy", "beforeGap"), "Exact prefix from source up to the insertion point.")
+        return
     if op == "attachments":
         from ..drawing.constructions import StationConflict
         if isinstance(failure, StationConflict):
@@ -427,9 +673,15 @@ def arguments(gaps, op, args, prefix, *, prior=None, schematic=False, failure=No
     if op == "sketch" and isinstance(source.get("commands"),list):
         from ..drawing.drawing_commands import sketch_stroke
         from .operation_spec import OPERATIONS
-        for i,command in enumerate(source["commands"]):
-            if command is not None and (not isinstance(command,str) or not sketch_stroke(command)):
+        strokes = [sketch_stroke(c) for c in source["commands"]]
+        ids = sorted(s["id"] for s in strokes if s and "id" in s)
+        for i,(command,stroke) in enumerate(zip(source["commands"], strokes)):
+            if command is not None and not stroke:
                 gaps.add((*prefix,"commands",i),"One corrected command string. "+OPERATIONS["sketch"])
+            elif stroke and ids and all(strokes) and any(
+                    k in stroke and stroke[k] not in ids for k in ("from","to","owner")):
+                gaps.add((*prefix,"commands",i), "Return this command with only the undeclared references "
+                         "corrected. Available IDs: " + ", ".join(ids))
     if op == "network" and isinstance(source.get("links"), list):
         if schematic and _loops(source) and not source.get("stays"):
             gaps.add((*prefix,"stays"), "Array of {node,event,evidence} for explicitly unchanged states. "
@@ -522,16 +774,29 @@ def annotation_gaps(gaps, args, prefix, *, generated=False):
                 absent = [name for name in (("start","label") if key=="spans" else ("from","to"))
                           if name not in item]
                 if generated and key == "spans":
-                    if "exact" not in item:
+                    if "exact" not in item and any(
+                            isinstance(p,dict) and "insert" in p for line in lines if isinstance(line,dict)
+                            and isinstance(line.get("parts"),list) for p in line["parts"]):
                         absent.append("exact")
                     if "label" in item:
                         label = item["label"]
                         if not isinstance(label, str) or not label.strip() or len(label) > 18:
                             absent.append("label")
+                if generated and complete_lines:
+                    ids = [p["id"] for line in lines for p in line["parts"]]
+                    refs = ("start","end","speaker") if key == "spans" else ("from","to")
+                    unknown = [name for name in refs if name in item and item[name] not in ids]
+                    if unknown:
+                        for name in unknown:
+                            gaps.add((*prefix,key,i,name),{"type":"string","enum":ids,
+                                "description":"Select only the unresolved "+name+" from these original IDs."})
+                        if not absent:
+                            continue
                 if absent:
                     for name in absent:
-                        gaps.add((*prefix,key,i,name), {"label":"One short word for this role, at most 10 characters. Shorten any long caption.","exact":"Exact requested text"}
-                                 .get(name, "Visible part ID"))
+                        expected = {"label": {"type": "string", "minLength": 1, "maxLength": 10},
+                                    "exact": "Exact requested text"}
+                        gaps.add((*prefix,key,i,name), expected.get(name, "Visible part ID"))
                     continue
             if not complete_lines:
                 continue
@@ -539,7 +804,19 @@ def annotation_gaps(gaps, args, prefix, *, generated=False):
                 passage(dict(lines=lines, **{key:[*valid,item], "spans" if key=="pointers" else "pointers":[]}),
                         check_marks=False)
             except InvalidFigure:
-                gaps.add((*prefix,key,i), "One corrected "+shape)
+                if (generated and key == "spans" and "example" in args and isinstance(item, dict)
+                        and item.keys() <= {"start", "end", "exact", "label"}
+                        and isinstance(item.get("exact"), str) and item["exact"].strip()):
+                    # Keep the supplied text and label immutable. The correction
+                    # can name only the two visible endpoints, even for one part.
+                    ids = [p["id"] for line in lines for p in line["parts"] if p.get("text", "").strip()]
+                    for name, side in (("start", "First"), ("end", "Last")):
+                        gaps.add((*prefix, key, i, name), {
+                            "type": "string", "enum": ids,
+                            "description": side + " inclusive part ID of the unchanged exact text. "
+                                           "Use the same ID twice for one part."})
+                else:
+                    gaps.add((*prefix,key,i), "One corrected "+shape)
             else:
                 valid.append(item)
         if key == "pointers" and generated and complete_lines and len(valid) == len(items):

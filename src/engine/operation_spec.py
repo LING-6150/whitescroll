@@ -3,7 +3,19 @@ import json
 
 # The grammar controls the envelope. Semantic bounds are enforced by the same
 # dispatcher for providers with and without constrained decoding.
+LINEAR_STATEMENT = """Use domain natural, integer, rational or real. variables is an ordered list of
+1–3 distinct single lowercase Latin names. assumptions is a list of 0–4 comparisons. conclusion
+is ONE comparison. Each comparison is {left,relation,right}. relation is <, <=, =, >= or >.
+Each side is an integer coefficient array in variables order, then the constant LAST. Always
+include zero coefficients and zero constants. For variables [x,y], [2,0,3] means 2*x+3 and
+[0,0,5] is the constant 5. Keep terms on their original sides. Copy each hypothesis and the
+exact strictness. Never move all terms to one side. Do not solve or simplify
+the claim. No natural subtraction, nonlinear terms, mixed domains or existential claims."""
+
 OPERATIONS = {
+    "linear_theorem": """formalize or prove a universally quantified linear equality or inequality.
+Call formalize_linear. Supply only domain, variables, assumptions and conclusion in args.
+For a numerical solution of one equation use linear_equation instead. """ + LINEAR_STATEMENT,
     "amount": "amount of substance. args: massG, molarMassGPerMol.",
     "molarity": "molar concentration. args: moles, volumeL.",
     "dilution": "final concentration with conserved solute. args: initialMolPerL, initialML, finalML.",
@@ -36,7 +48,8 @@ and outlet, including idle branches), labels (ID to displayed name), blocked (un
 node for a condition. Reuse IDs at junctions. Keep each supplied component ID exactly as written.
 Include all routes in physical order. Give a separate ID to each specified device, including
 any valve. Never add matching devices on other branches for symmetry. Prefer the user's short
-device names as IDs, and descriptive IDs for unnamed devices.""",
+device names as IDs, and descriptive IDs for unnamed devices. Include ONLY the valves explicitly
+specified. An open route needs no added valve or status node.""",
     "circuit": """one ideal DC source with parallel or series branches. Same fields as flow. Give the
 supply two DIFFERENT terminal IDs. Every complete route starts at the positive terminal and ends at
 the negative terminal. Never repeat an ID on one route. Reuse the same split and merge IDs across
@@ -58,7 +71,9 @@ Use only relevant checks: split, merge, parallel (one common start AND one commo
 (cycle, including a self-loop), choice (distinct exit labels), retry (one labeled branch can
 return to the decision and the other cannot). A reversible transition alone does not imply retry.
 Use ordered ONLY for a single continuous walk with every link labeled by consecutive leg number.
-Keep checks empty for arbitrary associations. Preserve exact direction.""",
+Keep checks empty for arbitrary associations. Preserve exact direction. For a single kind of
+association shared by all pairs, use two IDs per edge unless the user requests edge captions.
+Keep labels for distinct relations, conditions, events and numbered legs.""",
     "chart": """args: type bar/line/scatter, points as [x,y] pairs, optional xLabel, yLabel, color,
 showValues. Copy measurements exactly.""",
     "wave": """args: function sin or cos, initial (numeric unit value at time zero), cycles (1–8
@@ -76,17 +91,22 @@ names to [x,y]), optional origin (label), paths (list of lists of point names, r
 Optional construct list of {kind,name,refs} defining new named points. refs are existing names in order:
 midpoint [A,B], foot [point,A,B] onto line AB, intersection [A,B,C,D] of lines AB and CD.
 Use up to 8 points total. Never estimate constructed coordinates.""",
-    "attachments": """side view of objects suspended from a horizontal rail, beam or bar. args: anchors
+    "attachments": """side view of objects suspended from a horizontal rail, beam or bar, including
+a pivoted lever or balance with hanging chains. Prefer this over sketch for suspension. args: anchors
 array of {position,items}. Use position "left", "center" or "right" for named positions, or a
 fraction from 0 to 1 for measured positions. One station per position, including the pivot.
 items lists short labels top to bottom, each hanging from the one before it. Optional pivot
 {position,label} marks a support. Never list that support in anchors. A hanging chain is ONE
 anchor with multiple items, never two anchors at the same position.""",
     "series": """shared axes. args: lines as array of {name,points:[[x,y],...]}, one to three series
-with increasing x. For constant-rate motion between specified positions use {name,initial,rate,target}
-instead, starting at time zero. Use the same reference point for all positions and a signed rate.
+with increasing x. For continuous movement with turns or stops give one points list including
+each change in order. Keep a stop horizontal. For uniform motion with unsigned speed toward
+a specified position use {name,initial,speed,target}. The tool determines the sign from endpoints.
+Use {name,initial,rate,target} only for an explicitly signed rate. Start at time zero and
+use the same reference point for all positions.
 Optional units [xUnit,yUnit], intersection true to calculate and mark where two series meet.""",
-    "piecewise": """step function. args: segments array of [low,high,yValue,includeLow,includeHigh]
+    "piecewise": """horizontal steps only. For any sloped segment use series with points instead.
+args: segments array of [low,high,yValue,includeLow,includeHigh]
 with boolean endpoint flags in increasing order. Verify to which interval each exact boundary belongs.
 includeLow means equality at the LEFT endpoint. includeHigh means equality at the RIGHT endpoint.
 If a continuous domain is specified, first copy it as domain [low,high,includeLow,includeHigh]. Optional units [xUnit,yUnit].""",
@@ -95,7 +115,8 @@ If a continuous domain is specified, first copy it as domain [low,high,includeLo
 positive magnitude. For a pause use hold with distance 0. Only when the input already gives signed
 offsets may you supply changes (array of signed numbers) instead of moves.""",
     "inset": "nested rectangles. args: width, height, margin (uniform inward offset), optional unit.",
-    "shares": """aligned fraction bars. args: groups (array of [label,part,total]).""",
+    "shares": """aligned fraction bars. args: groups (array of [label,part,total] triples).
+Use a short string label and the original two numeric counts in that order. Never precompute percentages.""",
     "projection": """perpendicular to horizontal or vertical line. args: point [x,y], axis
 (copy the left side of the line equation: y for horizontal y=value, x for vertical x=value),
 value (number on the right side), name (copy given point's name exactly).
@@ -104,14 +125,31 @@ Only use optional footName for a separately named foot. Compute no coordinates."
 messages array of [sender index 0 or 1,short message] in time order.""",
     "annotate": """annotate text with named parts. args has lines, spans, pointers and optional requirements.
 Declare requested counts in requirements {spans, pointers}. Count the requested marks before writing them.
-lines: one or two {source,parts} objects. Copy each original sentence exactly into source.
-Use a separate line per version. Never add final punctuation to a supplied sentence. parts: ordered {id,text} objects that cover the source exactly once.
+lines: one or two {source,parts} objects. Select each complete source sentence from the user
+verbatim, without its surrounding instructions or external delimiters. Never change source.
+When marking a word inside a quoted sentence, source is the entire sentence. Stop at its
+own closing delimiter, even if later instructions quote the word a second time.
+Use a separate line per version. Every bracket lies on ONE line. For each pair across versions
+give one separate bracket per occurrence and one pointer, never a span across the two lines.
+Copy through the last character inside the supplied delimiters,
+including any final comma. Never normalize, replace or add punctuation.
+parts: ordered {id,text} objects that cover the source exactly once.
 Copy punctuation and internal spacing. Omit spaces between parts, the tool reads those from source.
 Use unique short IDs (lowercase letter then up to
 7 lowercase letters or digits) across both lines. Different occurrences need different IDs.
 Split only at required boundaries. Isolate each pointer endpoint, speaker or word being labeled.
+If the requested arrow connects words inside larger brackets, give each word its own ID,
+then use a range of IDs for the enclosing bracket. Keep adjacent punctuation outside word IDs.
+When the link joins two whole passages, keep each endpoint together as a unit. Add exactly
+the requested brackets. Linking words within a bracket does not require a second bracket.
 For a lexical verb isolate the verb alone, splitting off grammatical particles and complements
-even when written without spaces. Connect each speaker to the first word of their quotation.
+even when written without spaces. Connect each speaker to the opening mark of their quotation.
+Speaker identity is an endpoint, not an additional bracket unless the user asks to mark the name.
+Every speaker field requires an actual entry in pointers from that speaker to the opening mark.
+Keep opening and closing marks separate from adjacent punctuation in the part list.
+For each speaker's quotation, set start to the opening quote and end to the closing quote.
+Mark each quoted range exactly once. Match each compared unit in each version to its own role,
+including the complete unchanged part, and link counterparts directly.
 For a single sentence with a missing word give ONE line only. Keep the source untouched. In its
 parts put {id,insert,between:[leftID,rightID],copyFrom:printedID} directly in the gap. Omit
 copyFrom only if there is no printed original. Use the two
@@ -122,23 +160,39 @@ A supplied word is already visually distinct. Unless separately asked for bracke
 to [] for an ellipsis. Always give both neighbors of the gap, using $ only after the last word. Keep the word immediately before each insertion as its own part. Follow the requested arrow
 direction independently of copyFrom. When asked to link one occurrence to another, use the
 first as the tail and the second as the head. Keep supplied words out of source.
-spans: {exact,start,label} or {exact,start,end,label}. First identify the exact requested text,
-then choose inclusive IDs matching it. Preserve internal spaces. Use [word] for an inserted part.
+spans: {start,label} or {start,end,label}. Select ONLY inclusive boundary IDs for original text.
+Do not return exact or add bracket characters. The tool extracts the literal from the source.
+For a span containing an inserted part also give exact including [word] for the insertion.
 Separate the smallest requested units from surrounding particles and punctuation. For a quotation
-include speaker (ID), exclude the introduction, include the quotation marks in exact and link
+include speaker (ID), exclude the introduction, include both quotation marks in the range and link
 that speaker to the opening mark. Give each speaker name and each opening mark its own part.
 Put the reporting verb in a separate part, even when there is no space after the name.
 Use part IDs, only the requested ranges and short role labels (1–18 characters). Put inner spans first.
-pointers: array of {from,to} using exact part IDs. Link corresponding parts directly across versions.
+pointers: array of {from,to} using exact part IDs. When asked to link one word to another,
+point from the first named word to the second, even for a grammatical dependency.
+Link corresponding parts directly across versions.
 Use [] for unused spans or pointers. At least one mark. No indices or newline tokens.""",
     "sketch": """general spatial drawing. args: commands array of single strings on a 900x400 canvas,
 y downward, integers. Draw real geometry and short labels. Allowed commands:
 line COLOR x y x y ... | arrow COLOR x y x y | box COLOR left top width height | circle COLOR cx cy radius
 text COLOR cx cy content | vector COLOR x y length bearing | icon NAME cx cy size id
 link COLOR fromID toID | label COLOR ownerID cx cy text. Icon IDs short lowercase. Colors ink, blue,
-green, orange, red, purple. Use explicit links for icons. No empty frames as substitutes for content.""",
+green, orange, red, purple. Use explicit links for icons. Keep coordinates as flat integers without
+parentheses. Copy literal labels including internal spaces and punctuation exactly. Give each
+requested subject a separate shape. No empty frames as substitutes for content.""",
     "image": "explicit request for a pictorial illustration or photo. args: {}.",
 }
+
+BOARD_COPY = """For ONE missing word copied from the same sentence, with a single link and no
+other marks, use annotate with args containing ONLY copy. This replaces lines, spans and pointers.
+copy has five fields: source, word, beforeGap, from and to. Give the original sentence verbatim in
+source without enclosing quotes or the insertion. Keep its exact punctuation and internal spaces.
+Give the plain missing word and copy the original sentence from its start to the insertion point
+into beforeGap. Omit trailing spaces. Use "" for an initial gap. Only if the same word occurs
+multiple times also give beforePrinted, the exact prefix EXCLUDING the chosen printed occurrence.
+Give distinct endpoints "inserted" and "printed". The arrow points FROM the tail TO the head.
+An ordered link from the gap back to the printed word starts at "inserted". Reverse the endpoints
+when requested. The tool places and highlights the new word. Use lines for additional marks."""
 
 BOARD_EXAMPLE = """For a requested shared set of binary objects illustrating quantified statements use
 annotate with requirements.example=true and args.example {count, subject, on, off, claims}.
@@ -146,7 +200,12 @@ Use the given set size, short subject and two state labels. claims has one {rule
 line in order. Copy its quantifier (all, none, some or notAll) and its predicate state (on or off)
 separately. Keep the original predicate even for false statements. truth is the requested Boolean.
 For negation scope bracket the complete proposition governed by the negator, including its
-quantifier and predicate. Keep the negator separate. Use a one-word role label, at most 10
+quantifier and predicate. Keep the negator and terminal punctuation in separate parts.
+Use a single part for each unmarked sentence up to 32 characters. For a marked sentence
+use one part for the entire scope when it fits. Otherwise set start and end to the first
+and last part of the exact scope, inclusive. Give spans only for expressly requested brackets.
+Merely displaying, comparing or illustrating a statement needs no extra labels. Do not add
+arrows between statements unless asked. Use a one-word role label, at most 10
 characters. Copy punctuation inside the supplied sentences exactly, even when only one has a
 final punctuation mark. The renderer computes a witness and draws the objects."""
 
@@ -168,6 +227,7 @@ Reuse those IDs on every branch. If render_relationships is available, call it o
 object for these three operations. For shadow call render_shadow when available. For plane, attachments,
 series, piecewise, interval, displacement, shares, inset or projection call render_geometry when available.
 For chart, wave, square, rotary, vectors and secant call render_plot. For arithmetic call calculate.
+For a linear proof or theorem translation use formalize_linear. Never supply proof code.
 Use solve_science for amount, molarity, dilution, net_force, kinetic_energy, motion_1d, linear_equation
 and series_dc. Respect field units. Never supply an unstated physical constant. For circuit diagrams
 use render_relationships with circuit instead.
@@ -176,7 +236,7 @@ requested diagram choose the corresponding rendering tool. Give it a topic title
 or answers. Do not put calculations in free text, cards, labels or sketch commands. Use compose_board
 for sequence, annotate, sketch and image. If a computation is unsupported or
 missing data, state what is needed without guessing a result.
-""" + "\n".join(f"{op}: {rule}" for op, rule in OPERATIONS.items()) + "\n" + BOARD_EXAMPLE
+""" + "\n".join(f"{op}: {rule}" for op, rule in OPERATIONS.items()) + "\n" + BOARD_EXAMPLE + "\n" + BOARD_COPY
 
 CARDS = """Draw mode. Use compose_cards for cards: summaries and lists. args: layout
 (flow/map/table/spotlight/timeline/cycle/compare/recall), items (2–6 pairs [label,detail],

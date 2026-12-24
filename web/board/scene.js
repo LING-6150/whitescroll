@@ -51,7 +51,8 @@ function block(value, x, y, w, h, size, color, font=sans, weight=500) {
     if(size===8||lines.length*size*1.32<=h) break;
   }
   const step=Math.min(size*1.32,h/lines.length);
-  return lines.map((s,i)=>line(s,x,y+(i-(lines.length-1)/2)*step+size*.33,size,color,w,font,weight)).join('');
+  // Render the same internal spaces that wrap() measured for each line.
+  return lines.map((s,i)=>line(s,x,y+(i-(lines.length-1)/2)*step+size*.33,size,color,w,font,weight,'middle',true)).join('');
 }
 
 // Keep these coordinates in board units so marks made over an answer stay
