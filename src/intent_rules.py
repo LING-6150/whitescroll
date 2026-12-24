@@ -9,6 +9,14 @@ def bracket(claimed, visible, speaker_ok):
     return (claimed == visible and speaker_ok)
 
 
+def speaker_outside(who, first, last, original):
+    return (original and (who < first or last < who))
+
+
+def attribution(who, first, last, tail, head, original):
+    return ((original and (who < first or last < who)) and (tail == who and head == first))
+
+
 def copied(word, original, separate, linked):
     return (word == original and (separate and linked))
 

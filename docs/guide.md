@@ -324,7 +324,13 @@ For hosted **Draw → Auto** and board **Chat**, Whitescroll can ask the same mo
 
 The check covers labeled state transitions, physical flow restrictions and valve order, and single-line annotations involving a copied verb or a speaker and quotation. The app resolves references locally and compares ordered endpoints using rules generated from `src/Intent.lean`. A valve can appear directly in a route or have a specified position next to a device on that route. An unnamed valve needs a unique position. If the order is unclear, specify which device comes first along the flow.
 
-When the readings disagree, the app can send the original request and one disputed relation to the same model for confirmation. It can remove one extra transition only if the model confirms it is unstated and all states and self-loops remain. It can add one missing arrow only if the speaker and quotation resolve to unique existing text parts and the model confirms the speaker and direction. The app compares the corrected relations again and runs the renderer's validation before publishing. The `repaired` list records changed fields. An unresolved disagreement or invalid response stops the proposal. A model can repeat its own mistake, so review the result and layout.
+When the readings disagree, the app can send the original request and one disputed relation to the same model for confirmation.
+
+- A transition can be removed only if the model confirms it is unstated and all states and self-loops remain.
+- For a missing quotation arrow, the speaker and quotation must resolve to unique existing parts. If a speaker’s part includes extra text, the app can isolate a unique name within that part while preserving the original sentence and pointer IDs. Both repairs require separate confirmation.
+- A shut valve can leave a filter idle. Only the valve is blocked in that case. If a named device is missing from its path or an empty route conflicts with the branch count, the app can ask for the routes alone. If all paths and placements agree but the independent reading omitted all closures, the app can ask which devices are shut. It withholds the proposed paths and blocked list. The completion event reports the extra check as `verification.rechecked` with the value `branches` or `blocked`.
+
+The app compares the corrected relations again and runs the renderer's validation before publishing. The `repaired` list records changed proposal fields. An unresolved disagreement or invalid response stops the proposal. A model can repeat its own mistake, so review the result and layout.
 
 The HTTP completion event reports `verification.kind`, `relations` and `ms` under `stats.verification` for Draw or `verification` for Chat. An annotation reported as `other` with zero relations has no independent comparison. Local inference, explicit renderer arguments, pasted graph data, selected-object questions and lesson playback do not make this extra request.
 
@@ -608,7 +614,9 @@ Use `compose_board` with `op` set to `annotate`. In `args.lines`, give each orig
 
 Text parts must cover the source exactly once in order. Copy punctuation and internal spaces exactly. You can omit spaces between parts because Whitescroll reads them from the source. Use `insert` for supplied words. They appear in purple brackets and stay separate from the original sentence in lesson history.
 
-For automatic annotations, `exact` gives the visible span including internal spaces and any insertion brackets. Use `speaker` to name a part outside the quotation, then draw a pointer from that speaker to its first part. Give an insertion the two adjacent original IDs in `between`. Use `^` at the start of a line and `$` at its end. A `copyFrom` insertion needs the same word in a separate phrase and an arrow connecting the two occurrences. Direct clients can omit these extra checks.
+For automatic annotations, `exact` gives the visible span including internal spaces and any insertion brackets. Use `speaker` to name an original text part outside its own quotation, then draw one pointer from that speaker to the quotation’s first part. The Lean attribution rule checks the speaker’s position and both pointer endpoints. An inner speaker can occur inside the outer quotation. The model still has to identify who said each passage.
+
+Give an insertion the two adjacent original IDs in `between`. Use `^` at the start of a line and `$` at its end. A `copyFrom` insertion needs the same word in a separate phrase and an arrow connecting the two occurrences. Direct clients can omit these extra checks.
 
 [Intent.lean](../src/Intent.lean) defines the comparisons for these annotations and for state-preserving transitions. Run `lean --run src/Intent.lean --check` from the repository root to check the proofs and generated Python. The model identifies the intended text and relationships. These rules can catch disagreement between declarations and drawing references. A consistent misreading of the original request can still pass.
 

@@ -416,10 +416,10 @@ def _named_passage(args, *, check_marks=True):
                 exact = tokens[a]
             speaker = resolve(span["speaker"]) if "speaker" in span else None
             require(intent_rules.bracket(exact, visible, speaker is None or
-                                         (speaker not in insertions and not a <= speaker <= b)),
+                                         intent_rules.speaker_outside(speaker, a, b, speaker not in insertions)),
                     "Select the exact declared text and keep its speaker outside the quotation.")
             if speaker is not None:
-                speakers.append((speaker, a))
+                speakers.append((speaker, a, b))
         spans.append((a,b,caption))
     for pair in array(args["pointers"], 0, 4):
         fields(pair, "from to")
@@ -428,7 +428,10 @@ def _named_passage(args, *, check_marks=True):
         pairs.append((a,b))
     if check_marks:
         require(spans or pairs, "Add a bracket or a pointer.")
-        require(all(pair in pairs for pair in speakers),
+        for who, first, last in speakers:
+            incoming = [(tail, head) for tail, head in pairs if head == first]
+            require(len(incoming) == 1 and intent_rules.attribution(
+                who, first, last, *incoming[0], who not in insertions),
                 "Link each speaker directly to the first part of their own quoted text.")
         for i, word, ref in copies:
             j = resolve(ref)

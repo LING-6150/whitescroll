@@ -123,7 +123,35 @@ def _align_insertions(line):
             return
 
 
-def _split_span_boundaries(args):
+def _short_part_ids(args):
+    """Rename invalid temporary IDs and their references together, preserving visible strings."""
+    from .drawing_commands import SKETCH_REF
+
+    if len(args["lines"]) != 1 or not isinstance(args["lines"][0], dict):
+        return
+    parts = args["lines"][0].get("parts")
+    if (not isinstance(parts, list) or not 1 <= len(parts) <= 32 or
+            not all(isinstance(p, dict) and "text" in p and "insert" not in p for p in parts)):
+        return
+    keys = [p.get("id") for p in parts]
+    if (not all(isinstance(k, str) and k.strip() and len(k) <= 64 for k in keys)
+            or len(set(keys)) != len(keys) or all(SKETCH_REF.fullmatch(k) for k in keys)):
+        return
+    refs = [(p, "id") for p in parts]
+    for collection, fields in (("spans", ("start", "end", "speaker")), ("pointers", ("from", "to"))):
+        items = args.get(collection, [])
+        if not isinstance(items, list) or len(items) > 10 or not all(isinstance(i, dict) for i in items):
+            return
+        refs.extend((item, field) for item in items for field in fields if field in item)
+    if any(item[field] not in keys for item, field in refs):
+        return
+    free = (f"p{i}" for i in range(64) if f"p{i}" not in keys)
+    rename = {k: next(free) for k in keys if not SKETCH_REF.fullmatch(k)}
+    for item, field in refs:
+        item[field] = rename.get(item[field], item[field])
+
+
+def split_span_boundaries(args):
     """Split a boundary part only where the declared exact range forces the cut."""
     from .figures import passage
 
@@ -141,12 +169,20 @@ def _split_span_boundaries(args):
     if parsed.insertions or len(parsed.ids) != len(args["lines"][0]["parts"]):
         return
     cuts = {}
-    for span, (a, b, _) in zip(spans, parsed.spans):
+    aligned = list(spans)
+    for i, (span, (a, b, _)) in enumerate(zip(spans, parsed.spans)):
         selected = "".join(parsed.tokens[a:b+1])
         exact = span["exact"]
         if selected.strip() == exact:
             continue
         offset = selected.find(exact)
+        # An explicitly anchored quote can end part way through the next
+        # token. Keep its opening and require an exact, unique continuation.
+        if offset < 0 and "speaker" in span and b + 1 < len(parsed.tokens):
+            selected += parsed.tokens[b+1]
+            b += 1
+            offset = selected.find(exact)
+            aligned[i] = dict(span, end=parsed.ids[b])
         stop = offset + len(exact) - len(selected) + len(parsed.tokens[b])
         # Never search outside the declared IDs or discard an entire endpoint.
         if (not exact.strip() or offset < 0 or offset != selected.rfind(exact)
@@ -156,7 +192,7 @@ def _split_span_boundaries(args):
             cuts.setdefault(a, [0, len(parsed.tokens[a])])[0] = offset
         if parsed.tokens[b][stop:].strip():
             cuts.setdefault(b, [0, len(parsed.tokens[b])])[1] = stop
-    if not cuts:
+    if not cuts and aligned == spans:
         return
     names = (f"p{i}" for i in range(96) if f"p{i}" not in parsed.ids)
     parts = []
@@ -169,10 +205,10 @@ def _split_span_boundaries(args):
             parts.append(dict(id=next(names), text=token[end:]))
     lines = [dict(args["lines"][0], parts=parts)]
     try:
-        passage(dict(args, lines=lines), check_marks=False)
+        passage(dict(args, lines=lines, spans=aligned), check_marks=False)
     except InvalidFigure:
         return
-    args["lines"] = lines
+    args.update(lines=lines, spans=aligned)
 
 
 def local_defaults(op, args):
@@ -185,7 +221,8 @@ def local_defaults(op, args):
     if op == "annotate" and isinstance(args, dict) and isinstance(args.get("lines"), list):
         for line in args["lines"][:2]:
             _align_insertions(line)
-        _split_span_boundaries(args)
+        _short_part_ids(args)
+        split_span_boundaries(args)
     if op == "annotate" and isinstance(args, dict) and isinstance(args.get("requirements"), dict):
         for key in ("spans", "pointers"):
             count = args["requirements"].get(key)
@@ -229,6 +266,11 @@ def _preserved_paths(old, new):
     if (not isinstance(new, list) or not len(old) <= len(new) <= MAX_EDGES
             or not all(isinstance(route, list) and 2 <= len(route) <= MAX_NODES for route in new)):
         return False
+    return preserved_branches(old, new)
+
+
+def preserved_branches(old, new):
+    """Match each ordered list of known devices to a distinct validated path."""
     choices = [[i for i, route in enumerate(new) if intent_rules.extends_path(path, route)]
                for path in old]
     owners = {}
