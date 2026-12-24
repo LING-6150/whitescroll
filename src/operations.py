@@ -310,7 +310,12 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
                                           trace=trace, selection=selection, source=source)
     if request.get("json_object") and source and selection is None:
         from .intent_verification import verify
-        verify(proposal, source, complete, trace)
+        fixed = verify(proposal, source, complete, trace)
+        if fixed is not None:
+            from .completeness import generated_requirements
+            generated_requirements(fixed["op"], fixed["args"], source)
+            result = execute(fixed, chat=chat, ramp=ramp, trace=trace)
+            corrections += 1
     return result, corrections
 
 

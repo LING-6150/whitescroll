@@ -34,7 +34,9 @@ args: routes (list of COMPLETE paths of short string IDs, same inlet
 and outlet, including idle branches), labels (ID to displayed name), blocked (unavailable IDs NOW,
 [] if all open), optional parallel (boolean). A closed component is an existing ID, never add a
 node for a condition. Reuse IDs at junctions. Keep each supplied component ID exactly as written.
-Include all routes in physical order.""",
+Include all routes in physical order. Give a separate ID to each specified device, including
+any valve. Never add matching devices on other branches for symmetry. Prefer the user's short
+device names as IDs, and descriptive IDs for unnamed devices.""",
     "circuit": """one ideal DC source with parallel or series branches. Same fields as flow. Give the
 supply two DIFFERENT terminal IDs. Every complete route starts at the positive terminal and ends at
 the negative terminal. Never repeat an ID on one route. Reuse the same split and merge IDs across
@@ -49,7 +51,9 @@ or [fromID,toID,short condition]), checks (default []), optional layout horizont
 Only for an explicitly unchanged state, declare stays:[{node,event,evidence}] and add
 [node,node,event]. Copy evidence verbatim from the request describing that unchanged state.
 A return to a different earlier state uses the original directed edges, with no extra self-loop.
-Only include requested states. Each directed pair is unique. Omit absent link labels entirely.
+Only include requested states and events. A starting state is a condition, not an event entering
+that state. For each stated event draw one link from the state just before it to the state just
+after it. Do not complete an implied cycle. Each directed pair is unique. Omit absent link labels entirely.
 Use only relevant checks: split, merge, parallel (one common start AND one common end), return
 (cycle, including a self-loop), choice (distinct exit labels), retry (one labeled branch can
 return to the decision and the other cannot). A reversible transition alone does not imply retry.
@@ -118,6 +122,7 @@ then choose inclusive IDs matching it. Preserve internal spaces. Use [word] for 
 Separate the smallest requested units from surrounding particles and punctuation. For a quotation
 include speaker (ID), exclude the introduction, include the quotation marks in exact and link
 that speaker to the opening mark. Give each speaker name and each opening mark its own part.
+Put the reporting verb in a separate part, even when there is no space after the name.
 Use part IDs, only the requested ranges and short role labels (1–18 characters). Put inner spans first.
 pointers: array of {from,to} using exact part IDs. Link corresponding parts directly across versions.
 Use [] for unused spans or pointers. At least one mark. No indices or newline tokens.""",

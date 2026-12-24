@@ -123,6 +123,58 @@ def _align_insertions(line):
             return
 
 
+def _split_span_boundaries(args):
+    """Split a boundary part only where the declared exact range forces the cut."""
+    from .figures import passage
+
+    spans = args.get("spans")
+    if (len(args["lines"]) != 1 or not isinstance(spans, list) or not 1 <= len(spans) <= 10
+            or not all(isinstance(s, dict) and isinstance(s.get("exact"), str) for s in spans)):
+        return
+    # Verify all references and reconstruct the original spacing first. New
+    # IDs must never turn an unresolved pointer into a valid one.
+    unchecked = [{k: v for k, v in s.items() if k != "exact"} for s in spans]
+    try:
+        parsed = passage(dict(args, spans=unchecked), check_marks=False)
+    except InvalidFigure:
+        return
+    if parsed.insertions or len(parsed.ids) != len(args["lines"][0]["parts"]):
+        return
+    cuts = {}
+    for span, (a, b, _) in zip(spans, parsed.spans):
+        selected = "".join(parsed.tokens[a:b+1])
+        exact = span["exact"]
+        if selected.strip() == exact:
+            continue
+        offset = selected.find(exact)
+        stop = offset + len(exact) - len(selected) + len(parsed.tokens[b])
+        # Never search outside the declared IDs or discard an entire endpoint.
+        if (not exact.strip() or offset < 0 or offset != selected.rfind(exact)
+                or offset >= len(parsed.tokens[a].rstrip()) or stop <= 0):
+            return
+        if parsed.tokens[a][:offset].strip():
+            cuts.setdefault(a, [0, len(parsed.tokens[a])])[0] = offset
+        if parsed.tokens[b][stop:].strip():
+            cuts.setdefault(b, [0, len(parsed.tokens[b])])[1] = stop
+    if not cuts:
+        return
+    names = (f"p{i}" for i in range(96) if f"p{i}" not in parsed.ids)
+    parts = []
+    for i, (key, token) in enumerate(zip(parsed.ids, parsed.tokens)):
+        start, end = cuts.get(i, (0, len(token)))
+        if start:
+            parts.append(dict(id=next(names), text=token[:start]))
+        parts.append(dict(id=key, text=token[start:end]))
+        if end < len(token):
+            parts.append(dict(id=next(names), text=token[end:]))
+    lines = [dict(args["lines"][0], parts=parts)]
+    try:
+        passage(dict(args, lines=lines), check_marks=False)
+    except InvalidFigure:
+        return
+    args["lines"] = lines
+
+
 def local_defaults(op, args):
     """Normalize model drafts using only explicit operands."""
     if op == "network" and isinstance(args, dict) and isinstance(args.get("links"), list):
@@ -133,6 +185,7 @@ def local_defaults(op, args):
     if op == "annotate" and isinstance(args, dict) and isinstance(args.get("lines"), list):
         for line in args["lines"][:2]:
             _align_insertions(line)
+        _split_span_boundaries(args)
     if op == "annotate" and isinstance(args, dict) and isinstance(args.get("requirements"), dict):
         for key in ("spans", "pointers"):
             count = args["requirements"].get(key)

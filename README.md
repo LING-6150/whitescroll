@@ -142,7 +142,7 @@ For an aligned shadow diagram, call `render_shadow` with the labels in light ord
 
 For free-form requests, `plan_diagram` preserves the original prompt and `ask_tutor` preserves the original question, including whitespace. Set `visuals` to `true` for automatic drawings and also set `board` to `true` for tutor drawings. Each fresh DeepSeek proposal must use one native function call. Other model adapters pass a structured operation to the same local MCP tool registry.
 
-For [supported relationships](docs/guide.md#independent-relation-checks), hosted automatic drawing sends the original request to the selected model once more for a separate reading. Whitescroll checks that reading locally before it returns a plan. The extra request can add latency and API cost. Calling a renderer with explicit arguments still works offline.
+For [supported relationships](docs/guide.md#independent-relation-checks), hosted automatic drawing sends the original request to the selected model for a separate reading. If a draft has one extra transition or one missing speaker arrow, Whitescroll can ask one more question about that specific relation. It checks any correction locally before returning a plan. These requests can add latency and API cost. Calling a renderer with explicit arguments still works offline.
 
 For non-calculation proposals, use `compose_board` for a sketch, sequence, annotation or image suggestion, `compose_cards` for Draw summaries, or `compose_reply` for Chat responses. These examples follow that order. The commands leave the active board unchanged.
 
