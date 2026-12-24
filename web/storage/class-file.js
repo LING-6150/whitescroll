@@ -483,7 +483,7 @@ function measuredInputs(op,source){
     if(op==='linear_equation')check(args.a!==0);
     return {args,type:'text',names:keys.map((_,i)=>'q'+i)};
   }
-  check(op==='circuit'||op==='flow','Unsupported study in this class.');
+  check(op==='circuit'||op==='flow'||op==='workflow','Unsupported study in this class.');
   const names=Object.keys(record(a.labels));
   check(names.length>=2&&names.length<=12&&names.every(k=>/^[a-z][a-z0-9]{0,7}$/.test(k)));
   const ref=id=>choice(id,names);
@@ -493,6 +493,11 @@ function measuredInputs(op,source){
     return result;
   };
   const mapping=(obj,read)=>Object.fromEntries(Object.entries(record(obj)).map(([id,v])=>[ref(id),read(v)]));
+  if(op==='workflow'){
+    const order=refs(a.order,2);
+    check(order.length===names.length&&names.length<=6&&Object.keys(a).length===2);
+    return {args:{labels:mapping(a.labels,v=>text(v,24)),order},type:'box',names};
+  }
   const args={labels:mapping(a.labels,v=>text(v,12)),routes:list(a.routes,24,1).map(path=>refs(path,2)),
               blocked:refs(a.blocked)};
   check(new Set(args.routes.flat()).size===names.length);
@@ -554,9 +559,10 @@ function studyData(page,source,budget){
       'Each study node needs one attached label.');
     const links=parts.filter(o=>o.type==='link');
     const expected=new Set();
-    for(const path of args.routes)for(let i=1;i<path.length;i++){
+    const routes=op==='workflow'?[args.order]:args.routes;
+    for(const path of routes)for(let i=1;i<path.length;i++){
       const a=byId.get(bound.get(path[i-1])),b=byId.get(bound.get(path[i]));
-      check(links.some(o=>o.a===a&&o.b===b),'A study path does not match its links.');
+      check(links.some(o=>o.a===a&&o.b===b&&(op!=='workflow'||o.arrow)),'A study path does not match its links.');
       expected.add(a+' '+b);
     }
     check(links.length===expected.size);

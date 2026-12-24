@@ -96,7 +96,8 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                     except ValueError:
                         raise SlideError("Invalid class length in the opening slide.") from None
                     yield {"event": "slide_count", "count": count}
-                for event in slide_events(text, sent, svg=data.get("svg"), guided=data.get("guided")):
+                for event in slide_events(text, sent, svg=data.get("svg"), guided=data.get("guided"),
+                                          header_only=checked_preview):
                     if event["event"] == "scene" and not data["illustrate"]:
                         continue
                     # Bind the words and the force geometry atomically. A provider
@@ -226,7 +227,10 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                 steps = measured_steps(raw.pop("steps", None), measured_count)
                 drawing = []
             elif data.get("guided") and "steps" in raw:
-                steps, drawing = unpack_steps(raw, data.get("svg"), references=bool(data.get("sceneVersion")))
+                try:
+                    steps, drawing = unpack_steps(raw, data.get("svg"), references=bool(data.get("sceneVersion")))
+                except ValueError as exc:
+                    raise SlideError(str(exc)) from None
             else:
                 drawing = slide_drawing(raw.pop("drawing", None)) if data.get("svg") else None
             if groups:
@@ -249,6 +253,9 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                         raise SlideError("Invalid change to a freehand study.")
                     if "reason" in spec:
                         reason = clean(spec["reason"], 110)
+                if data.get("svg") and "study" not in raw and (
+                        not drawing or any(step.get("drawingOmitted") for step in steps)):
+                    raise SlideError("Incomplete guided drawing after component correction.")
                 if data.get("svg") and "study" in raw:
                     from .study import transition
                     from .readings import bind

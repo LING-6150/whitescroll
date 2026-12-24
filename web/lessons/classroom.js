@@ -259,7 +259,7 @@ export function measuredTarget(focus){
   if(!target)return;
   const {op,args}=study;
   if(op==='circuit'&&(!Object.hasOwn(args.ohms??{},target)||args.routes.length!==1||args.blocked.length||!args.volts))return;
-  if(op==='flow'||op==='annotate')return;
+  if(op==='workflow'||op==='flow'||op==='annotate')return;
   const unit=op==='circuit'?'Resistance (Ω)':op==='secant'?'x coordinate':'Value in the displayed unit';
   return {target,study,unit};
 }

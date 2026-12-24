@@ -145,6 +145,8 @@ Use **Jump to…** on a guided page to start at any step, including one with no 
 
 For a text annotation, a returned step can include `"fold":[2,4]`. Collapse those inclusive zero-based drawing marks only for that step. Keep the original text and coordinates for the next step. A returned `figureReason` explains a deliberate change of diagram and starts a fresh set of object identities. Both fields belong to playback. Omit them from `stepHistory`.
 
+For a linear process, a returned study can look like `{"version":1,"op":"workflow","args":{"labels":{"a":"Draft","b":"Edit","c":"Publish"},"order":["a","b","c"]}}`. The board draws an arrow for every adjacent pair. Pass the whole study as `priorStudy` on the next page. A workflow has two to six stages. Each stage ID appears once in the order.
+
 For a follow-up, `ask_tutor` also accepts public lesson steps. For example, send `{"topic":"Plant growth","level":"Beginner","board":true,"page":"Seeds","question":"What changed?","lessonIndex":0,"stepHistory":[{"steps":[{"stepId":"1.1","strokes":0,"cue":"Dry seed"},{"stepId":"1.2","strokes":0,"cue":"Seed after watering","edited":true}]}]}`. Use the zero-based lesson index and include every completed page through that page. During a partial reveal, omit the current page and put only revealed material in `context`. If no pages are complete, omit both history fields. The browser refreshes these inputs on each request, including after undo or redo. An edited cue records public wording. It cannot change a computed value. Omit a study when the user has detached or removed the diagram.
 
 

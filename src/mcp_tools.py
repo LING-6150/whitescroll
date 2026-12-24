@@ -61,8 +61,14 @@ SKETCH = {"type": "array", "minItems": 1, "maxItems": MAX_MARKS,
           "items": {"oneOf": [optional(STROKE, id=SKETCH_ID, owner=SKETCH_ID,
                                       cell={"type":"number", "exclusiveMinimum":0, "maximum":900}), SKETCH_LINK]},
           "description": "Local IDs bind links (from, to) and labels (owner) on a 900 by 400 board."}
-STUDY = obj(version=SLIDES | {"minimum": 1}, op={"enum": ["secant", "flow", "circuit", "annotate", *science.QUANTITIES]},
-            args={"type": "object", "maxProperties": 8})
+STUDY = obj(version=SLIDES | {"minimum": 1}, op={"enum": ["secant", "workflow", "flow", "circuit", "annotate", *science.QUANTITIES]},
+            args={"type": "object", "maxProperties": 10})
+STUDY["if"] = {"properties": {"op": {"const": "workflow"}}}
+STUDY["then"] = {"properties": {"args": obj(
+    labels={"type":"object", "propertyNames":SKETCH_ID, "additionalProperties":text(24),
+            "minProperties":2, "maxProperties":6},
+    order={"type":"array", "items":SKETCH_ID, "minItems":2, "maxItems":6, "uniqueItems":True,
+           "description":"Every declared stage ID exactly once, in arrow order."})}}
 STEP_VIEW = {"type": "string", "enum": list(STEP_VIEWS),
              "description": "Copy for every framed diagram step. Only later steps can keep a previous view."}
 PAST_STEP = optional(obj(stepId=text(8), strokes={"type": "integer", "minimum": 0, "maximum": MAX_MARKS},

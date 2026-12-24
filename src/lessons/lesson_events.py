@@ -129,13 +129,17 @@ def step_events(text, start, sent, svg):
                 yield dict(event="drawing", index=index, drawing=list(strokes))
 
 
-def slide_events(text, sent, *, svg=False, guided=False):
+def slide_events(text, sent, *, svg=False, guided=False, header_only=False):
     """Preview the learner's text and validated drawing commands as they arrive."""
     for match in SLIDE_FIELD.finditer(text):
         name, value, closed, group = match.groups()
+        # Card labels can disambiguate a repeated heading. Defer other
+        # free-form fields to the complete slide and its component checks.
+        if header_only and not group and name not in ("title", "scene"):
+            continue
         if group:
             if group == "steps" and guided:
-                yield from step_events(text, match.end(), sent, svg)
+                yield from step_events(text, match.end(), sent, svg and not header_only)
             elif group == "items":
                 yield from card_events(text, match.end(), sent)
             continue

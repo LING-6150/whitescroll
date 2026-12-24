@@ -58,9 +58,11 @@ title: name the specific concept in 3-7 words. Omit numbering, teasers and place
 scene when illustrate is true: follow the assigned view. In 18-26 English words name
 the subject, visible action and relative positions in a square illustration. Use a
 concrete example for abstract topics. Omit lettering, numbers, captions and labels.
-When guided is true, write steps instead of items and narrative. Each step is an object.
+When guided is true, supply steps and omit items and narrative. Follow the compact format
+when specified. Otherwise use step objects with these fields.
 say: one spoken sentence. label: short card title. fact: precise 5-10 word explanation.
-icon: icon ID. If svg is true, add: drawing commands for this step. Tell one connected story
+icon: icon ID. For SVG include add commands only for sketch or when sceneVersion is absent.
+For prose steps tell one connected story
 across the steps, about 40 words total. Match sentences to their cards.
 Introduce named elements when they appear, never preview a later step. In recall, ask without giving the answer away.
 Otherwise write items as [short label, precise 5-10 word fact, icon ID] and a separate
@@ -79,7 +81,8 @@ Never reveal a recall answer in the icon. Available IDs:
                for k, v in ART.items())
 
 WORKED = """
-example: work through a different concrete case step by step in about 30 words. Check assumptions,
+When the format includes example, work through a concrete case in about 30 words.
+Keep a study's original objects and inputs. Check assumptions,
 math and units. Mark hypothetical numbers and avoid unsupported claims or thresholds.
 At advanced level include a limit."""
 
@@ -242,7 +245,7 @@ char ::= [^\x00-\x1f\x22\x5b-\x5d\x7b\x7d]
 OUTLINE_GRAMMAR = 'root ::= "[" short ("," short){9} "]"' + TEXT
 
 
-STUDY_OPS = ("approach", "secant", "flow", "circuit", "annotate", *QUANTITIES, "sketch")
+STUDY_OPS = ("approach", "secant", "workflow", "flow", "circuit", "annotate", *QUANTITIES, "sketch")
 
 
 def _study_grammar(base):
@@ -557,6 +560,8 @@ compare the separate secants. Only a tangent entry means the tangent was drawn."
                              ". Write the three cards in this order: " + order +
                              ". Do not return a drawing, add commands or a scene.")
         if svg:
+            if data.get("sceneVersion"):
+                instructions += "\nOnly when the study operation is sketch, apply the following drawing syntax."
             instructions += (STEP_SVG if guided else SVG_INSTRUCTIONS) + SVG_COMMANDS
         scene = bool(data.get("sceneVersion") and not data.get("ramp"))
         if scene:
@@ -654,17 +659,31 @@ For ordinary add commands, name each icon: icon NAME cx cy size id. Use label CO
 for its caption and link COLOR fromID toID for an arrow between existing icon IDs. Declare IDs before use.
 REQUIRED: decide the "study" operation BEFORE writing the steps. Populate its args following the
 operation definition. Choose approach to demonstrate a secant converging to a tangent. Use secant for
-specified sample coordinates or individual slopes. Use flow or circuit for paths and annotate for
-original sentences. Only for unrelated topics use sketch with args {} and include add in each step.
-For calculations omit ALL add commands. No independent coordinates. The study supplies the drawing.
+specified sample coordinates or individual slopes. Use annotate for original sentences.
+Use workflow for a linear sequence of stages, including process diagrams and production lines.
+workflow args: labels (ID to stage name, up to 24 characters) and order (array of 2 to 6 stage IDs in order).
+Include every requested stage exactly once, with no invented stages. Use one step per stage.
+The board draws a directed arrow between every consecutive pair.
+Use flow for acyclic physical transport with one inlet and outlet. Its args are labels, routes
+(array of complete paths of IDs, including idle branches), blocked (unavailable IDs now, [] if none),
+optional parallel (boolean), split and merge (junction IDs). Reuse the same ID at shared junctions.
+Only for unrelated topics use sketch with args {} and add commands in steps.
+For every other operation omit ALL add commands. The study supplies the drawing.
 Use a science calculation when the required quantities have been supplied. Preserve all units.
 For numerical studies set study.language to "zh" for Chinese or "en" for English.
-For flow or circuit use stable IDs of up to eight lowercase letters or digits starting with a letter.
-Keep names in labels (up to 12 characters) and measurements in the numerical fields.
+For workflow, flow or circuit use stable IDs of up to eight lowercase letters or digits starting with a letter.
+For flow and circuit keep names in labels (up to 12 characters) and measurements in the numerical fields.
 Use circuit for a circuit lesson. Start with the stated configuration, including every stated load.
 A series comparison uses a SINGLE route with both loads, even when the lesson compares their readings.
+Use exactly the IDs in labels as keys in components. The two terminal roles are positive and negative.
+Give each interior ID exactly one role from resistor, lamp, junction, switch, wire. Use load IDs as
+keys in ohms. Put the supply voltage in volts, never in components.
 The board supplies the measured narration, values, cards and quiz for numerical studies only.
 For annotate, supply at least one span or pointer on every slide, including the introduction.
+Place lines, spans, pointers and requirements INSIDE study.args. The only study keys are base, op,
+args, optional reason and (for numerical studies only) language. Keep steps and views outside study.
+For multiple clauses in a single sentence, use one complete source line and a separate span per
+requested clause. Keep every punctuation mark in the source and parts, outside the spans unless requested.
 To temporarily collapse a clause, annotate the complete clause as one span. On the step that
 folds it, include "fold" after view with the zero-based index in study.args.spans. Keep the
 original sentence unchanged. Omit fold on the next step to restore it. Only annotate can fold.
@@ -689,7 +708,7 @@ tangent for approach. The resulting study continues as secant. Keep any user-spe
 Write a separate step for each of the following in order: the anchor first, then
 successive samples in order, then the tangent if requested. Use a domain covering all future samples.
 Use lowercase alphanumeric IDs up to 8 characters and very short labels for branch diagrams.
-""" + "\n".join(key+": "+operation_spec.OPERATIONS[key] for key in ("secant","flow","circuit","annotate",*QUANTITIES))
+""" + "\n".join(key+": "+operation_spec.OPERATIONS[key] for key in ("secant","circuit","annotate",*QUANTITIES))
                 if not data.get("priorStudy"):
                     rules += """
 For approach, explain the change qualitatively. The board supplies all measurements after generation.
@@ -706,15 +725,15 @@ readings in your spoken steps, cards or quiz."""
             measured["study"] = dict(shape["study"], language="en or zh")
             # Do not demonstrate the continuing operation using the other
             # response shape. That can produce two competing view schedules.
-            if prior.get("op") in ("flow", "annotate"):
+            if prior.get("op") in ("workflow", "flow", "annotate"):
                 measured["study"]["op"] = "one numerical operation"
             elif prior:
-                shape["study"]["op"] = "sketch, flow or annotate"
+                shape["study"]["op"] = "sketch, workflow, flow or annotate"
                 formats = as_text(shape)
             measured["steps"] = [True, False, True]
             measured["views"] = ["figure", "keep", "change"]
             formats = ("Choose ONE format only. Never use view inside steps together with a views array. "
-                       "For sketch, flow and annotate only, use the full form:\n" + formats +
+                       "For sketch, workflow, flow and annotate only, use the full form:\n" + formats +
                        "\nFor secant, approach, circuit and numerical calculations use only this compact form:\n" +
                        as_text(measured) + "\nSet study.language to zh for Chinese or en for English. "
                        "For this compact form the steps array contains ONLY JSON booleans. "

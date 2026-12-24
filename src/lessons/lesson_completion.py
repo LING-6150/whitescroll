@@ -1,10 +1,11 @@
 """Resolve incomplete versioned slides before publishing or scheduling any cues."""
 from ..engine.completeness import Missing, arguments, check_repair, local_defaults
-from ..drawing.drawing_commands import SKETCH_REF
-from .lesson_prompts import STUDY_OPS
+from ..drawing.drawing_commands import SKETCH_REF, SLIDE_CHARS, step_drawings
+from .lesson_prompts import STUDY_OPS, SVG_COMMANDS
 from .lesson_validation import STEP_VIEWS, SlideError, lesson_text, titles
 from ..planner import ART
 from ..subjects.science import QUANTITIES
+from ..subjects.circuits import COMPONENTS
 
 
 def _usable(value, limit, minimum=1):
@@ -24,7 +25,7 @@ def _local_ids(args):
         return
     # Do not let a fresh ID accidentally resolve a dangling reference.
     routes = args.get("routes", [])
-    refs = [args.get(k,[]) for k in ("loads","blocked")]
+    refs = [args.get(k,[]) for k in ("loads","blocked","order")]
     ratings = args.get("ohms",{})
     roles = args.get("components",{})
     if not isinstance(routes,list) or not isinstance(ratings,dict) or not isinstance(roles,dict):
@@ -42,11 +43,53 @@ def _local_ids(args):
     for name in ("split","merge"):
         if name in args:
             args[name] = key(args[name])
-    for name in ("loads","blocked"):
+    for name in ("loads","blocked","order"):
         if name in args:
             args[name] = list(map(key,args[name]))
     if "routes" in args:
         args["routes"] = [list(map(key,row)) for row in routes]
+
+
+def _role_options(args):
+    """Limit a role correction to the IDs and constraints established by the circuit."""
+    routes, labels = args.get("routes"), args.get("labels")
+    if (not isinstance(labels, dict) or not isinstance(routes, list) or not routes
+            or not all(isinstance(r, list) and len(r) >= 2
+                       and all(isinstance(k, str) and k in labels for k in r) for r in routes)):
+        return {}
+    positive, negative = routes[0][0], routes[0][-1]
+    if positive == negative or any(r[0] != positive or r[-1] != negative for r in routes):
+        return {}
+    allowed = {}
+    for k in labels:
+        if k in (positive, negative):
+            allowed[k] = ["positive" if k == positive else "negative"]
+        elif isinstance(args.get("blocked"), list) and k in args["blocked"]:
+            allowed[k] = ["switch"]
+        elif (isinstance(args.get("ohms"), dict) and k in args["ohms"]
+              or isinstance(args.get("loads"), list) and k in args["loads"]):
+            allowed[k] = ["lamp", "resistor"]
+        else:
+            allowed[k] = [v for v in COMPONENTS if v not in ("positive", "negative")]
+    return allowed
+
+
+def _circuit_roles(args, gaps):
+    allowed = _role_options(args)
+    if not allowed:
+        return
+    roles = args["components"]
+    path = ("study", "args", "components")
+    if not isinstance(roles, dict) or roles.keys() - allowed.keys():
+        gaps.add(path, {"type":"object", "additionalProperties":False, "required":list(allowed),
+                        "properties":{k:{"enum":choices} for k,choices in allowed.items()},
+                        "description":"Use these IDs only. Preserve every valid role."})
+    else:
+        for k, choices in allowed.items():
+            if choices in (["positive"], ["negative"]) and k not in roles:
+                continue  # Supply terminals are determined by route order.
+            if roles.get(k) not in choices:
+                gaps.add((*path, k), {"type":"string", "enum":choices})
 
 
 def _study(raw, data, gaps):
@@ -71,22 +114,35 @@ def _study(raw, data, gaps):
     change.setdefault("base",base)
     previous = prior["args"] if prior and prior["op"]==op and "reason" not in change else None
     args = change.get("args")
+    # A field beside args has exactly one destination for these operations.
+    # Never overwrite an existing declaration, even with a similar one.
+    misplaced = {"annotate": ("lines","spans","pointers","requirements"),
+                 "workflow": ("labels","order")}.get(op, ())
+    for key in misplaced:
+        if key in change:
+            args = change.setdefault("args", {})
+            if not isinstance(args,dict) or key in args:
+                raise SlideError("Declare each study argument once inside args.")
+            args[key] = change.pop(key)
+    if change.keys() - {"op","args","base","reason","language"}:
+        raise SlideError("Unexpected study fields. Put operation inputs inside args.")
     if not isinstance(args,dict):
         gaps.add(("study","args"), "Only the arguments for "+op+" based on the original inputs")
     else:
         local_defaults(op, args)
-        if op in ("flow","circuit"):
+        if op in ("workflow","flow","circuit"):
             if previous is None:
                 _local_ids(args)
             labels = args.get("labels")
             if previous and "labels" in args and (not isinstance(labels,dict)
                     or not previous["labels"].items() <= labels.items()):
                 gaps.add(("study","args","labels"), "Complete labels object. Copy every existing ID and "
-                         "label from priorStudy.args.labels unchanged. Keep any new IDs used by the routes.")
+                         "label from priorStudy.args.labels unchanged. Keep any new IDs used in this study.")
             elif isinstance(labels,dict):
+                limit = 24 if op == "workflow" else 12
                 for k,label in labels.items():
-                    if SKETCH_REF.fullmatch(k) and not _usable(label,12):
-                        gaps.add(("study","args","labels",k),"Short component name only, up to 12 characters including spaces")
+                    if SKETCH_REF.fullmatch(k) and not _usable(label,limit):
+                        gaps.add(("study","args","labels",k),f"Short name, up to {limit} characters including spaces")
         if op == "annotate" and previous and "lines" in previous:
             # Counts describe this revision. A new array supersedes the old
             # count unless the model explicitly declares the new count too.
@@ -114,8 +170,19 @@ def _study(raw, data, gaps):
                 if key not in args:
                     gaps.add(("study","args",key), "Three quadratic coefficients" if key=="coefficients"
                              else "Specified x-coordinate")
+        elif op == "workflow":
+            source = {**(previous or {}), **args}
+            if not previous and not isinstance(source.get("labels"), dict):
+                gaps.add(("study","args","labels"), "Stage IDs to short names, one per stage in order")
+            if not isinstance(source.get("order"), list):
+                gaps.add(("study","args","order"), "Each stage ID exactly once in the requested order")
         elif op != "sketch":
-            arguments(gaps, op, args, ("study","args"), prior=previous)
+            inputs = args
+            if op == "circuit" and "components" in args:
+                # Check roles separately, including undeclared keys and invalid terminal types.
+                _circuit_roles({**(previous or {}), **args}, gaps)
+                inputs = {k:v for k,v in args.items() if k != "components"}
+            arguments(gaps, op, inputs, ("study","args"), prior=previous, schematic=op=="annotate")
     return op in ("approach","secant","circuit",*QUANTITIES)
 
 
@@ -179,6 +246,8 @@ def _steps(raw, gaps, measured):
             for k,n in (("label",80),("fact",210)):
                 if not _usable(row.get(k),n):
                     gaps.add(("steps",i,k),f"Card {k}, 1–{n} characters")
+        elif row.get("icon") in (None, "-"):
+            row.pop("icon", None)  # No icon on a narration-only continuation.
     limit = 2 if compare else 6
     if len(cards)>limit:
         gaps.add(("cardSlots",), f"Choose {limit} distinct existing card steps by zero-based index in ascending order. "
@@ -194,6 +263,22 @@ def _valid_views(views, rows, count):
             and all(view in STEP_VIEWS for view in views))
 
 
+def _sketch_gaps(raw, gaps):
+    rows = raw.get("steps")
+    study = raw.get("study", {})
+    if (not isinstance(study, dict) or study.get("op", "sketch") != "sketch"
+            or not isinstance(rows, list) or not rows or not all(isinstance(r,dict) for r in rows)):
+        return
+    rejected = {}
+    groups = list(step_drawings([r.get("add") for r in rows], references=True, rejected=rejected))
+    if not rejected and not any(groups) and study.get("op") == "sketch":
+        rejected[0] = "Missing illustration"
+    for i, reason in rejected.items():
+        gaps.add(("steps",i,"add"), f"{reason}. Supply a nonempty corrected command string for this step only. "
+                 "Preserve the subject and existing IDs. Use 1–4 commands separated by |, at most 158 characters. "
+                 "Stay within 12 commands and 480 characters across all steps. Follow context.drawingSyntax.")
+
+
 def prepare(raw, data, title, need_title, detailed, request, complete, trace):
     """Collect all addressable gaps before spending the one permitted follow-up."""
     gaps = Missing()
@@ -205,6 +290,8 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace):
         gaps.add(("slide_count",),"Integer class length from 3 to 12")
     measured = data.get("svg") and _study(raw, data, gaps)
     count = _steps(raw,gaps,measured)
+    if data.get("svg") and not measured:
+        _sketch_gaps(raw, gaps)
     rows = raw.get("steps")
     if data.get("svg") and isinstance(rows, list) and any(isinstance(r,dict) and "view" in r for r in rows):
         inline = [r.pop("view", None) if isinstance(r,dict) else None for r in rows]
@@ -237,14 +324,30 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace):
                        previous=data["outline"], draft=raw)
         if data.get("priorStudy"):
             context["priorStudy"] = data["priorStudy"]
+        if any(path[0] == "steps" and path[-1] == "add" for path,_ in gaps.fields.values()):
+            context["drawingSyntax"] = (SVG_COMMANDS+" Use only declared references. "
+                "Use icon NAME cx cy size id, label COLOR id cx cy text or link COLOR fromID toID. "
+                "Available icon names: " + ", ".join(ART))
         initial = raw.get("study")
         raw = gaps.fill(raw,request,complete,context)
+        for path, _ in gaps.fields.values():
+            if path[0] == "steps" and path[-1] == "add" and not _usable(raw["steps"][path[1]]["add"],SLIDE_CHARS):
+                raise SlideError("A corrected drawing step must include its commands.")
         change = raw.get("study")
         if isinstance(initial, dict) and isinstance(change, dict):
             changed = {key.removeprefix("study.") for key in gaps.fields if key.startswith("study.args.")}
             check_repair(initial.get("op"), initial.get("args"), change.get("args"), changed)
+            if initial.get("op") == "circuit" and "args.components" in changed:
+                prior = data.get("priorStudy", {})
+                old = prior["args"] if prior.get("op") == "circuit" and "reason" not in initial else {}
+                allowed = _role_options({**old, **initial["args"]})
+                before = initial["args"]["components"]
+                roles = change["args"]["components"]
+                if not isinstance(roles,dict) or isinstance(before,dict) and any(
+                        before.get(k) in options and roles.get(k) != before[k] for k,options in allowed.items()):
+                    raise SlideError("Keep valid circuit component types unchanged.")
         if (not data.get("priorStudy") and isinstance(change,dict)
-                and change.get("op") in ("flow","circuit") and isinstance(change.get("args"),dict)):
+                and change.get("op") in ("workflow","flow","circuit") and isinstance(change.get("args"),dict)):
             _local_ids(change["args"])
         if trace is not None:
             trace.update(corrections=1, repaired=list(gaps.fields))
