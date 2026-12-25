@@ -2,7 +2,7 @@
 import base64
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from http.client import HTTPException
+from http.client import HTTPException, RemoteDisconnected
 import json
 import os
 import threading
@@ -55,6 +55,14 @@ def _strict_parameters(schema):
 
 class ModelError(RuntimeError):
     """Safe to display. Never include keys, provider response bodies or request data."""
+
+
+class ToolCallShapeError(ModelError):
+    """The planner stream did not contain a single unambiguous function call."""
+
+
+class _TransientToolError(ModelError):
+    """A tool inference connection timed out or closed unexpectedly."""
 
 
 class Credentials:
@@ -236,9 +244,9 @@ class RemoteModel:
                 elif visual_tools:
                     # Only expose the offline renderers. Never offer recursive planning
                     # or commands that change a board to the automatic planner.
-                    from ..mcp_tools import planner_tools, TOOLS
+                    from ..mcp_tools import planner_parameters, planner_tools, TOOLS
                     body["tools"] = [dict(type="function", function=dict(name=name,
-                        description=TOOLS[name].description, parameters=TOOLS[name].input_schema))
+                        description=TOOLS[name].description, parameters=planner_parameters(visual_tools, name)))
                         for name in planner_tools(visual_tools)]
                     body["tool_choice"] = "required"
                 elif json_object:
@@ -316,13 +324,15 @@ class RemoteModel:
         return slide, "example" in slide
 
     @contextmanager
-    def _open(self, upstream, *, discovery=False):
+    def _open(self, upstream, *, discovery=False, tool_stream=False):
         name = PROVIDERS[self.provider].name
         if not self.key:
             raise ModelError(f"Add a {name} API key in Model settings.")
         phase = "waiting for response headers"
         try:
             timeout = MODEL_API["timeout_seconds"]
+            if tool_stream:
+                timeout = min(timeout / 2, MODEL_API["tool_idle_seconds"])
             with HTTP.open(upstream, timeout=min(8, timeout) if discovery else timeout) as response:
                 phase = "reading the response stream"
                 if self.activity and not discovery:
@@ -340,10 +350,28 @@ class RemoteModel:
             if exc.code == 429:
                 raise ModelError(f"{name} rate or quota limit reached. Check your plan or try later.") from None
             raise ModelError(f"{name} returned HTTP {exc.code}. Please retry.") from None
-        except (HTTPException, OSError):
-            raise ModelError(f"Connection to {name} failed or timed out while {phase}. Please retry.") from None
+        except (HTTPException, OSError) as exc:
+            error = ModelError
+            if tool_stream and isinstance(getattr(exc, "reason", exc),
+                                          (TimeoutError, RemoteDisconnected, ConnectionResetError)):
+                error = _TransientToolError
+            raise error(f"Connection to {name} failed or timed out while {phase}. Please retry.") from None
 
     def complete(self, request):
+        # Native fragments are buffered privately until a complete call is
+        # available. Never repeat a yielded result or an HTTP rejection.
+        for attempt in range(2):
+            emitted = False
+            try:
+                for item in self._completion(request, attempt):
+                    emitted = True
+                    yield item
+                return
+            except _TransientToolError:
+                if attempt or emitted:
+                    raise
+
+    def _completion(self, request, attempt):
         name = PROVIDERS[self.provider].name
         try:
             structured = self.provider in ("deepseek", "minimax") and request.get("json_object", False)
@@ -352,11 +380,13 @@ class RemoteModel:
             upstream = self.request(request["messages"], json_object=structured, visual_tools=visual_tools,
                                     verification_tool=verifier)
             sent = monotonic()
-            with self._open(upstream) as response:
+            with self._open(upstream, tool_stream=bool(visual_tools or verifier)) as response:
                 started = False
                 def elapsed():
                     return round((monotonic()-sent)*1000)
                 timing = {"headers_ms": elapsed()}
+                if attempt:
+                    timing["transportRetries"] = attempt
                 def first_delta():
                     if "delta_ms" not in timing:
                         timing["delta_ms"] = elapsed()
@@ -497,10 +527,10 @@ class VisualCall:
 
     def append(self, delta):
         if delta.get("index") != 0 or delta.get("type", "function") != "function":
-            raise ModelError("Expected a single function call.")
+            raise ToolCallShapeError("Expected a single function call.")
         if delta.get("id"):
             if self.id is not None and delta["id"] != self.id:
-                raise ModelError("The model returned multiple tool calls.")
+                raise ToolCallShapeError("The model returned multiple tool calls.")
             self.id = delta["id"]
         function = delta.get("function", {})
         if function.get("name"):

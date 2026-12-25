@@ -5,6 +5,7 @@ from ..subjects import circuits, science
 from ..drawing import graphics
 from ..drawing.figures import annotation, fields, fmt, mark, number, passage, require, secant, secant_data, text
 from ..lean.runtime import toward
+from ..lean import guards
 from ..engine.operations import network
 from ..planner import clean, encode
 from ..drawing.drawing_commands import SKETCH_REF
@@ -43,8 +44,8 @@ def _paths(op, args, count):
         fields(args, "labels order")
         order = args["order"]
         require(isinstance(order, list) and 2 <= len(order) <= 6
-                and all(isinstance(k, str) for k in order) and len(set(order)) == len(order)
-                and isinstance(args["labels"], dict) and set(order) == args["labels"].keys(),
+                and all(isinstance(k, str) for k in order) and isinstance(args["labels"], dict)
+                and guards.permutation(list(args["labels"]), order),
                 "List each of two to six declared stages exactly once in order.")
         links = [[a, b, str(i)] for i, (a, b) in enumerate(zip(order, order[1:]), 1)]
         graph = network("network", "Workflow", dict(labels=args["labels"], links=links, checks=["ordered"]))["graph"]
@@ -61,8 +62,8 @@ def _paths(op, args, count):
             labels[key] += f" · {fmt(number(args['ohms'][key]))} Ω · {fmt(drop)} V"
     require(len(ranks) <= 6 and all(len(group) <= 3 for group in ranks),
             "Use up to six stages and three branches in a slide.")
-    limit = 24 if op == "workflow" else 12
-    require(all(SKETCH_REF.fullmatch(k) and len(args["labels"][k]) <= limit for k in labels),
+    limit, bounded = guards.caption_guard(op)
+    require(all(SKETCH_REF.fullmatch(k) for k in labels) and bounded(list(args["labels"].values())),
             f"Use short lowercase IDs and labels of at most {limit} characters in a slide.")
     active = graphics._active_edges(graph)
     edges = [(e["source"], e["target"]) for e in graph["edges"]]

@@ -5,7 +5,7 @@ from unicodedata import category
 from ..drawing.drawing_commands import sketch_stroke
 from ..drawing.graphics import GraphError, render
 from ..drawing.relationships import draft_review
-from ..lean import runtime as rules
+from ..lean import guards
 from .intent_verification import _read
 
 
@@ -76,20 +76,29 @@ def _loops(args):
             if len(edge) == 3 and edge[0] == edge[1]}
 
 
-def _reading(source, proposal, fields, loops, complete):
+def _reading(source, proposal, fields, loops, complete, *, language=None):
     from ..mcp_tools import RESPONSE_TOOL
     data = dict(request=source,
                 fields={k: dict(text=value, limit=limit) for k, (_, value, limit) in fields.items()},
                 candidates={k: dict(state=proposal["args"]["labels"][node], event=event)
                             for k, (_, node, event) in loops.items()})
-    reply = _read("response", INSTRUCTIONS, data, complete, verification_tool=RESPONSE_TOOL)
+    instructions = INSTRUCTIONS
+    if not fields and not loops:
+        instructions += "\nIdentify only the requested language. Return empty edits and loops."
+    if language:
+        data["requestedLanguage"] = language
+        instructions += ("\nUse requestedLanguage from the separate source reading as the output language. "
+                         "Do not choose the language of a draft field. Keep literal labels unchanged.")
+    reply = _read("response", instructions, data, complete, verification_tool=RESPONSE_TOOL)
     if reply == {"status": "unclear"}:
         raise GraphError("Could not confirm the requested language or unchanged-state event.")
+    if language and reply["language"] != language:
+        raise GraphError("The response review disagreed with the requested language.")
     return reply
 
 
 def _confirmed(loops, verdicts, source):
-    if {row["id"] for row in verdicts} != loops.keys() or len(verdicts) != len(loops):
+    if not guards.permutation(list(loops), [row["id"] for row in verdicts]):
         raise GraphError("Confirm each proposed self-loop exactly once.")
     by_id = {row["id"]: row for row in verdicts}
     stays, rejected = [], set()
@@ -99,7 +108,7 @@ def _confirmed(loops, verdicts, source):
             rejected.add(i)
             continue
         quote = row["evidence"]
-        if not rules.transition(node, node, bool(quote.strip()) and quote in source):
+        if not guards.quoted(source, quote):
             raise GraphError("Self-loop confirmation requires verbatim evidence from the request.")
         stays.append(dict(node=node, event=event, evidence=quote))
     if loops and not stays:
@@ -107,10 +116,52 @@ def _confirmed(loops, verdicts, source):
     return stays, rejected
 
 
+# Only inspect the generated fields being translated. A unit symbol is
+# case-sensitive, including its prefix and any denominator.
+_UNITS = frozenset("m g s A K mol cd Hz N Pa J W C V F Ω S Wb T H L l Bq Gy Sv rad".split())
+_PREFIXES = frozenset("qryzafpnµμmcdhkMGTPEZYRQ")
+
+
+def _unit(text, start):
+    pos = start
+    while pos < len(text) and text[pos].isspace():
+        pos += 1
+    end = pos
+    while end < len(text) and ((text[end].isascii() and text[end].isalpha()) or text[end] in "µμΩ°"):
+        end += 1
+    symbol = text[pos:end]
+    if (symbol in _UNITS or symbol in ("°C", "°F", "min", "h", "ohm", "ohms", "eV")
+            or len(symbol) > 1 and symbol[0] in _PREFIXES and symbol[1:] in _UNITS):
+        return symbol, end
+    return "", start
+
+
+def _quantities(text):
+    """Preserve the order of readings, signs and unit symbols during translation."""
+    result = []
+    for i, c in enumerate(text):
+        if c == "-" and i >= 2 and i+2 < len(text):
+            sides = text[i-2:i] + text[i+1:i+3]
+            if sides.isascii() and sides.isalpha():
+                continue  # A word hyphen. Keep unary minus, x-y, 3-2 and spaced operators.
+        if (c.isnumeric() or category(c) == "Sm" or c in "-+%°"
+                or (c in ".,:/" and 0 < i < len(text)-1 and text[i-1].isdigit() and text[i+1].isdigit())):
+            result.append(c)
+        if c.isdecimal() and not text[i+1:i+2].isdecimal():
+            result.append(("end",))
+            symbol, end = _unit(text, i+1)
+            if symbol:
+                result.append(("unit", symbol))
+                while end < len(text) and text[end] in "/·⋅":
+                    symbol, after = _unit(text, end+1)
+                    if not symbol:
+                        break
+                    result.append((text[end], symbol))
+                    end = after
+    return result
+
+
 def _replace(proposal, fields, edits):
-    def quantities(text):
-        return [c for i, c in enumerate(text) if c.isnumeric() or category(c) == "Sm" or c in "-+%°"
-                or (c in ".,:/" and 0 < i < len(text)-1 and text[i-1].isdigit() and text[i+1].isdigit())]
 
     changed = []
     for edit in edits:
@@ -119,7 +170,7 @@ def _replace(proposal, fields, edits):
             raise GraphError("The language review referred to an unknown response field.")
         path, original, limit = fields[key]
         if (not replacement.strip() or len(replacement) > limit or original == replacement or
-                quantities(original) != quantities(replacement)):
+                _quantities(original) != _quantities(replacement)):
             raise GraphError("Language edits must preserve measurements, operators and field bounds.")
         parent = proposal
         for part in path[:-1]:
@@ -144,22 +195,51 @@ def _bind(proposal, stays, rejected):
     args["stays"] = [dict(row, event=events[row["node"]]) for row in stays]
 
 
+def _declared_entry(args, source):
+    """Reconcile a single quoted stay with an incoming edge before full review."""
+    stays = args.get("stays")
+    if (not isinstance(stays, list) or len(stays) != 1 or not isinstance(stays[0], dict)
+            or "ordered" in args["checks"] or any(len(e) != 3 or e[0] == e[1] for e in args["links"])):
+        return
+    stay = stays[0]
+    node, event = stay.get("node"), stay.get("event")
+    if (not isinstance(node, str) or node not in args["labels"] or not isinstance(event, str)
+            or not event.strip() or not guards.quoted(source, stay.get("evidence"))):
+        return
+    matches = [i for i, edge in enumerate(args["links"]) if edge[2] == event]
+    if len(matches) != 1:
+        return
+    index = matches[0]
+    links = args["links"].copy()
+    replacement = [node, node, event]
+    if not guards.stay_repair(*links[index], *replacement):
+        return
+    links[index] = replacement
+    if guards.covered([edge[:2] for edge in links], args["labels"]):
+        return dict(args, links=links)
+
+
 def confirm_incomplete(args, source, complete, trace=None):
     """Resolve missing declarations before strict dispatch. Never infer evidence from a label."""
     review = draft_review(args)
     if not review or review.duplicates:
         return
     loops = _loops(args)
-    if (not loops or any(not event.strip() for _, _, event in loops.values())
+    if not loops:
+        # Dispatch will independently confirm the event, language and full
+        # directed relation. The declaration alone cannot publish a graph.
+        return _declared_entry(args, source)
+    if (any(not event.strip() for _, _, event in loops.values())
             or any(len(e) == 2 and e[0] == e[1] for e in args["links"])):
         return
     if not all(isinstance(v, str) and 0 < len(v) <= 48 for v in args["labels"].values()):
         return
     existing = args.get("stays")
-    if isinstance(existing, list) and len(existing) == len(loops) and all(
-            isinstance(row, dict) and isinstance(row.get("evidence"), str) and row["evidence"].strip()
-            and row["evidence"] in source and any((node, event) == (row.get("node"), row.get("event"))
-                                                 for _, node, event in loops.values()) for row in existing):
+    if (isinstance(existing, list) and len(existing) == len(loops) and all(
+            isinstance(row, dict) and isinstance(row.get("node"), str) and isinstance(row.get("event"), str)
+            and guards.quoted(source, row.get("evidence")) for row in existing)
+            and guards.stays([(node, event) for _, node, event in loops.values()],
+                             [(row["node"], row["event"]) for row in existing])):
         return
     proposal = dict(args=deepcopy(args))
     reading = _reading(source, proposal, {}, loops, complete)
@@ -178,7 +258,15 @@ def review(proposal, source, complete, trace=None):
     if not fields:
         return
     loops = _loops(proposal["args"]) if proposal["op"] == "network" else {}
-    first = _reading(source, proposal, fields, loops, complete)
+    language = None
+    if proposal["op"] == "circuit":
+        # Very short component labels can dominate a multilingual draft. Read
+        # the requested language independently before exposing the captions.
+        blind = _reading(source, proposal, {}, {}, complete)
+        if blind["edits"] or blind["loops"]:
+            raise GraphError("Only the requested language was supplied for review.")
+        language = blind["language"]
+    first = _reading(source, proposal, fields, loops, complete, language=language)
     stays, rejected = _confirmed(loops, first["loops"], source)
     fixed = deepcopy(proposal)
     changed = _replace(fixed, fields, first["edits"])
@@ -187,7 +275,7 @@ def review(proposal, source, complete, trace=None):
     if changed:
         updated = {f"f{i}": item for i, item in enumerate(_fields(fixed), 1)}
         remaining = _loops(fixed["args"]) if loops else {}
-        checked = _reading(source, fixed, updated, remaining, complete)
+        checked = _reading(source, fixed, updated, remaining, complete, language=language)
         if checked["edits"] or checked["language"] != first["language"]:
             raise GraphError("The corrected response did not pass the language check.")
         confirmed, absent = _confirmed(remaining, checked["loops"], source)

@@ -1,9 +1,10 @@
 """Build one bounded model input from the public steps of this lesson only."""
 from ..drawing.figures import array, fields, fmt, passage, require, secant_data
 from ..lean.runtime import appendable, quadratic_line
+from ..lean.guards import framing
 from ..engine.operations import MAX_MARKS
 from ..planner import clean, encode
-from .lesson_validation import STEP_VIEWS, SlideError
+from .lesson_validation import SlideError
 from .study import playback, secant_ends
 from ..subjects.science import QUANTITIES
 
@@ -84,6 +85,8 @@ def _short(value, limit):
 
 def bind_views(steps, views, index, total):
     """Bind the model's choices only after the final drawing schedule is known."""
+    if not framing(views, len(steps)):
+        raise SlideError("Invalid lesson framing sequence.")
     last = 0
     for i, (step, view) in enumerate(zip(steps, views, strict=True)):
         marks = step["strokes"]
@@ -105,8 +108,7 @@ def summarize(pages, index, svg, prior):
         for previous, step in enumerate(array(page["steps"], 2, 6)):
             fields(step, "stepId strokes cue", "edited view")
             if "view" in step:
-                require(svg and step["view"] in STEP_VIEWS and (previous or step["view"] != "keep"),
-                        "Invalid lesson view.")
+                require(svg, "Invalid lesson view.")
                 views.append(step["view"])
             key = clean(step["stepId"], 8)
             version, sep, ordinal = key.partition(".")
@@ -124,7 +126,7 @@ def summarize(pages, index, svg, prior):
                     # Preserve the correction separately. Prose cannot change
                     # the model-independent measurements in a typed study.
                     edits[key] = cues[-1]
-        require(not views or len(views) == len(boundaries) and boundaries[-1] > 0,
+        require(not views or framing(views, len(boundaries)) and boundaries[-1] > 0,
                 "Incomplete lesson framing sequence.")
         if "study" in page:
             cues = list(_reveals(page["study"], completed+1, boundaries))

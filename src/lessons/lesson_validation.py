@@ -4,11 +4,11 @@ import re
 from ..drawing.drawing_commands import step_drawings
 from ..planner import clean, validate, verbatim
 from ..drawing.vectors import ramp_inputs
+from ..lean.guards import STEP_VIEWS
 
 
 COUNT = 10  # Earlier saved classes and clients without a slide count.
 LEVELS = ("Beginner", "Intermediate", "Advanced")
-STEP_VIEWS = ("figure", "change", "keep")
 # Give successive sections different teaching jobs even when a small model
 # would otherwise repeat a mind map for every page.
 SECTIONS = (
@@ -113,7 +113,7 @@ def normalize_object(value):
             or not isinstance(objects, list) or len(objects) != 1 or not isinstance(objects[0], dict)):
         raise ValueError("Invalid object selection.")
     obj = objects[0]
-    if obj.keys() - {"type", "label", "detail", "related"} or obj.get("type") not in OBJECT_TYPES:
+    if obj.keys() - {"type", "label", "detail", "related", "highlightedLinks"} or obj.get("type") not in OBJECT_TYPES:
         raise ValueError("Invalid selected object.")
     selected = {"type": obj["type"], "label": clean(obj.get("label"), 160)}
     if "detail" in obj:
@@ -123,6 +123,14 @@ def normalize_object(value):
         if not isinstance(related, list) or len(related) > 4:
             raise ValueError("Expected up to four related labels.")
         selected["related"] = [clean(label, 120) for label in related]
+    if "highlightedLinks" in obj:
+        links = obj["highlightedLinks"]
+        if (not isinstance(links, list) or not 1 <= len(links) <= 8 or any(
+                not isinstance(edge, dict) or edge.keys() not in ({"from","to"}, {"from","to","label"})
+                for edge in links)):
+            raise ValueError("Expected up to eight visible directed connections.")
+        selected["highlightedLinks"] = [
+            {k: verbatim(v, 24 if k == "label" else 64) for k,v in edge.items()} for edge in links]
     result = {"kind": "object", "requestId": request_id, "objects": [selected]}
     if "markIndex" in value:
         i = value["markIndex"]

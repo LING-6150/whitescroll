@@ -6,7 +6,7 @@ import re
 import unicodedata
 
 from ..subjects import circuits
-from ..lean import runtime as rules
+from ..lean import guards, runtime as rules
 from ..planner import obj, verbatim
 from .relationships import review
 
@@ -142,18 +142,18 @@ def _route_edges(paths):
     if not isinstance(paths, list) or not 1 <= len(paths) <= MAX_EDGES:
         raise GraphError("Supply 1–24 complete routes.")
     edges = {}
-    ends = None
+    rows = []
     for path in paths:
         if not isinstance(path, list) or not 2 <= len(path) <= MAX_NODES:
             raise GraphError("Supply 2–12 node IDs for each route.")
         ids = [_label(node, 32) for node in path]
-        if len(set(ids)) != len(ids):
+        if not guards.distinct(ids):
             raise GraphError("Use explicit edges for routes that revisit a node.")
-        if ends and ends != (ids[0], ids[-1]):
-            raise GraphError("Complete routes must share an inlet and an outlet.")
-        ends = ids[0], ids[-1]
+        rows.append(ids)
         for pair in zip(ids, ids[1:]):
             edges[pair] = dict(source=pair[0], target=pair[1])
+    if not guards.endpoint_pair(rows):
+        raise GraphError("Complete routes must share an inlet and an outlet.")
     return list(edges.values())
 
 
@@ -169,8 +169,7 @@ def model_graph(value):
             if not isinstance(nodes, list) or not all(isinstance(n, dict) and isinstance(n.get("id"), str)
                                                        for n in nodes):
                 raise GraphError("Each route component needs a node ID.")
-            used = {key for edge in graph["edges"] for key in edge.values()}
-            if used != {node["id"] for node in nodes} or not _layers(nodes, graph["edges"]):
+            if not guards.covered(graph["paths"], [n["id"] for n in nodes]) or not _layers(nodes, graph["edges"]):
                 raise GraphError("Routes must cover the declared nodes and form an acyclic network.")
         if not graph.get("edges"):
             raise GraphError("The model supplied no directed connections.")
@@ -191,7 +190,7 @@ def _requirements(graph, ids, edges, monitor):
         if not isinstance(blocked, list) or not 1 <= len(blocked) <= MAX_NODES:
             raise GraphError("Supply an array of blocked node IDs.")
         blocked = [_label(k, 32) for k in blocked]
-        if len(set(blocked)) != len(blocked) or not set(blocked) <= set(ids):
+        if not guards.selection(ids, blocked):
             raise GraphError("Use distinct existing node IDs for the blockages.")
         result["blocked"] = blocked
     if "paths" in graph:
@@ -335,7 +334,7 @@ def _network(graph):
         routes = requirements["paths"]
         expected = {(e["source"], e["target"]) for e in _route_edges(routes)}
         if (expected != relation.keys() or any(relation.values())
-                or {k for path in routes for k in path} != labels.keys()):
+                or not guards.covered(routes, labels)):
             raise GraphError("The wiring must match the complete circuit routes exactly.")
         state = circuits.solve(spec, routes, labels, requirements.get("blocked", []))
         requirements["circuit"] = dict(spec, components=state.types)

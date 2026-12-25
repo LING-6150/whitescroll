@@ -30,7 +30,19 @@ def _location(source, item):
     return starts[n-1]
 
 
-def _operand(value, topic):
+def previous_secant(data):
+    """Only the public, immediately preceding version may supply unchanged operands."""
+    prior = data.get("priorStudy")
+    index = data.get("index")
+    if (type(index) is int and index > 0 and isinstance(prior, dict)
+            and prior.get("op") == "secant" and type(prior.get("version")) is int and prior["version"] == index
+            and isinstance(prior.get("args"), dict)):
+        return {k: prior["args"][k] for k in ("coefficients", "anchor", "samples", "tangent")
+                if k in prior["args"]}
+    return {}
+
+
+def _operand(value, topic, *, previous=None, slot=0, size=1):
     # Check evidence for an already selected operand. Never scan for candidate inputs.
     require(type(value) in (str, int, float), "Expected a numeric operand.")
     literal = str(value)
@@ -39,7 +51,12 @@ def _operand(value, topic):
     require(0 < len(literal) <= 32, "Invalid numeric evidence.")
     if isinstance(value, str):
         value = json.loads(value.replace("−", "-"))
-    number(value)
+    exact = number(value)
+    if isinstance(previous, list) and slot < len(previous):
+        # Project the same slot. A changed width or rational value needs new evidence.
+        old = [str(len(previous)), str(number(previous[slot]))]
+        if rules.operands(old, [str(size), str(exact)]):
+            return value
     def complete_at(i):
         end = i + len(literal)
         # A substring of a signed number or a decimal cannot justify another value.
@@ -63,20 +80,25 @@ def validate(contract, data):
     require(type(contract["page"]) is int and contract["page"] == data["index"]+1,
             "The reading describes another lesson page.")
     topic = data["topic"]
+    inherited = {}
     if "action" in contract:
         prior = data.get("priorStudy")
         action = contract["action"]
         require(action in ("keep","update","switch") and prior and
                 (action=="switch" or prior["op"]==op), "Invalid continuity instruction.")
+        if op == "secant" and action in ("keep", "update"):
+            inherited = previous_secant(data)
     if "coefficients" in contract:
         for coefficient in array(contract["coefficients"],3,3):
             number(coefficient)
     for key in ("anchor","volts"):
         if key in contract:
-            contract[key] = _operand(contract[key], topic)
+            contract[key] = _operand(contract[key], topic, previous=[inherited[key]] if key in inherited else None)
     for key in ("samples","ohms"):
         if key in contract:
-            values = [_operand(v, topic) for v in array(contract[key], 1, 4)]
+            row = array(contract[key], 1, 4)
+            values = [_operand(v, topic, previous=inherited.get(key), slot=i, size=len(row))
+                      for i, v in enumerate(row)]
             if key == "samples":
                 require(len(set(values)) == len(values), "Duplicate required sample.")
             else:

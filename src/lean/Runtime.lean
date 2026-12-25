@@ -3,6 +3,7 @@ import Science
 import Geometry
 import Shadow
 import DirectedGraph
+import Guards
 import Intent
 import LessonHistory
 import LessonGuard
@@ -78,6 +79,8 @@ def closure (nodes : List String) (edges : List (String × String)) (exclude : L
 
 def dispatch (subject op : String) (args : List Json) : Result := do
   match subject, op, args with
+  | "guard", name, rows =>
+    return toJson (← Guards.check name (← rows.mapM (fromJson? (α := Guards.Ids))))
   | "geometry", "contains", [a, b, l, r, x] =>
     return toJson (Geometry.contains ⟨Rat.lt, (· == ·), (· || ·), (· && ·)⟩
       (← rational a) (← rational b) (← l.getBool?) (← r.getBool?) (← rational x))
@@ -110,8 +113,18 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     let x ← a.getStr?
     let y ← b.getStr?
     return toJson (Intent.transition Intent.truth x y (x != y) (← d.getBool?))
+  | "graph", "stays", [actual, declared] =>
+    return toJson (Intent.stays (← fromJson? actual) (← fromJson? declared))
+  | "graph", "stay_repair", [a, b, e, x, y, f] =>
+    let old ← b.getStr?
+    return toJson (Intent.stayRepair Intent.truth old (← e.getStr?) (← x.getStr?) (← y.getStr?)
+      (← f.getStr?) ((← a.getStr?) != old))
+  | "language", "quoted", [source, excerpt] =>
+    return toJson (Intent.quoted (← source.getStr?) (← excerpt.getStr?))
   | "graph", "extends_path", [a, b] =>
     return toJson (Intent.extendsPath (A := String) (← fromJson? a) (← fromJson? b))
+  | "graph", "complete_path", [a, b] =>
+    return toJson (Intent.completePath (A := String) (← fromJson? a) (← fromJson? b))
   | "graph", "unique_pairs", [pairs] =>
     return toJson (Directed.uniquePairs (← fromJson? pairs))
   | "graph", "condition_labels", [labels] =>
@@ -143,14 +156,18 @@ def request (line : String) : Result := do
   let [subject, op, args] := (← j.getArr?).toList | throw "Invalid request"
   dispatch (← subject.getStr?) (← op.getStr?) (← args.getArr?).toList
 
+def generatedFile (write : Bool) (file contents : String) : IO Unit := do
+  if write then IO.FS.writeFile file contents
+  else unless (← IO.FS.readFile file).replace "\r\n" "\n" == contents do
+    throw (IO.userError ("Outdated Lean rules in " ++ file))
+
 def generate (write : Bool) : IO Unit := do
+  generatedFile write "src/lean/generated/guard_rules.py" (← IO.ofExcept (Guards.emit false))
+  generatedFile write "web/storage/guard-rules.js" (← IO.ofExcept (Guards.emit true))
   for (name, contents) in [("science", Science.python), ("history", LessonHistory.python),
       ("intent", Intent.python), ("shadow", Shadow.python), ("geometry", Geometry.python),
       ("graph", Directed.python), ("lesson_guard", LessonGuard.python)] do
-    let file := "src/lean/generated/" ++ name ++ "_rules.py"
-    if write then IO.FS.writeFile file contents
-    else unless (← IO.FS.readFile file).replace "\r\n" "\n" == contents do
-      throw (IO.userError ("Outdated Lean rules in " ++ file))
+    generatedFile write ("src/lean/generated/" ++ name ++ "_rules.py") contents
 
 end Runtime
 

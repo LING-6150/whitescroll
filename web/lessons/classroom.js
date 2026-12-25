@@ -873,7 +873,7 @@ export function classroom(ui) {
 
   // Object turns belong to this selection only. They never enter the lesson,
   // its shared history or the drawing stream.
-  async function askObject(question,signal,focus,requestId,valid,action){
+  async function askObject(question,signal,focus,requestId,valid,action,highlightedLinks=[]){
     const {owner,object,history,context,limitation}=focus;
     $('objectReading').hidden=true;
     const page=excerpt(focus.page.name,110);
@@ -902,7 +902,8 @@ export function classroom(ui) {
     }
     let delivered=false;
     try{
-      const selected=basis?{type:object.type,label:object.label}:object;
+      const selected=basis?{type:object.type,label:object.label}:
+        highlightedLinks.length?{...object,highlightedLinks}:object;
       // A clarification supplies the missing reference for the pending question.
       // Keep it as reference data and retain the question in subsequent history.
       const asked=describing&&focus.unanswered?focus.unanswered:question;

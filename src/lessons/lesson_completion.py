@@ -5,7 +5,8 @@ from .lesson_prompts import STUDY_OPS, SVG_COMMANDS
 from .lesson_validation import STEP_VIEWS, SlideError, lesson_text, titles
 from ..planner import ART
 from ..subjects.science import QUANTITIES
-from ..subjects.circuits import COMPONENTS
+from ..subjects.circuits import INTERIOR
+from ..lean import guards, runtime as rules
 
 
 def _usable(value, limit, minimum=1):
@@ -53,13 +54,12 @@ def _local_ids(args):
 def _role_options(args):
     """Limit a role correction to the IDs and constraints established by the circuit."""
     routes, labels = args.get("routes"), args.get("labels")
-    if (not isinstance(labels, dict) or not isinstance(routes, list) or not routes
-            or not all(isinstance(r, list) and len(r) >= 2
-                       and all(isinstance(k, str) and k in labels for k in r) for r in routes)):
+    if not isinstance(labels, dict) or not guards.routes(routes, labels):
         return {}
-    positive, negative = routes[0][0], routes[0][-1]
-    if positive == negative or any(r[0] != positive or r[-1] != negative for r in routes):
+    pair = guards.endpoint_pair(routes)
+    if not pair:
         return {}
+    positive, negative = pair
     allowed = {}
     for k in labels:
         if k in (positive, negative):
@@ -68,9 +68,9 @@ def _role_options(args):
             allowed[k] = ["switch"]
         elif (isinstance(args.get("ohms"), dict) and k in args["ohms"]
               or isinstance(args.get("loads"), list) and k in args["loads"]):
-            allowed[k] = ["lamp", "resistor"]
+            allowed[k] = list(guards.DEVICES)
         else:
-            allowed[k] = [v for v in COMPONENTS if v not in ("positive", "negative")]
+            allowed[k] = list(INTERIOR)
     return allowed
 
 
@@ -98,6 +98,17 @@ def _bind_base(change, prior):
     if type(change.get("base",base)) is not int or change.get("base",base) != base:
         raise SlideError("Stale lesson operation.")
     change.setdefault("base",base)
+
+
+def _caption_gaps(op, labels, gaps):
+    limit, bounded = guards.caption_guard(op)
+    for key, value in labels.items():
+        if SKETCH_REF.fullmatch(key) and (not isinstance(value, str) or not value.strip()
+                                         or not bounded([value]) or not _usable(value, limit)):
+            gaps.add(("study", "args", "labels", key), {
+                "type": "string", "minLength": 1, "maxLength": limit,
+                "description": f"Short name in the original language, at most {limit} characters "
+                               "including spaces. Keep the component identity. Leave readings in their numeric fields."})
 
 
 def _study(raw, data, gaps):
@@ -144,10 +155,7 @@ def _study(raw, data, gaps):
                 gaps.add(("study","args","labels"), "Complete labels object. Copy every existing ID and "
                          "label from priorStudy.args.labels unchanged. Keep any new IDs used in this study.")
             elif isinstance(labels,dict):
-                limit = 24 if op == "workflow" else 12
-                for k,label in labels.items():
-                    if SKETCH_REF.fullmatch(k) and not _usable(label,limit):
-                        gaps.add(("study","args","labels",k),f"Short name, up to {limit} characters including spaces")
+                _caption_gaps(op, labels, gaps)
         if op == "annotate" and previous and "lines" in previous:
             # Counts describe this revision. A new array supersedes the old
             # count unless the model explicitly declares the new count too.
@@ -191,7 +199,7 @@ def _study(raw, data, gaps):
     return op in ("approach","secant","circuit",*QUANTITIES)
 
 
-def _compact(rows):
+def _compact(rows, views=None):
     """Join adjacent speech when it keeps every card, drawing and reveal boundary."""
     while len(rows)>6:
         choices = []
@@ -208,7 +216,13 @@ def _compact(rows):
             break
         _,i = min(choices)
         a,b = rows[i:i+2]
-        rows[i:i+2] = [{**a,**b,"say":a["say"]+" "+b["say"]}]
+        merged = {**a,**b,"say":a["say"]+" "+b["say"]}
+        # A conflicting focus needs a fresh choice for this one merged cue.
+        if "view" in a and "view" in b and a["view"] != b["view"]:
+            merged["view"] = None
+        if isinstance(views, list) and len(views) == len(rows):
+            views[i:i+2] = [views[i] if views[i] == views[i+1] else None]
+        rows[i:i+2] = [merged]
 
 
 def _steps(raw, gaps, measured, *, repair_schedule=False):
@@ -235,7 +249,7 @@ def _steps(raw, gaps, measured, *, repair_schedule=False):
     if isinstance(rows,list):
         if len(rows)>12:
             raise SlideError("Too many lesson steps to combine.")
-        _compact(rows)
+        _compact(rows, raw.get("views"))
     if not isinstance(rows,list) or not rows:
         gaps.add(("steps",), "2 to 6 ordered {say,label,fact,icon} steps. "+
                  ("Exactly two cards, all other steps say only." if compare else "At least two cards."))
@@ -285,8 +299,7 @@ def _steps(raw, gaps, measured, *, repair_schedule=False):
 
 def _valid_views(views, rows, count):
     size = count or (len(rows) if isinstance(rows, list) else 0)
-    return (isinstance(views, list) and 2 <= len(views) == size <= 6 and views[0] != "keep"
-            and all(view in STEP_VIEWS for view in views))
+    return guards.framing(views, size)
 
 
 def _bind_initial_view(raw, trace):
@@ -303,8 +316,9 @@ def _view_gaps(views, rows, count, gaps, *, partial):
     size = count or (len(rows) if isinstance(rows,list) else 0)
     if partial and isinstance(views,list) and 2 <= size == len(views) <= 6:
         for i,v in enumerate(views):
-            if v not in STEP_VIEWS:
-                gaps.add(("views",i),dict(type="string",enum=list(STEP_VIEWS if i else ("figure","change"))))
+            allowed = STEP_VIEWS if i else guards.FIRST_VIEWS
+            if v not in allowed:
+                gaps.add(("views",i),dict(type="string",enum=list(allowed)))
         return
     length = f"exactly {size} entries" if 2 <= size <= 6 else "one entry per final step"
     gaps.add(("views",), f"JSON string array with {length}, including continuations. "
@@ -330,27 +344,94 @@ def _sketch_gaps(raw, gaps):
 def _flow_paths(args, count, trace):
     """Check the page's complete labeled paths before accepting a proposed revision."""
     labels, routes = args.get("labels"), args.get("routes")
-    if not isinstance(routes,list) or not isinstance(labels,dict):
-        return False
-    if len(routes) != count or not all(isinstance(r,list) and len(r)>=2
-            and all(isinstance(k,str) and k in labels for k in r) for r in routes):
-        return False
-    if set(k for r in routes for k in r) != labels.keys():
+    if (not isinstance(labels,dict) or not guards.routes(routes)
+            or len(routes) != count or not guards.covered(routes, labels)):
         return False
     if count == 1 and ("split" in args or "merge" in args):
         # A future junction already on this single path has no branching
         # role yet. Preserve the physical node, its position and all edges.
         route = routes[0]
         roles = [args[k] for k in ("split","merge") if k in args]
-        if (args.get("parallel") or len(set(route)) != len(route)
-                or not all(k in route for k in roles)
-                or len(roles)==2 and route.index(roles[0]) >= route.index(roles[1])):
+        if (args.get("parallel") or not guards.distinct(route)
+                or not all(isinstance(k, str) for k in roles) or not rules.extends_path(roles, route)):
             return False
         args.pop("split",None)
         args.pop("merge",None)
         if trace is not None:
             trace["unbranchedJunctions"] = len(roles)
     return True
+
+
+def _series_path(args, contract):
+    """Complete only a uniquely rated, independently specified series of resistors."""
+    ordered = contract.get("ohms")
+    roles, ratings = args.get("components"), args.get("ohms")
+    if (not isinstance(ordered,list) or not ordered or not isinstance(roles,dict)
+            or not isinstance(ratings,dict) or roles.keys()!=args["labels"].keys()
+            or args.get("parallel") or args.get("blocked") or len(roles)!=len(ordered)+2
+            or any(type(v) not in (int,float) for v in [*ordered,*ratings.values()])
+            or len(set(ordered))!=len(ordered) or sorted(ordered)!=sorted(ratings.values())
+            or any(roles.get(k)!="resistor" for k in ratings)):
+        return
+    terminals = [[k for k,v in roles.items() if v==role] for role in ("positive","negative")]
+    if not all(len(end)==1 for end in terminals):
+        return
+    by_value = {v:k for k,v in ratings.items()}
+    path = [*terminals[0], *(by_value[v] for v in ordered), *terminals[1]]
+    old = args["routes"][0]
+    if old != path and guards.complete_path(old, path):
+        return path
+
+
+def _opening_circuit(raw, data, contract, trace):
+    """Normalize a new circuit only. Never rewrite a previously established ID."""
+    study = raw.get("study")
+    if (data.get("priorStudy") or not isinstance(study,dict) or study.get("op") != "circuit"
+            or not isinstance(study.get("args"),dict)):
+        return
+    args = study["args"]
+    # Language belongs to the lesson, never to its electrical operands.
+    # A second copy is harmless only if both declarations agree.
+    if "language" in args:
+        language = args["language"]
+        if language not in ("en", "zh") or study.get("language", language) != language:
+            raise SlideError("Use one consistent lesson language, en or zh.")
+        study["language"] = args.pop("language")
+    from ..engine.completeness import complete_circuit_fields
+    added = complete_circuit_fields(args)
+    if added and trace is not None:
+        trace["circuitFields"] = added
+        if "loads" in added:
+            trace["loadIds"] = True
+    routes, labels = args.get("routes"), args.get("labels")
+    if (not isinstance(labels,dict) or not all(isinstance(v,str) for v in labels.values())
+            or not guards.routes(routes)):
+        return
+    # Only resolve unique display labels or case variants of a declared ID.
+    # An unknown reference needs an explicit component correction.
+    used = {k for r in routes for k in r}
+    aliases = {}
+    for key in used - labels.keys():
+        choices = [k for k,v in labels.items() if v == key or k.casefold() == key.casefold()]
+        if len(choices) == 1 and choices[0] not in used:
+            aliases[key] = choices[0]
+    if aliases and guards.distinct(list(aliases.values())):
+        proposed = [[aliases.get(k,k) for k in r] for r in routes]
+        if all(guards.distinct(r) for r in proposed):
+            args["routes"] = proposed
+            if trace is not None:
+                trace["routeReferences"] = len(aliases)
+    if len(routes)>1:
+        from ..engine.completeness import complete_junctions
+        if complete_junctions(args) and trace is not None:
+            trace["completedJunctions"] = True
+    if len(routes) == 1 and (contract or {}).get("paths",1) == 1:
+        path = _series_path(args, contract or {})
+        if path:
+            args["routes"] = [path]
+            if trace is not None:
+                trace["seriesPath"] = True
+        _flow_paths(args, 1, trace)
 
 
 def _unchanged_update(change, prior, contract):
@@ -423,7 +504,14 @@ def _constrained_study(raw, data, gaps, contract, trace):
         if change["op"] in ("flow","circuit") and "paths" in contract and isinstance(change.get("args"),dict):
             previous = prior["args"] if prior and prior["op"] == change["op"] and "reason" not in change else {}
             source = {**previous, **change["args"]}
-            if change["op"] == "flow" and not previous and {"routes","labels"} <= source.keys():
+            routes, labels = source.get("routes"), source.get("labels")
+            # A dangling ID in an otherwise correctly sized circuit is one
+            # writable slot, not permission to replace the entire study.
+            if (not previous and change["op"] == "circuit" and isinstance(labels,dict)
+                    and guards.routes(routes) and len(routes) == contract["paths"]
+                    and any(k not in labels for r in routes for k in r)):
+                return _study(raw, data, gaps)
+            if not previous and {"routes","labels"} <= source.keys():
                 repair = not _flow_paths(change["args"],contract["paths"],trace)
             else:
                 repair = (isinstance(source.get("routes"),list) and len(source["routes"]) != contract["paths"]
@@ -443,7 +531,7 @@ def _constrained_study(raw, data, gaps, contract, trace):
 
 
 def prepare(raw, data, title, need_title, detailed, request, complete, trace, *, contract=None):
-    """Collect all addressable gaps before spending the one permitted follow-up."""
+    """Collect addressable gaps together. A new diagram can expose previously unknown captions."""
     gaps = Missing()
     if "cardSlots" in raw:
         raise SlideError("Unexpected card selection.")
@@ -451,6 +539,7 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
         gaps.add(("title",),"Distinct descriptive heading, up to 90 characters")
     if data["slide_count"]=="auto" and "slide_count" not in raw:
         gaps.add(("slide_count",),"Integer class length from 3 to 12")
+    _opening_circuit(raw, data, contract, trace)
     measured = (_constrained_study(raw,data,gaps,contract,trace) if contract
                 else data.get("svg") and _study(raw, data, gaps))
     count = _steps(raw,gaps,measured,repair_schedule=bool(contract))
@@ -468,7 +557,8 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
     framed = data.get("svg") and ("views" in raw or request.get("json_object"))
     if framed and contract:
         _bind_initial_view(raw,trace)
-    if framed and not _valid_views(raw.get("views"), rows, count):
+    pending_compaction = framed and "cardSlots" in gaps.fields and len(rows) > 6
+    if framed and not pending_compaction and not _valid_views(raw.get("views"), rows, count):
         _view_gaps(raw.get("views"),rows,count,gaps,partial=bool(contract))
     if not measured:
         fields = dict(notes=(12,220),question=(1,250),answer=(1,250))
@@ -495,6 +585,7 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
                 "Available icon names: " + ", ".join(ART))
         initial = raw.get("study")
         raw = gaps.fill(raw,request,complete,context)
+        _opening_circuit(raw, data, contract, trace)
         if framed and contract:
             _bind_initial_view(raw,trace)
         if measured and "steps" in gaps.fields:
@@ -523,9 +614,13 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
                 if not isinstance(roles,dict) or isinstance(before,dict) and any(
                         before.get(k) in options and roles.get(k) != before[k] for k,options in allowed.items()):
                     raise SlideError("Keep valid circuit component types unchanged.")
+        remaining = Missing()
         if (not data.get("priorStudy") and isinstance(change,dict)
                 and change.get("op") in ("workflow","flow","circuit") and isinstance(change.get("args"),dict)):
             _local_ids(change["args"])
+            labels = change["args"].get("labels")
+            if isinstance(labels, dict):
+                _caption_gaps(change["op"], labels, remaining)
         if trace is not None:
             trace.update(corrections=1, repaired=list(gaps.fields))
     if need_title:
@@ -542,7 +637,26 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
             if i not in slots and isinstance(row,dict):
                 for k in ("label","fact","icon"):
                     row.pop(k,None)
-        _compact(rows)
+        _compact(rows, raw.get("views"))
+    if gaps:
+        # Only now are the final step indices and new component IDs known.
+        # Collect any remaining invalid leaves together, never a second draft.
+        rows = raw.get("steps")
+        if isinstance(rows, list) and 2 <= len(rows) <= 6:
+            if pending_compaction and not _valid_views(raw.get("views"),rows,count):
+                _view_gaps(raw.get("views"),rows,count,remaining,partial=True)
+            if not measured and contract:
+                for i, step in enumerate(rows):
+                    if isinstance(step, dict) and not _usable(step.get("say"),178):
+                        remaining.add(("steps",i,"say"),dict(type="string",minLength=1,maxLength=178,
+                            description="One short spoken sentence about this step. Preserve its facts and language."))
+        if remaining:
+            raw = remaining.fill(raw, request, complete, dict(topic=data["topic"], study=change,
+                                 steps=rows, views=raw.get("views")))
+            if contract:
+                _bind_initial_view(raw, trace)
+            if trace is not None:
+                trace.update(corrections=2, repaired=list(dict.fromkeys([*gaps.fields, *remaining.fields])))
     if framed and not _valid_views(raw.get("views"), raw.get("steps"), count):
         raise SlideError("Invalid lesson framing sequence.")
     return raw, title, count

@@ -49,6 +49,31 @@ def copied (l : Logic A B) (word original : A) (separate linked : B) : B :=
 def transition (l : Logic A B) (source target : A) (moves declared : B) : B :=
   l.either moves (l.both (l.eq source target) declared)
 
+-- Only the starting state can change when repairing a mislabeled entry.
+def stayRepair (l : Logic A B) (oldTarget oldEvent source target event : A) (wasMove : B) : B :=
+  l.both wasMove (l.both (l.eq source target) (anchored l oldTarget oldEvent target event))
+
+def quoted (source excerpt : String) : Bool :=
+  !excerpt.isEmpty && (source.splitOn excerpt).length > 1
+
+theorem empty_is_not_evidence (source : String) : quoted source "" = false := by
+  rfl
+
+-- Keep the ID and the event together. Matching the two projections
+-- independently could let two declarations exchange their events.
+def stays (actual declared : List (String × String)) : Bool :=
+  decide (actual.Nodup ∧ declared.Nodup ∧ actual ⊆ declared ∧ declared ⊆ actual)
+
+theorem exactly_declared (actual declared : List (String × String)) :
+    stays actual declared = true ↔
+    actual.Nodup ∧ declared.Nodup ∧ ∀ pair, pair ∈ actual ↔ pair ∈ declared := by
+  simp only [stays, decide_eq_true_eq]
+  constructor
+  · rintro ⟨a,b,c,d⟩
+    exact ⟨a,b,fun _ => ⟨fun h => c h, fun h => d h⟩⟩
+  · rintro ⟨a,b,f⟩
+    exact ⟨a,b,fun {x} => (f x).mp, fun {x} => (f x).mpr⟩
+
 -- A relation has a subject, an ordered pair of endpoints and a qualifier.
 -- Checking each component also distinguishes a reversed edge on equal labels.
 def relation (l : Logic A B) (a b c d w x y z : A) : B :=
@@ -98,6 +123,11 @@ theorem stationary_requires_declaration (a : A) (declared : Bool) :
     transition truth a a (decide (a ≠ a)) declared = declared := by
   simp [transition, truth]
 
+theorem stay_repair_preserves_event (a b e x y f : A) :
+    stayRepair truth b e x y f (decide (a ≠ b)) = true ↔
+    a ≠ b ∧ x = y ∧ b = y ∧ e = f := by
+  simp [stayRepair, anchored, truth]
+
 theorem same_relation (a b c d w x y z : A) :
     relation truth a b c d w x y z = true ↔
     (a = w ∧ b = x) ∧ (c = y ∧ d = z) := by
@@ -106,6 +136,25 @@ theorem same_relation (a b c d w x y z : A) :
 -- A completion may insert missing nodes. The original ordered path must
 -- still be recoverable, even across successive changes to the same study.
 def extendsPath (old new : List A) := old.isSublist new
+
+-- With an independently determined series path, either insert missing
+-- components in order, or bind undeclared slots without moving named IDs.
+def completePath (old proposed : List A) : Bool :=
+  if old.length == proposed.length then
+    (old.zip proposed).all fun (x,y) => !proposed.contains x || x == y
+  else extendsPath old proposed
+
+theorem completion_keeps_slots (old proposed : List A)
+    (size : old.length = proposed.length) (valid : completePath old proposed = true)
+    (x y : A) (slot : (x,y) ∈ old.zip proposed) (known : x ∈ proposed) : x = y := by
+  simp only [completePath, size, beq_self_eq_true, ↓reduceIte] at valid
+  have h := List.all_eq_true.mp valid (x,y) slot
+  simpa [known] using h
+
+theorem insertion_keeps_order (old proposed : List A)
+    (size : old.length ≠ proposed.length) (valid : completePath old proposed = true) :
+    old.Sublist proposed := by
+  simpa [completePath, size, extendsPath] using valid
 
 theorem path_order (old middle final : List A)
     (first : extendsPath old middle) (next : extendsPath middle final) :
@@ -143,9 +192,18 @@ def python : String :=
     copied py "word" "original" "separate" "linked" ++ "\n\n\n" ++
   "def transition(source, target, declared):\n    return " ++
     transition py "source" "target" "source != target" "declared" ++ "\n\n\n" ++
+  "def stay_repair(a, b, old_event, x, y, event):\n    return " ++
+    stayRepair py "b" "old_event" "x" "y" "event" "a != b" ++ "\n\n\n" ++
+  "def quoted(source, excerpt):\n    return bool(excerpt) and excerpt in source\n\n\n" ++
+  "def stays(actual, declared):\n    left, right = set(map(tuple, actual)), set(map(tuple, declared))\n" ++
+  "    return len(left) == len(actual) and len(right) == len(declared) and left == right\n\n\n" ++
   "def relation(a, b, c, d, w, x, y, z):\n    return " ++
     relation py "a" "b" "c" "d" "w" "x" "y" "z" ++ "\n\n\n" ++
   "def extends_path(old, new):\n    remaining = iter(new)\n" ++
-  "    return all(node in remaining for node in old)\n"
+  "    return all(node in remaining for node in old)\n\n\n" ++
+  "def complete_path(old, proposed):\n" ++
+  "    if len(old) == len(proposed):\n" ++
+  "        return all(x not in proposed or x == y for x, y in zip(old, proposed))\n" ++
+  "    return extends_path(old, proposed)\n"
 
 end Intent

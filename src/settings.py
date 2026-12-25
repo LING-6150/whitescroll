@@ -53,6 +53,7 @@ SCHEMA = {
         "provider": lambda v: v in ("local", *DEFAULT_MODELS),
         "models": dict.fromkeys(DEFAULT_MODELS, model_id),
         "image_model": model_id,
+        "tool_idle_seconds": integer(1, 3600),
         "timeout_seconds": integer(1, 3600), "max_output_tokens": integer(256, 65536),
     },
     "qwen": {
@@ -108,6 +109,7 @@ def load(path):
             api.setdefault("provider", "local")
             api.setdefault("image_model", IMAGE_CHOICES[0])
             api.setdefault("timeout_seconds", 240)
+            api.setdefault("tool_idle_seconds", 30)
             api.setdefault("max_output_tokens", 8192)
             models = api.setdefault("models", {})
             if isinstance(models, dict):

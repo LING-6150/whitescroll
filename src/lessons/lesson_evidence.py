@@ -3,7 +3,7 @@ from copy import deepcopy
 
 from ..drawing.figures import array, fields, number, passage, require
 from ..engine.completeness import Missing, local_defaults, preserved_branches
-from ..lean import lesson as rules
+from ..lean import guards, lesson as rules
 from ..subjects.science import QUANTITIES
 from . import page_requirements
 
@@ -87,7 +87,7 @@ def _draft_values(contract, change):
 
 DESCRIPTIONS = {
     "anchor": "The explicitly fixed x-coordinate for this page.",
-    "samples": "The complete ordered array of explicitly requested moving x values on this page only.",
+    "samples": "The complete ordered array of moving x values for this page.",
     "coefficients": "The three quadratic coefficients in descending powers of x.",
     "tangent": "JSON boolean. Is a tangent requested on this page?",
     "volts": "The specified supply voltage.",
@@ -96,6 +96,47 @@ DESCRIPTIONS = {
               "Use literal for requested punctuation, content for a clause with outer marks excluded. "
               "Respect explicit exclusions and inclusions. Count matching occurrences from one.",
 }
+
+
+def _apply_samples(previous, edit, topic):
+    """Only the previously numbered positions selected by the reader are writable."""
+    replace = isinstance(edit, dict) and "replace" in edit
+    fields(edit, "replace evidence" if replace else "positions evidence")
+    require(guards.quoted(topic, edit["evidence"]), "Missing sample edit evidence.")
+    if replace:
+        return array(edit["replace"], 1, 4)
+    positions = edit["positions"]
+    require(isinstance(positions, dict) and guards.selection(list(previous), list(positions)),
+            "Unknown sample position.")
+    return [positions.get(key, value) for key, value in previous.items()]
+
+
+def review_inputs(contract, keys, data, complete):
+    """Ask about unresolved inputs without providing either candidate or the slide."""
+    context = dict(topic=data["topic"], page=contract["page"], total=data["slide_count"])
+    if data.get("focus"):
+        context["heading"] = data["focus"]
+    numbered = {}
+    if contract["op"] == "secant" and contract.get("action") == "update":
+        prior = page_requirements.previous_secant(data)
+        context["previousSecant"] = prior
+        if "samples" in keys and prior.get("samples"):
+            numbered = {str(i): v for i, v in enumerate(prior.pop("samples"), 1)}
+            prior["sampleByPosition"] = numbered
+    gaps = Missing()
+    for key in keys:
+        spec = DESCRIPTIONS[key]
+        if key == "samples" and numbered:
+            spec = ('Return {"positions":{...},"evidence":"..."} for edits. Use only the changed '
+                    'one-based position keys from sampleByPosition and their new x values. The first '
+                    'moving sample is position "1", the second is "2". The anchor is never counted. '
+                    'For explicit list replacement, addition or deletion use {"replace":[...],'
+                    '"evidence":"..."}. Copy the exact instruction for the edit from topic into evidence.')
+        gaps.add((key,), spec)
+    reviewed = gaps.fill({}, dict(json_object=True), complete, context)
+    if numbered:
+        reviewed["samples"] = _apply_samples(numbered, reviewed["samples"], data["topic"])
+    return reviewed
 
 
 def resolve(contract, values, reviewed, data):
@@ -123,14 +164,7 @@ def reconcile(contract, change, data, complete, trace):
         trace["comparedInputs"] = list(values)
     if not conflicts:
         return contract
-    gaps = Missing()
-    for key in conflicts:
-        gaps.add((key,), DESCRIPTIONS[key])
-    # Neither candidate nor the slide is supplied to the deciding request.
-    context = dict(topic=data["topic"],page=contract["page"],total=data["slide_count"])
-    if data.get("focus"):
-        context["heading"] = data["focus"]
-    reviewed = gaps.fill({},dict(json_object=True),complete,context)
+    reviewed = review_inputs(contract, conflicts, data, complete)
     if trace is not None:
         trace["reviewedInputs"] = list(conflicts)
     return resolve(contract,conflicts,reviewed,data)

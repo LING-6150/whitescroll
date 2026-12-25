@@ -62,7 +62,9 @@ Object layers compares the same object and part IDs across the current undo hist
 
 For directed connectors, **Inspect layers** identifies another layer with the same endpoints in the same direction. It compares the closest exit labels from a shared source using a separate 64-bit SimHash. A distance of zero can occur for different labels. The inspector uses exact text to distinguish these cases and leaves both labels intact.
 
-Hosted Draw and Chat review generated response text before publishing it. The reviewer follows an explicit output language or the language of the instructions. Quoted passages, literal labels and names may use other languages. A correction can touch only the designated text fields, and a fresh review checks the corrected wording. Calculated outputs, source passages and diagram coordinates stay outside the editable fields. Plain hosted text replies wait for this review before appearing.
+Hosted Draw and Chat review generated response text before publishing it. The reviewer follows an explicit output language or the language of the instructions. Quoted passages, literal labels and names may use other languages. A correction can touch only the designated text fields, and a fresh review checks the corrected wording. A local check protects signs, numbers and supported unit symbols including prefixes during translation. Calculated outputs, source passages and diagram coordinates stay outside the editable fields. Plain hosted text replies wait for this review before appearing.
+
+In generated decision workflows, every state must connect to the rest of the workflow. A decision outcome can be a label on an arrow. When you ask about a selected object, the board highlights unambiguous visible connectors in both directions. Highlighting stops at a choice of continuations, skips inactive wires and clears when the selection closes. An unlinked sketch needs an explicit connection before the board can trace it.
 
 For generated graphs, a separate reading checks each proposed self-loop against the exact initial state and event. An explicit stay needs verbatim evidence from the request. A path back through another state does not count. The graph preview shows the confirmed loop count and language. Editing the preview clears that confirmation. Pasted graph data remains local and uses structural validation.
 
@@ -79,6 +81,14 @@ The [Lean runtime](docs/lean-runtime.md) handles structured calculations and che
 ## Reuse from an MCP client
 
 Start the stdio adapter with `python -B -m src.mcp_stdio` or `.\run.cmd mcp`. Read `whitescroll://layout/flow` and call `validate_diagram` to try a model-free round trip. To edit a shared board, first call `wb_get_scene` for the current object IDs and revision.
+
+When switching models, use the shared board as the source of truth. Read `wb_get_scene` again, choose a tool from `tools/list` and pass the current revision. For example, if the returned page has revision `r1` and a text object named `caption`, the `tools/call` parameters can be
+
+```json
+{"name":"wb_update_text","arguments":{"target":"caption","text":"Speed  12 m/s","revision":"r1"}}
+```
+
+Check the returned `page`, `revision`, `changed` and `affectedLinks`. Have the next model read the scene before continuing. If an edit is stale, read again and reconsider it against the new state. The in-app Edit preview uses the same registered tools and binds the revision locally. Selecting an independent object limits the model's view to that object.
 
 To validate a quantified reading locally, read `whitescroll://schema/claims` and call `validate_claims` with arguments like these.
 
@@ -226,7 +236,7 @@ Call `solve_science` with quantities in the indicated units. Diluting 25 mL of a
 {"op":"dilution","title":"Dilution","args":{"initialMolPerL":0.6,"initialML":25,"finalML":100}}
 ```
 
-Call `measure_study` with the original study and a selected input. Here changing the velocity of a 3 kg mass from 2 to 4 m/s changes its kinetic energy from 6 to 24 J. The response includes the original readings, proposed calculation, diagram and narration cues. See [science and measured objects](docs/guide.md#science-and-measured-objects) for target IDs and units.
+Call `measure_study` with the original study and a selected input. Direct MCP clients supply both arguments. In the board UI, the server binds them from the verified selection before invoking the same tool. The planner supplies only the optional replacement value and language. Here changing the velocity of a 3 kg mass from 2 to 4 m/s changes its kinetic energy from 6 to 24 J. The response includes the original readings, proposed calculation, diagram and narration cues. See [science and measured objects](docs/guide.md#science-and-measured-objects) for target IDs and units.
 
 ```json
 {"op":"study_reading","title":"Change velocity","args":{"study":{"version":1,"op":"kinetic_energy","args":{"massKg":3,"velocityMps":2}},"target":"q1","value":4}}
@@ -253,6 +263,10 @@ For an aligned shadow diagram, call `render_shadow` with the labels in light ord
 ```
 
 For free-form requests, `plan_diagram` preserves the original prompt and `ask_tutor` preserves the original question, including whitespace. Set `visuals` to `true` for automatic drawings and also set `board` to `true` for tutor drawings. Each fresh DeepSeek proposal must use one native function call. Other model adapters pass a structured operation to the same local MCP tool registry.
+
+DeepSeek tool streams use an idle timeout of 30 seconds by default, capped at half of `model_api.timeout_seconds`. Set `model_api.tool_idle_seconds` to tune this limit. A timeout or connection reset can trigger one fresh inference while the adapter is still collecting tool arguments. It discards incomplete arguments and never retries a returned result or an HTTP rejection.
+
+When you ask about an object, the browser can share up to eight visible connectors along the highlighted path with the tutor. It sends endpoint captions, direction and any connector label. The highlight clears when you dismiss the selection.
 
 For [supported relationships](docs/guide.md#independent-relation-checks), hosted automatic drawing sends the original request to the selected model for a separate reading. Whitescroll can ask one more question about a disputed transition, speaker attribution or incomplete list of flow paths. It checks any correction locally before returning a plan. These requests can add latency and API cost. Calling a renderer with explicit arguments still works offline.
 

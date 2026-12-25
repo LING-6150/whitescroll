@@ -55,6 +55,9 @@ supply two DIFFERENT terminal IDs. Every complete route starts at the positive t
 the negative terminal. Never repeat an ID on one route. Reuse the same split and merge IDs across
 parallel routes. Series means parallel:false with ONE route through ALL loads in physical order.
 Parallel means parallel:true with one complete route per branch. Use a separate ID per load or switch.
+List every declared junction in the routes. If branches run directly between terminals, use the
+terminals as endpoints and omit separate junctions. Never create a spare label for the supply.
+Give terminals plain names without polarity signs. The renderer adds the signs.
 Set components to an ID-to-type object for every part (positive, negative, lamp, resistor, switch,
 junction, wire). Only a terminal or junction can split or merge. Supply blocked with only OPEN switch IDs,
 [] when closed. List every lamp and resistor in loads. Optional volts and ohms (load ID to positive
@@ -62,9 +65,12 @@ resistance). Use stable names for components, without changing readings in their
 operation for a schematic even if the request also asks for a numerical reading. Do not guess ratings.""",
     "network": """directed relationships. args: labels (ID to name), links (list of [fromID,toID]
 or [fromID,toID,short condition]), checks (default []), optional layout horizontal/vertical/circular.
+In a decision workflow connect every state. Put outcomes on links and do not repeat them as spare nodes.
 Only for an explicitly unchanged state, declare stays:[{node,event,evidence}] and add
 [node,node,event]. Copy the SAME event string verbatim into both places. Copy evidence verbatim
 from the request describing that unchanged state. Do not add an incoming edge for its starting condition.
+For a repeated command, use the state already active immediately before this occurrence as its source.
+An explicit stay uses the check "return". Never put an event name or "self-loop" in checks.
 A return to a different earlier state uses the original directed edges, with no extra self-loop.
 Only include requested states and events. A starting state is a condition, not an event entering
 that state. For each stated event draw one link from the state just before it to the state just
@@ -74,8 +80,8 @@ caption for that pair. Give EVERY decision exit a different nonempty outcome lab
 characters). A requested branch action can itself be the outcome. Preserve the original language.
 Omit absent link labels entirely.
 Use only relevant checks: split, merge, parallel (one common start AND one common end), return
-(cycle, including a self-loop), choice (distinct exit labels), retry (one labeled branch can
-return to the decision and the other cannot). A reversible transition alone does not imply retry.
+(cycle, including a self-loop), choice (two or more differently labelled exits FROM ONE STATE), retry (one labeled branch can
+return to the decision and the other cannot). Two opposite transitions alone use only return.
 Use ordered ONLY for a single continuous walk with every link labeled by consecutive leg number.
 Keep checks empty for arbitrary associations. Preserve exact direction. For a single kind of
 association shared by all pairs, use two IDs per edge unless the user requests edge captions.

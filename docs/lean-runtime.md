@@ -33,13 +33,31 @@ One Python process shares a single worker across threads. Calls are serialized a
 | Physics | Products for force and series circuits, kinetic energy and one-dimensional motion |
 | Algebra | Linear equations, quadratic secants and tangents, midpoint updates |
 | Geometry and optics | Affine coordinates, inset dimensions, projections, interval endpoints, shadow separation and margins |
-| Graphs and relationships | Reachability, path preservation, stationary events, ordered endpoint comparisons and directionless associations |
+| Graphs and relationships | Reachability, node coverage, branch neighbors, path preservation, exact stay declarations, source repairs, ordered endpoints and directionless associations |
+| Circuits | Shared terminals, polarity, blocked switches, load and rating references, branch independence and availability |
 | Language | Inclusive single-line ranges, disjoint or nested brackets, exact text, insertion anchors, copied words and unique speaker attribution |
-| Lessons | Page and step order, nondecreasing visible marks and upper bounds |
+| Lessons | Page and step order, nondecreasing visible marks, stage permutations, caption lengths and framing sequences |
 
 The sketch verifier computes mark bounds in Python and uses the geometry interval predicate to check positions and containment. It uses the relationship predicates for declared link endpoints and ordered hanging chains. The text verifier uses the language predicates to compare literal captions and unchanged text on both sides of a punctuation edit. The model remains responsible for identifying the user's intended objects, text and relations.
 
 Dense graph predicates such as fork and retry stay in process using the generated functions. Browser layout, placement repair and incline diagrams continue to use generated assets. The Lean proofs cover the identities and predicates in their specifications under the stated assumptions. They do not certify the model's reading of a prompt, every arithmetic expression, or the final screen layout.
+
+## Guard audit
+
+[Guards.lean](../src/lean/Guards.lean) defines operations on bounded ID lists. Its catalogue runs in the native worker and emits [portable Python](../src/lean/generated/guard_rules.py) and [browser JavaScript](../web/storage/guard-rules.js) with TypeScript annotations in JSDoc. Both class readers import the same module. The live server, static site and standalone export share the [asset manifest](../src/web_assets.py). The browser needs no compiler or network connection to validate a saved class.
+
+| Area | Decisions shared through Lean | Work retained in the host |
+| --- | --- | --- |
+| Graphs and flow | Complete vertex coverage, distinct selections, nonempty reachability, condition uniqueness and distinct physical neighbors | Decode bounded paths, group endpoints by direction, exclude stays from physical junctions, map failures back to individual fields and render |
+| State transitions | [Intent.lean](../src/lean/Intent.lean) checks uniqueness and equality of the paired state and event declarations. A source repair must preserve the event and destination. | The model identifies intent. Python extracts the disputed edge, checks evidence through the runtime and requests independent review. Similarity scores cannot authorize an edit. |
+| Circuit schematics | Common distinct terminals, polarity sets, switch membership, exact load coverage, rating membership and disjoint branch interiors. A blocked list can be inferred empty only for fully typed paths with no switch. | Validate numeric units and ranges, factor shared leads, compute branch currents and assign symbol geometry. The offline reader also preserves its file format limits. |
+| Lesson changes | A shorter original path must remain a subsequence. Equal-length repair keeps every known ID at its original position. Workflow stages occur exactly once. A framing sequence has two to six cues and cannot start with keep. | Resolve unique component aliases, match independent ratings, preserve the prior revision and bind cues to the final step and stroke schedule. A conflicting focus after compaction requires a new choice. |
+| Secant measurements | Compare exact rational operands and list widths. Check edited positions against the allowed IDs, require verbatim evidence during review and compare the final ordered samples. | Project the same slot from the immediately preceding study. Changed values need source evidence. For incomplete or conflicting samples the model identifies one-based edits or an explicit list replacement. The host applies the edits and validates the result. |
+| Language and captions | Exact nonempty excerpts, range ownership, attribution, nesting, unchanged text around edits and Unicode code point limits | Check the input type, reject blanks and invalid control characters, retain original whitespace and case, and ask the model about semantics. |
+| Science, geometry and layout | Existing arithmetic kernels, typed subject operations, interval and projection predicates, generated layout and camera rules | Handle units, approximate curves and measured SVG bounds. Browser controls, storage locks and file decoding stay local. |
+| MCP and providers | Typed commands call the same domain validators as the application | Keep permission checks, revision binding, schema validation, stream handling and credentials at the relevant boundary. |
+
+The next candidates for migration are the distinct-path matching algorithm in `engine/completeness.py`, the shared-lead decomposition and current calculation in `subjects/circuits.py`, and the narration and card budget in `lessons/lesson_completion.py`. Current proofs cover the listed predicates. They assume the caller supplies the correct projections of the original typed data. The emitters and browser integration are checked by comparing accepted and rejected examples.
 
 ## Linear theorems
 
