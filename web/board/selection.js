@@ -1,9 +1,10 @@
 import {bounds, footprint, linkPath} from './scene.js';
 import {projectLayers,paintLayers} from './viewport.js';
+import {trackEdits} from './edits.js';
 
 // Inspection never rewrites the section. A nested part selects its editable
 // illustration, while connector paths follow their existing endpoints.
-export async function inspectLayers(dialog,world,objects,select){
+export async function inspectLayers(dialog,world,objects,select,priorPages=[]){
   const node=id=>dialog.querySelector('#'+id);
   const body=node('layersBody'),status=node('layersStatus'),canvas=node('layerPreview');
   const list=node('layerList'),pairs=node('layerPairs');
@@ -27,6 +28,7 @@ export async function inspectLayers(dialog,world,objects,select){
     const projection=await projectLayers(world,objects,abort.signal);
     if(!dialog.open||abort.signal.aborted)return;
     const original=projection.layers;
+    trackEdits(original,objects,priorPages);
     const label=l=>l.number+' · '+(l.name.length>46?l.name.slice(0,45)+'…':l.name);
     let highlight=true,reversed=false;
     const rows=new Map();
@@ -80,6 +82,34 @@ export async function inspectLayers(dialog,world,objects,select){
         hashes.textContent='Object '+l.objectHash.slice(0,8)+(l.textHash?' · Text '+l.textHash.slice(0,8):'');
         hashes.title='SHA-256 object '+l.objectHash+(l.textHash?'\nSHA-256 text '+l.textHash:'');
         text.append(hashes);
+      }
+      if(l.simHash){
+        row.dataset.simHash=l.simHash;
+        row.dataset.edits=l.edits;
+        const edits=document.createElement('small');
+        edits.title='SimHash '+l.simHash+' · Changed bits since the last edit to this object';
+        const prefix='SimHash '+l.simHash.slice(0,8)+' · ';
+        if(l.edits){
+          row.dataset.distance=l.distance;
+          edits.textContent=prefix+l.edits+' edit'+(l.edits===1?'':'s')+' · '+l.changes.join(', ')+' · '+l.distance+'/64 bits changed';
+        }else edits.textContent=prefix+(l.added?'Added':'No edits in history');
+        text.append(edits);
+      }
+      if(l.duplicatePair!=null){
+        const warning=document.createElement('small');
+        row.dataset.duplicatePair=l.duplicatePair;
+        warning.className='covered';
+        warning.textContent='Same directed pair as layer '+l.duplicatePair;
+        text.append(warning);
+      }
+      if(l.closestLabel){
+        const info=document.createElement('small'),near=l.closestLabel;
+        row.dataset.labelHash=l.labelHash;
+        row.dataset.labelDistance=near.bits;
+        info.textContent=near.identical?'Same exit label as layer '+near.number:
+          'Distinct exit label · '+near.bits+'/64 bits from layer '+near.number;
+        info.title='Label SimHash '+l.labelHash+' · Compared with exits from the same source';
+        text.append(info);
       }
       name.append(input,text);
       row.append(name,button('Solo',()=>show(l)));

@@ -56,6 +56,17 @@ Choose **Replay** to watch the board fill in silently or **Listen** for [Kokoro 
 | Choose a tutor | Use [local Qwen](docs/guide.md#local-runtime) or a [hosted model](docs/guide.md#model-settings). |
 | Try a follow-up | Follow the [ramp walkthrough](docs/ramp.md) to ask why the friction arrow points uphill. |
 | Draw and edit a lesson | [Edit objects](docs/guide.md#draw-and-edit), [plot data](docs/guide.md#charts-and-directed-graphs) or [browse illustrations](docs/guide.md#find-a-resource). |
+| Inspect edits | Open the section menu and choose **Inspect layers** to see each visible layer’s edit count and most recent change. |
+
+Object layers compares the same object and part IDs across the current undo history. A 64-bit SimHash shows how many bits changed in the latest edit. Small changes can leave that number at zero, so the editor also compares fields exactly. Undo and redo update the counts. Reloading clears this local history. Fingerprints stay in the inspector and are excluded from model requests and exports.
+
+For directed connectors, **Inspect layers** identifies another layer with the same endpoints in the same direction. It compares the closest exit labels from a shared source using a separate 64-bit SimHash. A distance of zero can occur for different labels. The inspector uses exact text to distinguish these cases and leaves both labels intact.
+
+Hosted Draw and Chat review generated response text before publishing it. The reviewer follows an explicit output language or the language of the instructions. Quoted passages, literal labels and names may use other languages. A correction can touch only the designated text fields, and a fresh review checks the corrected wording. Calculated outputs, source passages and diagram coordinates stay outside the editable fields. Plain hosted text replies wait for this review before appearing.
+
+For generated graphs, a separate reading checks each proposed self-loop against the exact initial state and event. An explicit stay needs verbatim evidence from the request. A path back through another state does not count. The graph preview shows the confirmed loop count and language. Editing the preview clears that confirmation. Pasted graph data remains local and uses structural validation.
+
+Lean checks directed pairs before rendering and requires every exit at a decision used for a `choice` or `retry` check to have a distinct, nonempty condition. The check ignores surrounding whitespace and case while preserving the displayed text. Declared self-loops, opposite directions and repeated traversal of a single edge remain supported. Unlabeled parallel branches are allowed. Draw and Chat return `relationshipMonitor` diagnostics for generated networks with zero-based edge indices and label distances. Similarity alone never removes a link or rewrites a condition.
 
 Classes stay in the current browser. Use one editing tab and [export your work](docs/guide.md#share-an-editable-class) before clearing site data. A hosted tutor receives relevant lesson content and questions. API charges may apply. [Check what a class file includes](docs/guide.md#share-an-editable-class) before sharing it.
 
@@ -121,6 +132,7 @@ A quotation carries a role, a range including delimiters and a speaker location.
 | --- | --- | --- |
 | `validate_relations` | `whitescroll://schema/relations` | `{"reading":{"links":[["a","b","supplies"]]}}` |
 | `validate_component` | `whitescroll://schema/component` | `{"reading":{"at":"c7"}}` |
+| `validate_response` | `whitescroll://schema/response` | `{"reading":{"language":"English","edits":[],"loops":[{"id":"s1","support":"explicit","evidence":"Wait keeps the queue idle."}]}}` |
 | `validate_operands` | `whitescroll://schema/operands` | `{"reading":{"name":"Cart","initial":9,"target":0,"speed":3,"evidence":"Cart moves from 9 to 0 at speed 3."}}` |
 
 For plain, directed associations use `validate_relations` with `{"reading":{"pairs":[["a","b"]]}}`. Use triples for labels, conditions and events. To check a single interval use `validate_component` with `{"reading":{"bounds":[{"line":1,"first":"c7","last":"c10"}]}}`. For two disputed roles, `{"reading":{"selections":["r2","r3"]}}` chooses the second option in the first row and the first option in the second row. Each row has two distinct IDs in order. The application binds these IDs to the options for this call and verifies the chosen ranges.
@@ -146,6 +158,14 @@ Use **Jump to…** on a guided page to start at any step, including one with no 
 For a text annotation, a returned step can include `"fold":[2,4]`. Collapse those inclusive zero-based drawing marks only for that step. Keep the original text and coordinates for the next step. A returned `figureReason` explains a deliberate change of diagram and starts a fresh set of object identities. Both fields belong to playback. Omit them from `stepHistory`.
 
 For a linear process, a returned study can look like `{"version":1,"op":"workflow","args":{"labels":{"a":"Draft","b":"Edit","c":"Publish"},"order":["a","b","c"]}}`. The board draws an arrow for every adjacent pair. Pass the whole study as `priorStudy` on the next page. A workflow has two to six stages. Each stage ID appears once in the order.
+
+On an uncached hosted guided SVG page, the model reads the original topic and page number before proposing a slide. A typical opening uses two provider requests. The proposal combines narration, cards and diagram. For an unchanged measured diagram, the first response can supply the heading, language, card schedule and views. The server then builds the page directly from the validated prior study. This takes one request when all fields are valid. Local inference and opening a saved page do not trigger the extra reading.
+
+The generator independently identifies bracket boundaries, curve inputs and circuit measurements. It also chooses between a workflow and a physical network on a new diagram. When comparable readings disagree, a fresh request reviews the disputed inputs without seeing the candidates. A third conflicting measurement or bracket stops publication. A malformed reading may need a separate repair. The server can also request one correction for missing slide components.
+
+Lean checks the selected text occurrence, ordered measurements and page transition against the typed requirements. For example, a clause can end before the final period while the source keeps its punctuation. A literal bracket can include that period. Where the request names complete paths, the checker matches the ordered devices to distinct routes, allowing intermediate junctions. The same model can still misinterpret the request twice or omit a requirement.
+
+For diagnostics, the final lesson event reports `pageChecks` and `slideProposals` on these pages. An unchanged measured page can have `slideProposals: 0`. Optional `comparedInputs`, `reviewedInputs`, `readingRepairs`, `pathChecks` and `repaired` identify the checks and corrections that ran.
 
 For a follow-up, `ask_tutor` also accepts public lesson steps. For example, send `{"topic":"Plant growth","level":"Beginner","board":true,"page":"Seeds","question":"What changed?","lessonIndex":0,"stepHistory":[{"steps":[{"stepId":"1.1","strokes":0,"cue":"Dry seed"},{"stepId":"1.2","strokes":0,"cue":"Seed after watering","edited":true}]}]}`. Use the zero-based lesson index and include every completed page through that page. During a partial reveal, omit the current page and put only revealed material in `context`. If no pages are complete, omit both history fields. The browser refreshes these inputs on each request, including after undo or redo. An edited cue records public wording. It cannot change a computed value. Omit a study when the user has detached or removed the diagram.
 

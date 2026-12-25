@@ -349,6 +349,7 @@ class Handler(BaseHTTPRequestHandler):
         # Only the browser requests previews. Keep the original JSON response
         # for MCP and other clients, including the offline data-only path.
         stream = self.headers.get("Accept") == "application/x-ndjson"
+        trace = {}
         if stream:
             self.headers_for("application/x-ndjson")
 
@@ -375,10 +376,13 @@ class Handler(BaseHTTPRequestHandler):
                     graph = graphics.apply_style(graph, style)
                 result = graphics.render(graph, preview=preview if stream else None)
             else:
-                graph = PLANNER.plan_graphic(data["instruction"], remote, preview=show_draft if stream else None)
+                graph = PLANNER.plan_graphic(data["instruction"], remote, preview=show_draft if stream and not remote else None)
                 result = graphics.model_graph(graph)
+                if remote:
+                    from .engine.response_review import review_graph
+                    result = review_graph(result, data["instruction"], remote.complete, trace)
             if stream:
-                return send_event(event="done", result=result)
+                return send_event(event="done", result=result, **trace)
             return self.send(result)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return
@@ -532,8 +536,8 @@ class Handler(BaseHTTPRequestHandler):
             identifier = self.headers.get(header)
             if identifier and len(identifier) <= 128:
                 job = LocalGeneration(identifier, background=kind == "lesson")
-        events = (PLANNER.generate(data, remote) if kind == "plan"
-                  else CLASSROOM.generate_with_model(kind, data, remote, job=job))
+        events = (PLANNER.generate(data, remote, review_text=True) if kind == "plan"
+                  else CLASSROOM.generate_with_model(kind, data, remote, job=job, review_text=True))
         chat_source = "model" if kind == "chat" else None
         if not job:
             return self.stream_events(events, data, remote, chat_source=chat_source)

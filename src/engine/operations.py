@@ -337,6 +337,39 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
     """Independently check the final hosted proposal before publishing any result."""
     result, corrections, proposal = _plan(request, complete, chat=chat, ramp=ramp, tick=tick,
                                           trace=trace, selection=selection, source=source)
+    if (request.get("json_object") and source and selection is not None and
+            proposal["op"] == "study_reading"):
+        from .intent_verification import selected_value
+        checked = selected_value(source,proposal["args"],complete)
+        if checked is not None:
+            result = execute(dict(proposal,args=checked),chat=chat,trace=trace,selection=selection)
+            corrections += 1
+            if trace is not None:
+                trace.setdefault("repaired",[]).append("args.value")
+        if trace is not None:
+            trace["verification"] = dict(kind="selected_input", corrected=checked is not None)
+    if request.get("json_object") and source and selection is None:
+        from .intent_verification import unresolved_decision
+        if proposal["op"] == "network":
+            updated = unresolved_decision(proposal["args"], source, complete)
+            if updated is not None:
+                original = proposal["args"]["links"]
+                proposal = dict(proposal, args=updated)
+                result = execute(proposal, chat=chat, trace=trace)
+                corrections += 1
+                if trace is not None:
+                    fields_changed = [f"args.links.{i}.2" for i, link in enumerate(updated["links"])
+                                      if link != original[i]]
+                    trace.setdefault("repaired", []).extend([*fields_changed, "args.checks"])
+    if request.get("json_object") and source:
+        from .response_review import review
+        reviewed = review(proposal, source, complete, trace)
+        if reviewed is not None:
+            from .completeness import generated_requirements
+            generated_requirements(reviewed["op"], reviewed["args"], source)
+            result = execute(reviewed, chat=chat, ramp=ramp, trace=trace, selection=selection)
+            corrections += 1
+            proposal = reviewed
     if request.get("json_object") and source and selection is None:
         from .intent_verification import verify
         fixed = verify(proposal, source, complete, trace, drawing=result.get("drawing"))
@@ -345,6 +378,15 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
             generated_requirements(fixed["op"], fixed["args"], source)
             result = execute(fixed, chat=chat, ramp=ramp, trace=trace)
             corrections += 1
+            proposal = fixed
+    if chat and request.get("json_object") and source and "graphic" in result:
+        # Use the verified title instead of an English-only review instruction.
+        result["answer"] = proposal["title"]
+    if trace is not None and proposal["op"] == "network":
+        from ..drawing.relationships import draft_review
+        monitor = draft_review(proposal["args"], measure=True)
+        if monitor:
+            trace.setdefault("relationshipMonitor", {})["accepted"] = monitor.summary()
     return result, corrections
 
 
@@ -379,8 +421,14 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
         result = execute(proposal, chat=chat, ramp=ramp, trace=trace, selection=selection)
         if (tool in ("calculate", "solve_science") and request.get("json_object")
                 and source and selection is None):
-            from .intent_verification import review_statement
+            from .intent_verification import review_statement, schematic_requested
             review_statement(proposal, source, request, complete, trace)
+            if op == "series_dc" and "change" not in proposal["args"] and schematic_requested(source, complete):
+                from ..subjects.science import series_schematic
+                schematic = series_schematic(proposal)
+                if trace is not None:
+                    trace["representation"] = "series_dc"
+                return execute(schematic, chat=chat, trace=trace)
         return result
 
     for attempt in range(2):
@@ -407,7 +455,7 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 if (proposal.get("op") == "network" and request.get("json_object") and source
                         and selection is None and isinstance(proposal.get("args"),dict)):
                     from .intent_verification import canonical_network
-                    mapped = canonical_network(proposal["args"])
+                    mapped = canonical_network(proposal["args"], trace)
                     if trace is not None and mapped != proposal["args"]:
                         trace["canonicalized"] = [k for k in mapped if mapped[k] != proposal["args"][k]]
                     proposal = dict(proposal,args=mapped)
@@ -452,6 +500,19 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 if not isinstance(proposal.get("title"),str) or not proposal["title"].strip():
                     gaps.add(("title",), "Brief topic title without calculations")
                 args = proposal.get("args")
+                if (op == "network" and isinstance(args, dict) and request.get("json_object") and source
+                        and selection is None and not gaps):
+                    from .response_review import confirm_incomplete
+                    confirmed = confirm_incomplete(args, source, complete, trace)
+                    if confirmed is not None:
+                        fixed = dict(proposal, args=confirmed)
+                        result = dispatch(fixed)
+                        if trace is not None:
+                            repaired = ["args.stays"]
+                            if confirmed["links"] != args["links"]:
+                                repaired.append("args.links")
+                            trace.update(transport="native" if native else "structured", repaired=repaired)
+                        return result, 1, fixed
                 if isinstance(args,dict):
                     arguments(gaps, op, args, ("args",), schematic=True, failure=exc)
                 elif "args" not in proposal:
@@ -469,6 +530,17 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                         if trace is not None:
                             trace.update(transport="native" if native else "structured", repaired=[path],
                                          verification=dict(kind="operands", **evidence))
+                        return result, 1, fixed
+                if (not gaps and op == "network" and isinstance(args, dict) and isinstance(exc, graphics.GraphError)
+                        and request.get("json_object") and source and selection is None):
+                    from .intent_verification import repeated_traversal
+                    repaired = repeated_traversal(args, source, complete)
+                    if repaired is not None:
+                        fixed = dict(proposal, args=repaired)
+                        result = dispatch(fixed)
+                        if trace is not None:
+                            trace.update(transport="native" if native else "structured",
+                                         repaired=["args.links"], repeatedTraversal=True)
                         return result, 1, fixed
                 if not gaps:
                     # No unambiguous writable component. Never regenerate a

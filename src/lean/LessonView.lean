@@ -28,6 +28,13 @@ theorem retains (cue target : Nat) (earlier : cue < target) (held finished : Boo
     visible cue target held finished = true := by
   simp [visible, reveal, select, earlier]
 
+-- A page begins with an empty focus. A draft that asks to retain it
+-- selects exactly the same prefix as showing all revealed marks.
+theorem initial_keep (unchanged : Bool) :
+    first select (0 : Nat) 0 0 false true unchanged =
+    first select (0 : Nat) 0 0 true false unchanged := by
+  rfl
+
 -- Keeping context may extend the view, but never drops a newly revealed mark.
 theorem covers (start previous current : Nat) (h : start ≤ previous)
     (ordered : previous ≤ current) (figure keep : Bool) :

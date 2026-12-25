@@ -411,12 +411,13 @@ class Planner:
         finally:
             self.slot.release()
 
-    def generate(self, data, remote=None):
+    def generate(self, data, remote=None, *, review_text=False):
         start = time.perf_counter()
         elapsed = lambda: round((time.perf_counter() - start) * 1000, 1)
         visuals = data.get("visuals", False)
         version = VISUAL_VERSION if visuals else VERSION
-        identity = hashlib.sha256(encode([version, remote.identity if remote else None, data])).digest()
+        check_cards = bool(remote and review_text and not visuals)
+        identity = hashlib.sha256(encode([version, remote.identity if remote else None, data, check_cards])).digest()
         with self.lock:
             hit = self.cache.get(identity)
             if hit:
@@ -469,7 +470,8 @@ class Planner:
                                 seen = len(draft["items"])
                                 if seen and first_card is None:
                                     first_card = elapsed()
-                                yield {"event": "preview", "plan": draft}
+                                if not check_cards:
+                                    yield {"event": "preview", "plan": draft}
                 plan = generated_json(raw)
                 if not isinstance(plan, dict) or not isinstance(plan.get("items"), list):
                     raise ValueError("Invalid pairs")
@@ -478,13 +480,24 @@ class Planner:
                 else:
                     raise ValueError("Invalid pairs")
                 plan = validate(plan, data["layout"])
+                if check_cards:
+                    from .engine.response_review import review
+                    trace = {}
+                    cards = dict(op="cards", title=plan["title"], args=dict(layout=plan["layout"],
+                                 items=[[item["label"], item["detail"]] for item in plan["items"]]))
+                    fixed = review(cards, data["prompt"], remote.complete, trace)
+                    corrections = int(fixed is not None)
+                    if fixed is not None:
+                        plan = validate(dict(layout=plan["layout"], title=fixed["title"],
+                                             items=[dict(label=a, detail=b) for a,b in fixed["args"]["items"]]),
+                                        data["layout"])
             with self.lock:
                 self.cache[identity] = plan
                 if len(self.cache) > 64:
                     self.cache.popitem(last=False)
             stats = {k: timings.get(k) for k in ("cache_n", "prompt_n", "prompt_ms",
                                                  "predicted_n", "predicted_per_second")}
-            if visuals:
+            if visuals or check_cards:
                 stats.update(corrections=corrections, **trace)
             yield {"event": "done", "plan": plan, "stats": dict(
                 stats, source=remote.provider if remote else "qwen", first_ms=first, card_ms=first_card, ms=elapsed())}

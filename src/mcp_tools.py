@@ -258,10 +258,11 @@ STATEMENT_TOOL = "validate_statement"
 SKETCH_TOOL = "validate_sketch"
 SOURCES_TOOL = "validate_sources"
 COMPONENT_TOOL = "validate_component"
+RESPONSE_TOOL = "validate_response"
 VERIFICATION_TOOLS = {CLAIMS_TOOL: "claims", COPY_TOOL: "copy", COPY_LINK_TOOL: "copy_link",
                       MARKS_TOOL: "text_marks", RELATIONS_TOOL: "graph_reading", OPERANDS_TOOL: "operands",
                       COMPONENT_TOOL: "component", STATEMENT_TOOL: "statement", SKETCH_TOOL: "sketch_reading",
-                      SOURCES_TOOL: "source_reading"}
+                      SOURCES_TOOL: "source_reading", RESPONSE_TOOL: "response"}
 RELATIONSHIP_TOOL = "render_relationships"
 SHADOW_TOOL = "render_shadow"
 GEOMETRY_TOOL = "render_geometry"
@@ -544,6 +545,11 @@ RELATION_READING = obj(reading={"anyOf":[obj(links=TRIPLES), obj(events=TRIPLES)
     obj(blocked=sequence(text(128,0),0,graphics.MAX_NODES),
         placements=sequence(sequence(text(128,0),3,3),0,graphics.MAX_EDGES),
         branches=sequence(sequence(text(128),0,graphics.MAX_NODES),1,graphics.MAX_EDGES)), UNCLEAR]})
+RESPONSE_READING = obj(reading={"anyOf":[obj(
+    language=text(48),
+    edits=sequence(obj(field=text(4), replacement=text(2500)), 0, 40),
+    loops=sequence(obj(id=text(4), support={"type":"string","enum":["explicit","absent"]},
+                       evidence=text(256,0)), 0, graphics.MAX_NODES)), UNCLEAR]})
 OPERAND = {"type":"number","minimum":-1000000,"maximum":1000000}
 OPERAND_READING = obj(reading={"anyOf":[
     obj(name=text(16),initial=OPERAND, target=OPERAND, speed=OPERAND, evidence=text(1024)),
@@ -610,6 +616,18 @@ def _reading_tool(description, schema):
             spatial.validate_reading(data)
         elif schema is MARK_READING:
             occurrences.Reading.parse(data)
+        elif schema is RESPONSE_READING:
+            if not data["language"].strip():
+                raise ValueError("Specify the requested response language.")
+            for rows, key in ((data["edits"], "field"), (data["loops"], "id")):
+                ids = {row[key] for row in rows}
+                if len(ids) != len(rows) or any(not k.strip() for k in ids):
+                    raise ValueError("Use each review ID once.")
+            if any(not edit["replacement"].strip() for edit in data["edits"]):
+                raise ValueError("A language correction cannot be empty.")
+            for row in data["loops"]:
+                if (not row["evidence"].strip() if row["support"] == "explicit" else row["evidence"] != ""):
+                    raise ValueError("Only confirmed self-loops require a verbatim excerpt.")
         elif schema is COMPONENT_READING:
             if "selections" in data and any(key not in (f"r{2*i+1}",f"r{2*i+2}")
                                              for i,key in enumerate(data["selections"])):
@@ -648,6 +666,9 @@ def _reading_tool(description, schema):
     return Tool(description, schema, schema, validate)
 
 TOOLS = {
+    RESPONSE_TOOL: _reading_tool("Validate a language review and explicit self-loop verdicts. "
+                                 "Use only supplied field and loop IDs. Give verbatim evidence for "
+                                 "each explicit stay and empty evidence for absent stays.", RESPONSE_READING),
     SOURCES_TOOL: _reading_tool("Validate a directive and separate complete passages with original punctuation. Set "
                                 "wrapped only when literal includes two enclosing delimiters.",
                                 SOURCE_READING),

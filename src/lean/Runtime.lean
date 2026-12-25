@@ -5,6 +5,7 @@ import Shadow
 import DirectedGraph
 import Intent
 import LessonHistory
+import LessonGuard
 
 /- Each line carries one internal (subject, operation, operands) tuple.
    No code, proof scripts, or model instructions are evaluated here. -/
@@ -111,6 +112,10 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     return toJson (Intent.transition Intent.truth x y (x != y) (← d.getBool?))
   | "graph", "extends_path", [a, b] =>
     return toJson (Intent.extendsPath (A := String) (← fromJson? a) (← fromJson? b))
+  | "graph", "unique_pairs", [pairs] =>
+    return toJson (Directed.uniquePairs (← fromJson? pairs))
+  | "graph", "condition_labels", [labels] =>
+    return toJson (Directed.conditionLabels (← fromJson? labels))
   | "graph", "closure", [nodes, edges, exclude] =>
     let ns : List String ← fromJson? nodes
     if ns.length > 12 then throw "Too many vertices"
@@ -119,6 +124,14 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     -- Fields are exact strings or ordered paths. Preserve their JSON types.
     return toJson (Intent.relation Intent.truth a.compress b.compress c.compress d.compress
       w.compress x.compress y.compress z.compress)
+  | "lesson", "lesson_span", [r, v, c, a, b, literal] =>
+    return toJson (LessonGuard.span LessonGuard.truth (← r.getStr?) (← v.getStr?) (← c.getStr?)
+      (← a.getStr?) (← b.getStr?) (← literal.getBool?))
+  | "lesson", "lesson_operands", [a, b] =>
+    return toJson (LessonGuard.operands (A := List String) LessonGuard.truth (← fromJson? a) (← fromJson? b))
+  | "lesson", "lesson_page", [i, j, r, op, same, reason] =>
+    return toJson (LessonGuard.page LessonGuard.truth (← i.getStr?) (← j.getStr?) (← r.getStr?)
+      (← op.getStr?) (← same.getBool?) (← reason.getBool?))
   | "lesson", "appendable", [a, b, c, d, e, f, g] =>
     if (← f.getInt?) < 0 then return toJson false
     return toJson (LessonHistory.appendable LessonHistory.check (← a.getNat?) (← b.getNat?)
@@ -133,7 +146,7 @@ def request (line : String) : Result := do
 def generate (write : Bool) : IO Unit := do
   for (name, contents) in [("science", Science.python), ("history", LessonHistory.python),
       ("intent", Intent.python), ("shadow", Shadow.python), ("geometry", Geometry.python),
-      ("graph", Directed.python)] do
+      ("graph", Directed.python), ("lesson_guard", LessonGuard.python)] do
     let file := "src/lean/generated/" ++ name ++ "_rules.py"
     if write then IO.FS.writeFile file contents
     else unless (← IO.FS.readFile file).replace "\r\n" "\n" == contents do
