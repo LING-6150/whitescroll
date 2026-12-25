@@ -102,6 +102,34 @@ function changedGroups(current,prior){
   return [...changed];
 }
 
+// Compare directed connectors attached to the very same object. A reused
+// caption may be a legitimate relationship type, so report it without editing.
+function inspectLinks(active){
+  const exits=new Map();
+  for(const [layer,{current:{item,parent,a,b}}] of active){
+    if(item!==parent||item.type!=='link'||item.wire||item.arrow===false||!a||!b)continue;
+    if(!exits.has(a))exits.set(a,[]);
+    const label=item.label||'';
+    if(label.trim())layer.labelHash=simHash({'text.label':label});
+    const others=exits.get(a);
+    for(const other of others){
+      if(other.b===b){
+        layer.duplicatePair=other.layer.number;
+        other.layer.duplicatePair=layer.number;
+      }
+      if(!layer.labelHash||!other.layer.labelHash)continue;
+      const bits=bitDistance(layer.labelHash,other.layer.labelHash);
+      for(const [left,right] of [[layer,other.layer],[other.layer,layer]]){
+        if(!left.closestLabel||bits<left.closestLabel.bits||
+            (bits===left.closestLabel.bits&&label===other.label)){
+          left.closestLabel={number:right.number,bits,identical:label===other.label};
+        }
+      }
+    }
+    others.push({layer,label,b});
+  }
+}
+
 // Walk the existing undo history on inspection only. No new snapshot store or
 // exported fields. Undo, redo and branching edits use the same timeline as the UI.
 export function trackEdits(layers,objects,priorPages){
@@ -114,6 +142,7 @@ export function trackEdits(layers,objects,priorPages){
     layer.edits=0;
     active.set(layer,{current,data});
   }
+  inspectLinks(active);
   for(const page of priorPages){
     if(!page||!active.size)break;
     const prior=index(page.objects);

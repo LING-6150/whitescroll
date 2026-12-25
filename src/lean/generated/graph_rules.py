@@ -15,6 +15,14 @@ def fork(edges, s, a, b):
     return (a != b and ((s, a) in edges and (s, b) in edges))
 
 
+def unique_pairs(pairs):
+    return len(pairs) == len(set(map(tuple, pairs)))
+
+
+def condition_labels(labels):
+    return (len(labels) >= 2 and ('' not in labels and len(labels) == len(set(labels))))
+
+
 def choice(edges, s, a, b, x, y):
     return (fork(edges, s, a, b) and (x != y and (x != '' and y != '')))
 

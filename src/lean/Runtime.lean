@@ -112,6 +112,10 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     return toJson (Intent.transition Intent.truth x y (x != y) (← d.getBool?))
   | "graph", "extends_path", [a, b] =>
     return toJson (Intent.extendsPath (A := String) (← fromJson? a) (← fromJson? b))
+  | "graph", "unique_pairs", [pairs] =>
+    return toJson (Directed.uniquePairs (← fromJson? pairs))
+  | "graph", "condition_labels", [labels] =>
+    return toJson (Directed.conditionLabels (← fromJson? labels))
   | "graph", "closure", [nodes, edges, exclude] =>
     let ns : List String ← fromJson? nodes
     if ns.length > 12 then throw "Too many vertices"

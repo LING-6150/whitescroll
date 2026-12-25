@@ -60,6 +60,10 @@ Choose **Replay** to watch the board fill in silently or **Listen** for [Kokoro 
 
 Object layers compares the same object and part IDs across the current undo history. A 64-bit SimHash shows how many bits changed in the latest edit. Small changes can leave that number at zero, so the editor also compares fields exactly. Undo and redo update the counts. Reloading clears this local history. Fingerprints stay in the inspector and are excluded from model requests and exports.
 
+For directed connectors, **Inspect layers** identifies another layer with the same endpoints in the same direction. It compares the closest exit labels from a shared source using a separate 64-bit SimHash. A distance of zero can occur for different labels. The inspector uses exact text to distinguish these cases and leaves both labels intact.
+
+Lean checks directed pairs before rendering and requires every exit at a decision used for a `choice` or `retry` check to have a distinct, nonempty condition. The check ignores surrounding whitespace and case while preserving the displayed text. Declared self-loops, opposite directions and repeated traversal of a single edge remain supported. Unlabeled parallel branches are allowed. Draw and Chat return `relationshipMonitor` diagnostics for generated networks with zero-based edge indices and label distances. Similarity alone never removes a link or rewrites a condition.
+
 Classes stay in the current browser. Use one editing tab and [export your work](docs/guide.md#share-an-editable-class) before clearing site data. A hosted tutor receives relevant lesson content and questions. API charges may apply. [Check what a class file includes](docs/guide.md#share-an-editable-class) before sharing it.
 
 ## Machine settings

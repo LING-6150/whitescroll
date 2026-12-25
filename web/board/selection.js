@@ -95,6 +95,22 @@ export async function inspectLayers(dialog,world,objects,select,priorPages=[]){
         }else edits.textContent=prefix+(l.added?'Added':'No edits in history');
         text.append(edits);
       }
+      if(l.duplicatePair!=null){
+        const warning=document.createElement('small');
+        row.dataset.duplicatePair=l.duplicatePair;
+        warning.className='covered';
+        warning.textContent='Same directed pair as layer '+l.duplicatePair;
+        text.append(warning);
+      }
+      if(l.closestLabel){
+        const info=document.createElement('small'),near=l.closestLabel;
+        row.dataset.labelHash=l.labelHash;
+        row.dataset.labelDistance=near.bits;
+        info.textContent=near.identical?'Same exit label as layer '+near.number:
+          'Distinct exit label · '+near.bits+'/64 bits from layer '+near.number;
+        info.title='Label SimHash '+l.labelHash+' · Compared with exits from the same source';
+        text.append(info);
+      }
       name.append(input,text);
       row.append(name,button('Solo',()=>show(l)));
       if(l.type!=='link'||l.id!==l.owner){

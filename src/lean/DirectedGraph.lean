@@ -24,6 +24,25 @@ def fork (l : Logic B) (distinct left right : B) : B :=
 def choice (l : Logic B) (branches namedLeft namedRight different : B) : B :=
   l.both branches (l.both different (l.both namedLeft namedRight))
 
+-- Check the original list before projecting to a relation (which loses multiplicity).
+def uniquePairs (pairs : List (String × String)) : Bool := decide pairs.Nodup
+
+theorem repeated_pair (p : String × String) (ps : List (String × String)) :
+    uniquePairs (p :: ps) = true ↔ p ∉ ps ∧ ps.Nodup := by
+  simp [uniquePairs]
+
+-- One decision can have more than two destinations. Check every exit, including
+-- a labelled stay. The caller supplies comparison keys, never rewritten captions.
+def completeChoice (l : Logic B) (branches named distinct : B) : B :=
+  l.both branches (l.both named distinct)
+
+def conditionLabels (xs : List String) : Bool :=
+  completeChoice truth (decide (2 ≤ xs.length)) (decide ("" ∉ xs)) (decide xs.Nodup)
+
+theorem conditions_spec (xs : List String) :
+    conditionLabels xs = true ↔ 2 ≤ xs.length ∧ "" ∉ xs ∧ xs.Nodup := by
+  simp [conditionLabels, completeChoice, truth]
+
 def retry (l : Logic B) (guarded returns escapesBack : B) : B :=
   l.both guarded (l.both returns (l.negate escapesBack))
 
@@ -161,6 +180,9 @@ def python : String :=
   "    return r\n\n\n" ++
   "def fork(edges, s, a, b):\n    return " ++
     fork py "a != b" "(s, a) in edges" "(s, b) in edges" ++ "\n\n\n" ++
+  "def unique_pairs(pairs):\n    return len(pairs) == len(set(map(tuple, pairs)))\n\n\n" ++
+  "def condition_labels(labels):\n    return " ++
+    completeChoice py "len(labels) >= 2" "'' not in labels" "len(labels) == len(set(labels))" ++ "\n\n\n" ++
   "def choice(edges, s, a, b, x, y):\n    return " ++
     choice py "fork(edges, s, a, b)" "x != ''" "y != ''" "x != y" ++ "\n\n\n" ++
   "def retry(edges, reach, s, a, b, x, y):\n    return " ++

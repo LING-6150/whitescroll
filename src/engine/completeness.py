@@ -701,14 +701,22 @@ def arguments(gaps, op, args, prefix, *, prior=None, schematic=False, failure=No
                 and all(isinstance(k, str) for k in source["checks"])):
             gaps.add((*prefix,"checks"), "Only supported network checks. Retain the valid ones. "
                      "Blockage belongs to physical paths, not directed relationships.")
-        checks = source.get("checks")
-        choice = isinstance(checks, list) and ("choice" in checks or "retry" in checks)
-        exits = Counter(a for a,b in {(link[0],link[1]) for link in source["links"] if isinstance(link,list)
-                                      and len(link) in (2,3) and all(isinstance(v,str) for v in link[:2])})
+        from ..drawing.relationships import draft_review
+        review = draft_review(source)
+        disputed = set()
+        if (review and not review.duplicates and not review.valid and len(review.decisions) == 1
+                and "ordered" not in source["checks"]):
+            disputed.update(review.missing)
+            for pair in review.repeated:
+                disputed.update(pair)
         for i,link in enumerate(source["links"]):
-            if (isinstance(link, list) and len(link)==2 and
-                    (source.get("legend") is True or link[0]==link[1] or
-                     choice and isinstance(link[0],str) and exits[link[0]]>1)):
+            if i in disputed and link[0] != link[1]:
+                gaps.add((*prefix,"links",i,2),
+                         "Only the condition for this decision exit, from " + link[0] + " to " + link[1] +
+                         ". Give a distinct outcome (1–24 characters) in the original language. "
+                         "Use the requested action when it names the outcome. Do not invent a condition.")
+            elif (isinstance(link, list) and len(link)==2 and
+                    (source.get("legend") is True or link[0]==link[1])):
                 gaps.add((*prefix,"links",i,2), "Short relationship or event label from the request")
         if schematic and isinstance(source.get("stays"),list):
             for i, stay in enumerate(source["stays"]):

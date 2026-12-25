@@ -23,7 +23,7 @@ to their quotation includes nested quotations. If the owner is unclear, no link 
 the arrow must point back to the speaker, return {"speaker":null}."""
 _EVENTS = """Return {"events":[[event,source,destination]]}. Include each requested labeled
 transition once. Each field is a string. For source and destination use the keys of nodes.
-Use the supplied event names where they match the user request. These names are an unordered
+Use the supplied event names where they match the user request and its language. These names are an unordered
 vocabulary, not evidence that a relation exists. If a name is missing, use the original name.
 An unchanged state is the same ID twice. Returning to another state changes the destination.
 An initial condition never implies a transition into that state. Count only the explicitly
@@ -52,7 +52,7 @@ _LINKS = """If there is ONE plain association and NO requested caption, conditio
 {"links":[[sourceID,destinationID,label]]}. Extract every requested directed
 relationship once. A cycle can traverse an existing edge again. Do not list a second copy of that
 edge for the next traversal. Always use node IDs. Use "" for an unlabeled edge. Use the supplied eventNames
-only as vocabulary where supported. For an ordered walk use its consecutive leg numbers as strings.
+only as vocabulary where supported in the language of the request. For an ordered walk use its consecutive leg numbers as strings.
 For a single kind of association shared by all pairs, use "" throughout unless the user
 requires edge captions. Keep all distinct relation types, conditions and directions.
 Keep both edges of a two-way relation. Do not infer shortcuts, reverse arrows or additional facts."""
@@ -406,7 +406,7 @@ def _workflow_edges(edges, checks):
     return unique
 
 
-def canonical_network(args):
+def canonical_network(args, trace=None):
     """Resolve exact, unambiguous display names in generated references only."""
     labels, edges = args.get("labels"),args.get("links")
     if (not isinstance(labels,dict) or not all(isinstance(v,str) for v in labels.values())
@@ -418,6 +418,11 @@ def canonical_network(args):
             return name
         return _node(labels,name)
     result = dict(args,links=[[resolve(a),resolve(b),*rest] for a,b,*rest in edges])
+    if trace is not None:
+        from ..drawing.relationships import draft_review
+        monitor = draft_review(result, measure=True)
+        if monitor:
+            trace["relationshipMonitor"] = {"draft": monitor.summary()}
     result["links"] = _workflow_edges(result["links"], args.get("checks"))
     for key in ("split","merge"):
         if key in args:
@@ -437,6 +442,83 @@ def canonical_network(args):
         result["stays"] = [dict(s,node=resolve(s["node"])) if isinstance(s,dict) and "node" in s else s
                            for s in args["stays"]]
     return result
+
+
+def repeated_traversal(args, source, complete):
+    """Resolve a single disputed cycle traversal without changing any other edge."""
+    from ..drawing.relationships import draft_review
+    monitor = draft_review(args)
+    if (not monitor or len(monitor.duplicates) != 1 or args.get("legend") or args.get("stays")
+            or "ordered" in args["checks"] or not {"retry", "return"}.intersection(args["checks"])):
+        return
+    i, j = monitor.duplicates[0]
+    links = args["links"]
+    a, b = links[i][:2]
+    if a == b or any(e[0] == a and e[1] != b for e in links):
+        return
+    if (b, a) not in rules.closure(args["labels"], [tuple(e[:2]) for e in links]):
+        return
+    options = {"e1": links[i], "e2": links[j]}
+    if links[i] == links[j] or any(len(e) == 3 and not e[2].strip() for e in options.values()):
+        return
+    # An unlabelled first pass must stay selectable when only the later pass
+    # has a caption. Select an existing row, never synthesize a combined label.
+    reply = _read("links",
+                  'Trace only the step from start to end in the original workflow. Does the user '
+                  'describe going through this step, returning to start and taking the same step again? '
+                  'If so, choose the existing edge for the FIRST pass, even when the second uses '
+                  'different wording solely to indicate repetition. Each edge contains two IDs and '
+                  'an optional caption. Choose the unlabelled edge when the only supplied caption '
+                  'applies exclusively to the later pass and no caption was required. '
+                  'Return {"at":"e1"} or {"at":"e2"} for the selected edge. '
+                  'Do not merge distinct triggers, conditions or explicitly named separate events. '
+                  'For those, a single pass or uncertainty, return {"status":"unclear"}.',
+                  dict(request=source, start=args["labels"][a], end=args["labels"][b], options=options), complete)
+    if reply.get("at") not in options:
+        raise GraphError("Conflicting captions on the same directed pair. Specify a single traversal.")
+    fixed = list(links)
+    fixed[i] = options[reply["at"]]
+    del fixed[j]
+    return dict(args, links=fixed)
+
+
+def unresolved_decision(args, source, complete):
+    """Ask about one ambiguous fork only. Never classify a fork from its captions."""
+    from ..drawing.relationships import draft_review
+    if (args.get("legend") or args.get("stays") or
+            {"choice", "retry", "parallel", "ordered"}.intersection(args["checks"])):
+        return
+    probe = draft_review(dict(args, checks=["choice"]))
+    if not probe or len(probe.decisions) != 1 or probe.valid or probe.duplicates:
+        return
+    start, indices = next(iter(probe.decisions.items()))
+    links = args["links"]
+    if len(indices) > 4 or any(links[i][1] == start for i in indices):
+        return
+    destinations = {links[i][1]: args["labels"][links[i][1]] for i in indices}
+    answer = _read("links",
+        'Does the request explicitly describe mutually exclusive outcomes at this source? '
+        'For an ordinary association, parallel work, or explicitly unlabeled exits return '
+        '{"support":"absent"}. For a decision return {"links":[[sourceID,targetID,condition]]} '
+        'with one row per given destination. Use the IDs exactly. Copy the distinct outcome or '
+        'action for each in the original language (1–24 characters). For uncertainty return '
+        '{"status":"unclear"}.',
+        dict(request=source, sourceID=start, sourceName=args["labels"][start], destinations=destinations),
+        complete)
+    if answer == {"support": "absent"}:
+        return
+    rows = answer.get("links", [])
+    labels = {b: label for a, b, label in rows if a == start}
+    if len(rows) != len(indices) or labels.keys() != destinations.keys():
+        raise GraphError("The decision reading must identify each exit exactly once.")
+    disputed = set(probe.missing)
+    for pair in probe.repeated:
+        disputed.update(pair)
+    updated = list(links)
+    for i in disputed:
+        a, b = links[i][:2]
+        updated[i] = [a, b, labels[b]]
+    return dict(args, links=updated, checks=[*args["checks"], "choice"])
 
 
 def canonical_links(args, reading):

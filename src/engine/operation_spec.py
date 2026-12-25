@@ -69,7 +69,9 @@ A return to a different earlier state uses the original directed edges, with no 
 Only include requested states and events. A starting state is a condition, not an event entering
 that state. For each stated event draw one link from the state just before it to the state just
 after it. Do not complete an implied cycle. Each directed pair is unique. A repeated traversal
-uses the existing edge. Label every alternative from a decision with its distinct outcome.
+uses the existing edge even if the action happens again after a return. Never add a second
+caption for that pair. Give EVERY decision exit a different nonempty outcome label (1–24
+characters). A requested branch action can itself be the outcome. Preserve the original language.
 Omit absent link labels entirely.
 Use only relevant checks: split, merge, parallel (one common start AND one common end), return
 (cycle, including a self-loop), choice (distinct exit labels), retry (one labeled branch can
@@ -224,9 +226,14 @@ measurements and a network for directed links. Use shadow for aligned cast shado
 Light rays are physical lines, never graph nodes. Only use sketch when no other operation covers the task. Use sketch for composite
 drawings beyond one typed operation. Use compact single-line labels. Verify all values and endpoints. Never add example values.
 For network only set legend:true when a key is requested. In that case label every edge by type.
-Otherwise leave plain links as two IDs. Blockage applies only to physical flow or circuits.
+Otherwise leave plain links as two IDs. For decisions include choice in checks and supply a distinct
+condition in the user's language on every exit. Keep captions in the same language as the
+request, including short outcomes. Copy explicitly named outcomes exactly. Reuse the same
+pair for a repeated traversal.
+Blockage applies only to physical flow or circuits.
 For network, flow or circuit, supply split and merge IDs in args when showing junctions. A split is one
-shared ID with multiple outgoing neighbors. A merge is one shared ID with multiple incoming neighbors.
+shared ID with multiple outgoing neighbors. A merge needs two DISTINCT incoming neighbors.
+Repeating the same approach after a retry does not create a merge.
 Reuse those IDs on every branch. If render_relationships is available, call it once with the operation
 object for these three operations. For shadow call render_shadow when available. For plane, attachments,
 series, piecewise, interval, displacement, shares, inset or projection call render_geometry when available.

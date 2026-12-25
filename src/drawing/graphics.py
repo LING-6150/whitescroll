@@ -8,6 +8,7 @@ import unicodedata
 from ..subjects import circuits
 from ..lean import runtime as rules
 from ..planner import obj, verbatim
+from .relationships import review
 
 COLORS = {"blue": "#246cba", "green": "#087563", "orange": "#c46214",
           "red": "#bd443a", "purple": "#8051b3"}
@@ -41,8 +42,8 @@ CHECKS = {
     "merge": "Use two different sources leading to the same node.",
     "parallel": "Show two branches from one node meeting again at a different node.",
     "return": "Connect the return path to the original node.",
-    "choice": "Give two outgoing edges at one decision different condition labels.",
-    "retry": "Label both exits at the decision. Exactly one successor may reach the decision again.",
+    "choice": "Give every exit at one decision a distinct, nonempty condition label.",
+    "retry": "Give every exit at the retry decision a distinct condition label. Include a return and an escape.",
     "blockage": "Identify the blocked nodes by ID. Arrows require an open route from inlet to outlet.",
     "ordered": "Number each leg from 1 in sequence. Each leg must start where the previous one ended.",
 }
@@ -182,7 +183,7 @@ def model_graph(value):
     return render(graph)
 
 
-def _requirements(graph, ids, edges):
+def _requirements(graph, ids, edges, monitor):
     """Check the directed relation before layout. IDs are local to this graph."""
     result = {}
     if "blocked" in graph:
@@ -240,9 +241,9 @@ def _requirements(graph, ids, edges):
                     continue
                 found.add("split")
                 x, y = edges[s, a].casefold(), edges[s, b].casefold()
-                if rules.choice(edges, s, a, b, x, y):
+                if s in monitor.valid and rules.choice(edges, s, a, b, x, y):
                     found.add("choice")
-                if rules.retry(edges, reach, s, a, b, x, y):
+                if s in monitor.valid and rules.retry(edges, reach, s, a, b, x, y):
                     found.add("retry")
                 if "parallel" in checks and "parallel" not in found and a < b and s not in (a, b):
                     left = rules.closure(ids, edges, (s, b))
@@ -251,6 +252,13 @@ def _requirements(graph, ids, edges):
                         found.add("parallel")
     for check in checks:
         if check not in found:
+            if check in ("choice", "retry"):
+                if monitor.missing:
+                    raise GraphError(f"Missing condition label on decision edge {monitor.missing[0]+1}.")
+                if monitor.repeated:
+                    i, j = monitor.repeated[0]
+                    raise GraphError(f"Decision edges {i+1} and {j+1} repeat the same condition label. "
+                                     "Use distinct labels at the decision.")
             raise GraphError(CHECKS[check])
     return result
 
@@ -285,7 +293,7 @@ def _network(graph):
         if key in labels:
             raise ValueError("Use a unique id for each node.")
         labels[key] = _label(node["label"], 48)
-    links, relation = [], {}
+    links = []
     for edge in edges:
         if not isinstance(edge, dict) or set(edge) - {"label"} != {"source", "target"}:
             raise ValueError("Each edge needs a source and a target.")
@@ -293,8 +301,6 @@ def _network(graph):
         if any(key not in labels for key in link.values()):
             raise ValueError("Edge endpoints must match node IDs.")
         pair = link["source"], link["target"]
-        if pair in relation:
-            raise GraphError("Use each directed pair only once.")
         if pair[0] == pair[1]:
             if "blocked" in graph:
                 raise GraphError("Blocked flow must be acyclic and cannot include a self-loop.")
@@ -302,9 +308,16 @@ def _network(graph):
                 raise GraphError("Label a self-loop with the event that keeps the current state.")
         if "label" in edge:
             link["label"] = _label(edge["label"], 24)
-        relation[pair] = link.get("label", "")
         links.append(link)
-    requirements = _requirements(graph, list(labels), relation)
+    rows = [(e["source"], e["target"], e.get("label", "")) for e in links]
+    checks = graph.get("checks")
+    monitor = review(rows, checks if isinstance(checks, list) else [])
+    if monitor.duplicates:
+        i, j = monitor.duplicates[0]
+        conflict = " Their labels conflict." if rows[i][2] != rows[j][2] else ""
+        raise GraphError(f"Use each directed pair only once. Edges {i+1} and {j+1} repeat a pair.{conflict}")
+    relation = {(a, b): label for a, b, label in rows}
+    requirements = _requirements(graph, list(labels), relation, monitor)
     if "legend" in graph:
         if type(graph["legend"]) is not bool:
             raise ValueError("Use a Boolean legend flag.")
