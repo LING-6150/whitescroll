@@ -129,6 +129,18 @@ def read_page(data, complete, trace, *, compare_routes=False):
                 if trace is not None:
                     trace.setdefault("readingRepairs",[]).append("waypoints")
         contract = validate(draft, data)
+        previous = page_requirements.previous_secant(data)
+        if (contract["op"] == "secant" and contract.get("action") == "update"
+                and 0 < len(contract.get("samples", [])) < len(previous.get("samples", []))):
+            # Distinguish a partial edit from a genuine deletion. Give the
+            # reader the public context, without either candidate diagram.
+            original = lesson_evidence._facts("samples", contract["samples"])
+            reviewed = lesson_evidence.review_inputs(contract, ["samples"], data, complete)
+            contract = validate(dict(contract, **reviewed), data)
+            require(extends_path(original, lesson_evidence._facts("samples", contract["samples"])),
+                    "An independently reviewed sample changed or disappeared.")
+            if trace is not None:
+                trace.setdefault("readingRepairs", []).append("samples")
         presentation = lesson_evidence.continuation(contract, controls, data)
     except (json.JSONDecodeError, RecursionError):
         raise SlideError("Invalid JSON in the page requirements.") from None

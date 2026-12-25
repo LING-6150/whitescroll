@@ -25,6 +25,13 @@ Keep machine paths, ports, inference budgets and SSD tuning in [machine.json](ma
 - Keep operation selection and its arguments in one model response where possible. Honor explicit UI choices and typed API arguments. Keep pasted graph data local. Validate operation names, references, bounds, numeric fields and schemas before rendering. Use Lean-backed rules and deterministic calculations for supported operations. Report missing or inconsistent inputs without guessing or adding a silent fallback.
 - Test unfamiliar paraphrases and counterexamples with similar wording but different intent. Keep concrete evaluation prompts and expected answers in ignored tests or scratch files.
 
+## Guard ownership
+
+- Formulate deterministic guards in Lean first. Define the invariant over typed operands in `src/lean/`, prove the relevant implication or equivalence and reuse the same rule across Draw, Chat, lessons, MCP and saved data. Keep interpretation of the user's words with the model.
+- Prefer a generated Python implementation for portable execution. Use handwritten Python only for checks that require host data or have no suitable Lean representation. Use TypeScript last for browser-only checks, such as DOM measurements. This repository serves browser modules directly, so emit TypeScript-compatible JavaScript from Lean when a rule must run offline. Keep the domain decision in one place and avoid copies across clients.
+- Keep schema, size and type checks at each trust boundary. A rejected rule, invalid result, worker error or timeout must stay a failure. Never retry a failed guard in a weaker backend. Portable execution is a startup choice and cannot claim a native proof.
+- Regenerate with `python -B -m src.lean write`, verify with `python -B -m src.lean check`, and compare accepted and rejected examples across native, portable and affected browser paths. Document remaining host-only checks in [the runtime audit](docs/lean-runtime.md#guard-audit).
+
 ## MCP commands across models
 
 - All Whitescroll commands exposed to models or agents must use the [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28/server/tools). Register each command once in `src/mcp_tools.py` for both `tools/list` and `tools/call`. Share stable names, descriptions, `inputSchema` and `outputSchema` across local and hosted models. Keep provider-specific formats inside their adapters.
@@ -32,12 +39,14 @@ Keep machine paths, ports, inference budgets and SSD tuning in [machine.json](ma
 - Serve reusable data through `resources/list` and `resources/read` with stable `whitescroll://` URIs. Keep credentials, account details, shell access and server administration outside the model interface.
 - Preserve `.\run.cmd mcp` and `src/mcp_stdio.py`. Use one UTF-8 JSON-RPC 2.0 message per line, reserve stdout for MCP, echo request IDs and never reply to notifications. Support per-request version metadata and `server/discover` alongside the older `initialize` and `notifications/initialized` handshake.
 - Update [the client examples](README.md#reuse-from-an-mcp-client) and test discovery, calls, errors and resource reads over stdio for both client generations whenever commands change.
+- Communicate every model-driven board edit through the shared MCP contract. Start from the current `wb_get_scene` context, including the page, revision, authorized objects, selections and relationships. Use the registered `wb_*` tool and typed arguments, bind the revision, and check the result. After an edit, undo, redo, manual change or model switch, read the current scene again before proposing another edit. Never rely on a previous model's conversation or a stale snapshot. Preserve selection-only scope and exact text, including whitespace and units.
 
 ## Checks
 
 Run checks from the project root with Python 3.11 or newer. Use `-B` to avoid generating bytecode beside source files.
 
 - After every code change, send a fresh live API request through each affected path using the selected provider and model. Bypass response caches. Never replay saved API responses or use mocked replies as evidence that a change works. If a live request is blocked, report the blocker and which checks remain unverified.
+- Include both DeepSeek Flash (`deepseek-flash`) and GPT-6.2 Sol (`gpt-6.2-sol`) in live multi-model tests. For board edits, alternate models on the same isolated synthetic board in both directions. Verify MCP discovery, the exact tool arguments, changed objects and affected links, then confirm the other client sees the new revision and rejects stale writes. Exercise all affected edit commands. Record model IDs, first attempts, retries and blocked checks separately under `tmp/`. Do not substitute a different model or count an unavailable run as passing.
 - Run `python -B -m unittest -v` for unit tests.
 - Run `python -B -m unittest -v tests.test_mcp` for launcher and cross-model checks. Use `paths.browser_python` for the additional JSON Schema validation in that suite.
 - With Whitescroll running, use `python -B -m tests.benchmark` for timings and `python -B -m tests.classroom_live` for a full class and follow-up questions. Run `tests.browser_smoke`, `tests.classroom_browser` and `tests.resources_browser` as Python modules with Playwright and Chrome.

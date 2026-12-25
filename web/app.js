@@ -4,7 +4,7 @@ import {startStroke, moveStroke, finishStroke, strokeObject, dragRect} from './b
 import {icon} from './shared/icons.js';
 import {changeRamp} from './labs/ramp-change.js';
 import {boardPoint, createViewport, expanded, leftMargin, zoomAt} from './board/viewport.js';
-import {inspectLayers, objectFocus, sameFocus, hitObject, marqueeSelection, moveSelection, paintSelectionMove,
+import {inspectLayers, objectFocus, sameFocus, traceSelection, hitObject, marqueeSelection, moveSelection, paintSelectionMove,
         pointerTarget, selectionMarkup} from './board/selection.js';
 import {beginPinch, capturePointer, isDoubleTap, moveGesture, wheelZoom} from './board/gestures.js';
 import {exploreSquare, graphNotes} from './labs/square-lab.js';
@@ -538,6 +538,7 @@ function clearTarget(answered=false){
     $('objectReading').textContent='';
     for(const turn of $('messages').querySelectorAll('.objectTurn'))turn.remove();
     for(const node of activeTarget.nodes)node.classList.remove('questionFocus');
+    for(const node of activeTarget.trace||[])node.classList.remove('questionPath');
     $('askHere').classList.remove('objectFocus');
     $('forceName').removeAttribute('title');
   }
@@ -1939,20 +1940,23 @@ function captureEdit(){
       throw Error('The section or selection changed. Request the edit again.');
   }
   const snapshot=scene(target?{...page,objects:[target]}:page,revision,world,selected);
-  const items=snapshot.objects.map(({render,diagramId,sketch,vectorSource,...o})=>o);
-  return {target,items,check};
+  snapshot.objects=snapshot.objects.map(({render,diagramId,sketch,vectorSource,...o})=>o);
+  if(target)snapshot.name='';
+  return {target,snapshot,check};
 }
 async function editBoard(prompt,signal){
-  const {target,items,check}=captureEdit();
+  const {target,snapshot,check}=captureEdit();
   const instruction=target?localInstruction(target,prompt):prompt;
   $('progress').hidden=false;$('progress').textContent='Preparing an edit with '+(apiProvider()?.name||'Qwen')+'…';
   const response=await apiFetch('/api/board/edit',{method:'POST',signal,
-    headers:{'Content-Type':'application/json',...modelHeaders()},body:JSON.stringify({prompt:instruction,objects:items})});
+    headers:{'Content-Type':'application/json',...modelHeaders()},body:JSON.stringify({prompt:instruction,scene:snapshot})});
   const call=await response.json();
   if(!response.ok)throw Error(call.error);
   signal.throwIfAborted();
   check();
-  const prepare=()=>target?localProposal(current(),selected,call):
+  const {revision,...args}=call.arguments;
+  if(revision!==snapshot.revision)throw Error('The section changed. Request the edit again.');
+  const prepare=()=>target?localProposal(current(),selected,{...call,arguments:args}):
     {proposal:propose(objects(),call.name,call.arguments)};
   const review=prepare();
   if(!review?.proposal.changed.length)return toast('No changes needed.');
@@ -2089,7 +2093,14 @@ async function submitQuestion(action,focus){
           if(!confirming)$('prompt').value=prompt;
           return toast('Selection changed. Select the object again.');
         }
-        await teacher.askObject(prompt,controller.signal,target,requestId,valid,action);
+        const highlightedLinks=[];
+        const path=traceSelection(target,highlightedLinks);
+        await teacher.askObject(prompt,controller.signal,target,requestId,valid,action,highlightedLinks);
+        if(valid()&&!target.needsDescription&&!target.description&&!controller.signal.aborted){
+          for(const node of target.trace||[])node.classList.remove('questionPath');
+          target.trace=path;
+          for(const node of target.trace)node.classList.add('questionPath');
+        }
       }else{
         const proposal=await teacher.chat(prompt,controller.signal,target?questionSelection(target):undefined,shown);
         controller.signal.throwIfAborted();

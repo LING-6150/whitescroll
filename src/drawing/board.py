@@ -24,21 +24,21 @@ def check(schema, value, path="arguments"):
             check(fields[key], v, f"{path}.{key}")
         return
     if kind == "array":
-        if not isinstance(value, list) or not schema["minItems"] <= len(value) <= schema["maxItems"]:
+        if not isinstance(value, list) or not schema.get("minItems", 0) <= len(value) <= schema.get("maxItems", len(value)):
             raise ValueError(f"Invalid array length for {path}.")
         for item in value:
             check(schema["items"], item, path)
-        if len(set(value)) != len(value):
+        if schema.get("uniqueItems") and len(set(value)) != len(value):
             raise ValueError(f"Duplicate object in {path}.")
         return
     if kind == "string":
-        valid = (isinstance(value, str) and schema["minLength"] <= len(value) <= schema["maxLength"]
-                 and (not schema["minLength"] or value.strip()))
+        valid = (isinstance(value, str) and schema.get("minLength", 0) <= len(value) <= schema.get("maxLength", len(value))
+                 and (not schema.get("minLength") or value.strip()))
         if valid:
             value.encode("utf-8")
     elif kind == "number":
-        valid = (type(value) in (int, float) and schema["minimum"] <= value <= schema["maximum"]
-                 and isfinite(value))
+        valid = (type(value) in (int, float) and schema.get("minimum", value) <= value <= schema.get("maximum", value)
+                 and (type(value) is int or isfinite(value)))
     else:
         valid = kind == "boolean" and type(value) is bool
     if not valid or ("enum" in schema and value not in schema["enum"]):

@@ -312,3 +312,55 @@ export function sameFocus(focus,owner,page,pages){
   const parent=unique(page.objects,focus.objectId);
   return parent===focus.parent&&(!focus.partId||unique(parent.parts,focus.partId)===focus.item);
 }
+
+// Follow only explicit, visible connectors within this object's own ID
+// namespace. A fork has no single continuation and an idle wire has no flow.
+export function traceSelection(focus,evidence){
+  if(focus.limitation||focus.visibleSteps!==undefined)return [];
+  const parts=focus.partId?focus.parent.parts:focus.page.objects;
+  const layer=focus.nodes[0].parentElement;
+  if(!layer)return [];
+  const groups=new Map(),objects=new Map();
+  for(const node of layer.children){
+    const id=focus.partId?node.dataset.partId:node.dataset.id||node.dataset.link;
+    if(id)groups.set(id,groups.has(id)?null:node);
+  }
+  for(const part of parts)objects.set(part.id,objects.has(part.id)?null:part);
+  const shown=id=>objects.get(id)&&visible(groups.get(id));
+  const item=focus.item;
+  const start=item.labelFor||item.id;
+  if(!shown(start)||objects.get(item.id)!==item||groups.get(item.id)!==focus.nodes[0])return [];
+  const paths=parts.filter(o=>o.type==='link'&&o.arrow!==false&&o.wire!=='cell'&&
+    shown(o.id)&&shown(o.a)&&shown(o.b)&&groups.get(o.id).querySelector('path'));
+  const links=new Set();
+  if(item.type==='link'){
+    if(paths.includes(item))links.add(item);
+  }else{
+    for(const [from,to] of [['a','b'],['b','a']]){
+      let id=start;
+      const visited=new Set();
+      while(!visited.has(id)){
+        visited.add(id);
+        const candidates=paths.filter(o=>o[from]===id);
+        if(candidates.length!==1)break;
+        const link=candidates[0];
+        links.add(link);
+        id=link[to];
+      }
+    }
+  }
+  if(evidence&&links.size){
+    // Use the same visible endpoint bindings as the highlight. Expose no
+    // object IDs, coordinates, hidden captions or unrelated board history.
+    const caption=id=>{
+      const o=objects.get(id);
+      const attached=parts.filter(p=>p.labelFor===id&&p.text&&shown(p.id));
+      return clip((attached.length===1&&attached[0].text)||o.text||(!o.krea&&o.name)||o.type,64);
+    };
+    for(const link of links){
+      if(evidence.length===8)break;
+      evidence.push({from:caption(link.a),to:caption(link.b),...(link.label?{label:clip(link.label,24)}:{})});
+    }
+  }
+  return [...links].map(link=>groups.get(link.id));
+}

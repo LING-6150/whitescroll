@@ -6,7 +6,8 @@ from copy import deepcopy
 import json
 from unicodedata import category
 
-from ..lean import runtime as rules
+from ..lean import guards, runtime as rules
+from ..subjects import circuits
 from ..subjects.geometry import InvalidFigure, require
 from .operation_spec import JSON_GRAMMAR
 from ..planner import encode
@@ -479,7 +480,7 @@ def generated_requirements(op, args, source):
         require(isinstance(stays, list) and bool(stays), "Declare the requested unchanged-state events.")
         for stay in stays:
             quote = stay.get("evidence") if isinstance(stay, dict) else None
-            require(isinstance(quote, str) and quote.strip() and isinstance(source, str) and quote in source,
+            require(guards.quoted(source, quote),
                     "Quote the request exactly for each event that preserves a state.")
     if op == "annotate":
         require("tokens" not in args, "Use named parts to preserve the original sentence and its references.")
@@ -521,6 +522,102 @@ def preserved_branches(old, new):
     return all(assign(i, set()) for i in range(len(old)))
 
 
+def normalize_loads(args):
+    """Recover a redundant copy of the exact ratings in a generated load list."""
+    loads, roles = args.get("loads"), args.get("components")
+    if (isinstance(loads,dict) and loads and loads == args.get("ohms")
+            and isinstance(roles,dict) and all(type(v) in (int,float) and v>0 for v in loads.values())
+            and guards.same_ids(list(loads), circuits.load_ids(args))):
+        args["loads"] = list(loads)
+        return True
+    return False
+
+
+def complete_circuit_fields(args):
+    """Use only roles and path membership already present in a generated circuit."""
+    routes, roles, labels = (args.get(k) for k in ("routes","components","labels"))
+    changed = ["loads"] if normalize_loads(args) else []
+    if (not isinstance(labels, dict) or not isinstance(roles, dict)
+            or not guards.routes(routes, roles, minimum=3) or not guards.covered(routes, roles)):
+        return changed
+    if len(routes) > 1 and args.get("parallel") is not False:
+        for field, index, neighbor in (("split", 1, 2), ("merge", -2, -3)):
+            key = args.get(field)
+            if (isinstance(key, str) and key not in labels and roles.get(key) == "junction"
+                    and all(r[index] == key for r in routes)
+                    and guards.distinct([r[neighbor] for r in routes])):
+                labels[key] = key
+                changed.append("labels." + key)
+    # Only switches can be open. Never assume the state of a switch.
+    if ("blocked" not in args and all(isinstance(v, str) for v in roles.values())
+            and guards.no_switch(list(labels), list(roles), list(roles.values()))):
+        args["blocked"] = []
+        changed.append("blocked")
+    return changed
+
+
+def complete_junctions(args):
+    """Insert explicitly named, typed branching points missing from parallel paths."""
+    routes, roles, labels = (args.get(k) for k in ("routes","components","labels"))
+    if (not isinstance(labels,dict) or not isinstance(roles,dict)
+            or not guards.routes(routes, labels, minimum=3) or len(routes)<2 or args.get("parallel") is False):
+        return False
+    used = {k for r in routes for k in r}
+    changed = False
+    for field, side, terminal in (("split",0,"positive"), ("merge",-1,"negative")):
+        key = args.get(field)
+        if (not isinstance(key,str) or key not in labels or roles.get(key)!="junction"
+                or key in used or args.get("split")==args.get("merge")):
+            continue
+        if (len({r[side] for r in routes})==1 and roles.get(routes[0][side])==terminal
+                and guards.distinct([r[1 if side==0 else -2] for r in routes])):
+            for r in routes:
+                r.insert(1 if side==0 else -1,key)
+            changed = True
+    return changed
+
+
+def missing_terminal(args):
+    """Identify a single missing supply end on otherwise fully typed routes."""
+    paths, labels, roles = (args.get(k) for k in ("routes", "labels", "components"))
+    if (not isinstance(labels, dict) or not isinstance(roles, dict) or labels.keys() != roles.keys()
+            or not guards.routes(paths, labels) or not guards.covered(paths, labels)):
+        return
+    for side, other_side, role, opposite in ((-1, 0, "negative", "positive"), (0, -1, "positive", "negative")):
+        other = paths[0][other_side]
+        if (role in roles.values() or roles[other] != opposite or list(roles.values()).count(opposite) != 1
+                or not all(path[other_side] == other and roles[path[side]] in circuits.INTERIOR
+                           for path in paths)):
+            continue
+        key = next(f"t{i}" for i in range(len(labels)+1) if f"t{i}" not in labels)
+        return key, role
+
+
+def repair_junctions(before, after):
+    """Move a terminal's branching role only across newly inserted, shared junctions."""
+    routes = after.get("routes")
+    old = before.get("routes")
+    roles = after.get("components")
+    if (not isinstance(roles, dict) or not isinstance(old, list) or len(old) < 2
+            or not isinstance(routes, list) or len(routes) != len(old)
+            or not guards.routes(old + routes) or not _preserved_paths(old, routes)):
+        return []
+    existing = {k for path in old for k in path}
+    changed = []
+    for role, step in (("split", 1), ("merge", -1)):
+        terminal = before.get(role)
+        if not all(row[::step][0] == terminal for row in old + routes):
+            continue
+        if not guards.branching([row[::step][1] for row in old]):
+            continue
+        shared = circuits.common_lead([row[::step] for row in routes])
+        if (1 < len(shared) < min(map(len, routes)) and guards.disjoint(shared[1:], list(existing))
+                and roles.get(shared[-1]) == "junction"):
+            after[role] = shared[-1]
+            changed.append(role)
+    return changed
+
+
 def check_repair(op, before, after, fields):
     """A correction can group existing anchors or complete missing route segments."""
     if not isinstance(before, dict) or not isinstance(after, dict):
@@ -559,7 +656,8 @@ def check_repair(op, before, after, fields):
         require(_preserved_paths(before["routes"], after.get("routes")),
                 "Preserve separate branches and keep existing route order.")
     if op == "network" and "args.checks" in fields and isinstance(before.get("checks"), list):
-        require(set(before["checks"]) - {"blockage"} <= set(after["checks"]),
+        from ..drawing.graphics import CHECKS
+        require((set(before["checks"]) & CHECKS.keys()) - {"blockage"} <= set(after["checks"]),
                 "Keep the supported network checks.")
     if op == "annotate":
         if isinstance(before.get("spans"), list):
@@ -653,7 +751,7 @@ def arguments(gaps, op, args, prefix, *, prior=None, schematic=False, failure=No
                      "Keep all item labels and positions. Omit the pivot from anchors.")
     if op in ("flow", "circuit") and not prior and isinstance(source.get("labels"), dict):
         routes = source.get("routes")
-        if schematic and isinstance(routes, list):
+        if (schematic or op == "circuit") and isinstance(routes, list):
             for i, path in enumerate(routes):
                 if not isinstance(path,list):
                     continue
@@ -662,8 +760,7 @@ def arguments(gaps, op, args, prefix, *, prior=None, schematic=False, failure=No
                         gaps.add((*prefix,"routes",i,j), "Use the declared ID for this exact component. "
                                  "Keep the route order, terminals and all other components. "
                                  "Return null if no declared ID matches.")
-        if (isinstance(routes, list) and routes and all(isinstance(path,list) and len(path) >= 2
-                and all(isinstance(k,str) and k in source["labels"] for k in path) for path in routes)):
+        if guards.routes(routes, source["labels"]):
             missing = set(source["labels"]).difference(k for path in routes for k in path)
             if missing:
                 gaps.add((*prefix,"routes"), "Complete physical paths including unused IDs "
@@ -676,6 +773,11 @@ def arguments(gaps, op, args, prefix, *, prior=None, schematic=False, failure=No
         elif isinstance(roles,dict):
             ids = dict.fromkeys(k for path in source["routes"] if isinstance(path,list)
                                 for k in path[1:-1] if isinstance(k,str))
+            # An unused label added by a route completion also needs a role.
+            # The supply endpoints are already fixed by the original paths.
+            if schematic and isinstance(source.get("labels"), dict) and guards.routes(source["routes"]):
+                used = {k for p in source["routes"] for k in p}
+                ids.update(dict.fromkeys(k for k in source["labels"] if k not in used))
             for key in ids:
                 if isinstance(source.get("labels"),dict) and key not in source["labels"]:
                     continue
@@ -697,10 +799,13 @@ def arguments(gaps, op, args, prefix, *, prior=None, schematic=False, failure=No
         if schematic and _loops(source) and not source.get("stays"):
             gaps.add((*prefix,"stays"), "Array of {node,event,evidence} for explicitly unchanged states. "
                      "Use the link label as event. Quote the original input verbatim as evidence or return null.")
-        if (isinstance(source.get("checks"), list) and "blockage" in source["checks"]
-                and all(isinstance(k, str) for k in source["checks"])):
-            gaps.add((*prefix,"checks"), "Only supported network checks. Retain the valid ones. "
-                     "Blockage belongs to physical paths, not directed relationships.")
+        from ..drawing.graphics import CHECKS
+        checks = source.get("checks")
+        allowed = [k for k in CHECKS if k != "blockage"]
+        if (isinstance(checks, list) and all(isinstance(k, str) for k in checks)
+                and (len(set(checks)) != len(checks) or any(k not in allowed for k in checks))):
+            gaps.add((*prefix,"checks"), "Array of distinct checks from " + ", ".join(allowed) +
+                     ". Retain all applicable valid checks. An explicit stay is a return.")
         from ..drawing.relationships import draft_review
         review = draft_review(source)
         disputed = set()

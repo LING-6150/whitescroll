@@ -249,9 +249,21 @@ class CodexPlan:
     def complete(self, request):
         system, *turns = request["messages"]
         prompt = turns[-1]["content"]
+        instructions = system["content"]
+        if tool := request.get("verification_tool"):
+            from ..mcp_tools import TOOLS, VERIFICATION_TOOLS
+            if tool not in VERIFICATION_TOOLS:
+                raise ModelError("Unknown verification tool.")
+            # This adapter returns JSON text. Provide the same argument schema
+            # a native tool client receives, including the outer reading field.
+            definition = TOOLS[tool].definition(tool, structured=True)
+            instructions += ("\nReturn only the input arguments of the following MCP tool as JSON. "
+                             "Use exactly one top-level key, reading. Put your answer inside it. "
+                             "Do not include the tool name, Markdown or a second wrapper.\n" +
+                             json.dumps(definition, ensure_ascii=False, separators=(",", ":")))
         if len(turns) > 1:
             prompt = "Previous conversation:\n" + json.dumps(turns[:-1], ensure_ascii=False) + "\n\n" + prompt
-        with closing(generate_parts(self.model, system["content"], prompt)) as parts:
+        with closing(generate_parts(self.model, instructions, prompt)) as parts:
             for part in parts:
                 yield part, {}
 

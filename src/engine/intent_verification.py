@@ -4,7 +4,7 @@ from contextlib import closing, nullcontext
 import json
 from time import monotonic
 
-from ..lean import runtime as rules
+from ..lean import guards, runtime as rules
 from ..drawing.graphics import GraphError, MAX_EDGES, MAX_NODES
 from ..planner import encode
 from . import text_verification as text
@@ -25,7 +25,9 @@ _EVENTS = """Return {"events":[[event,source,destination]]}. Include each reques
 transition once. Each field is a string. For source and destination use the keys of nodes.
 Use the supplied event names where they match the user request and its language. These names are an unordered
 vocabulary, not evidence that a relation exists. If a name is missing, use the original name.
-An unchanged state is the same ID twice. Returning to another state changes the destination.
+Use the state active immediately before each event as its source. A repeated command explicitly
+leaving the state unchanged is one event with that same ID twice. Include that event even if it
+requires no state change. Returning to another state changes the destination.
 An initial condition never implies a transition into that state. Count only the explicitly
 requested actions from their stated starting conditions. Reuse an edge for repeated traversals."""
 _FLOW = """Return {"blocked":["ID"],"placements":[["valveID","deviceID","side"]],"branches":[["ID"]]}.
@@ -135,6 +137,8 @@ def _read(kind, instructions, data, complete, *, verification_tool=None, evidenc
     with closing(stream) if hasattr(stream, "close") else nullcontext():
         for token, metadata in stream:
             if evidence is not None:
+                if metadata.get("transportRetries"):
+                    evidence["transportRetries"] = metadata["transportRetries"]
                 evidence[VERIFICATION_TOOLS[verification_tool]] = (
                     "strict_tool" if metadata.get("strict_tool") == verification_tool else "json")
             size += len(token)
@@ -425,17 +429,30 @@ def canonical_network(args, trace=None):
         if monitor:
             trace["relationshipMonitor"] = {"draft": monitor.summary()}
     result["links"] = _workflow_edges(result["links"], args.get("checks"))
+    # Two labelled reciprocal transitions give each state exactly one exit.
+    # Only normalize this redundant planner check. The hosted verifier still
+    # has to confirm both events against the original request before publishing.
+    checks = args.get("checks")
+    links = result["links"]
+    if (checks in (["choice"], ["return", "choice"], ["choice", "return"])
+            and len(labels) == len(links) == 2
+            and all(len(edge) == 3 and isinstance(edge[2], str) and edge[2].strip() for edge in links)
+            and set(links[0][:2]) == labels.keys() and links[0][:2] == links[1][1::-1]):
+        result["checks"] = ["return"]
     for key in ("split","merge"):
         if key in args:
             result[key] = resolve(args[key])
             # A generated junction must already exist in the edge set. A
             # unique candidate can repair the reference, never the topology.
-            adjacent = {}
-            for a,b,*_ in result["links"]:
-                if a != b:
-                    node,neighbor = (a,b) if key == "split" else (b,a)
-                    adjacent.setdefault(node,set()).add(neighbor)
-            candidates = [node for node,neighbors in adjacent.items() if len(neighbors)>=2]
+            adjacent = guards.neighbors(result["links"], key)
+            candidates = guards.junctions(adjacent)
+            if (not candidates and isinstance(checks,list) and key not in checks and isinstance(result[key],str)
+                    and result[key] in labels and len(set(adjacent.get(result[key], ()))) == 1
+                    and any(a == b == result[key] for a,b,*_ in links)):
+                # A stay plus a single distinct neighbor is not a physical
+                # fork. Keep both directed events and all required checks.
+                result.pop(key)
+                continue
             if (len(candidates)==1 and isinstance(result[key],str) and result[key] in labels and
                     all(endpoint in labels for edge in result["links"] for endpoint in edge[:2])):
                 result[key] = candidates[0]
@@ -576,6 +593,147 @@ def _surplus_event(args, reading, source, complete):
                 final=dict(id=end, label=args["labels"][end]), event=event)
     if _read("events", _EDGE, data, complete) == {"support": "absent"}:
         return dict(args, links=[link for link in links if link != extra[0]])
+
+
+def confirm_supply_caption(args, source, complete):
+    """Bind one unused supply caption to a complete, separately typed terminal pair."""
+    labels, roles, routes = (args.get(k) for k in ("labels", "components", "routes"))
+    volts = args.get("volts")
+    if (not isinstance(labels, dict) or not isinstance(roles, dict)
+            or not roles.keys() < labels.keys() or len(labels) != len(roles) + 1
+            or not all(isinstance(v, str) and v.strip() for v in labels.values())
+            or ("volts" in args and (type(volts) not in (float, int) or not volts > 0))
+            or not guards.routes(routes, minimum=3) or not guards.covered(routes, roles)):
+        return
+    spare, = labels.keys() - roles.keys()
+    pair = guards.endpoint_pair(routes)
+    if not pair:
+        return
+    pos, neg = pair
+    if (roles[pos] != "positive" or roles[neg] != "negative"
+            or spare in (args.get("split"), args.get("merge"))
+            or any(not isinstance(args.get(k, []), (list, dict)) or spare in args.get(k, [])
+                   for k in ("loads", "blocked", "ohms"))):
+        return
+    caption = labels[pos]
+    if labels[spare] not in caption:
+        caption += " · " + labels[spare]
+    if len(caption) > 48:
+        return
+    question = ('Is the caption a name for the same single voltage source as the supplied terminals? '
+                'The request must explicitly identify that source. If volts is provided, the request '
+                'must state that same voltage. If volts is null, accept only an unrated supply name. '
+                'For a match return {"exact":"verbatim clause from request naming the supply including any voltage"}. '
+                'Copy capitalization from request, never from caption. Include the subject and verb. '
+                'For any separate device, different rating or unsupported caption return '
+                '{"support":"absent"}. For ambiguity return {"status":"unclear"}.')
+    data = dict(request=source, caption=labels[spare], volts=volts,
+                positive=labels[pos], negative=labels[neg])
+    for _ in range(2):
+        quote = _read("operands", question, data, complete).get("exact", "")
+        if not quote.strip():
+            return
+        if guards.quoted(source, quote):
+            merged = labels.copy()
+            del merged[spare]
+            merged[pos] = caption
+            return dict(args, labels=merged)
+        # A display name can be capitalized differently. Require an original
+        # excerpt, preserving even case-sensitive units, before binding it.
+        question += " Copy a complete sentence from request without any changes."
+
+
+def _stay_difference(args, reading):
+    """Isolate one missing stay or a single incorrect source for the same event."""
+    if args.get("legend") or "ordered" in args["checks"] or any(len(e) != 3 for e in args["links"]):
+        return
+    wanted = Counter((a, b, event) for event, a, b, _ in _events(args, reading))
+    actual = Counter(map(tuple, args["links"]))
+    missing, extra = wanted - actual, actual - wanted
+    if missing.total() != 1 or extra.total() > 1:
+        return
+    a, b, event = next(iter(missing))
+    if (a != b or not event.strip() or len(event) > 24 or wanted[a,b,event] != 1
+            or any(x == y == a for x,y,_ in actual)
+            or sum(n for (_,_,label),n in wanted.items() if label == event) != 1):
+        return
+    links = list(args["links"])
+    if extra:
+        old = next(iter(extra))
+        if not guards.stay_repair(*old, a, b, event):
+            return
+        i = links.index(list(old))
+        links[i] = [a,b,event]
+    else:
+        i = len(links)
+        links.append([a,b,event])
+    if {node for edge in links for node in edge[:2]} != args["labels"].keys():
+        return
+    return links, i
+
+
+def _confirm_stay(proposal, candidate, source, complete):
+    """A relation reading alone cannot authorize a new self-loop."""
+    from .response_review import _reading, _confirmed
+    links, index = candidate
+    node, _, event = links[index]
+    loops = {"s1": (index, node, event)}
+    fields = {"f1": (("args","links",index,2), event, 24)}
+    reply = _reading(source, proposal, fields, loops, complete)
+    if reply["edits"]:
+        raise GraphError("The proposed unchanged-state event needs a different caption.")
+    stays, _ = _confirmed(loops, reply["loops"], source)
+    args = proposal["args"]
+    return dict(args, links=links, stays=[*args.get("stays", []), *stays])
+
+
+def _check_stay_entry(args, reading, source, complete):
+    """Disambiguate an inferred entry into an already established state."""
+    if not args.get("stays") or "ordered" in args["checks"] or args.get("legend"):
+        return None, reading
+    stays = {(s["node"], s["event"]) for s in args["stays"]}
+    actual = Counter(map(tuple, args["links"]))
+    wanted = Counter((a,b,event) for event,a,b,_ in _events(args, reading))
+    # Either the draft or the independent reading can infer a transition
+    # into an initial state. Apply the same evidence standard in both cases.
+    combined = actual | wanted
+    entries = [(a,b,e) for a,b,e in combined if a != b and (b,e) in stays and wanted[b,b,e]]
+    if len(entries) != 1:
+        return None, reading
+    edge = entries[0]
+    if (combined[edge] != 1 or combined.total() > 8
+            or wanted - Counter([edge]) != actual - Counter([edge])):
+        return None, reading
+    # A common trigger may genuinely have two different starting states.
+    # Do not give a single negative answer permission to erase a stated event.
+    count = _read("events", 'Return {"count":N}. Count distinct explicitly requested transitions '
+                  '(starting state, event, ending state), including stays. The same command from '
+                  'two explicitly different states counts twice. Do not infer a transition into '
+                  'an initial state. Do not count formatting instructions or repeated mentions.',
+                  dict(request=source), complete)
+    if count == {"count": combined.total()}:
+        if actual != wanted:
+            raise GraphError("The transition count and starting states disagree. " + _HINT["events"])
+        return None, reading
+    if count != {"count": combined.total()-1}:
+        raise GraphError("Could not confirm the number of transitions into the unchanged state.")
+    a,b,event = edge
+    question = ("Check only the proposed change from initial to final. This event can also occur "
+                "while already in final. Being in final or repeating an action there is not evidence "
+                "of a transition from initial. If the source explicitly describes that separate change, "
+                'return {"exact":"the shortest verbatim excerpt establishing it"}. If the change is '
+                'unstated return {"support":"absent"}. If uncertain return {"status":"unclear"}.')
+    answer = _read("events", question, dict(request=source, initial=args["labels"][a],
+                   final=args["labels"][b], event=event), complete)
+    if guards.quoted(source, answer.get("exact")):
+        raise GraphError("The transition count conflicts with a quoted change of state.")
+    if answer != {"support": "absent"}:
+        raise GraphError("Could not verify the separate transition into the unchanged state.")
+    links = [link for link in args["links"] if tuple(link) != edge]
+    if {k for link in links for k in link[:2]} != args["labels"].keys():
+        raise GraphError("The disputed transition is the only reference to a state.")
+    reduced = [[e,x,y] for e,x,y,_ in _events(args, reading) if (x,y,e) != edge]
+    return dict(args, links=links), dict(events=reduced)
 
 
 def _missing_pointer(args, reading, source, complete):
@@ -1346,7 +1504,31 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
                 rechecked = next((key for key in checked if checked[key] != reading[key]), None)
                 reading = checked
             elif kind == "events":
-                fixed = _surplus_event(args, reading, source, complete)
+                candidate = _stay_difference(args, reading)
+                if candidate:
+                    fixed = _confirm_stay(proposal, candidate, source, complete)
+                    rechecked = "stay"
+                    evidence["confirmedLoops"] = len(fixed["stays"])
+                else:
+                    fixed, reading = _check_stay_entry(args, reading, source, complete)
+                    if fixed:
+                        rechecked = "entry"
+                    else:
+                        fixed = _surplus_event(args, reading, source, complete)
+                    # A reviewed, quoted stay can be omitted by a second reader.
+                    # Request another independent enumeration without leaking the draft.
+                    if not fixed and args.get("stays"):
+                        actual = Counter(map(tuple, args["links"]))
+                        wanted = Counter((a,b,e) for e,a,b,_ in _events(args, reading))
+                        declared = {(s["node"],s["node"],s["event"]) for s in args["stays"]}
+                        missing = actual - wanted
+                        if missing.total() == 1 and set(missing) <= declared and (wanted-actual).total() <= 1:
+                            reading = _read(kind, instructions + "\nCheck every explicitly unchanged event. "
+                                            "Use the state already active before each command. Copy equivalent "
+                                            "event names verbatim from eventNames.",
+                                            _reference(kind, source, args), complete,
+                                            verification_tool=RELATIONS_TOOL, evidence=evidence)
+                            rechecked = "events"
             elif kind == "links":
                 reading = canonical_links(args, reading)
                 fixed = _common_label(args, reading, source, complete)
@@ -1362,7 +1544,9 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
         trace["verification"] = dict(kind=name, relations=count, ms=round((monotonic()-start)*1000), **evidence)
         if rechecked:
             trace["verification"]["rechecked"] = rechecked
+        if rechecked == "stay" and "responseReview" in trace:
+            trace["responseReview"]["confirmedLoops"] = evidence["confirmedLoops"]
     if fixed is not None:
         if trace is not None:
-            trace.setdefault("repaired", []).extend("args." + k for k in fixed if fixed[k] != args[k])
+            trace.setdefault("repaired", []).extend("args." + k for k in fixed if fixed[k] != args.get(k))
         return dict(proposal, args=fixed)

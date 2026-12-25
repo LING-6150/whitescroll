@@ -189,6 +189,7 @@ dialog::backdrop{background:#12221f30}
 #readingCues .currentReading{color:#006958;font-weight:600}
 @media(max-width:610px){.measurement{grid-template-columns:minmax(0,1fr)}}
 #objectReading{display:block;max-height:22dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#edf8f4;color:#15433c;font:500 14px/1.45 system-ui;font-variant-numeric:tabular-nums;border-radius:8px;padding:8px 12px}
+body:has(#chat:not([hidden])) #objectReading{display:none}
 .layerHead,.layerActions,.layerRow,.layerRow label,#layerPairs button{display:flex;align-items:center;gap:8px}
 .layerHead,#layerPairs button{justify-content:space-between}
 .layerHead h2,#layersDialog h3{margin:0}

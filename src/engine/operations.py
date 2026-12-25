@@ -4,7 +4,7 @@ import json
 
 from ..subjects import circuits, optics
 from ..drawing import constructions, graphics, vectors
-from ..lean import runtime as rules
+from ..lean import guards, runtime as rules
 from ..drawing.drawing_commands import INKS, SKETCH_REF, sketch_stroke
 from ..drawing.figures import FIGURES, InvalidFigure, array, fields, flag, fmt, number, require
 from ..planner import ART, clean, generated_json, verbatim, visual_cards
@@ -39,23 +39,18 @@ def network(op, title, args):
         require(isinstance(args["checks"], list) and "blockage" not in args["checks"],
                 "Use blocked IDs on flow or circuit. A network has no blocked paths.")
         if "stays" in args:
-            declared = set()
+            declared = []
             for stay in array(args["stays"], 0, graphics.MAX_NODES):
                 fields(stay, "node event evidence")
                 key = verbatim(stay["node"], 32)
                 event = verbatim(stay["event"], 24)
                 verbatim(stay["evidence"], 256)
-                require(key in labels and (key, event) not in declared,
+                require(key in labels,
                         "Use one declaration per unchanged state and event.")
-                declared.add((key, event))
-            for edge in edges:
-                a, b = edge["source"], edge["target"]
-                event = edge.get("label")
-                require(rules.transition(a, b, isinstance(event, str) and (a, event) in declared),
-                        "A self-loop must match a declared state-preserving event.")
-                if a == b:
-                    declared.remove((a, event))
-            require(not declared, "Each declared stay needs its own labeled self-loop.")
+                declared.append((key, event))
+            loops = [(e["source"], e.get("label")) for e in edges if e["source"] == e["target"]]
+            require(all(isinstance(event, str) for _,event in loops) and guards.stays(loops, declared),
+                    "Each self-loop must match exactly one declared state-preserving event and vice versa.")
         graph.update(edges=edges, checks=args["checks"], layout=args.get("layout", "horizontal"))
         if "legend" in args:
             graph["legend"] = flag(args["legend"])
@@ -63,12 +58,10 @@ def network(op, title, args):
         routes = array(args["routes"], 1, graphics.MAX_EDGES)
         blocked = array(args["blocked"], 0, len(labels))
         require(all(isinstance(k, str) and k in labels for k in blocked), "Blocked IDs must refer to nodes.")
-        used = set()
         for path in routes:
             for key in array(path, 2, graphics.MAX_NODES):
                 require(isinstance(key, str) and key in labels, "A route refers to an undeclared node ID.")
-                used.add(key)
-        require(used == labels.keys(), "Every labeled node must occur in a complete physical route.")
+        require(guards.covered(routes, labels), "Every labeled node must occur in a complete physical route.")
         pairs = [(a, b) for path in routes for a, b in zip(path, path[1:])]
         checks = ["blockage"] if blocked else []
         if flag(args.get("parallel", False)):
@@ -88,13 +81,21 @@ def network(op, title, args):
     for role in ("split", "merge"):
         if role in args:
             key = args[role]
-            neighbors = {b if role == "split" else a for a, b in pairs
-                         if a != b and (a if role == "split" else b) == key}
-            if len(neighbors) < 2:
+            adjacent = guards.neighbors(pairs, role)
+            if not isinstance(key, str) or not guards.branching(adjacent.get(key, [])):
                 direction = "outgoing" if role == "split" else "incoming"
                 raise graphics.GraphError(f"The declared {role} must have two distinct {direction} connections.")
     graph["nodes"] = [dict(id=k, label=v) for k, v in labels.items()]
-    return graphics.model_graph(graph)
+    graphic = graphics.model_graph(graph)
+    if op == "network" and ("choice" in args["checks"] or "retry" in args["checks"]):
+        # A workflow may have several ends. Check weak connectivity without
+        # adding reverse links to its actual directed transition set.
+        undirected = set(pairs) | {(b, a) for a, b in pairs}
+        reach = rules.closure(labels, undirected)
+        start = next(iter(labels))
+        require(all(k == start or (start, k) in reach for k in labels),
+                "Each state in a decision workflow must be connected. Keep outcomes on the edges.")
+    return graphic
 
 
 def render_relationships(value):
@@ -394,6 +395,7 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
     """Keep the original operation and validated inputs. Allow one completion call."""
     from .completeness import Missing, arguments, local_defaults, check_repair, generated_requirements
     from ..mcp_tools import planner_tools, OPERATION_TOOLS
+    from ..providers.model_api import ToolCallShapeError
 
     mode = "chat" if chat else "draw"
     if selection is not None:
@@ -434,24 +436,53 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
     for attempt in range(2):
         pieces = []
         native = False
-        stream = complete(request)
-        with closing(stream) if hasattr(stream, "close") else nullcontext():
-            for token, timing in stream:
-                native |= bool(timing.get("native_tool"))
-                if trace is not None:
-                    for field in ("headers_ms", "delta_ms"):
-                        if field in timing:
-                            trace.setdefault(field, timing[field])
-                if tick:
-                    tick(token, timing)
-                if token:
-                    pieces.append(token)
+        try:
+            stream = complete(request)
+            with closing(stream) if hasattr(stream, "close") else nullcontext():
+                for token, timing in stream:
+                    native |= bool(timing.get("native_tool"))
+                    if trace is not None:
+                        for field in ("headers_ms", "delta_ms", "transportRetries"):
+                            if field in timing:
+                                trace.setdefault(field, timing[field])
+                    if tick:
+                        tick(token, timing)
+                    if token:
+                        pieces.append(token)
+        except ToolCallShapeError:
+            # No action has been decoded or executed. Consume the existing
+            # correction allowance without forwarding partial calls.
+            if attempt or pieces or not request.get("visual_tools"):
+                raise
+            messages = request["messages"]
+            reminder = "\nSubmit exactly one function call for the whole request. Do not combine tools."
+            request = dict(request, messages=[dict(messages[0], content=messages[0]["content"] + reminder),
+                                              *messages[1:]])
+            if trace is not None:
+                trace["toolCallRetry"] = True
+            continue
         raw = "".join(pieces)
         proposal = None
         try:
             proposal = generated_json(raw)
             if isinstance(proposal, dict):
+                if mode == "study" and proposal.get("op") == "study_reading":
+                    args = proposal.get("args")
+                    if isinstance(args, dict) and not {"target", "study"}.intersection(args):
+                        # Hydrate only the scoped planner form. Explicit references
+                        # must still pass execute's full equality check unchanged.
+                        proposal = dict(proposal, args=dict(args,
+                            target=selection["selection"]["target"],
+                            study=selection["lessonState"]["currentStudy"]))
                 local_defaults(proposal.get("op"), proposal.get("args"))
+                if (proposal.get("op") == "circuit" and request.get("json_object") and source
+                        and selection is None and isinstance(proposal.get("args"),dict)):
+                    from .completeness import complete_circuit_fields, complete_junctions
+                    added = complete_circuit_fields(proposal["args"])
+                    if added and trace is not None:
+                        trace.setdefault("repaired", []).extend("args." + k for k in added)
+                    if complete_junctions(proposal["args"]) and trace is not None:
+                        trace.setdefault("repaired", []).append("args.routes")
                 if (proposal.get("op") == "network" and request.get("json_object") and source
                         and selection is None and isinstance(proposal.get("args"),dict)):
                     from .intent_verification import canonical_network
@@ -500,6 +531,17 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 if not isinstance(proposal.get("title"),str) or not proposal["title"].strip():
                     gaps.add(("title",), "Brief topic title without calculations")
                 args = proposal.get("args")
+                if (op == "circuit" and isinstance(args, dict) and request.get("json_object") and source
+                        and selection is None and not gaps):
+                    from .intent_verification import confirm_supply_caption
+                    confirmed = confirm_supply_caption(args, source, complete)
+                    if confirmed is not None:
+                        fixed = dict(proposal, args=confirmed)
+                        result = dispatch(fixed)
+                        if trace is not None:
+                            trace.update(transport="native" if native else "structured", confirmedSupply=True)
+                            trace.setdefault("repaired", []).append("args.labels")
+                        return result, 1, fixed
                 if (op == "network" and isinstance(args, dict) and request.get("json_object") and source
                         and selection is None and not gaps):
                     from .response_review import confirm_incomplete
@@ -508,9 +550,8 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                         fixed = dict(proposal, args=confirmed)
                         result = dispatch(fixed)
                         if trace is not None:
-                            repaired = ["args.stays"]
-                            if confirmed["links"] != args["links"]:
-                                repaired.append("args.links")
+                            repaired = ["args." + k for k in ("stays", "links")
+                                        if confirmed.get(k) != args.get(k)]
                             trace.update(transport="native" if native else "structured", repaired=repaired)
                         return result, 1, fixed
                 if isinstance(args,dict):
@@ -518,6 +559,14 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 elif "args" not in proposal:
                     from .completeness import argument_schema
                     gaps.add(("args",), argument_schema(op, {}))
+                terminal = None
+                if op == "circuit" and not gaps and isinstance(args, dict) and request.get("json_object"):
+                    from .completeness import missing_terminal
+                    terminal = missing_terminal(args)
+                    if terminal:
+                        key, role = terminal
+                        gaps.add(("args","labels",key), f"Short name for the missing {role} supply terminal, "
+                                 "without polarity signs. Return null unless this completes the requested circuit.")
                 if (not gaps and op in ("series","shares","piecewise") and isinstance(args,dict)
                         and request.get("json_object") and source and selection is None):
                     from .intent_verification import verify_operand
@@ -562,6 +611,18 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                             trace.update(transport="native" if native else "structured",
                                          repaired=list(gaps.fields), repeated_component=True)
                         return result, 2, fixed
+                    if terminal:
+                        key, role = terminal
+                        updated = fixed["args"]
+                        updated["components"][key] = role
+                        for path in updated["routes"]:
+                            path.insert(0 if role == "positive" else len(path), key)
+                        gaps.add(("args","components",key), role)
+                        gaps.add(("args","routes"), "Extend each route to the confirmed supply terminal")
+                    if op == "circuit" and "args.routes" in gaps.fields:
+                        from .completeness import repair_junctions
+                        for role in repair_junctions(args, fixed["args"]):
+                            gaps.add(("args",role), "Junction determined by the completed physical routes")
                     if op == "annotate":
                         local_defaults(op, fixed["args"])
                         if request.get("json_object") and source and selection is None and "lines" in fixed["args"]:

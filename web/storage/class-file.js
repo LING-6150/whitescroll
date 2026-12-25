@@ -3,6 +3,7 @@
 import {art, starter, uid} from '../board/scene.js';
 import {dependents} from '../board/board.js';
 import {inclineLesson} from '../lessons/classroom.js';
+import * as guards from './guard-rules.js';
 
 export const CLASS_FILE_LIMIT=2*1024*1024;
 export const RECOVERY_FILE_LIMIT=16*1024*1024;
@@ -31,7 +32,7 @@ const recoveryErrors={
   bytes:'This class exceeds the 16 MiB recovery file limit.'
 };
 const layouts=['flow','map','cycle','compare','spotlight','table','timeline','recall'];
-const circuitRoles=['positive','negative','lamp','resistor','junction','wire'];
+const circuitSymbols=[...guards.NON_SWITCH_ROLES,'open','closed'];
 const primitives=['art','text','box','circle','arrow','pen','link'];
 const types=[...primitives,'marker','note','bar','dot','node','curve','title','label','equation','hub','vector','card','picture'];
 // The only authored path strings are the fixed arrows on the plant diagram.
@@ -272,7 +273,7 @@ function shape(o,context,nested){
     case 'text':
     case 'title':
     case 'node':
-      if(type==='node'&&o.symbol!==undefined)item.symbol=choice(o.symbol,[...circuitRoles,'open','closed']);
+      if(type==='node'&&o.symbol!==undefined)item.symbol=choice(o.symbol,circuitSymbols);
       if(o.size!==undefined)item.size=number(o.size,0.01,128);
       if(type==='text'&&!nested&&o.gridColumns!==undefined)item.gridColumns=integer(o.gridColumns,64,2);
       break;
@@ -370,6 +371,31 @@ function board(objects,budget,nested=false){
   return {objects:kept,ids};
 }
 
+// Both class representations supply remapped, bounded IDs. A study can
+// omit terminal roles, while a saved rendered graph must specify every role.
+function checkCircuit(paths,blocked,spec){
+  const starts=paths.map(p=>p[0]),ends=paths.map(p=>p.at(-1));
+  check(guards.terminals(starts,ends)&&guards.disjoint([starts[0],ends[0]],blocked));
+  const parts=paths.flatMap(path=>path.slice(1,-1));
+  const rated=Object.keys(spec.ohms??{});
+  const {components}=spec;
+  if(!components){
+    const loads=spec.loads??rated;
+    check(guards.selection(parts,loads)&&guards.selection(loads,rated));
+    return;
+  }
+  const roles={[starts[0]]:'positive',[ends[0]]:'negative',...components};
+  const matching=allowed=>Object.keys(roles).filter(id=>allowed.includes(roles[id]));
+  check(guards.same_ids(paths.flat(),Object.keys(roles)));
+  check(guards.polarity(starts,ends,matching(['positive']),matching(['negative'])));
+  check(guards.selection(matching(['switch']),blocked));
+  const devices=matching(guards.DEVICES);
+  check(guards.loads(devices,spec.loads??devices,rated));
+}
+
+const circuitRating=value=>number(value,Number.MIN_VALUE,1e6);
+const circuitRole=value=>choice(value,guards.COMPONENTS);
+
 // Keep graph source editable without carrying the generated SVG. Node IDs
 // are scoped to the source graph and never become board object IDs.
 function graphData(source,title){
@@ -433,17 +459,12 @@ function graphData(source,title){
         check(nodes.has(old));
         return [nodes.get(old),validate(value)];
       }));
-      const rating=value=>number(value,Number.MIN_VALUE,1e6);
-      const components=remap(spec.components,v=>choice(v,[...circuitRoles,'switch']));
-      check(graph.paths&&Object.keys(components).length===nodes.size);
-      check(graph.paths.every(p=>components[p[0]]==='positive'&&components[p.at(-1)]==='negative'));
-      check(!graph.blocked||graph.blocked.every(k=>components[k]==='switch'));
+      const components=remap(spec.components,circuitRole);
+      check(graph.paths&&graph.paths.every(guards.distinct_ids)&&Object.keys(components).length===nodes.size);
       graph.circuit={components};
-      if(spec.volts!==undefined)graph.circuit.volts=rating(spec.volts);
-      if(spec.ohms!==undefined){
-        graph.circuit.ohms=remap(spec.ohms,rating);
-        check(Object.keys(graph.circuit.ohms).every(k=>['resistor','lamp'].includes(components[k])));
-      }
+      if(spec.volts!==undefined)graph.circuit.volts=circuitRating(spec.volts);
+      if(spec.ohms!==undefined)graph.circuit.ohms=remap(spec.ohms,circuitRating);
+      checkCircuit(graph.paths,graph.blocked??[],graph.circuit);
     }
   }
   return graph;
@@ -489,36 +510,30 @@ function measuredInputs(op,source){
   const ref=id=>choice(id,names);
   const refs=(values,min=0)=>{
     const result=list(values,12,min).map(ref);
-    check(new Set(result).size===result.length);
+    check(guards.distinct_ids(result));
     return result;
   };
   const mapping=(obj,read)=>Object.fromEntries(Object.entries(record(obj)).map(([id,v])=>[ref(id),read(v)]));
   if(op==='workflow'){
-    const order=refs(a.order,2);
-    check(order.length===names.length&&names.length<=6&&Object.keys(a).length===2);
-    return {args:{labels:mapping(a.labels,v=>text(v,24)),order},type:'box',names};
+    const order=list(a.order,6,2);
+    check(guards.permutation(names,order)&&Object.keys(a).length===2);
+    return {args:{labels:mapping(a.labels,v=>text(v,guards.STAGE_LABEL_LIMIT)),order},type:'box',names};
   }
-  const args={labels:mapping(a.labels,v=>text(v,12)),routes:list(a.routes,24,1).map(path=>refs(path,2)),
+  const args={labels:mapping(a.labels,v=>text(v,guards.PATH_LABEL_LIMIT)),routes:list(a.routes,24,1).map(path=>refs(path,2)),
               blocked:refs(a.blocked)};
-  check(new Set(args.routes.flat()).size===names.length);
+  check(guards.same_ids(names,args.routes.flat()));
   if(a.parallel!==undefined)args.parallel=flag(a.parallel);
-  for(const k of ['split','merge'])if(a[k]!==undefined)args[k]=ref(a[k]);
+  for(const k of ['split','merge'])if(a[k]!==undefined){
+    const node=args[k]=ref(a[k]),step=k==='split'?1:-1;
+    const neighbors=args.routes.flatMap(path=>path.map((id,i)=>id===node?path[i+step]:undefined).filter(Boolean));
+    check(guards.branching(neighbors));
+  }
   if(op==='circuit'){
-    const rating=v=>number(v,Number.MIN_VALUE,1e6);
-    const start=args.routes[0][0],end=args.routes[0].at(-1);
-    check(args.routes.every(path=>path[0]===start&&path.at(-1)===end));
-    if(a.volts!==undefined)args.volts=rating(a.volts);
-    if(a.ohms!==undefined)args.ohms=mapping(a.ohms,rating);
-    if(a.loads!==undefined)args.loads=refs(a.loads,1);
-    if(a.components!==undefined){
-      const roles=args.components=mapping(a.components,v=>choice(v,[...circuitRoles,'switch']));
-      for(const k of names){
-        if(k===start||k===end)check(!Object.hasOwn(roles,k)||roles[k]===(k===start?'positive':'negative'));
-        else check(Object.hasOwn(roles,k)&&!['positive','negative'].includes(roles[k]));
-      }
-      check(args.blocked.every(k=>roles[k]==='switch'));
-      check([...Object.keys(args.ohms??{}),...(args.loads??[])].every(k=>['resistor','lamp'].includes(roles[k])));
-    }
+    if(a.volts!==undefined)args.volts=circuitRating(a.volts);
+    if(a.ohms!==undefined)args.ohms=mapping(a.ohms,circuitRating);
+    if(a.loads!==undefined)args.loads=list(a.loads,10,1).map(ref);
+    if(a.components!==undefined)args.components=mapping(a.components,circuitRole);
+    checkCircuit(args.routes,args.blocked,args);
   }
   return {args,type:'box',names};
 }
@@ -593,8 +608,7 @@ function lessonData(source){
       }
       if(s.hold!==undefined)step.hold=flag(s.hold);
       if(s.view!==undefined){
-        check(step.stepId&&['figure','change','keep'].includes(s.view)&&(i||s.view!=='keep'),
-          'Invalid lesson view.');
+        check(step.stepId&&typeof s.view==='string','Invalid lesson view.');
         step.view=s.view;
       }
       if(s.drawingOmitted!==undefined)step.drawingOmitted=flag(s.drawingOmitted);
@@ -608,8 +622,8 @@ function lessonData(source){
       return step;
     });
     if(lesson.steps.some(s=>s.view)){
-      check(lesson.steps.length>=2&&lesson.steps.length<=6&&strokes>0&&
-        lesson.steps.every(s=>s.view&&s.strokes!==undefined),'Incomplete lesson framing sequence.');
+      check(strokes>0&&lesson.steps.every(s=>s.strokes!==undefined)&&guards.framing(lesson.steps.map(s=>s.view)),
+        'Incomplete lesson framing sequence.');
     }
   }
   if(source.cardCues!==undefined)lesson.cardCues=list(source.cardCues,6).map(i=>integer(i,23));

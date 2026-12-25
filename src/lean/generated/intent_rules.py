@@ -41,6 +41,19 @@ def transition(source, target, declared):
     return (source != target or (source == target and declared))
 
 
+def stay_repair(a, b, old_event, x, y, event):
+    return (a != b and (x == y and (b == y and old_event == event)))
+
+
+def quoted(source, excerpt):
+    return bool(excerpt) and excerpt in source
+
+
+def stays(actual, declared):
+    left, right = set(map(tuple, actual)), set(map(tuple, declared))
+    return len(left) == len(actual) and len(right) == len(declared) and left == right
+
+
 def relation(a, b, c, d, w, x, y, z):
     return ((a == w and b == x) and (c == y and d == z))
 
@@ -48,3 +61,9 @@ def relation(a, b, c, d, w, x, y, z):
 def extends_path(old, new):
     remaining = iter(new)
     return all(node in remaining for node in old)
+
+
+def complete_path(old, proposed):
+    if len(old) == len(proposed):
+        return all(x not in proposed or x == y for x, y in zip(old, proposed))
+    return extends_path(old, proposed)
