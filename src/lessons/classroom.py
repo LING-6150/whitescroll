@@ -437,7 +437,7 @@ def generate_sketch(stream, first, *, plot_question="", bindings=()):
 
 
 def generate_reply(stream, board, *, plot_question="", bindings=(), text_only=False,
-                   visuals=False, ramp_motion=None):
+                   visuals=False, ramp_motion=None, review_text=None):
     """Read the teacher's optional first tag without streaming it to the student."""
     answer = pending = ""
     layout = {}
@@ -479,9 +479,13 @@ def generate_reply(stream, board, *, plot_question="", bindings=(), text_only=Fa
             token = token.lstrip()
         if token:
             answer += token
-            yield {"event": "delta", "text": token, **layout}
+            if review_text is None:
+                yield {"event": "delta", "text": token, **layout}
     if not answer.strip():
         raise ValueError("Empty response.")
+    if review_text is not None:
+        answer = review_text(answer.strip())
+        yield {"event": "delta", "text": answer, **layout}
     if bindings:
         drawing = [sketch_stroke(command) for command in bindings]
         for stroke in drawing:
@@ -649,7 +653,7 @@ class Classroom:
             return
         yield from self.generate_with_model(kind, data, remote)
 
-    def generate_with_model(self, kind, data, remote=None, *, job=None):
+    def generate_with_model(self, kind, data, remote=None, *, job=None, review_text=False):
         detailed = self.detailed or remote is not None
         request = request_for(kind, data, detailed, hosted=remote is not None)
         selected = kind == "chat" and object_question(data)
@@ -705,6 +709,13 @@ class Classroom:
                         yield {"event": "stroke", "stroke": stroke}
             elif kind == "chat":
                 plot_question = data["question"] if request.get("grammar") == PLOT_GRAMMAR else ""
+                trace = {}
+                def checked_answer(answer):
+                    from ..engine.response_review import review
+                    proposal = dict(op="answer", args=dict(answer=answer))
+                    checked = review(proposal, data["question"], complete, trace)
+                    return checked["args"]["answer"] if checked else answer
+
                 with closing(complete(request)) as stream:
                     text_only = object_question(data)
                     can_bind = data.get("board") and not text_only and not plot_question and not data.get("visuals")
@@ -712,6 +723,7 @@ class Classroom:
                     result = yield from generate_reply(stream, data.get("board"), plot_question=plot_question,
                                                        bindings=bindings, text_only=text_only,
                                                        visuals=data.get("visuals", False),
+                                                       review_text=checked_answer if review_text and remote else None,
                                                        ramp_motion=data.get("rampMotion"))
             else:
                 text = ""
@@ -758,6 +770,8 @@ class Classroom:
         event = done_event(data, result)
         if automatic:
             event.update(corrections=corrections, **trace)
+        elif kind == "chat":
+            event.update(trace)
         elif kind == "lesson" and data.get("sequential"):
             event.update(trace)
         yield event

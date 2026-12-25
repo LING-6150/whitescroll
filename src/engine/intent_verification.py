@@ -63,6 +63,7 @@ language. Return {"label":null} for different relations, state transitions, cond
 legs, forbidden captions, or uncertainty. Do not list the pairs."""
 _FORMAT = {"events": _EVENTS, "flow": _FLOW, "links": _LINKS}
 _HINT = {
+    "response": "Specify the response language and any event that leaves a state unchanged.",
     "links": "Specify each directed relationship and its endpoints.",
     "events": "Specify each event and its starting and ending states.",
     "flow": "Specify any closed component and the order of adjacent components along the flow.",

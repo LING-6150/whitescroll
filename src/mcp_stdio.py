@@ -10,7 +10,7 @@ from .providers.illustrations import ENGINES, image_engine, images, image_path
 from .drawing.graphics import INPUT as GRAPHIC_INPUT
 from .mcp_tools import (CANCELLED, CLAIM_READING, COMPONENT_READING, COPY_LINK_READING, COPY_READING, MARK_READING,
                         LINEAR_INPUT, OPERAND_READING, RELATION_READING, SCENE, SKETCH_READING, SOURCE_READING,
-                        STATEMENT_READING, TOOLS)
+                        RESPONSE_READING, STATEMENT_READING, TOOLS)
 from .planner import ART, LAYOUTS, SCHEMA, encode
 
 CURRENT = "2026-07-28"
@@ -30,6 +30,7 @@ def catalog():
                  "whitescroll://schema/copy-link": ("Copied word arrow schema", COPY_LINK_READING),
                  "whitescroll://schema/text-marks": ("Character ranges and attribution", MARK_READING),
                  "whitescroll://schema/relations": ("Directed and physical relations", RELATION_READING),
+                 "whitescroll://schema/response": ("Response language and self-loop evidence", RESPONSE_READING),
                  "whitescroll://schema/operands": ("Numerical evidence", OPERAND_READING),
                  "whitescroll://schema/linear-theorem": ("Linear theorem input", LINEAR_INPUT),
                  "whitescroll://schema/statement": ("Independent statement review", STATEMENT_READING),

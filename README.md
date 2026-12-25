@@ -62,6 +62,10 @@ Object layers compares the same object and part IDs across the current undo hist
 
 For directed connectors, **Inspect layers** identifies another layer with the same endpoints in the same direction. It compares the closest exit labels from a shared source using a separate 64-bit SimHash. A distance of zero can occur for different labels. The inspector uses exact text to distinguish these cases and leaves both labels intact.
 
+Hosted Draw and Chat review generated response text before publishing it. The reviewer follows an explicit output language or the language of the instructions. Quoted passages, literal labels and names may use other languages. A correction can touch only the designated text fields, and a fresh review checks the corrected wording. Calculated outputs, source passages and diagram coordinates stay outside the editable fields. Plain hosted text replies wait for this review before appearing.
+
+For generated graphs, a separate reading checks each proposed self-loop against the exact initial state and event. An explicit stay needs verbatim evidence from the request. A path back through another state does not count. The graph preview shows the confirmed loop count and language. Editing the preview clears that confirmation. Pasted graph data remains local and uses structural validation.
+
 Lean checks directed pairs before rendering and requires every exit at a decision used for a `choice` or `retry` check to have a distinct, nonempty condition. The check ignores surrounding whitespace and case while preserving the displayed text. Declared self-loops, opposite directions and repeated traversal of a single edge remain supported. Unlabeled parallel branches are allowed. Draw and Chat return `relationshipMonitor` diagnostics for generated networks with zero-based edge indices and label distances. Similarity alone never removes a link or rewrites a condition.
 
 Classes stay in the current browser. Use one editing tab and [export your work](docs/guide.md#share-an-editable-class) before clearing site data. A hosted tutor receives relevant lesson content and questions. API charges may apply. [Check what a class file includes](docs/guide.md#share-an-editable-class) before sharing it.
@@ -128,6 +132,7 @@ A quotation carries a role, a range including delimiters and a speaker location.
 | --- | --- | --- |
 | `validate_relations` | `whitescroll://schema/relations` | `{"reading":{"links":[["a","b","supplies"]]}}` |
 | `validate_component` | `whitescroll://schema/component` | `{"reading":{"at":"c7"}}` |
+| `validate_response` | `whitescroll://schema/response` | `{"reading":{"language":"English","edits":[],"loops":[{"id":"s1","support":"explicit","evidence":"Wait keeps the queue idle."}]}}` |
 | `validate_operands` | `whitescroll://schema/operands` | `{"reading":{"name":"Cart","initial":9,"target":0,"speed":3,"evidence":"Cart moves from 9 to 0 at speed 3."}}` |
 
 For plain, directed associations use `validate_relations` with `{"reading":{"pairs":[["a","b"]]}}`. Use triples for labels, conditions and events. To check a single interval use `validate_component` with `{"reading":{"bounds":[{"line":1,"first":"c7","last":"c10"}]}}`. For two disputed roles, `{"reading":{"selections":["r2","r3"]}}` chooses the second option in the first row and the first option in the second row. Each row has two distinct IDs in order. The application binds these IDs to the options for this call and verifies the chosen ranges.

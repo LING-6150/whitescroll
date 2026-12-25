@@ -45,13 +45,23 @@ function sourceText(graph){
   }).join(',\n')+'\n}';
 }
 
-export function openGraphic({source,prompt,prepared,save}){
+export function openGraphic({source,prompt,prepared,responseReview,save}){
   const $=id=>document.getElementById(id);
   const dialog=$('graphicDialog'),form=$('graphicForm'),instruction=$('graphicInstruction'),data=$('graphicData');
   const apply=$('applyGraphic'),status=$('graphicStatus'),preview=$('graphicPreview'),image=preview.querySelector('img');
   const headers={'X-Whitescroll-Provider':'local',...modelHeaders()};
   const provider=headers['X-Whitescroll-Provider'];
   let result,pending;
+  function reviewStatus(review){
+    const checks=[];
+    if(review?.confirmedLoops){
+      const count=review.confirmedLoops;
+      checks.push(count+' self-loop'+(count===1?'':'s')+' confirmed from your request');
+    }
+    if(review?.language)checks.push('Language checked ('+review.language+')');
+    return checks.length?checks.join(' · ')+'. Review before adding.':
+      'Check the generated data. Edit it here and preview again to make changes.';
+  }
   instruction.value=prompt;
   data.value=source?sourceText(source):'';
   apply.textContent=source?'Update graph':'Add to board';
@@ -87,7 +97,7 @@ export function openGraphic({source,prompt,prepared,save}){
       status.textContent=raw?(input?'Planning style changes…':'Rendering locally…'):'Planning the graph…';
       const pace=stepPacer(request.signal);
       let steps=0;
-      const {result:answer}=await stream('graphic',payload,request.signal,async event=>{
+      const {result:answer,responseReview:review}=await stream('graphic',payload,request.signal,async event=>{
         if(event.event!=='preview')return;
         // Cap the time spent showing a burst of up to 96 data points.
         await pace(++steps<=8?210:steps<=16?85:18);
@@ -103,7 +113,7 @@ export function openGraphic({source,prompt,prepared,save}){
       }
       result=answer;
       picture(answer.svg,answer.graph.title);
-      status.textContent=!raw?'Check the generated data. Edit it here and preview again to make changes.':
+      status.textContent=!raw?reviewStatus(review):
         source?'Updating redraws the graph. Other drawings stay in place.':'Each part will be editable on the board.';
       apply.disabled=false;
     }catch(error){
@@ -139,7 +149,7 @@ export function openGraphic({source,prompt,prepared,save}){
     reset();
     result=prepared;
     picture(result.svg,result.graph.title);
-    status.textContent='Check the generated data. Edit it here and preview again to make changes.';
+    status.textContent=reviewStatus(responseReview);
     apply.disabled=false;
   }else if(source)render();
 }

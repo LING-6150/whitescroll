@@ -349,7 +349,7 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
         if trace is not None:
             trace["verification"] = dict(kind="selected_input", corrected=checked is not None)
     if request.get("json_object") and source and selection is None:
-        from .intent_verification import verify, unresolved_decision
+        from .intent_verification import unresolved_decision
         if proposal["op"] == "network":
             updated = unresolved_decision(proposal["args"], source, complete)
             if updated is not None:
@@ -361,6 +361,17 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
                     fields_changed = [f"args.links.{i}.2" for i, link in enumerate(updated["links"])
                                       if link != original[i]]
                     trace.setdefault("repaired", []).extend([*fields_changed, "args.checks"])
+    if request.get("json_object") and source:
+        from .response_review import review
+        reviewed = review(proposal, source, complete, trace)
+        if reviewed is not None:
+            from .completeness import generated_requirements
+            generated_requirements(reviewed["op"], reviewed["args"], source)
+            result = execute(reviewed, chat=chat, ramp=ramp, trace=trace, selection=selection)
+            corrections += 1
+            proposal = reviewed
+    if request.get("json_object") and source and selection is None:
+        from .intent_verification import verify
         fixed = verify(proposal, source, complete, trace, drawing=result.get("drawing"))
         if fixed is not None:
             from .completeness import generated_requirements
@@ -368,6 +379,9 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
             result = execute(fixed, chat=chat, ramp=ramp, trace=trace)
             corrections += 1
             proposal = fixed
+    if chat and request.get("json_object") and source and "graphic" in result:
+        # Use the verified title instead of an English-only review instruction.
+        result["answer"] = proposal["title"]
     if trace is not None and proposal["op"] == "network":
         from ..drawing.relationships import draft_review
         monitor = draft_review(proposal["args"], measure=True)
@@ -486,6 +500,19 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 if not isinstance(proposal.get("title"),str) or not proposal["title"].strip():
                     gaps.add(("title",), "Brief topic title without calculations")
                 args = proposal.get("args")
+                if (op == "network" and isinstance(args, dict) and request.get("json_object") and source
+                        and selection is None and not gaps):
+                    from .response_review import confirm_incomplete
+                    confirmed = confirm_incomplete(args, source, complete, trace)
+                    if confirmed is not None:
+                        fixed = dict(proposal, args=confirmed)
+                        result = dispatch(fixed)
+                        if trace is not None:
+                            repaired = ["args.stays"]
+                            if confirmed["links"] != args["links"]:
+                                repaired.append("args.links")
+                            trace.update(transport="native" if native else "structured", repaired=repaired)
+                        return result, 1, fixed
                 if isinstance(args,dict):
                     arguments(gaps, op, args, ("args",), schematic=True, failure=exc)
                 elif "args" not in proposal:

@@ -1043,7 +1043,7 @@ export function classroom(ui) {
           target.textContent='Thinking…';
         }
       }
-      const {result,requestId,source}=reply??await stream('chat',data,signal,onEvent,{interruptId});
+      const {result,requestId,source,responseReview}=reply??await stream('chat',data,signal,onEvent,{interruptId});
       signal.throwIfAborted();
       if(selection&&requestId!==selection.requestId)throw Error('Reply did not match this selection. Ask again.');
       if(!result.answer?.trim())throw Error('No answer returned. Try again.');
@@ -1051,7 +1051,7 @@ export function classroom(ui) {
       if(data.visuals&&(result.graphic||result.image||result.motion)){
         writing.cancel();
         if(owner!==book()||ui.page()!==page)throw Error('Page changed. Submit again to review the proposal.');
-        return result;
+        return {...result,responseReview};
       }
       if(curve){
         await addStroke(curve,source);

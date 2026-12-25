@@ -1513,13 +1513,13 @@ $('title').onclick=()=>{
 };
 $('minus').onclick=()=>zoom(camera.z/1.2);$('plus').onclick=()=>zoom(camera.z*1.2);
 $('scale').onclick=()=>zoom(1);$('fit').onclick=()=>fitPage(true);
-async function graphicEditor(previous,prompt='',prepared){
+async function graphicEditor(previous,prompt='',prepared,responseReview){
   const origin=current();
   let editor;
   try{editor=await import('./board/graphics.js');}
   catch{return toast('Restart Whitescroll to load the graph editor.');}
   const source=previous?{...previous.graph,title:origin.name}:null;
-  editor.openGraphic({source,prompt,prepared,save:(graph,items)=>{
+  editor.openGraphic({source,prompt,prepared,responseReview,save:(graph,items)=>{
     const graphic={graph,ids:items.map(o=>o.id)};
     $('chat').hidden=true;
     if(previous&&current().id===origin.id){
@@ -1991,12 +1991,12 @@ async function editBoard(prompt,signal){
   };
   dialog.showModal();
 }
-async function reviewVisual(proposal,origin,prompt){
+async function reviewVisual(proposal,origin,prompt,responseReview=proposal.responseReview){
   if(current()!==origin||drag||document.querySelector('dialog[open]'))
     return toast('The board changed. Submit again to review the proposal.');
   if(proposal.motion&&book().incline)return reverseRamp(proposal.motion,prompt);
   if(proposal.image)return imageEditor(prompt);
-  if(proposal.graphic)return graphicEditor(null,prompt,proposal.graphic);
+  if(proposal.graphic)return graphicEditor(null,prompt,proposal.graphic,responseReview);
 }
 async function reverseRamp(requested,prompt){
   const owner=book(),motion=owner.incline.motion==='down'?'up':'down';
@@ -2106,7 +2106,7 @@ async function submitQuestion(action,focus){
         event=>event.event==='preview'?preview(event.plan):undefined);
       controller.signal.throwIfAborted();
       if(visuals&&(answer.plan.graphic||answer.plan.image))
-        return await reviewVisual(answer.plan,origin,prompt);
+        return await reviewVisual(answer.plan,origin,prompt,answer.stats?.responseReview);
       const sketch=visuals&&answer.plan.drawing;
       if(sketch&&(current()!==origin||drag||document.querySelector('dialog[open]')))
         return toast('Board changed. Please draw again.');
