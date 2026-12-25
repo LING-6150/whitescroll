@@ -1479,7 +1479,7 @@ $('title').onclick=()=>{
       choose('select');
       selected.add(target);
       drawSelection();
-    });
+    },undo.slice().reverse().map(entry=>entry.state.pages.find(page=>page.id===source.id)));
   }
   if(id==='editGraph')return graphicEditor(current().graphic);
   if(id==='editLesson')return editLesson();
