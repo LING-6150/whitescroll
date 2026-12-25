@@ -92,6 +92,14 @@ def _circuit_roles(args, gaps):
                 gaps.add((*path, k), {"type":"string", "enum":choices})
 
 
+def _bind_base(change, prior):
+    """A repair to arguments must still target the original public revision."""
+    base = prior["version"] if prior else 0
+    if type(change.get("base",base)) is not int or change.get("base",base) != base:
+        raise SlideError("Stale lesson operation.")
+    change.setdefault("base",base)
+
+
 def _study(raw, data, gaps):
     prior = data.get("priorStudy")
     change = raw.get("study")
@@ -108,10 +116,7 @@ def _study(raw, data, gaps):
         return False
     if op not in STUDY_OPS:
         raise SlideError("Unknown lesson operation.")
-    base = prior["version"] if prior else 0
-    if type(change.get("base",base)) is not int or change.get("base",base) != base:
-        raise SlideError("Stale lesson operation.")
-    change.setdefault("base",base)
+    _bind_base(change,prior)
     previous = prior["args"] if prior and prior["op"]==op and "reason" not in change else None
     args = change.get("args")
     # A field beside args has exactly one destination for these operations.
@@ -284,6 +289,28 @@ def _valid_views(views, rows, count):
             and all(view in STEP_VIEWS for view in views))
 
 
+def _bind_initial_view(raw, trace):
+    views = raw.get("views")
+    # LessonView.initial_keep proves this equality only at page start.
+    # Incoming history still has to supply a valid, explicit first view.
+    if isinstance(views,list) and views[:1] == ["keep"]:
+        views[0] = "figure"
+        if trace is not None:
+            trace["initialViewBound"] = True
+
+
+def _view_gaps(views, rows, count, gaps, *, partial):
+    size = count or (len(rows) if isinstance(rows,list) else 0)
+    if partial and isinstance(views,list) and 2 <= size == len(views) <= 6:
+        for i,v in enumerate(views):
+            if v not in STEP_VIEWS:
+                gaps.add(("views",i),dict(type="string",enum=list(STEP_VIEWS if i else ("figure","change"))))
+        return
+    length = f"exactly {size} entries" if 2 <= size <= 6 else "one entry per final step"
+    gaps.add(("views",), f"JSON string array with {length}, including continuations. "
+             'First entry "figure" or "change". Later entries "figure", "change" or "keep".')
+
+
 def _sketch_gaps(raw, gaps):
     rows = raw.get("steps")
     study = raw.get("study", {})
@@ -335,14 +362,25 @@ def _unchanged_update(change, prior, contract):
 
 
 def _constrained_study(raw, data, gaps, contract, trace):
-    from .page_requirements import align
+    from .page_requirements import align, _content
     change = raw.get("study")
     prior = data.get("priorStudy")
     expected = contract["op"]
     if isinstance(change,dict) and isinstance(change.get("op"),str):
+        _bind_base(change,prior)
         if expected == change["op"] == "annotate" and contract.get("ranges") and not prior:
             args = change.get("args")
             if isinstance(args,dict):
+                lines = args.get("lines")
+                if isinstance(lines,list) and len(lines)==1 and isinstance(lines[0],dict):
+                    original, draft = contract["source"], lines[0].get("source")
+                    if (isinstance(draft,str) and draft != original and _content(original)
+                            and _content(original)==_content(draft)):
+                        # The independently copied sentence determines its outer
+                        # marks. Parts must still reconstruct it exactly.
+                        lines[0]["source"] = original
+                        if trace is not None:
+                            trace["sourceBound"] = True
                 spans = args.get("spans")
                 count = len(contract["ranges"])
                 # A repeated declaration of the same single bracket is redundant.
@@ -355,6 +393,10 @@ def _constrained_study(raw, data, gaps, contract, trace):
                 limits = args.get("requirements")
                 if isinstance(limits,dict) and type(limits.get("spans")) is int and 0 <= limits["spans"] <= 10:
                     limits["spans"] = count
+                if isinstance(args.get("spans"),list) and len(args["spans"]) != count:
+                    gaps.add(("study","args","spans"),f"Exactly {count} spans, one per pageContract range "
+                             "in order. Include start and end using existing part IDs, exact and a short label.")
+                    return False
         align(change, contract, prior, trace)
     if expected != "free" and (not isinstance(change,dict) or change.get("op") != expected):
         gaps.add(("study",), f"Only the required {expected} study with base, op, args. "
@@ -386,8 +428,12 @@ def _constrained_study(raw, data, gaps, contract, trace):
             else:
                 repair = (isinstance(source.get("routes"),list) and len(source["routes"]) != contract["paths"]
                           or contract["paths"] == 1 and ("split" in source or "merge" in source))
+            if not repair and "waypoints" in contract:
+                from .lesson_evidence import routes_match
+                repair = not routes_match(contract,source)
             if repair:
                 gaps.add(("study","args"),"Correct the path configuration for pageContract.paths. "
+                         "Preserve the exact ordered device names in pageContract.waypoints when present. "
                          "Keep all previously established IDs, labels and readings. Include complete paths. "
                          "Use exactly the IDs on those paths as labels. Include blocked, even when empty. "
                          "Omit split and merge fields on a single route but retain the junction nodes. "
@@ -420,17 +466,10 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
         else:
             raw["views"] = inline
     framed = data.get("svg") and ("views" in raw or request.get("json_object"))
-    if framed and contract and isinstance(raw.get("views"),list) and raw["views"][:1] == ["keep"]:
-        # LessonView.initial_keep proves this equality only at page start.
-        # Incoming history still has to supply a valid, explicit first view.
-        raw["views"][0] = "figure"
-        if trace is not None:
-            trace["initialViewBound"] = True
+    if framed and contract:
+        _bind_initial_view(raw,trace)
     if framed and not _valid_views(raw.get("views"), rows, count):
-        size = count or (len(rows) if isinstance(rows, list) else 0)
-        length = f"exactly {size} entries" if 2 <= size <= 6 else "one entry per final step"
-        gaps.add(("views",), f"JSON string array with {length}, including continuations. "
-                 'First entry "figure" or "change". Later entries "figure", "change" or "keep".')
+        _view_gaps(raw.get("views"),rows,count,gaps,partial=bool(contract))
     if not measured:
         fields = dict(notes=(12,220),question=(1,250),answer=(1,250))
         if detailed:
@@ -456,6 +495,8 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
                 "Available icon names: " + ", ".join(ART))
         initial = raw.get("study")
         raw = gaps.fill(raw,request,complete,context)
+        if framed and contract:
+            _bind_initial_view(raw,trace)
         if measured and "steps" in gaps.fields:
             schedule = raw["steps"]
             if (not isinstance(schedule,list) or len(schedule)!=count or
@@ -466,6 +507,8 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
             if path[0] == "steps" and path[-1] == "add" and not _usable(raw["steps"][path[1]]["add"],SLIDE_CHARS):
                 raise SlideError("A corrected drawing step must include its commands.")
         change = raw.get("study")
+        if contract and isinstance(change,dict):
+            _bind_base(change,data.get("priorStudy"))
         if _unchanged_update(change, data.get("priorStudy"), contract):
             raise SlideError("A requested diagram update repeated the previous inputs.")
         if isinstance(initial, dict) and isinstance(change, dict):

@@ -1,7 +1,6 @@
 """Variable-length classes and page-aware tutoring, sharing the diagram planner's slot."""
 from collections import OrderedDict
-from contextlib import closing
-from copy import deepcopy
+from contextlib import closing, nullcontext
 from itertools import chain
 import hashlib
 import json
@@ -67,60 +66,22 @@ def generate_outline(request, complete):
                  "Use actual concepts and questions, without page numbers or generic names."}])
 
 
-def _read_page(data, complete, trace):
-    """Read the current page independently of the slide proposal."""
-    from .lesson_prompts import page_reading
-    from . import page_requirements
-
-    def unique(pairs):
-        result = dict(pairs)
-        if len(result) != len(pairs):
-            raise ValueError("Duplicate page requirement.")
-        return result
-
-    request = page_reading(data)
-    text = ""
-    with closing(complete(request)) as stream:
-        for token, _ in stream:
-            text += token or ""
-            if len(text) > 4096:
-                raise SlideError("The page requirements are too large.")
-    try:
-        draft = json.loads(text, object_pairs_hook=unique)
-        if data.get("priorStudy") and isinstance(draft,dict) and "action" not in draft:
-            from ..engine.completeness import Missing
-            # First reject any other invalid fields. Only the missing action is writable.
-            page_requirements.validate(deepcopy(draft), data)
-            gap = Missing()
-            gap.add(("action",), 'Choose "keep" for the same inputs, "update" for changes to the '
-                    'existing diagram, or "switch" for a replacement. A new operation requires "switch".')
-            context = json.loads(request["messages"][-1]["content"])
-            draft = gap.fill(draft, request, complete, dict(context, draft=draft))
-            if trace is not None:
-                trace["readingRepairs"] = ["action"]
-        contract = page_requirements.validate(draft, data)
-    except (json.JSONDecodeError, RecursionError):
-        raise SlideError("Invalid JSON in the page requirements.") from None
-    except ValueError as exc:
-        raise SlideError(str(exc)) from None
-    return contract
-
-
 def generate_slide(request, data, complete, detailed, remote=None, *, trace=None):
     """Read hosted SVG requirements, then make one proposal and at most one component correction."""
-    contract = None
+    contract = presentation = None
     if remote and data.get("sceneVersion") and data.get("svg") and not data.get("ramp"):
-        from . import page_requirements
-        contract = _read_page(data, complete, trace)
+        from . import lesson_evidence, lesson_reader, page_requirements
+        contract, presentation = lesson_reader.read_page(data, complete, trace)
         context = json.loads(request["messages"][-1]["content"])
-        context["pageContract"] = contract
-        from .lesson_prompts import page_instructions
+        from .lesson_prompts import independent_proposal
+        context["pageContract"], instruction = independent_proposal(contract, data)
         system = request["messages"][0]
         request = dict(request, messages=[
-            dict(system,content=system["content"]+page_instructions(contract, data)),
+            dict(system,content=system["content"]+instruction),
             dict(role="user",content=as_text(context))])
         if trace is not None:
             trace["pageChecks"] = 1
+            trace["slideProposals"] = int(presentation is None)
     previous = data["outline"]
     used = {name.casefold() for name in previous}
     groups = None
@@ -135,10 +96,15 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
         # validated steps of a guided SVG page, including during preview.
         checked_preview = bool(data.get("sceneVersion") and not groups)
         count = data["slide_count"]
+        if presentation is not None and not title and presentation.get("title"):
+            try:
+                title = titles([*previous,presentation["title"]],len(previous)+1)[-1]
+            except ValueError:
+                title = ""  # Request only the unresolved heading during preparation.
         if title:
             yield {"event": "title", "text": title, "layout": data["layout"]}
         invalid = False
-        with closing(complete(request)) as stream:
+        with nullcontext(()) if presentation is not None else closing(complete(request)) as stream:
             for token, _ in stream:
                 if not token:
                     continue
@@ -215,7 +181,7 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
             if needs_label and not checked_preview:
                 raise SlideError("The slide repeated an earlier heading and card labels.")
             try:
-                raw = generated_json(text)
+                raw = presentation if presentation is not None else generated_json(text)
             except json.JSONDecodeError as exc:
                 # Give a location without logging the model output or class material.
                 if exc.pos == len(exc.doc):
@@ -242,6 +208,8 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                     raise SlideError("Continue the previous study or explain the change of diagram.")
                 need_title = needs_label or not title
                 try:
+                    if contract and presentation is None:
+                        contract = lesson_reader.compare_page(contract,raw.get("study"),data,complete,trace)
                     raw, title, measured_count = prepare(raw, data, title, need_title, require_example,
                                                          request, complete, trace, contract=contract)
                 except (ValueError, TypeError, RecursionError) as exc:
@@ -331,6 +299,10 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                 if contract:
                     try:
                         page_requirements.verify(contract, study, reason, data)
+                        if study and not lesson_evidence.routes_match(contract,study["args"]):
+                            raise SlideError("The requested devices must appear on their respective routes in order.")
+                        if trace is not None and "waypoints" in contract:
+                            trace["pathChecks"] = len(contract["waypoints"])
                     except ValueError as exc:
                         raise SlideError(str(exc)) from None
                 if not study and data["layout"] == "recall" and data.get("priorStudy", {}).get("op") == "secant":
