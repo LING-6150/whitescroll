@@ -653,6 +653,15 @@ def arguments(gaps, op, args, prefix, *, prior=None, schematic=False, failure=No
                      "Keep all item labels and positions. Omit the pivot from anchors.")
     if op in ("flow", "circuit") and not prior and isinstance(source.get("labels"), dict):
         routes = source.get("routes")
+        if schematic and isinstance(routes, list):
+            for i, path in enumerate(routes):
+                if not isinstance(path,list):
+                    continue
+                for j,key in enumerate(path):
+                    if isinstance(key,str) and key not in source["labels"]:
+                        gaps.add((*prefix,"routes",i,j), "Use the declared ID for this exact component. "
+                                 "Keep the route order, terminals and all other components. "
+                                 "Return null if no declared ID matches.")
         if (isinstance(routes, list) and routes and all(isinstance(path,list) and len(path) >= 2
                 and all(isinstance(k,str) and k in source["labels"] for k in path) for path in routes)):
             missing = set(source["labels"]).difference(k for path in routes for k in path)
@@ -668,6 +677,8 @@ def arguments(gaps, op, args, prefix, *, prior=None, schematic=False, failure=No
             ids = dict.fromkeys(k for path in source["routes"] if isinstance(path,list)
                                 for k in path[1:-1] if isinstance(k,str))
             for key in ids:
+                if isinstance(source.get("labels"),dict) and key not in source["labels"]:
+                    continue
                 if key not in roles:
                     gaps.add((*prefix,"components",key),"Electrical role: lamp, resistor, switch, junction or wire")
     if op == "sketch" and isinstance(source.get("commands"),list):
@@ -690,9 +701,26 @@ def arguments(gaps, op, args, prefix, *, prior=None, schematic=False, failure=No
                 and all(isinstance(k, str) for k in source["checks"])):
             gaps.add((*prefix,"checks"), "Only supported network checks. Retain the valid ones. "
                      "Blockage belongs to physical paths, not directed relationships.")
+        checks = source.get("checks")
+        choice = isinstance(checks, list) and ("choice" in checks or "retry" in checks)
+        exits = Counter(a for a,b in {(link[0],link[1]) for link in source["links"] if isinstance(link,list)
+                                      and len(link) in (2,3) and all(isinstance(v,str) for v in link[:2])})
         for i,link in enumerate(source["links"]):
-            if isinstance(link, list) and len(link)==2 and (source.get("legend") is True or link[0]==link[1]):
+            if (isinstance(link, list) and len(link)==2 and
+                    (source.get("legend") is True or link[0]==link[1] or
+                     choice and isinstance(link[0],str) and exits[link[0]]>1)):
                 gaps.add((*prefix,"links",i,2), "Short relationship or event label from the request")
+        if schematic and isinstance(source.get("stays"),list):
+            for i, stay in enumerate(source["stays"]):
+                if not isinstance(stay,dict) or not isinstance(stay.get("node"),str):
+                    continue
+                node = stay["node"]
+                events = [edge[2] for edge in source["links"] if isinstance(edge,list) and len(edge)==3
+                          and edge[:2]==[node,node] and isinstance(edge[2],str)]
+                if len(events)==1 and stay.get("event")!=events[0]:
+                    gaps.add((*prefix,"stays",i,"event"),
+                             "Copy the existing self-loop label exactly if supported by this declaration's "
+                             "unchanged source evidence. Otherwise return null.")
 
 
 def annotation_gaps(gaps, args, prefix, *, generated=False):

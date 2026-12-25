@@ -78,6 +78,19 @@ def series_result(volts, resistors, names, change=None):
     return result
 
 
+def series_schematic(proposal):
+    """Project already validated ordered series inputs onto the normal circuit tool."""
+    args = proposal["args"]
+    volts = args["volts"]
+    ratings = {f"R{i}": r for i,r in enumerate(args["ohms"],1)}
+    labels = {"pos": f"U = {display(quantity('volts',volts))} V", "neg": "U"}
+    labels.update({k: f"{k} · {display(quantity('ohms',r))} Ω" for k,r in ratings.items()})
+    components = {"pos":"positive", "neg":"negative", **dict.fromkeys(ratings,"resistor")}
+    return dict(op="circuit", title=proposal["title"],
+                args=dict(labels=labels, routes=[["pos",*ratings,"neg"]], blocked=[],
+                          components=components, loads=list(ratings), ohms=ratings, volts=volts))
+
+
 def solve(value):
     fields(value, "op title args")
     verbatim(value["title"], 110)
@@ -180,9 +193,15 @@ def measure(value):
         require(target in ids and len(ids) <= 6 and all(k in ohms for k in ids),
                 "Select a known series resistance and specify all loads.")
         change = dict(index=ids.index(target), ohms=args["value"]) if "value" in args else None
+        # Captions on older boards can include the original measured value.
+        # Use stable path positions in BOTH comparison columns and the preview.
+        # Never rewrite the source label or try to parse a unit out of prose.
+        labels = data["labels"]
+        if change:
+            labels = {**labels, **{key: f"R{i}" for i,key in enumerate(ids,1)}}
         result = series_result(quantity("volts",data["volts"]), [quantity("ohms",ohms[k]) for k in ids],
-                               [data["labels"][k] for k in ids], change)
-        return comparison(result, dict(data,ohms={**ohms,target:args["value"]})) if change else result
+                               [labels[k] for k in ids], change)
+        return comparison(result, dict(data,labels=labels,ohms={**ohms,target:args["value"]})) if change else result
     require(study["op"] == "secant", "Select a quadratic study or a series circuit.")
     curve = secant_data(data)
     samples = {f"p{i}": x for i, (x, _, _) in enumerate(curve.lines)}

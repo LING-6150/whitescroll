@@ -25,7 +25,9 @@ _EVENTS = """Return {"events":[[event,source,destination]]}. Include each reques
 transition once. Each field is a string. For source and destination use the keys of nodes.
 Use the supplied event names where they match the user request. These names are an unordered
 vocabulary, not evidence that a relation exists. If a name is missing, use the original name.
-An unchanged state is the same ID twice. Returning to another state changes the destination."""
+An unchanged state is the same ID twice. Returning to another state changes the destination.
+An initial condition never implies a transition into that state. Count only the explicitly
+requested actions from their stated starting conditions. Reuse an edge for repeated traversals."""
 _FLOW = """Return {"blocked":["ID"],"placements":[["valveID","deviceID","side"]],"branches":[["ID"]]}.
 blocked is a flat array of strings. List only the components themselves explicitly shut, closed
 or unavailable. Never mark other devices blocked merely because water cannot reach them.
@@ -48,7 +50,8 @@ If no components are closed use an empty list. If the state is unclear use null.
 _LINKS = """If there is ONE plain association and NO requested caption, condition or order, use
 {"pairs":[[sourceID,destinationID]]} without a predicate. For all other relationships return
 {"links":[[sourceID,destinationID,label]]}. Extract every requested directed
-relationship once. Always use node IDs. Use "" for an unlabeled edge. Use the supplied eventNames
+relationship once. A cycle can traverse an existing edge again. Do not list a second copy of that
+edge for the next traversal. Always use node IDs. Use "" for an unlabeled edge. Use the supplied eventNames
 only as vocabulary where supported. For an ordered walk use its consecutive leg numbers as strings.
 For a single kind of association shared by all pairs, use "" throughout unless the user
 requires edge captions. Keep all distinct relation types, conditions and directions.
@@ -111,7 +114,7 @@ def _reference(kind, source, args):
 
 
 def _read(kind, instructions, data, complete, *, verification_tool=None, evidence=None):
-    from ..mcp_tools import COMPONENT_TOOL, SKETCH_TOOL, TOOLS, VERIFICATION_TOOLS
+    from ..mcp_tools import COMPONENT_TOOL, SKETCH_TOOL, SOURCES_TOOL, TOOLS, VERIFICATION_TOOLS
     if verification_tool is None:
         verification_tool = COMPONENT_TOOL
         instructions = ("Put the following requested object INSIDE the reading field. "
@@ -168,6 +171,18 @@ def _read(kind, instructions, data, complete, *, verification_tool=None, evidenc
             if evidence is not None:
                 evidence["resolved_ids"] = attempt+1
         except GraphError:
+            if verification_tool == SOURCES_TOOL and not attempt:
+                # A strict tool rejects an incomplete wrapper before source_lines
+                # can compare the passage with the request. Revalidate the exact
+                # same payload with only uniquely witnessed outer marks restored.
+                reading = result["reading"]
+                lines = text.enclosed_lines(reading["lines"], data["request"])
+                if lines == reading["lines"]:
+                    raise
+                reading["lines"] = lines
+                if evidence is not None:
+                    evidence["source_enclosure"] = True
+                continue
             if verification_tool != SKETCH_TOOL or kind != "sketch" or attempt:
                 raise
             # Only a missing caption reference can be filled here. Keep the
@@ -297,6 +312,72 @@ def review_statement(proposal, source, request, complete, trace=None):
         raise GraphError("The independent statement check disagreed on " + ", ".join(disputed) + ".")
 
 
+def selected_value(source, args, complete):
+    """Read a proposed edit without showing the model its previous numerical choice."""
+    from ..subjects.science import QUANTITIES, SYMBOLS
+    op, data, target = args["study"]["op"], args["study"]["args"], args["target"]
+    reference = dict(request=source, operation=op, target=target)
+    if op == "circuit":
+        reference.update(selectedInput="Resistance in ohms (Ω)", original=data["ohms"][target])
+    elif op == "secant":
+        reference.update(selectedInput="x coordinate")
+    elif op in QUANTITIES:
+        name = QUANTITIES[op][int(target[1:])]
+        reference.update(selectedInput=SYMBOLS[name],original=data[name])
+    reading = _read("operands",
+        'Extract only the new number requested for selectedInput. Ignore follow-up questions about '
+        'the consequences. Copy the new number as a string in {"exact":"..."}, including its sign '
+        'but omitting the unit. Never return the original number or compute an answer. For a reading '
+        'without a change give {"support":"absent"}. Use unclear for an ambiguous replacement or '
+        'an incompatible unit.', reference, complete)
+    if reading == {"support":"absent"} and "value" not in args:
+        return
+    literal = reading.get("exact", "")
+    if not literal or literal.strip() != literal or literal not in source:
+        raise GraphError("Specify the replacement value in the displayed unit.")
+    # Do not turn a partial digit sequence into a different reading.
+    start = source.find(literal)
+    while start >= 0:
+        end = start+len(literal)
+        if not (start and (source[start-1].isdecimal() or source[start-1] in ".-−")
+                or end<len(source) and source[end].isdecimal()
+                or source[end:end+1]=="." and source[end+1:end+2].isdecimal()):
+            break
+        start = source.find(literal,start+1)
+    else:
+        raise GraphError("Copy the complete replacement number, including its sign.")
+    try:
+        value = json.loads(literal.replace("−","-"))
+    except ValueError:
+        raise GraphError("Supply the new value as a decimal number.") from None
+    if type(value) not in (int,float) or not -1000000 <= value <= 1000000:
+        raise GraphError("Supply one bounded numerical input.")
+    if args.get("value") == value:
+        return
+    confirm = _read("operands",
+        'Does the question explicitly request setting the selected input to the proposed value '
+        'in the displayed unit? Return {"support":"explicit"} only if this is the new input. '
+        'For an old value, an output or a different unit return {"support":"absent"}.',
+        dict(reference, proposed=value), complete)
+    if confirm != {"support":"explicit"}:
+        raise GraphError("The replacement value could not be confirmed.")
+    return dict(args, value=value)
+
+
+def schematic_requested(source, complete):
+    """Read the requested representation separately from the numerical solution."""
+    reading = _read("statement",
+        'Is a circuit diagram, wiring drawing or schematic explicitly requested? '
+        'Return {"support":"explicit"} if requested, {"support":"absent"} if only a calculation '
+        'or explanation is requested. Electrical quantities alone do not require a drawing. '
+        'If the requested drawing requires other components, a comparison, named parts or '
+        'unspecified topology, return {"status":"unclear"}.',
+        dict(request=source), complete)
+    if reading not in ({"support":"explicit"}, {"support":"absent"}):
+        raise GraphError("Specify whether to show the circuit or just its readings.")
+    return reading["support"] == "explicit"
+
+
 def _rows(value, width, limit):
     if not isinstance(value, list) or len(value) > limit:
         raise ValueError
@@ -313,6 +394,18 @@ def _node(labels, name):
     return ids[0]
 
 
+def _workflow_edges(edges, checks):
+    """Collapse identical retry traversals. Preserve distinct conditions, loops and ordered walks."""
+    if (not isinstance(checks,list) or "ordered" in checks or len(edges)>MAX_EDGES or
+            not any(k in checks for k in ("retry","return","choice"))):
+        return edges
+    unique = []
+    for edge in edges:
+        if edge[0] == edge[1] or edge not in unique:
+            unique.append(edge)
+    return unique
+
+
 def canonical_network(args):
     """Resolve exact, unambiguous display names in generated references only."""
     labels, edges = args.get("labels"),args.get("links")
@@ -325,6 +418,7 @@ def canonical_network(args):
             return name
         return _node(labels,name)
     result = dict(args,links=[[resolve(a),resolve(b),*rest] for a,b,*rest in edges])
+    result["links"] = _workflow_edges(result["links"], args.get("checks"))
     for key in ("split","merge"):
         if key in args:
             result[key] = resolve(args[key])
@@ -359,8 +453,9 @@ def _events(args, reading):
     if reading.keys() != {"events"} or not reading["events"]:
         raise ValueError
     labels = args["labels"]
-    return [(event, _node(labels, start), _node(labels, end), "")
-            for event, start, end in _rows(reading["events"], 3, 24)]
+    edges = [(_node(labels, start), _node(labels, end), event)
+             for event, start, end in _rows(reading["events"], 3, 24)]
+    return [(event,a,b,"") for a,b,event in _workflow_edges(edges,args["checks"])]
 
 
 def _common_label(args, reading, source, complete):
@@ -646,8 +741,9 @@ def _compare(kind, args, reading):
         raise ValueError
     elif kind == "links":
         labels = args["labels"]
-        wanted = [(event, _node(labels, start), _node(labels, end), "")
-                  for start, end, event in _rows(reading["links"], 3, MAX_EDGES)]
+        edges = [(_node(labels,start), _node(labels,end), event)
+                 for start,end,event in _rows(reading["links"], 3, MAX_EDGES)]
+        wanted = [(event,a,b,"") for a,b,event in _workflow_edges(edges,args["checks"])]
         actual = [(edge[2] if len(edge) == 3 else "", edge[0], edge[1], "") for edge in args["links"]]
     elif kind == "events":
         if any(len(link) != 3 for link in args["links"]):

@@ -337,6 +337,17 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
     """Independently check the final hosted proposal before publishing any result."""
     result, corrections, proposal = _plan(request, complete, chat=chat, ramp=ramp, tick=tick,
                                           trace=trace, selection=selection, source=source)
+    if (request.get("json_object") and source and selection is not None and
+            proposal["op"] == "study_reading"):
+        from .intent_verification import selected_value
+        checked = selected_value(source,proposal["args"],complete)
+        if checked is not None:
+            result = execute(dict(proposal,args=checked),chat=chat,trace=trace,selection=selection)
+            corrections += 1
+            if trace is not None:
+                trace.setdefault("repaired",[]).append("args.value")
+        if trace is not None:
+            trace["verification"] = dict(kind="selected_input", corrected=checked is not None)
     if request.get("json_object") and source and selection is None:
         from .intent_verification import verify
         fixed = verify(proposal, source, complete, trace, drawing=result.get("drawing"))
@@ -379,8 +390,14 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
         result = execute(proposal, chat=chat, ramp=ramp, trace=trace, selection=selection)
         if (tool in ("calculate", "solve_science") and request.get("json_object")
                 and source and selection is None):
-            from .intent_verification import review_statement
+            from .intent_verification import review_statement, schematic_requested
             review_statement(proposal, source, request, complete, trace)
+            if op == "series_dc" and "change" not in proposal["args"] and schematic_requested(source, complete):
+                from ..subjects.science import series_schematic
+                schematic = series_schematic(proposal)
+                if trace is not None:
+                    trace["representation"] = "series_dc"
+                return execute(schematic, chat=chat, trace=trace)
         return result
 
     for attempt in range(2):

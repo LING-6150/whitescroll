@@ -58,15 +58,19 @@ Parallel means parallel:true with one complete route per branch. Use a separate 
 Set components to an ID-to-type object for every part (positive, negative, lamp, resistor, switch,
 junction, wire). Only a terminal or junction can split or merge. Supply blocked with only OPEN switch IDs,
 [] when closed. List every lamp and resistor in loads. Optional volts and ohms (load ID to positive
-resistance). Use this operation for current flow. Do not guess ratings.""",
+resistance). Use stable names for components, without changing readings in their names. Use this
+operation for a schematic even if the request also asks for a numerical reading. Do not guess ratings.""",
     "network": """directed relationships. args: labels (ID to name), links (list of [fromID,toID]
 or [fromID,toID,short condition]), checks (default []), optional layout horizontal/vertical/circular.
 Only for an explicitly unchanged state, declare stays:[{node,event,evidence}] and add
-[node,node,event]. Copy evidence verbatim from the request describing that unchanged state.
+[node,node,event]. Copy the SAME event string verbatim into both places. Copy evidence verbatim
+from the request describing that unchanged state. Do not add an incoming edge for its starting condition.
 A return to a different earlier state uses the original directed edges, with no extra self-loop.
 Only include requested states and events. A starting state is a condition, not an event entering
 that state. For each stated event draw one link from the state just before it to the state just
-after it. Do not complete an implied cycle. Each directed pair is unique. Omit absent link labels entirely.
+after it. Do not complete an implied cycle. Each directed pair is unique. A repeated traversal
+uses the existing edge. Label every alternative from a decision with its distinct outcome.
+Omit absent link labels entirely.
 Use only relevant checks: split, merge, parallel (one common start AND one common end), return
 (cycle, including a self-loop), choice (distinct exit labels), retry (one labeled branch can
 return to the decision and the other cannot). A reversible transition alone does not imply retry.
@@ -229,8 +233,11 @@ series, piecewise, interval, displacement, shares, inset or projection call rend
 For chart, wave, square, rotary, vectors and secant call render_plot. For arithmetic call calculate.
 For a linear proof or theorem translation use formalize_linear. Never supply proof code.
 Use solve_science for amount, molarity, dilution, net_force, kinetic_energy, motion_1d, linear_equation
-and series_dc. Respect field units. Never supply an unstated physical constant. For circuit diagrams
-use render_relationships with circuit instead.
+and series_dc. Respect field units. Never supply an unstated physical constant.
+With native tools, for ONE specified ideal supply and only unnamed series resistors with known
+resistances, prefer series_dc with the resistances in physical order. A requested schematic can
+be drawn directly from these inputs. Without native tools or for any other circuit diagram use
+the circuit operation. Include both terminal IDs in labels.
 Every numerical result must come from a tool. Copy given inputs and delegate computations. For a
 requested diagram choose the corresponding rendering tool. Give it a topic title without measurements
 or answers. Do not put calculations in free text, cards, labels or sketch commands. Use compose_board

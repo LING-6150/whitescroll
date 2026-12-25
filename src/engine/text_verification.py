@@ -298,13 +298,40 @@ def source_literal(line):
     return source, pair
 
 
+def _enclosed_literal(row, request):
+    """Recover omitted outer marks only for a declared, uniquely enclosed literal."""
+    raw = row["literal"]
+    if not row["wrapped"] or not raw or request.find(raw) != request.rfind(raw):
+        return row
+    start = request.find(raw)
+    end = start + len(raw)
+    if start < 1 or end >= len(request):
+        return row
+    # Do not promote arbitrary adjacent punctuation into delimiters. In
+    # particular, a sentence-ending stop and a comma are not a matched pair.
+    if request[start-1]+request[end] not in ('“”','‘’','「」','『』','«»','‹›','""',"''"):
+        return row
+    return dict(row, literal=request[start-1:end+1])
+
+
+def enclosed_lines(lines, request):
+    result = []
+    for row in lines:
+        try:
+            source_literal(row)
+        except GraphError:
+            row = _enclosed_literal(row, request)
+        result.append(row)
+    return result
+
+
 def source_lines(reading, request):
     """Bind the directive and ordered lines to disjoint excerpts of the original."""
     directive = reading["directive"]
     if not directive.strip() or directive not in request:
         raise GraphError("Identify the annotation instruction verbatim.")
     entries, outside, cursor = [], [], 0
-    for row in reading["lines"]:
+    for row in enclosed_lines(reading["lines"], request):
         raw, pair = source_literal(row)
         line = _bound_source(raw, pair, request)
         literal = pair[0]+line+pair[1] if pair else line
