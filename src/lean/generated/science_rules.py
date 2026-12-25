@@ -23,3 +23,7 @@ def motion(u, a, t, half):
 
 def solve(inverse, b, c):
     return ((c - b) * inverse)
+
+
+def direction(old, new):
+    return (1 if (old < new) else (-1 if (new < old) else 0))

@@ -1,6 +1,8 @@
 """One versioned request language for local and hosted automatic whiteboard generation."""
 import json
 
+from ..subjects.numerical import LIBRARY as EXACT, NUMERICAL, WORKSHEETS as LIBRARY
+
 # The grammar controls the envelope. Semantic bounds are enforced by the same
 # dispatcher for providers with and without constrained decoding.
 LINEAR_STATEMENT = """Use domain natural, integer, rational or real. variables is an ordered list of
@@ -78,11 +80,17 @@ after it. Do not complete an implied cycle. Each directed pair is unique. A repe
 uses the existing edge even if the action happens again after a return. Never add a second
 caption for that pair. Give EVERY decision exit a different nonempty outcome label (1–24
 characters). A requested branch action can itself be the outcome. Preserve the original language.
-Omit absent link labels entirely.
+Omit absent link labels entirely. A route may have both plain links and labeled links.
+Mark a distinguished edge with its own short caption. A single caption does not require a legend.
+Omit split and merge IDs unless a named junction is requested. A merge needs distinct predecessors.
+Only mutually exclusive outcomes require choice. Connectivity alone, including a cycle with
+an exit, never implies a condition or retry. Use return for an ordinary cycle.
 Use only relevant checks: split, merge, parallel (one common start AND one common end), return
 (cycle, including a self-loop), choice (two or more differently labelled exits FROM ONE STATE), retry (one labeled branch can
 return to the decision and the other cannot). Two opposite transitions alone use only return.
 Use ordered ONLY for a single continuous walk with every link labeled by consecutive leg number.
+Use network for a numbered walk. Reuse the same node ID on every visit and give opposite
+directions separate links so the renderer can separate their paths and label each leg.
 Keep checks empty for arbitrary associations. Preserve exact direction. For a single kind of
 association shared by all pairs, use two IDs per edge unless the user requests edge captions.
 Keep labels for distinct relations, conditions, events and numbered legs.""",
@@ -102,6 +110,9 @@ anchor (x coordinate), samples (array of 1–4 x coordinates), tangent (boolean)
 names to [x,y]), optional origin (label), paths (list of lists of point names, repeat first to close).
 Optional construct list of {kind,name,refs} defining new named points. refs are existing names in order:
 midpoint [A,B], foot [point,A,B] onto line AB, intersection [A,B,C,D] of lines AB and CD.
+For displayed reference lines, including axes of symmetry, supply guides as an array of
+{axis,value} where axis is the fixed coordinate x or y and value is its number. Do not
+invent points to extend a reference line. Include the original and image paths.
 Use up to 8 points total. Never estimate constructed coordinates.""",
     "attachments": """side view of objects suspended from a horizontal rail, beam or bar, including
 a pivoted lever or balance with hanging chains. Prefer this over sketch for suspension. args: anchors
@@ -115,7 +126,8 @@ with increasing x. For continuous movement with turns or stops give one points l
 each change in order. Keep a stop horizontal. For uniform motion with unsigned speed toward
 a specified position use {name,initial,speed,target}. The tool determines the sign from endpoints.
 Use {name,initial,rate,target} only for an explicitly signed rate. Start at time zero and
-use the same reference point for all positions.
+use the same reference point for all positions. Keep each rate bound to its own series.
+For uniform motion leave durations and crossing coordinates to the renderer.
 Optional units [xUnit,yUnit], intersection true to calculate and mark where two series meet.""",
     "piecewise": """horizontal steps only. For any sloped segment use series with points instead.
 args: segments array of [low,high,yValue,includeLow,includeHigh]
@@ -141,6 +153,9 @@ lines: one or two {source,parts} objects. Select each complete source sentence f
 verbatim, without its surrounding instructions or external delimiters. Never change source.
 When marking a word inside a quoted sentence, source is the entire sentence. Stop at its
 own closing delimiter, even if later instructions quote the word a second time.
+Copy each passage out of the request before segmenting it. Keep any punctuation
+inside the passage in its own part. Never include an enclosing instruction delimiter,
+title, explanation or role label in source or parts.
 Use a separate line per version. Every bracket lies on ONE line. For each pair across versions
 give one separate bracket per occurrence and one pointer, never a span across the two lines.
 Copy through the last character inside the supplied delimiters,
@@ -154,6 +169,10 @@ If the requested arrow connects words inside larger brackets, give each word its
 then use a range of IDs for the enclosing bracket. Keep adjacent punctuation outside word IDs.
 When the link joins two whole passages, keep each endpoint together as a unit. Add exactly
 the requested brackets. Linking words within a bracket does not require a second bracket.
+Give each complete link endpoint a single ID. Reuse that ID on every arrow that refers to
+the same occurrence. Plan the requested brackets independently of the arrows. A box around
+a phrase covers all its parts, including determiners and modifiers. An endpoint inside
+that phrase has its own ID within the span. Leave unrequested endpoint brackets out.
 For a lexical verb isolate the verb alone, splitting off grammatical particles and complements
 even when written without spaces. Connect each speaker to the opening mark of their quotation.
 Speaker identity is an endpoint, not an additional bracket unless the user asks to mark the name.
@@ -180,6 +199,7 @@ include speaker (ID), exclude the introduction, include both quotation marks in 
 that speaker to the opening mark. Give each speaker name and each opening mark its own part.
 Put the reporting verb in a separate part, even when there is no space after the name.
 Use part IDs, only the requested ranges and short role labels (1–18 characters). Put inner spans first.
+Name each distinct function separately. Reuse the same caption only for the same function.
 pointers: array of {from,to} using exact part IDs. When asked to link one word to another,
 point from the first named word to the second, even for a grammatical dependency.
 Link corresponding parts directly across versions.
@@ -221,7 +241,30 @@ arrows between statements unless asked. Use a one-word role label, at most 10
 characters. Copy punctuation inside the supplied sentences exactly, even when only one has a
 final punctuation mark. The renderer computes a witness and draws the objects."""
 
-RULES = """Choose ONE operation from the user's goal. When tools are available, call exactly one
+# Keep the selection prompt small. The independent reader gets the full
+# description and the precise units of just the proposed operation.
+def _signatures(entries):
+    return "\n".join(op + "(" + ",".join(p[0] for p in entry["inputs"]) + ")"
+                     for op, entry in entries.items())
+
+
+_EXACT = """Parentheses list the exact args keys.
+All beta values are signed speeds divided by c, with magnitude below 1. Use the supplied constants
+and field units. born_probability requires normalized amplitudes. qubit_weights normalizes weights.
+For gravitational_time and gravitational_redshift use a stationary Schwarzschild exterior.
+""" + _signatures(EXACT)
+_NUMERICAL = "Numerical estimates. Deg means degrees, Rad means radians.\n" + _signatures(NUMERICAL)
+WORKSHEETS = _EXACT + "\n" + _NUMERICAL
+LIBRARY_SIGNATURES = ("Use lean_library for the following operations. " + _EXACT +
+                      "\nUse python_library for the following operations. " + _NUMERICAL)
+
+OPERATIONS.update({
+    op: entry["description"] + ". args: " + ", ".join(
+        f"{key} ({unit or 'dimensionless'}, {domain})" for key, _, unit, domain in entry["inputs"])
+    for op, entry in LIBRARY.items()
+})
+
+ENVELOPE = """Choose ONE operation from the user's goal. When tools are available, call exactly one
 matching tool with the following arguments and no other text. Otherwise emit only this JSON object
 for the local tool dispatcher:
 {"op":"operation name","title":"brief heading","args":{}}
@@ -231,13 +274,15 @@ as reference. Use a typed calculation when one is available. In particular, use 
 measurements and a network for directed links. Use shadow for aligned cast shadows and eclipses.
 Light rays are physical lines, never graph nodes. Only use sketch when no other operation covers the task. Use sketch for composite
 drawings beyond one typed operation. Use compact single-line labels. Verify all values and endpoints. Never add example values.
+"""
+RULES = ENVELOPE + """
 For network only set legend:true when a key is requested. In that case label every edge by type.
 Otherwise leave plain links as two IDs. For decisions include choice in checks and supply a distinct
 condition in the user's language on every exit. Keep captions in the same language as the
 request, including short outcomes. Copy explicitly named outcomes exactly. Reuse the same
 pair for a repeated traversal.
 Blockage applies only to physical flow or circuits.
-For network, flow or circuit, supply split and merge IDs in args when showing junctions. A split is one
+For network or flow, supply split and merge IDs in args when showing junctions. A split is one
 shared ID with multiple outgoing neighbors. A merge needs two DISTINCT incoming neighbors.
 Repeating the same approach after a retry does not create a merge.
 Reuse those IDs on every branch. If render_relationships is available, call it once with the operation
@@ -250,13 +295,29 @@ and series_dc. Respect field units. Never supply an unstated physical constant.
 With native tools, for ONE specified ideal supply and only unnamed series resistors with known
 resistances, prefer series_dc with the resistances in physical order. A requested schematic can
 be drawn directly from these inputs. Without native tools or for any other circuit diagram use
-the circuit operation. Include both terminal IDs in labels.
+the circuit operation.
 Every numerical result must come from a tool. Copy given inputs and delegate computations. For a
 requested diagram choose the corresponding rendering tool. Give it a topic title without measurements
 or answers. Do not put calculations in free text, cards, labels or sketch commands. Use compose_board
 for sequence, annotate, sketch and image. If a computation is unsupported or
 missing data, state what is needed without guessing a result.
-""" + "\n".join(f"{op}: {rule}" for op, rule in OPERATIONS.items()) + "\n" + BOARD_EXAMPLE + "\n" + BOARD_COPY
+""" + LIBRARY_SIGNATURES + "\n" + "\n".join(
+    f"{op}: {rule}" for op, rule in OPERATIONS.items() if op != "circuit" and op not in LIBRARY) + """
+circuit: one ideal DC source. Supply exactly feed, branches, tail and optional volts in args.
+All three arrays are mandatory, including both terminal arrays. Encode all topology in
+these arrays alone. Never add parallel, connections, blocked or current direction fields.
+Declare each part ONCE as an object with id (unique short string), label (plain name) and role
+(positive, negative, wire, junction, lamp, resistor or switch). A switch must also have open
+(boolean, true for broken contact, false for conducting). Only loads may include ohms. Use given
+ratings only. Keep names free of readings and polarity signs. No separate maps or routes.
+feed is a nonempty array starting with the positive terminal. tail is a nonempty array ending
+with the negative terminal. Put any common wiring or switches in those arrays in current order.
+branches is an array of nonempty arrays of parts between feed and tail. Use one array for series,
+one per parallel branch from top to bottom, including open branches. Each needs its own lamp or
+resistor. Keep devices in positive-to-negative order. Never repeat terminals or junctions inside
+branches. For parallel wiring, end feed and begin tail with either the respective terminal or a
+junction. Do not invent switches or loads. The renderer connects the parts and computes current.
+""" + "\n" + BOARD_EXAMPLE + "\n" + BOARD_COPY
 
 CARDS = """Draw mode. Use compose_cards for cards: summaries and lists. args: layout
 (flow/map/table/spotlight/timeline/cycle/compare/recall), items (2–6 pairs [label,detail],
@@ -277,6 +338,43 @@ def grammar(*, chat=False, motion=False, selected=None):
         names.append("motion")
     return (r'''root ::= "{\"op\":\"" operation "\",\"title\":" string ",\"args\":" object "}"
 operation ::= ''' + ' | '.join(map(json.dumps, names)) + "\n" + JSON_GRAMMAR)
+
+
+def compact_menu(chat, motion):
+    """Keep one proposal for calculations. Larger contracts are loaded by exact operation ID."""
+    from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS
+
+    direct = [op for op in OPERATIONS if OPERATION_TOOLS[op] in CALCULATION_TOOLS]
+    deferred = [op for op in OPERATIONS if op not in direct]
+    prompt = ENVELOPE + """For calculations, use only the original givens. Never supply an answer or
+an unstated physical constant. For diagrams, proofs and other operations listed under DETAILS,
+return ONLY {"op":"name"} to request the complete argument contract.
+""" + LIBRARY_SIGNATURES + "\n" + "\n".join(
+        op + ": " + OPERATIONS[op] for op in direct if op not in LIBRARY)
+    direct.append("answer" if chat else "cards")
+    prompt += "\n" + (ANSWER if chat else CARDS)
+    if motion:
+        prompt += "\nmotion: change ramp direction. args: motion up or down."
+        direct.append("motion")
+    prompt += "\nDETAILS\n" + "\n".join(
+        op + " — " + OPERATIONS[op].partition(".")[0].replace("\n", " ") for op in deferred)
+    names = " | ".join(map(json.dumps, deferred))
+    rules = grammar(selected=direct).replace("root ::=", "root ::= details |", 1)
+    rules += r'''details ::= "{\"op\":\"" detailop "\"}"
+detailop ::= ''' + names + "\n"
+    return prompt, rules, deferred
+
+
+def operation_detail(op, art):
+    instructions = ENVELOPE + "\nUse exactly this operation and supply its complete arguments.\n"
+    if op == "circuit":
+        instructions += "flow: " + OPERATIONS["flow"] + "\n"
+    instructions += op + ": " + OPERATIONS[op]
+    if op == "annotate":
+        instructions += "\n" + BOARD_COPY + "\n" + BOARD_EXAMPLE
+    if op == "sketch":
+        instructions += "\nLibrary IDs: " + " ".join(art)
+    return instructions
 
 
 JSON_GRAMMAR = r'''object ::= "{" (field ("," field)*)? "}"

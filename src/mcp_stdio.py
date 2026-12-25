@@ -9,9 +9,11 @@ from .drawing.board import PlacementError
 from .providers.illustrations import ENGINES, image_engine, images, image_path
 from .drawing.graphics import INPUT as GRAPHIC_INPUT
 from .mcp_tools import (CANCELLED, CLAIM_READING, COMPONENT_READING, COPY_LINK_READING, COPY_READING, MARK_READING,
-                        LINEAR_INPUT, OPERAND_READING, RELATION_READING, SCENE, SKETCH_READING, SOURCE_READING,
+                        LINEAR_INPUT, NETWORK_READING, OPERAND_READING, RELATION_READING, SCENE, SKETCH_READING, SOURCE_READING,
                         RESPONSE_READING, STATEMENT_READING, TOOLS)
 from .planner import ART, LAYOUTS, SCHEMA, encode
+from .subjects import library
+from .lean.worker import LeanError
 
 CURRENT = "2026-07-28"
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -30,6 +32,7 @@ def catalog():
                  "whitescroll://schema/copy-link": ("Copied word arrow schema", COPY_LINK_READING),
                  "whitescroll://schema/text-marks": ("Character ranges and attribution", MARK_READING),
                  "whitescroll://schema/relations": ("Directed and physical relations", RELATION_READING),
+                 "whitescroll://schema/network": ("Network edges and decision requirements", NETWORK_READING),
                  "whitescroll://schema/response": ("Response language and self-loop evidence", RESPONSE_READING),
                  "whitescroll://schema/operands": ("Numerical evidence", OPERAND_READING),
                  "whitescroll://schema/linear-theorem": ("Linear theorem input", LINEAR_INPUT),
@@ -39,6 +42,7 @@ def catalog():
                  "whitescroll://schema/component": ("Isolated verification evidence", COMPONENT_READING),
                  "whitescroll://schema/scene": ("Shared board scene schema", SCENE),
                  "whitescroll://schema/graphic": ("Graphic request schema", GRAPHIC_INPUT)}
+    resources.update(library.resources())
     for kind, entry in LAYOUTS.items():
         resources[f"whitescroll://layout/{kind}"] = (
             entry["name"], {"layout": kind, **entry["example"]})
@@ -143,6 +147,8 @@ def handle(msg, version=LEGACY[0]):
             result = {"isError": True, "content": [{"type": "text", "text": encode(failure).decode()}]}
             if structured:
                 result["structuredContent"] = failure
+        except LeanError:
+            result = {"isError": True, "content": [{"type": "text", "text": "Lean execution failed."}]}
         except ValueError as exc:
             result = {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
     else:

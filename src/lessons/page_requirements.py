@@ -70,13 +70,15 @@ def _operand(value, topic, *, previous=None, slot=0, size=1):
     return value
 
 
+OPTIONAL_FIELDS = {"annotate":"source ranges", "secant":"anchor samples tangent coefficients",
+                   "flow":"paths", "circuit":"paths volts ohms", "workflow":"stages"}
+
+
 def validate(contract, data):
     require(isinstance(contract, dict), "Expected one page specification.")
     op = contract.get("op")
     require(isinstance(op, str) and op in (*STUDY_OPS, "free"), "Unknown requested diagram.")
-    optional = {"annotate":"source ranges", "secant":"anchor samples tangent coefficients",
-                "flow":"paths", "circuit":"paths volts ohms", "workflow":"stages"}
-    fields(contract, "page op", "action " + optional.get(op, ""))
+    fields(contract, "page op", ("action " + OPTIONAL_FIELDS.get(op, "")).strip())
     require(type(contract["page"]) is int and contract["page"] == data["index"]+1,
             "The reading describes another lesson page.")
     topic = data["topic"]

@@ -12,6 +12,7 @@ import operator
 from ..settings import LEAN
 from .generated import geometry_rules, graph_rules, history_rules, intent_rules, science_rules, shadow_rules
 from .worker import LeanError, worker
+from .generated import library_rules, numerical_rules
 
 
 def _fraction(pair):
@@ -19,6 +20,42 @@ def _fraction(pair):
             or pair[1] <= 0):
         raise LeanError("Invalid rational result from Lean.")
     return Fraction(*pair)
+
+
+def _worksheet(group, specs, portable, op, values):
+    if not isinstance(op, str) or op not in specs:
+        raise ValueError("Unknown worksheet operation.")
+    spec = specs[op]
+    if len(values) != len(spec["inputs"]) or not all(isinstance(x, Fraction) for x in values):
+        raise ValueError("Expected the declared rational operands.")
+    if LEAN is None:
+        result = portable(op, values)
+    else:
+        result = worker.call(group, op, [x.as_integer_ratio() for x in values])
+    if type(result) is int and 0 <= result < len(spec["checks"]):
+        raise ValueError(f"{op} requires {spec['checks'][result]}.")
+    return result
+
+
+def numerical_inputs(op, values):
+    """Only an explicit positive verdict authorizes the numerical kernel."""
+    result = _worksheet("numerical", numerical_rules.CONTRACTS, numerical_rules.check, op, values)
+    if result is not True:
+        raise LeanError("Invalid numerical guard result.")
+
+
+def library(op, values):
+    """A typed worksheet returns one to three exact factor/radicand pairs."""
+    result = _worksheet("library", library_rules.LIBRARY, library_rules.evaluate, op, values)
+    spec = library_rules.LIBRARY[op]
+    if (not isinstance(result, (tuple, list)) or len(result) != len(spec["outputs"])
+            or any(not isinstance(p, (tuple, list)) or len(p) != 2 for p in result)):
+        raise LeanError("Invalid library result.")
+    if LEAN is not None:
+        result = tuple((_fraction(x), _fraction(y)) for x, y in result)
+    if any(not isinstance(x, Fraction) or not isinstance(y, Fraction) or y < 0 for x, y in result):
+        raise LeanError("Invalid exact reading.")
+    return result
 
 
 @dataclass(frozen=True)
@@ -96,6 +133,7 @@ product = Rule("physics", science_rules.product, 2, 1)
 energy = Rule("physics", science_rules.energy, 3, 1)
 motion = Rule("physics", science_rules.motion, 4, 2)
 solve = Rule("algebra", science_rules.solve, 3, 1)
+direction = Rule("algebra", science_rules.direction, 2, 1)
 quadratic_line = Rule("algebra", history_rules.quadratic_line, 5, 2)
 toward = Rule("algebra", history_rules.toward, 2, 1)
 affine = Rule("geometry", geometry_rules.affine, 3, 1)

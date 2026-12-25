@@ -1,6 +1,7 @@
 """Give each measured lesson cue exactly the marks it reveals."""
 from ..drawing.figures import fmt, number, require, secant_data
 from ..subjects.science import QUANTITIES, series_readings
+from ..subjects.numerical import WORKSHEETS
 from .study import secant_ends, worked_cards
 
 
@@ -95,7 +96,13 @@ def _worksheet(state, marks, zh):
     for i,m in enumerate(marks,1):
         label = labels[0 if "id" in m else 2 if i==len(marks) else 1]
         readings.append((i,label,m["text"],m["text"]))
-    return (readings, notes[state["op"]][int(zh)],
+    op = state["op"]
+    if op in WORKSHEETS:
+        formulas = " · ".join(f"{s} = {expr}" for s, _, expr in WORKSHEETS[op]["outputs"])
+        note = f"把已知量代入公式 {formulas}。" if zh else f"Substitute the given values into {formulas}."
+    else:
+        note = notes[op][int(zh)]
+    return (readings, note,
             "根据已知条件，计算结果是多少？" if zh else "What result follows from the given quantities?",
             marks[-1]["text"])
 

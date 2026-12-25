@@ -1,5 +1,6 @@
 """Small deterministic coordinate and text drawings. No evaluation of model code."""
 from fractions import Fraction
+from itertools import accumulate, combinations
 from math import isfinite
 from typing import NamedTuple
 from ..planner import clean
@@ -158,21 +159,39 @@ def interval(args):
     return [*result, text(450, 116, caption, "blue")], caption
 
 
+def measurements(row):
+    """Convert the named sample fields from an independent operand reading."""
+    if "samples" in row:
+        return dict(name=row["name"],points=[[p["x"],p["y"]] for p in row["samples"]])
+    return row
+
+
+def series_points(row):
+    """One exact representation for checking measurements and plotting them."""
+    if isinstance(row,dict) and "points" in row:
+        fields(row, "name points")
+        pairs = [tuple(map(number, array(p, 2, 2))) for p in array(row["points"], 2, 16)]
+        require(all(p[0] < q[0] for p, q in zip(pairs, pairs[1:])), "Series x must increase.")
+        return pairs
+    if isinstance(row,dict) and "speed" in row:
+        fields(row,"name initial speed target")
+        start,speed,target = (number(row[k]) for k in ("initial","speed","target"))
+        require(speed>0 and start!=target, "A speed needs distinct endpoints and a positive magnitude.")
+        rate = speed if start<target else -speed
+    else:
+        fields(row, "name initial rate target")
+        start,rate,target = (number(row[k]) for k in ("initial","rate","target"))
+    require(rate and (target-start)/rate > 0, "A constant rate must lead toward its target.")
+    duration = (target-start)/rate
+    require(duration <= 1000000, "Choose smaller time values for this scale.")
+    return [(0,start),(duration,rules.affine(start,rate,duration))]
+
+
 def series(args):
     fields(args, "lines", "intersection units")
     data = []
     for row in array(args["lines"], 1, 3):
-        if isinstance(row,dict) and "points" in row:
-            fields(row, "name points")
-            pairs = [tuple(map(number, array(p, 2, 2))) for p in array(row["points"], 2, 16)]
-        else:
-            fields(row, "name initial rate target")
-            start, rate, target = (number(row[k]) for k in ("initial","rate","target"))
-            require(rate and (target-start)/rate > 0, "A constant rate must lead toward its target.")
-            duration = (target-start)/rate
-            require(duration <= 1000000, "Choose smaller time values for this scale.")
-            pairs = [(0,start),(duration,rules.affine(start,rate,duration))]
-        require(all(p[0] < q[0] for p, q in zip(pairs, pairs[1:])), "Series x must increase.")
+        pairs = series_points(row)
         data.append((clean(row["name"], 16), pairs))
     xs, ys = zip(*(p for _, pairs in data for p in pairs))
     xmin, xmax, ymin, ymax = min(xs), max(xs), min(ys), max(ys)
@@ -481,6 +500,27 @@ def passage(args, *, check_marks=True):
     return Passage(tokens, [f"t{i}" for i in range(len(tokens))], spans, pairs, set(), set(), "".join(tokens))
 
 
+def _annotation_colors(data, *, token_pointers):
+    """Share a pointer's color only with spans unambiguously linked to it."""
+    # The passage contract permits four pointers. Reserve the remaining
+    # palette colors for independent spans, including shared endpoints.
+    arrows = ("purple", "green", "orange", "blue")[:len(data.pairs)]
+    independent = [color for color in PALETTE if color not in arrows]
+    incident = [set() for _ in data.spans]
+    for i, pair in enumerate(data.pairs):
+        for endpoint in pair:
+            if token_pointers:
+                owners = [j for j, (start, end, _) in enumerate(data.spans)
+                          if start <= endpoint <= end]
+                if len(owners) != 1:
+                    continue
+                endpoint, = owners
+            incident[endpoint].add(i)
+    spans = [arrows[next(iter(edges))] if len(edges) == 1 else independent[i % len(independent)]
+             for i, edges in enumerate(incident)]
+    return spans, arrows
+
+
 def annotation(args, *, square=False):
     """Lay out complete tokens before projecting any spans or pointer endpoints."""
     data = passage(args)
@@ -503,17 +543,36 @@ def annotation(args, *, square=False):
         for a, b in ((0, cut), (cut, len(widths))):
             if sum(wide[a:b]) <= available:
                 widths[a:b] = wide[a:b]
-    rows = [[]]
-    lengths = [0]
-    for i, token in enumerate(data.tokens):
-        w = widths[i]
+    offsets = list(accumulate(widths, initial=0))
+    cuts = []
+    start = 0
+    for i, w in enumerate(widths):
         require(w <= available, "Split long tokens at a word boundary.")
-        if i in data.breaks or lengths[-1]+w > available:
-            rows.append([])
-            lengths.append(0)
-        rows[-1].append((token, w))
-        lengths[-1] += w
-    require(len(rows) <= (3 if square else 2), "Split this passage into shorter clauses.")
+        if i in data.breaks or offsets[i+1]-offsets[start] > available:
+            cuts.append(i)
+            start = i
+    require(len(cuts) < (3 if square else 2), "Split this passage into shorter clauses.")
+
+    def sections(breaks):
+        return zip((0, *breaks), (*breaks, len(widths)))
+
+    # Keep the minimum row count and explicit line breaks. At most two
+    # automatic breaks are possible, so all feasible positions fit here.
+    def splits(breaks):
+        return sum(a < cut <= b for cut in breaks for a,b,_ in data.spans)
+
+    initial = splits(cuts)
+    if initial:
+        best = (initial, available)
+        for candidate in combinations(range(1, len(widths)), len(cuts)):
+            if not data.breaks.issubset(candidate):
+                continue
+            longest = max(offsets[b]-offsets[a] for a,b in sections(candidate))
+            score = (splits(candidate), longest)
+            if longest <= available and score[0] < initial and score < best:
+                cuts, best = candidate, score
+    rows = [list(zip(data.tokens[a:b], widths[a:b])) for a,b in sections(cuts)]
+    lengths = [offsets[b]-offsets[a] for a,b in sections(cuts)]
 
     height = 400/len(rows)
     first = min(180, height*.44)
@@ -531,6 +590,7 @@ def annotation(args, *, square=False):
             x += w
     ends = [len(out)]
     anchors, reserved = [], []
+    span_colors, pointer_colors = _annotation_colors(data, token_pointers="pointers" in args)
     for i, (start,end,label) in enumerate(data.spans):
         caption = min(board-20, width(label))
         runs = []
@@ -539,7 +599,7 @@ def annotation(args, *, square=False):
             runs.append((section[0][0],section[-1][1],row))
         longest = max(runs,key=lambda box: box[1]-box[0])
         anchors.append(longest)
-        color = PALETTE[i % len(PALETTE)]
+        color = span_colors[i]
         for run in runs:
             x, right, row = run
             center = max(caption/2,min(board-caption/2,(x+right)/2))
@@ -561,6 +621,11 @@ def annotation(args, *, square=False):
         (l,r,source),(u,v,dest) = targets[a],targets[b]
         x,target = (l+r)/2,(u+v)/2
         require(source != dest or x != target, "Select distinct pointer endpoints.")
+        # Separate arrowheads inside a shared cell without moving the cell.
+        incoming = [j for j,(_,end) in enumerate(data.pairs) if end == b]
+        if len(incoming) > 1:
+            intervals = len(incoming)-1
+            target += (incoming.index(i)-intervals/2)*min(22, (v-u)*.7/intervals)
         lift = min(first-7,(39+8*i) if square else (57+14*i))
         if named:
             lift = min(57, first-7-10*(len(data.pairs)-1)) + 10*i
@@ -569,7 +634,7 @@ def annotation(args, *, square=False):
         if source != dest:
             lane = 6+i*6
             route.extend([lane,top-lift,lane,bottom-lift])
-        color = ("purple","green","orange","blue")[i]
+        color = pointer_colors[i]
         out.extend([line(color,*route,target,bottom-lift),
                     mark("arrow",color,target,bottom-lift,target,bottom-16)])
         ends.append(len(out))

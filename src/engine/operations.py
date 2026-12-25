@@ -18,6 +18,8 @@ GEOMETRY.update(plane=constructions.plane, attachments=constructions.attachments
 
 
 def network(op, title, args):
+    if op == "circuit" and circuits.factored(args):
+        args = circuits.expand(args)
     if op == "network":
         fields(args, "labels links checks", "layout split merge legend stays")
     else:
@@ -58,9 +60,11 @@ def network(op, title, args):
         routes = array(args["routes"], 1, graphics.MAX_EDGES)
         blocked = array(args["blocked"], 0, len(labels))
         require(all(isinstance(k, str) and k in labels for k in blocked), "Blocked IDs must refer to nodes.")
-        for path in routes:
-            for key in array(path, 2, graphics.MAX_NODES):
-                require(isinstance(key, str) and key in labels, "A route refers to an undeclared node ID.")
+        for i, path in enumerate(routes):
+            for j, key in enumerate(array(path, 2, graphics.MAX_NODES)):
+                if not isinstance(key, str) or key not in labels:
+                    detail = repr(key[:32]) if isinstance(key, str) else type(key).__name__
+                    raise InvalidFigure(f"A route refers to an undeclared node ID {detail} at routes[{i}][{j}].")
         require(guards.covered(routes, labels), "Every labeled node must occur in a complete physical route.")
         pairs = [(a, b) for path in routes for a, b in zip(path, path[1:])]
         checks = ["blockage"] if blocked else []
@@ -115,17 +119,6 @@ def render_geometry(value):
     fields(value, "op title args")
     require(isinstance(value["op"], str) and value["op"] in GEOMETRY, "Choose a geometry operation.")
     op, args = value["op"], value["args"]
-    if op == "series" and isinstance(args,dict) and isinstance(args.get("lines"),list):
-        lines = []
-        for row in array(args["lines"],1,3):
-            if isinstance(row,dict) and "speed" in row:
-                fields(row,"name initial speed target")
-                a, v, b = (number(row[k]) for k in ("initial","speed","target"))
-                require(v>0 and a!=b, "A speed needs distinct endpoints and a positive magnitude.")
-                row = dict(row,rate=row["speed"] if a<b else -row["speed"])
-                del row["speed"]
-            lines.append(row)
-        args = dict(args,lines=lines)
     return _figure(value["title"], *GEOMETRY[op](args))
 
 
@@ -279,7 +272,7 @@ def compose_board(value):
 
 def execute(value, *, chat=False, ramp=False, trace=None, selection=None):
     """Both model transports call the same allowlisted MCP handlers as stdio."""
-    from ..mcp_tools import OPERATION_TOOLS, TOOLS, planner_tools
+    from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS, TOOLS, planner_tools
 
     fields(value, "op title args")
     op = value["op"]
@@ -300,6 +293,8 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None):
         require(name != "measure_study", "Select a measured object first.")
     result = TOOLS[name].call(value)
     if trace is not None:
+        # A corrected proposal replaces all evidence from the earlier calculation.
+        trace.pop("comparison", None)
         trace.update(tool=name, operation=op)
     if name == "formalize_linear":
         require(result["verified"], "Native Lean is required to verify this theorem. Configure paths.lean.")
@@ -308,11 +303,17 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None):
         if chat:
             return dict(answer=result["lean"], expand=False)
         result["answer"] = "⊢ " + result["answer"] + "  ✓ Lean"
-    if name in ("calculate", "solve_science", "measure_study", "formalize_linear"):
+    if name in (*CALCULATION_TOOLS, "measure_study", "formalize_linear"):
         if chat:
             lines = [*result["steps"], result["answer"]]
             if "before" in result:
                 lines = ["Original", *result["before"], "Proposed", *lines]
+            if name == "measure_study" and "preview" in result and trace is not None:
+                # Deliver the same read-only MCP result with this selection's final
+                # event. Keep comparison marks out of the persistent sketch stream.
+                trace["comparison"] = dict(target=args["target"], version=args["study"]["version"],
+                                           value=args["value"], language=args.get("language", "en"),
+                                           reading=result)
             return dict(answer="\n".join(lines), expand=False)
         lines = result["steps"]
         require(all(len(s) <= 48 for s in [*lines, result["answer"]]),
@@ -349,19 +350,6 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
                 trace.setdefault("repaired",[]).append("args.value")
         if trace is not None:
             trace["verification"] = dict(kind="selected_input", corrected=checked is not None)
-    if request.get("json_object") and source and selection is None:
-        from .intent_verification import unresolved_decision
-        if proposal["op"] == "network":
-            updated = unresolved_decision(proposal["args"], source, complete)
-            if updated is not None:
-                original = proposal["args"]["links"]
-                proposal = dict(proposal, args=updated)
-                result = execute(proposal, chat=chat, trace=trace)
-                corrections += 1
-                if trace is not None:
-                    fields_changed = [f"args.links.{i}.2" for i, link in enumerate(updated["links"])
-                                      if link != original[i]]
-                    trace.setdefault("repaired", []).extend([*fields_changed, "args.checks"])
     if request.get("json_object") and source:
         from .response_review import review
         reviewed = review(proposal, source, complete, trace)
@@ -394,7 +382,7 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
 def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
     """Keep the original operation and validated inputs. Allow one completion call."""
     from .completeness import Missing, arguments, local_defaults, check_repair, generated_requirements
-    from ..mcp_tools import planner_tools, OPERATION_TOOLS
+    from ..mcp_tools import CALCULATION_TOOLS, planner_tools, OPERATION_TOOLS
     from ..providers.model_api import ToolCallShapeError
 
     mode = "chat" if chat else "draw"
@@ -421,7 +409,7 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
             require(source, "A generated theorem requires the original statement.")
             review_statement(proposal, source, request, complete, trace)
         result = execute(proposal, chat=chat, ramp=ramp, trace=trace, selection=selection)
-        if (tool in ("calculate", "solve_science") and request.get("json_object")
+        if (tool in CALCULATION_TOOLS and request.get("json_object")
                 and source and selection is None):
             from .intent_verification import review_statement, schematic_requested
             review_statement(proposal, source, request, complete, trace)
@@ -437,7 +425,10 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
         pieces = []
         native = False
         try:
-            stream = complete(request)
+            # The compact menu is for initial local selection only. Reviews
+            # and missing-field calls must keep their own closed grammars.
+            local = selection is None and "grammar" in request and not request.get("json_object")
+            stream = complete(dict(request, local_visual=(chat, ramp)) if local else request)
             with closing(stream) if hasattr(stream, "close") else nullcontext():
                 for token, timing in stream:
                     native |= bool(timing.get("native_tool"))
@@ -474,6 +465,10 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                         proposal = dict(proposal, args=dict(args,
                             target=selection["selection"]["target"],
                             study=selection["lessonState"]["currentStudy"]))
+                if proposal.get("op") == "circuit" and circuits.factored(proposal.get("args")):
+                    proposal = dict(proposal, args=circuits.expand(proposal["args"]))
+                    if trace is not None:
+                        trace["representation"] = "factored"
                 local_defaults(proposal.get("op"), proposal.get("args"))
                 if (proposal.get("op") == "circuit" and request.get("json_object") and source
                         and selection is None and isinstance(proposal.get("args"),dict)):
@@ -531,6 +526,16 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 if not isinstance(proposal.get("title"),str) or not proposal["title"].strip():
                     gaps.add(("title",), "Brief topic title without calculations")
                 args = proposal.get("args")
+                if (op == "annotate" and isinstance(args,dict) and request.get("json_object") and source
+                        and selection is None and not gaps):
+                    from .intent_verification import confirm_colliding_pointers
+                    confirmed = confirm_colliding_pointers(args,source,complete,trace)
+                    if confirmed is not None:
+                        fixed = dict(proposal,args=confirmed)
+                        result = dispatch(fixed)
+                        if trace is not None:
+                            trace.update(transport="native" if native else "structured",repaired=["args.pointers"])
+                        return result,1,fixed
                 if (op == "circuit" and isinstance(args, dict) and request.get("json_object") and source
                         and selection is None and not gaps):
                     from .intent_verification import confirm_supply_caption
@@ -545,12 +550,15 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 if (op == "network" and isinstance(args, dict) and request.get("json_object") and source
                         and selection is None and not gaps):
                     from .response_review import confirm_incomplete
-                    confirmed = confirm_incomplete(args, source, complete, trace)
+                    from .intent_verification import confirm_decision
+                    confirmed = confirm_decision(args, source, complete, trace)
+                    if confirmed is None:
+                        confirmed = confirm_incomplete(args, source, complete, trace)
                     if confirmed is not None:
                         fixed = dict(proposal, args=confirmed)
                         result = dispatch(fixed)
                         if trace is not None:
-                            repaired = ["args." + k for k in ("stays", "links")
+                            repaired = ["args." + k for k in ("stays", "links", "checks", "legend", "split", "merge")
                                         if confirmed.get(k) != args.get(k)]
                             trace.update(transport="native" if native else "structured", repaired=repaired)
                         return result, 1, fixed
@@ -611,6 +619,14 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                             trace.update(transport="native" if native else "structured",
                                          repaired=list(gaps.fields), repeated_component=True)
                         return result, 2, fixed
+                    if op == "circuit" and circuits.factored(fixed["args"]):
+                        check_repair(op, args, fixed["args"], gaps.fields)
+                        fixed = dict(fixed, args=circuits.expand(fixed["args"]))
+                        result = dispatch(fixed)
+                        if trace is not None:
+                            trace.update(transport="native" if native else "structured", representation="factored",
+                                         repaired=list(gaps.fields))
+                        return result, 1, fixed
                     if terminal:
                         key, role = terminal
                         updated = fixed["args"]

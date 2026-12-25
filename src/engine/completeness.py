@@ -99,6 +99,8 @@ def argument_schema(op, args):
         if choice["properties"]["op"]["const"] == op:
             schema = choice["properties"]["args"]
             break
+    if op == "circuit":
+        return schema["oneOf"][0 if circuits.factored(args) else 1]
     if op == "annotate":
         variants = schema["oneOf"]
         if "copy" in args:

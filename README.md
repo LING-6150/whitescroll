@@ -141,11 +141,20 @@ A quotation carries a role, a range including delimiters and a speaker location.
 | Tool | Resource | Example arguments |
 | --- | --- | --- |
 | `validate_relations` | `whitescroll://schema/relations` | `{"reading":{"links":[["a","b","supplies"]]}}` |
+| `validate_network` | `whitescroll://schema/network` | `{"reading":{"edges":[{"source":"u","target":"v","caption":""}],"decision":"none","legend":false,"requiredJunctions":[]}}` |
 | `validate_component` | `whitescroll://schema/component` | `{"reading":{"at":"c7"}}` |
 | `validate_response` | `whitescroll://schema/response` | `{"reading":{"language":"English","edits":[],"loops":[{"id":"s1","support":"explicit","evidence":"Wait keeps the queue idle."}]}}` |
 | `validate_operands` | `whitescroll://schema/operands` | `{"reading":{"name":"Cart","initial":9,"target":0,"speed":3,"evidence":"Cart moves from 9 to 0 at speed 3."}}` |
 
 For plain, directed associations use `validate_relations` with `{"reading":{"pairs":[["a","b"]]}}`. Use triples for labels, conditions and events. To check a single interval use `validate_component` with `{"reading":{"bounds":[{"line":1,"first":"c7","last":"c10"}]}}`. For two disputed roles, `{"reading":{"selections":["r2","r3"]}}` chooses the second option in the first row and the first option in the second row. Each row has two distinct IDs in order. The application binds these IDs to the options for this call and verifies the chosen ranges.
+
+For a directed graph containing both plain and labeled edges, a reviewer can call `validate_relations` with `{"reading":{"edges":[["u","v",""],["v","w","service"]],"decision":"none"}}`. Use `choice` or `retry` only when the request specifies conditional outcomes. Each triple includes a caption string. In `render_relationships`, omit that third item for plain links.
+
+Use `validate_network` for independent readings of a directed graph with a disputed fork or key. Provide one object for each directed connection. Use an empty caption for a plain edge. Set `legend` only for a key explaining edge types. A required `split` or `merge` must have distinct neighbors in the corresponding direction. The planner compares the full set of edges and preserves their endpoints when correcting a generated draft.
+
+For Cartesian reference lines, `render_geometry` accepts `{"op":"plane","title":"Survey","args":{"points":{"A":[2,3]},"guides":[{"axis":"y","value":-2}]}}`. A reviewer can call `validate_operands` with `{"reading":{"guides":[{"axis":"y","value":-2}],"reflections":[],"evidence":"Show y = -2"}}`. Each requested reflection supplies `original` and `image` point names and a `line` with the same axis and value format. The hosted planner binds the excerpt to the original request and checks the coordinates.
+
+For a shared-axis plot, `validate_operands` accepts `{"reading":{"traces":[{"name":"Level","initial":20,"rate":-2,"target":8}],"intersection":false,"evidence":"Level drops from 20 to 8 at 2 units per hour"}}`. For explicit samples, give each trace a `name` and ordered `samples` of `{"x":0,"y":20}` objects instead. The hosted planner compares the independently read coordinates with the series used by the plotter. A correction to a constant rate must preserve the name, starting position, destination and axis units.
 
 For uniform motion, `render_geometry` accepts `{"op":"series","title":"Motion","args":{"lines":[{"name":"Cart","initial":9,"target":0,"speed":3}]}}`. Specify either a positive speed toward the target or a signed `rate`. A signed rate must already point toward the target. Use `points` for paths with turns or pauses. The renderer computes the coordinates.
 
@@ -194,13 +203,21 @@ For a state that can remain unchanged, pair a labeled self-loop with a matching 
 {"op":"network","title":"Door states","args":{"labels":{"c":"Closed","o":"Open"},"links":[["c","o","Push"],["o","o","Push"]],"checks":["return"],"stays":[{"node":"o","event":"Push","evidence":"Pushing an open door leaves it open."}]}}
 ```
 
-For an editable DC schematic, use the following arguments with `render_relationships`. Give each component a type in `components`. Use a single route through every load in series, or one complete route per parallel branch. Routes start at the positive terminal and end at the negative terminal. An open switch belongs in `blocked`. Its branch retains its wires and loses its current arrows.
+For an editable DC schematic, call `render_relationships` with `op: "circuit"`. In the compact form, declare every component once. The shared `feed` starts at positive and the shared `tail` ends at negative. Put one series chain in each entry of `branches`, in display order. Every branch needs a lamp or resistor. Give switches an explicit `open` boolean. Supply `volts` on the circuit and `ohms` on individual loads only when known.
+
+```json
+{"op":"circuit","title":"Power distribution","args":{"feed":[{"id":"p","label":"Source","role":"positive"},{"id":"enable","label":"Main","role":"switch","open":false}],"branches":[[{"id":"left","label":"Sensor","role":"resistor","ohms":15}],[{"id":"right","label":"Indicator","role":"lamp"}]],"tail":[{"id":"n","label":"Return","role":"negative"}]}}
+```
+
+The renderer adds a junction when a common device connects directly to several branches. The limit of 12 parts includes these junctions. The complete-route form remains available. Give each component a type in `components`. Use a single route through every load in series, or one complete route per parallel branch. Routes start at the positive terminal and end at the negative terminal. An open switch belongs in `blocked`. Its branch retains its wires and loses its current arrows.
 
 ```json
 {"op":"circuit","title":"Parallel branches","args":{"labels":{"p":"Supply","k":"Switch","a":"Lamp","b":"Heater","n":"Return"},"components":{"p":"positive","k":"switch","a":"lamp","b":"resistor","n":"negative"},"routes":[["p","k","a","n"],["p","b","n"]],"blocked":["k"],"loads":["a","b"],"parallel":true,"volts":12,"ohms":{"b":6}}}
 ```
 
 Use `junction` where wires meet and `wire` for an intermediate connection. The returned graph keeps ratings and types under `circuit`. Its `paths` and `edges` describe the external wiring. The separate `cell` mark draws the source. With insufficient ratings, the renderer leaves unknown currents unnumbered. Older graphs without component types retain their general network layout.
+
+For supervised circuit readings, `validate_relations` accepts a `reading` containing `feed`, `devicePaths`, `tail` and `ordered`. Each device has an offered reference `id` from `d1` through `d12` and a `kind` of `lamp`, `resistor`, `open` or `closed`. Use each reference once. Common leads can be empty. Set `ordered` when the request fixes the order of the branches. The hosted planner separately compares these readings with the physical paths before publishing the drawing.
 
 For a color key, set `legend` to `true` and label every link. The renderer assigns one color per distinct label, up to five.
 
@@ -230,6 +247,45 @@ Call `calculate` with the original operands and up to eight steps. Use `r1` to r
 {"op":"calculate","title":"Materials allowance","args":{"steps":[{"kind":"add","left":42.5,"right":17.5},{"kind":"percent","left":15,"right":"r1"}],"unit":"kg"}}
 ```
 
+### Lean subject library
+
+Read `whitescroll://lean` to find the six subjects and their operation IDs. Each subject has a compact resource, such as `whitescroll://lean/relativity`, with ordered inputs, units, domain checks and formulas. Choose one operation and call `lean_library`. A direct client can do this offline without loading a language model.
+
+For example, these two requests use the per-request protocol. Clients that already negotiated a legacy version can omit `_meta`.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"uri":"whitescroll://lean/relativity"}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"lean_library","arguments":{"op":"time_dilation","title":"Moving clock","args":{"beta":0.6,"properSeconds":8}}}}
+```
+
+The lab time is 10 seconds. The reply includes worked `steps`, an `answer` and all `readings`. In each reading the exact value is `factor × √(radicand)`. Both components are rational strings. The `backend` field records native `lean` or portable `generated` execution. A calculation does not establish a new theorem. See [scope and assumptions](docs/lean-runtime.md#subject-library).
+
+For a quantum example, pass `{"op":"born_probability","title":"Qubit","args":{"alphaReal":0.6,"alphaImag":0,"betaReal":0,"betaImag":0.8}}`. This gives probabilities 0.36 and 0.64. The tool rejects an unnormalized state. Choose `qubit_weights` explicitly to normalize a nonzero pair.
+
+### Python subject library
+
+The [Python API](src/subjects/numerical) covers 116 worksheets across the same six subjects. Use `solve(subject, op, **inputs)` for any of the 80 exact calculations or 36 numerical ones. The numerical operations also have named functions in each subject module. Both entry points validate the same units, keys and domains as the MCP tools.
+
+```python
+from src.subjects.numerical import classical, solve
+
+period = classical.pendulum_period(lengthM=1, gravityMps2=9.81)
+print(period["answer"])  # T ≈ 2.00606668071 s
+clock = solve("relativity", "time_dilation", beta=0.6, properSeconds=8)
+print(clock["answer"])   # Δt = 10 s
+```
+
+For MCP, read `whitescroll://python` for numerical operation IDs and `whitescroll://python/<subject>` for their ordered inputs, conditions and formulas. Send a numerical request to `python_library`. The exact worksheets retain their existing `lean_library` IDs. Here is a numerical example with the per-request protocol. An initialized legacy client can omit `_meta`.
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"uri":"whitescroll://python/chemistry"}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"python_library","arguments":{"op":"ph_from_activity","title":"Acidity","args":{"hydrogenActivity":0.0001}}}}
+```
+
+The answer is pH ≈ 4. Each numerical reading includes the floating-point `estimate` and a display string `value`. The reply identifies the calculation backend as `python`, sets `approximate` to true and records the input validator in `guardBackend`. All six modules work offline with the standard library. See [available calculations and numerical limits](docs/lean-runtime.md#python-numerical-worksheets).
+
+### Other science calculations and measurements
+
 Call `solve_science` with quantities in the indicated units. Diluting 25 mL of a 0.6 mol/L solution to 100 mL gives 0.15 mol/L.
 
 ```json
@@ -237,6 +293,12 @@ Call `solve_science` with quantities in the indicated units. Diluting 25 mL of a
 ```
 
 Call `measure_study` with the original study and a selected input. Direct MCP clients supply both arguments. In the board UI, the server binds them from the verified selection before invoking the same tool. The planner supplies only the optional replacement value and language. Here changing the velocity of a 3 kg mass from 2 to 4 m/s changes its kinetic energy from 6 to 24 J. The response includes the original readings, proposed calculation, diagram and narration cues. See [science and measured objects](docs/guide.md#science-and-measured-objects) for target IDs and units.
+
+On a fully revealed lesson diagram, select a measured input and ask Chat to change its value. Write the new value in digits using the displayed unit. A verified replacement opens **Try a new value** with the original and proposed readings, diagram and **Listen** cues. You can enter a different value or close the comparison to return to the unchanged lesson. Asking for the current reading alone leaves the comparison closed.
+
+To make a prediction first, open **Try a new value** on a series resistor or quadratic point. Enter a value and choose **Lower**, **Same**, **Higher** or **Skip** before pressing **Compare**. The dialog compares your prediction with the change in circuit current, secant slope or tangent slope. Your choice stays in the dialog. Direct Chat questions skip the prediction.
+
+MCP clients receive an optional `trend` for these changes. Its `metric` is `current`, `secant` or `tangent`. The `before` and `after` fields contain exact numbers as strings, and `direction` is `lower`, `same` or `higher`. Worksheet comparisons only include the calculation and preview.
 
 ```json
 {"op":"study_reading","title":"Change velocity","args":{"study":{"version":1,"op":"kinetic_energy","args":{"massKg":3,"velocityMps":2}},"target":"q1","value":4}}

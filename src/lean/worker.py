@@ -13,7 +13,8 @@ from ..planner import ROOT, TMP
 from ..settings import LEAN
 
 SOURCE = ROOT / "src" / "lean"
-MODULES = ("Intent", "DirectedGraph", "Guards", "Geometry", "LessonHistory", "LessonGuard", "Science", "Shadow")
+MODULES = ("Intent", "DirectedGraph", "Guards", "Geometry", "LessonHistory", "LessonGuard", "Science", "Shadow",
+           "Formulas", "Library", "Numerical")
 GENERATORS = ("BoardLayout", "BoardRepair", "Incline", "LessonView")
 FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -41,12 +42,13 @@ def prepare():
         key.update((SOURCE / f"{name}.lean").read_bytes())
     build = TMP / "lean" / key.hexdigest()[:24]
     build.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, LEAN_PATH=str(build))
     with TemporaryDirectory(dir=build) as temp:
         for name in MODULES:
             output = build / f"{name}.olean"
             if not output.is_file():
                 pending = Path(temp) / output.name
-                run("-o", pending, f"{name}.lean", cwd=SOURCE)
+                run("-o", pending, f"{name}.lean", cwd=SOURCE, env=env)
                 # A second launcher may finish the same build concurrently.
                 if not output.exists():
                     try:
@@ -54,7 +56,7 @@ def prepare():
                     except PermissionError:
                         if not output.is_file():
                             raise
-    return dict(os.environ, LEAN_PATH=str(build))
+    return env
 
 
 def _exchange(proc, requests, replies):

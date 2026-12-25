@@ -1,0 +1,42 @@
+"""Logarithms, normal probabilities and planar geometry."""
+from math import atan2, degrees, erfc, pi, sqrt, tan
+
+from ._registry import ln, worksheet
+
+
+@worksheet(("y", "", "ln(x)/ln(b)"))
+def log_base(value, base):
+    """Logarithm of a positive value in a positive base other than one"""
+    return ln(value) / ln(base),
+
+
+@worksheet(("r", "", "√(x²+y²)"), ("θ", "°", "atan2(y,x)"))
+def polar_coordinates(x, y):
+    """Polar coordinates with principal angle in degrees from the positive x-axis"""
+    return sqrt(x*x + y*y), degrees(atan2(y, x))
+
+
+@worksheet(("P(X≤x)", "", "erfc((μ−x)/(σ√2))/2"))
+def normal_cdf(value, mean, stdDev):
+    """Cumulative probability of a normal variable at a given value"""
+    return erfc(float((mean - value) / stdDev) / sqrt(2)) / 2,
+
+
+@worksheet(("θ", "°", "acos((a²+b²−c²)/(2ab))"))
+def triangle_angle(sideA, sideB, opposite):
+    """Interior angle between two sides opposite the third side of a triangle"""
+    a, b, c = sideA, sideB, opposite
+    four_area = sqrt((a+b+c)*(a+b-c)*(a+c-b)*(b+c-a))
+    return degrees(atan2(four_area, a*a + b*b - c*c)),
+
+
+@worksheet(("A", "", "n a²/(4 tan(π/n))"))
+def regular_polygon(sides, side):
+    """Area of a regular polygon from its side length and number of sides"""
+    return float(sides * side**2 / 4) / tan(pi / float(sides)),
+
+
+@worksheet(("s", "", "πrθ/180"), ("A", "", "πr²θ/360"))
+def circular_sector(radius, angleDeg):
+    """Arc length and area of a sector from radius and central angle in degrees"""
+    return pi * float(radius * angleDeg / 180), pi * float(radius**2 * angleDeg / 360)

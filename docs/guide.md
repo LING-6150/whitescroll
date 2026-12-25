@@ -289,6 +289,8 @@ When a graph would shrink labels below 14 CSS pixels, the board can open in a de
 
 For a DC schematic, the editable graph stores component roles in `circuit.components`. Use `lamp`, `resistor`, `switch`, `junction` or `wire` between the `positive` and `negative` terminals. Each route in `paths` runs between those two terminals. Keep the directed `edges` consistent with the routes. To open a switch, put its ID in `blocked`. To close the last open switch, remove the `blocked` field and preview the graph. The circuit keeps all its wires. Current arrows mark only complete conducting paths. Enter known ratings as `circuit.volts` and `circuit.ohms`. The renderer does not estimate lamp brightness.
 
+Hosted Draw Auto and ordinary board Chat can declare the common leads and each branch separately. A second model request reads the devices, their order and the switch states from the original request using a list of references and names. It receives no proposed wiring. The shared checker compares the two readings before displaying the schematic. A disagreement stops generation. Specify the order from positive to negative and the position and state of each switch. Direct typed MCP rendering and saved diagrams use the local checks without requesting a model review. See the [two input formats](../README.md#reuse-from-an-mcp-client).
+
 Open **Library → Resources → + Graph** or **Draw → Auto layout → Chart or graph**. Choose **Bars**, **Line** or **Network** to try example data. Change the instruction or JSON, select **Preview**, then **Add to board**. Drag individual elements, double-click labels or export the section as SVG or PNG. Links follow their nodes.
 
 Watch the chart build as each point, bar or connection arrives. For pasted data, the preview sets the scale first, then plots the values in order. In chat, try “Plot a sine wave” to see the axes and labels appear before the curve is traced. Lesson slides and Draw previews also connect diagram cards as the tutor writes them. Cancelling discards the unfinished drawing.
@@ -319,6 +321,8 @@ Send JSON to `POST /api/graphic` on the local board server or use [MCP](#reuse-f
 A directed graph can branch, join or form a cycle.
 
 ### Independent relation checks
+
+For generated Draw and Chat diagrams the model reads the request separately from the draft. When the diagram and reading differ on decision labels, text references, passage boundaries or coordinate guides, a second reading can confirm a limited correction. Each check preserves its original context, such as directed endpoints, the full source text or named coordinates. The app rejects conflicting readings and reruns the renderer after a change. Typed MCP operations and saved diagrams still validate the data you supplied directly.
 
 For hosted **Draw → Auto** and board **Chat**, Whitescroll can ask the same model for an independent list of requested relationships. This separate request receives the original prompt or question and a format description. For directed graphs it also receives an unordered vocabulary of node IDs, labels and event names. For flow diagrams it receives the available IDs. The reader has no rendering or board commands and receives no proposed edges, routes, blocked list, chat history or saved board data. It runs after local validation and any field repair, before a diagram can appear on the board or enter the Draw cache.
 
@@ -666,6 +670,10 @@ Split crowded examples across steps. When continuing a lesson, keep the same lin
 
 ### Science and measured objects
 
+For classical mechanics, Einstein relativity, quantum mechanics, mathematics, chemistry and biology, select Auto Draw or ask board Chat for a calculation with the original measurements and units. For example, ask “A clock on a ship moving at 0.6c measures 8 seconds. How much time passes in the lab?” A client can use the [Lean subject library](../README.md#lean-subject-library) to make the same calculation directly. The catalogue lists the assumptions and available result quantities.
+
+For a numerical example, ask “What is the small-angle period of a 1 m pendulum if gravity is 9.81 m/s²?” The [Python subject library](../README.md#python-subject-library) uses ≈ for estimates. In a guided lesson, select the length and choose **Try value** to compare periods. Enter angles in the stated unit and supply physical constants when required.
+
 Pass `op`, `title` and `args` to `solve_science`. Supply all listed quantities as numbers in the named units. The tool uses exact rational arithmetic and returns worked `steps` and an `answer`.
 
 | Operation | Arguments in input order | Calculation |
@@ -683,9 +691,11 @@ For `series_dc`, supply `ohms` as an array. Optionally include `"change":{"index
 
 For `measure_study`, set `op` to `study_reading`. Include the original `study` and a `target` in `args`. Omit `value` to read the current result. Supply a new numeric `value` for a comparison with `before` readings and a `preview`. Each preview cue gives the spoken text and cumulative drawing count in `strokes`. Set `language` to `en` (default) or `zh`.
 
-- On a worksheet, `q0`, `q1` and `q2` identify inputs in the table's order, starting at zero.
+- On a worksheet, `q0`, `q1` and so on identify inputs in the table's order or the subject resource's `inputs` order, starting at zero. Changing a selected input rechecks the complete set of conditions. For a normalized state, changing just one component can make the new state invalid.
 - On a quadratic, use `anchor` or a sample such as `p0` in displayed order. Specify an x coordinate within the domain. A secant needs two distinct points.
 - In a closed series `circuit`, use the resistor's ID and its proposed resistance in ohms. The source voltage and every load resistance must be known.
+
+When a replacement changes a circuit or quadratic study, `trend` gives the original and proposed readings as exact strings in `before` and `after`. The `metric` is `current` in amperes for a series resistor, `secant` for the slope at a sample or `tangent` for the slope at the anchor. The server compares the exact values before formatting and returns `lower`, `same` or `higher` in `direction`. Read-only requests and worksheet changes omit `trend`. The browser keeps an optional prediction local to the open comparison.
 
 The [Lean specification](../src/lean/Science.lean) checks algebraic identities used by these calculations. Run `python -B -m src.lean check` at the repository root to check the proofs and compare the generated Python rules with the specification. The model still chooses the operation and supplies the quantities. Check that the inputs match the question.
 
@@ -701,7 +711,7 @@ The same operations work through the local `render_geometry` tool and the automa
 
 | Operation | Arguments |
 | --- | --- |
-| `plane` | Supply a `points` map from names to `[x,y]`. Optional `paths` lists sequences of names. Repeat the first name to close a path. Optional `origin` labels the zero point. Both axes use the same scale. |
+| `plane` | Supply a `points` map from names to `[x,y]`. Optional `paths` lists sequences of names. Repeat the first name to close a path. Optional `origin` labels the zero point. Both axes use the same scale. Use `guides` for up to four distinct reference lines. Each has an `axis` of `x` or `y` and a fixed numeric `value`. |
 | `projection` | Give a `point`, the fixed `axis` (`x` or `y`), its `value`, and optionally the point's `name`. A separate `footName` labels the perpendicular foot. The drawing shows the distance and right angle. |
 | `attachments` | List `anchors` as `{position,items}`. Positions can be `left`, `center`, `right` or a fraction along the rail from 0 to 1. Each item hangs from the one above it. An optional `pivot` takes `position` and `label`. |
 | `series` | Each of up to three `lines` takes `name` and ordered `points`. For uniform motion starting at time zero, use `name`, `initial`, signed `rate` and final position `target`. Use `intersection: true` for a unique crossing of two finite paths. Optional `units` gives the horizontal and vertical units. |
@@ -766,6 +776,21 @@ Failed validation leaves the page unchanged. For placement failures with `isErro
 ## Development and checks
 
 The local `tests/` and `tmp/` directories are ignored by Git. On a fresh checkout, use the [static demo](#try-the-static-demo) to exercise the two lessons. The `tests.*` commands below require a separate local test suite.
+
+### Single-board acceptance on 25 December 2026
+
+The frozen source snapshot `D90EE4E5B6AA531F` based on `c4c953a` missed the release threshold. Both entries must reach 27/30 with zero hard errors. The implementing agent reviewed the 24 development tasks. A separate AI reviewer prepared six unseen tasks and scored shuffled screenshots before seeing the full responses. Human sign-off remains open.
+
+| Entry | Development | Independent | Combined | Hard errors | Blank boards | Incomplete drawings |
+|---|---:|---:|---:|---:|---:|---:|
+| Draw Auto | 22/24 | 2/6 | 24/30 | 0 | 5 | 1 |
+| Chat | 24/24 | 4/6 | 28/30 | 0 | 2 | 0 |
+
+Each first submission used an empty board and `deepseek-flash` with thinking off, an 8192-token output limit, a 240-second timeout and a 1440 × 900 viewport at 100% scale. Five requests stopped over text or reference disagreements, two lacked required link data and one drawing omitted a requested line.
+
+Both entries passed the unseen circuit task. Separate circuit controls passed 5/6 on `deepseek-flash` and 6/6 on `gpt-6.2-sol`. DeepSeek Draw could not verify one parallel circuit and returned no diagram. All four pipe controls passed. These controls are excluded from the acceptance scores.
+
+### Local verification
 
 [BoardLayout.lean](../src/lean/BoardLayout.lean) generates the placement table, timeline anchors and directed links in `web/board/scene.js`. [BoardRepair.lean](../src/lean/BoardRepair.lean) generates the containment and clearance tests in `web/board/repair.js` and proves the integer checker equivalent to its geometric specification for arbitrary lists of supplied rectangles. The search, obstacle selection, DOM measurements and JS execution are outside that proof. [Incline.lean](../src/lean/Incline.lean) generates the fixed-point calculator, force scale and axes in `web/lessons/classroom.js` and `src/drawing/vectors.py`. [LessonHistory.lean](../src/lean/LessonHistory.lean) generates the step order and stroke bounds check and the quadratic line equations in `src/lean/generated/history_rules.py`. Its proofs cover consecutive indices, nondecreasing stroke counts, both points on the secant and the tangent formula. The approach operation also verifies that each midpoint halves the signed gap. See the [runtime guide](lean-runtime.md) for the subject rules, backend selection and package layout. Run these commands from the repository root with Lean 4.22.0 on PATH or `WHITESCROLL_LEAN` set to the executable. The first command verifies all specifications and compares the generated files. The second regenerates the files after you edit a specification.
 

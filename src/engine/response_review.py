@@ -33,9 +33,9 @@ def _fields(proposal):
     if op == "answer":
         yield ("args", "answer"), args["answer"], 2500
         return
-    from ..mcp_tools import OPERATION_TOOLS
+    from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS
     if (op in ("motion", "image") or OPERATION_TOOLS.get(op) in
-            ("measure_study", "formalize_linear", "calculate", "solve_science")):
+            ("measure_study", "formalize_linear", *CALCULATION_TOOLS)):
         return
     yield ("title",), proposal["title"], 110
     if op in ("network", "flow", "circuit"):

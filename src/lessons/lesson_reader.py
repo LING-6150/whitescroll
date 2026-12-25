@@ -7,6 +7,7 @@ from ..drawing.figures import array, require
 from ..engine.completeness import Missing
 from ..lean.runtime import extends_path
 from ..planner import verbatim
+from ..subjects.science import QUANTITIES
 from . import lesson_evidence, page_requirements
 from .lesson_prompts import page_reading
 from .lesson_validation import SlideError
@@ -54,6 +55,30 @@ def validate(draft, data):
     return contract
 
 
+def _reading_keys(draft, data):
+    """Only the page contract belongs here. A slide proposal supplies worksheet inputs."""
+    op = draft.get("op") if isinstance(draft, dict) else None
+    if not isinstance(op, str) or (op != "secant" and op not in QUANTITIES):
+        return None
+    allowed = {"page", "op", *page_requirements.OPTIONAL_FIELDS.get(op, "").split()}
+    if data.get("priorStudy"):
+        allowed.add("action")
+        if lesson_evidence.measured_prior(data) and draft.get("action") == "keep":
+            allowed.add("presentation")
+    return allowed
+
+
+def _check_structure(draft, revised, allowed):
+    """A format correction may neither replace nor remove a declared field."""
+    if not isinstance(revised, dict) or revised.keys() - allowed:
+        raise SlideError("Unexpected fields in the corrected page reading.")
+    for key in draft.keys() & allowed:
+        # JSON equality distinguishes an integer page from true and preserves nested types.
+        if key not in revised or json.dumps(revised[key], sort_keys=True) != json.dumps(draft[key], sort_keys=True):
+            raise SlideError("The page reading changed while correcting its structure.")
+    return revised
+
+
 def read_page(data, complete, trace, *, compare_routes=False):
     """Read the current page independently of the slide proposal."""
 
@@ -79,24 +104,16 @@ def read_page(data, complete, trace, *, compare_routes=False):
 
     try:
         draft = read()
-        if isinstance(draft,dict) and draft.get("op")=="secant":
-            allowed = {"page","op","anchor","samples","coefficients","tangent"}
-            if data.get("priorStudy"):
-                allowed.add("action")
-                if lesson_evidence.measured_prior(data) and draft.get("action")=="keep":
-                    allowed.add("presentation")
-            if draft.keys() - allowed:
-                # A mis-shaped independent reading cannot constrain the proposal.
-                # Ask for a closed record once, retaining every supplied valid field.
-                request["messages"][0]["content"] += (
-                    "\nReturn only a flat secant record. Allowed keys: "+", ".join(sorted(allowed))+".")
-                revised = read()
-                if (not isinstance(revised,dict) or revised.keys()-allowed or
-                        any(revised.get(k)!=draft[k] for k in draft.keys() & allowed)):
-                    raise SlideError("The secant reading changed while correcting its structure.")
-                draft = revised
-                if trace is not None:
-                    trace["readingRepairs"] = ["structure"]
+        allowed = _reading_keys(draft, data)
+        if allowed and draft.keys() - allowed:
+            # Correct the shape once, then run the full validator. Never pass unexpected
+            # fields to the proposal or accept a change to the original typed reading.
+            request["messages"][0]["content"] += (
+                f'\nReturn a flat JSON object for {draft["op"]}. Use only these keys: '
+                + ", ".join(sorted(allowed)) + ". Omit args, input labels and all other keys.")
+            draft = _check_structure(draft, read(), allowed)
+            if trace is not None:
+                trace["readingRepairs"] = ["structure"]
         controls = None
         if isinstance(draft,dict) and lesson_evidence.measured_prior(data) and draft.get("action")=="keep":
             controls = draft.pop("presentation", None)

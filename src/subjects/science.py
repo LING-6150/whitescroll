@@ -3,13 +3,14 @@ from fractions import Fraction
 
 from ..lean import runtime as rules
 from .calculations import display
+from . import library
 from .circuits import load_ids
 from ..drawing.figures import array, fields, index, number, require, secant_data
 from ..planner import verbatim
 
 
 # The names are part of the tool contract. Never infer a unit or a constant.
-QUANTITIES = {
+SCIENCE_INPUTS = {
     "amount": ("massG", "molarMassGPerMol"),
     "molarity": ("moles", "volumeL"),
     "dilution": ("initialMolPerL", "initialML", "finalML"),
@@ -18,6 +19,7 @@ QUANTITIES = {
     "motion_1d": ("initialMps", "accelerationMps2", "seconds"),
     "linear_equation": ("a", "b", "c"),
 }
+QUANTITIES = {**SCIENCE_INPUTS, **library.QUANTITIES}
 POSITIVE = {"molarMassGPerMol", "volumeL", "initialML", "finalML", "massKg", "volts", "ohms"}
 NONNEGATIVE = {"massG", "moles", "initialMolPerL", "seconds"}
 HALF = Fraction(1, 2)
@@ -27,6 +29,10 @@ SYMBOLS = {
     "massKg":"m (kg)", "accelerationMps2":"a (m/s²)", "velocityMps":"v (m/s)",
     "initialMps":"u (m/s)", "seconds":"t (s)", "a":"a", "b":"b", "c":"c",
 }
+
+
+def input_label(op, key):
+    return library.label(op, key) if op in library.QUANTITIES else SYMBOLS[key]
 
 
 def quantity(key, value):
@@ -57,24 +63,32 @@ def series_readings(args):
     return total, current, dict(zip(loads, drops, strict=True))
 
 
-def series_result(volts, resistors, names, change=None):
+def trend(metric, old, new):
+    direction = rules.direction(old, new)
+    return dict(metric=metric, before=display(old), after=display(new),
+                direction={-1:"lower", 0:"same", 1:"higher"}[direction])
+
+
+def series_result(volts, resistors, names, change=None, *, track_current=False):
     def reading(values):
         total, current, drops = series(volts, values)
         return [f"ΣR = {display(total)} Ω", f"I = U / ΣR = {display(current)} A",
                 *(f"{key} · {display(r)} Ω → {display(u)} V"
-                  for key, r, u in zip(names, values, drops, strict=True))]
+                  for key, r, u in zip(names, values, drops, strict=True))], current
 
-    lines = reading(resistors)
+    lines, original = reading(resistors)
     if change is not None:
         fields(change, "index ohms")
         i = index(change["index"], len(resistors))
         before = lines
         values = list(resistors)
         values[i] = quantity("ohms", change["ohms"])
-        lines = reading(values)
+        lines, proposed = reading(values)
     result = dict(steps=lines, answer=f"ΣU = {display(volts)} V")
     if change is not None:
         result["before"] = before
+        if track_current:
+            result["trend"] = trend("current", original, proposed)
     return result
 
 
@@ -102,7 +116,7 @@ def solve(value):
             fields(args["change"], "index ohms")
         return series_result(quantity("volts", args["volts"]), resistors,
                              [f"R{i+1}" for i in range(len(resistors))], args.get("change"))
-    require(isinstance(op, str) and op in QUANTITIES, "Choose a supported science operation.")
+    require(isinstance(op, str) and op in SCIENCE_INPUTS, "Choose a supported science operation.")
     keys = QUANTITIES[op]
     fields(args, " ".join(keys))
     x, y, *other = [quantity(k, args[k]) for k in keys]
@@ -133,11 +147,17 @@ def solve(value):
                 answer=f"x = {display(solution)}")
 
 
+def worksheet_reading(op, args):
+    if op in library.QUANTITIES:
+        return library.evaluate(op, args)[1]
+    return solve(dict(op=op, title=op, args=args))
+
+
 def worksheet(op, args, count):
     """Each independent variable has a stable, selectable mark."""
     from ..drawing.figures import text
-    result = solve(dict(op=op, title=op, args=args))
-    inputs = [f"{SYMBOLS[k]} = {display(quantity(k,args[k]))}" for k in QUANTITIES[op]]
+    result = worksheet_reading(op, args)
+    inputs = [f"{input_label(op,k)} = {display(number(args[k]))}" for k in QUANTITIES[op]]
     rows = [*inputs, *result["steps"], result["answer"]]
     drawing = [text(200, 36+328*i/(len(rows)-1), label,
                     "blue" if i < len(inputs) else "green" if i == len(rows)-1 else "ink",
@@ -175,14 +195,15 @@ def measure(value):
         op = study["op"]
         keys = {f"q{i}": k for i,k in enumerate(QUANTITIES[op])}
         require(target in keys, "Select a measured input.")
-        original = solve(dict(op=op,title=op,args=data))
+        original = worksheet_reading(op, data)
         if "value" not in args:
             return original
         key = keys[target]
         updated = {**data,key:args["value"]}
-        result = solve(dict(op=op,title=op,args=updated))
-        result["before"] = [f"{SYMBOLS[key]} = {display(number(data[key]))}", *original["steps"],original["answer"]]
-        result["steps"].insert(0, f"{SYMBOLS[key]} = {display(number(updated[key]))}")
+        result = worksheet_reading(op, updated)
+        symbol = input_label(op, key)
+        result["before"] = [f"{symbol} = {display(number(data[key]))}", *original["steps"],original["answer"]]
+        result["steps"].insert(0, f"{symbol} = {display(number(updated[key]))}")
         return comparison(result, updated)
     if study["op"] == "circuit":
         require(len(data["routes"]) == 1 and not data["blocked"] and "volts" in data,
@@ -200,7 +221,7 @@ def measure(value):
         if change:
             labels = {**labels, **{key: f"R{i}" for i,key in enumerate(ids,1)}}
         result = series_result(quantity("volts",data["volts"]), [quantity("ohms",ohms[k]) for k in ids],
-                               [labels[k] for k in ids], change)
+                               [labels[k] for k in ids], change, track_current=True)
         return comparison(result, dict(data,labels=labels,ohms={**ohms,target:args["value"]})) if change else result
     require(study["op"] == "secant", "Select a quadratic study or a series circuit.")
     curve = secant_data(data)
@@ -213,16 +234,18 @@ def measure(value):
         point = curve.fixed if fixed else curve.moving
         require(fixed or a != x, "Coincident points do not define a secant.")
         return [f"{point}({display(x)}, {display(curve.value(x))})",
-                f"f′({display(x)}) = {display(m)}" if fixed else f"m = {display(m)}"]
-    original = reading(curve.anchor if target == "anchor" else samples[target])
+                f"f′({display(x)}) = {display(m)}" if fixed else f"m = {display(m)}"], m
+    original, old_slope = reading(curve.anchor if target == "anchor" else samples[target])
     if "value" not in args:
         return dict(steps=original[:1], answer=original[-1])
     x = quantity("x",args["value"])
     require(curve.domain[0] <= x <= curve.domain[1], "New coordinate lies outside the current domain.")
-    changed = reading(x)
+    changed, new_slope = reading(x)
     updated = dict(data)
     if target == "anchor":
         updated.update(anchor=args["value"],tangent=True)
     else:
         updated["samples"] = [args["value"] if number(u)==samples[target] else u for u in data["samples"]]
-    return comparison(dict(before=original, steps=changed[:1], answer=changed[-1]), updated)
+    metric = "tangent" if target == "anchor" else "secant"
+    return comparison(dict(before=original, steps=changed[:1], answer=changed[-1],
+                           trend=trend(metric, old_slope, new_slope)), updated)

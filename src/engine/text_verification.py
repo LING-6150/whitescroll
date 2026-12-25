@@ -373,7 +373,7 @@ def trim_passages(args, entries, request):
         for key in ("start","end","speaker","from","to"):
             if key in row and (row[key] not in kept or kept[row[key]] != original[row[key]]):
                 return None
-    passage(candidate)
+    passage({k:v for k,v in candidate.items() if k!="example"})
     return candidate
 
 

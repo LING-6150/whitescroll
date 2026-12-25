@@ -1,0 +1,117 @@
+"""Read-only subject indexes and shared rendering of exact and numerical worksheets."""
+from fractions import Fraction
+from math import isfinite, isqrt
+
+from ..drawing.figures import fields, number, require
+from ..lean import runtime
+from ..lean.generated.library_rules import LIBRARY
+from ..planner import verbatim
+from .calculations import display
+from .numerical import WORKSHEETS, KERNELS, NUMERICAL
+
+
+QUANTITIES = {op: tuple(p[0] for p in spec["inputs"]) for op, spec in WORKSHEETS.items()}
+
+
+def _by_subject(entries):
+    groups = {}
+    for op, spec in entries.items():
+        groups.setdefault(spec["subject"], {})[op] = spec
+    return groups
+
+
+SUBJECTS = _by_subject(LIBRARY)
+PYTHON_SUBJECTS = _by_subject(NUMERICAL)
+
+
+def resources():
+    """Small index, then one self-describing resource per exact subject ID."""
+    for name, groups in (("Lean", SUBJECTS), ("Python", PYTHON_SUBJECTS)):
+        index = {}
+        root, tool = "whitescroll://" + name.lower(), name.lower() + "_library"
+        for subject, entries in groups.items():
+            uri = root + "/" + subject
+            index[subject] = dict(uri=uri, operations=list(entries))
+            yield uri, (name + " · " + subject, dict(
+                tool=tool, inputColumns=["name", "symbol", "unit", "domain"],
+                outputColumns=["symbol", "unit", "formula"], operations=entries))
+        yield root, (name + " subject index", dict(tool=tool, subjects=index))
+
+
+def label(op, key):
+    _, symbol, unit, _ = WORKSHEETS[op]["inputs"][QUANTITIES[op].index(key)]
+    return f"{symbol} ({unit})" if unit else symbol
+
+
+def exact_text(factor, radicand):
+    """Display a rational root only when both integer roots are exact."""
+    if not factor or not radicand:
+        return "0"
+    n, d = isqrt(radicand.numerator), isqrt(radicand.denominator)
+    if n*n == radicand.numerator and d*d == radicand.denominator:
+        return display(factor * Fraction(n, d))
+    scalar = "" if factor == 1 else "−" if factor == -1 else display(factor) + "·"
+    return f"{scalar}√({display(radicand)})"
+
+
+def _estimates(op, values):
+    runtime.numerical_inputs(op, values)
+    try:
+        result = KERNELS[op](*values)
+    except ArithmeticError as exc:
+        raise ValueError("Result outside numerical precision.") from exc
+    require(isinstance(result, tuple) and len(result) == len(NUMERICAL[op]["outputs"])
+            and all(type(x) is float and isfinite(x) for x in result), "Invalid numerical result.")
+    return result
+
+
+def evaluate(op, args):
+    require(isinstance(op, str) and op in WORKSHEETS, "Choose a declared worksheet operation.")
+    keys = QUANTITIES[op]
+    fields(args, " ".join(keys))
+    values = [number(args[k]) for k in keys]
+    require(all(10**12 % q.denominator == 0 for q in values), "Use at most twelve decimal places.")
+    approximate = op in NUMERICAL
+    outputs = _estimates(op, values) if approximate else runtime.library(op, values)
+    readings, lines = [], []
+    for (symbol, unit, formula), output in zip(WORKSHEETS[op]["outputs"], outputs, strict=True):
+        if approximate:
+            value = format(output, ".12g") if output else "0"
+            reading = dict(estimate=output)
+        else:
+            factor, root = output
+            value = exact_text(factor, root)
+            reading = dict(factor=str(factor), radicand=str(root))
+        readings.append(dict(symbol=symbol, unit=unit, value=value, **reading))
+        sign = "≈" if approximate else "="
+        lines.extend([f"{symbol} = {formula}", f"{symbol} {sign} {value}" + (" " + unit if unit else "")])
+    return readings, dict(answer=lines[-1], steps=lines[:-1])
+
+
+def _call(value, catalogue):
+    fields(value, "op title args")
+    verbatim(value["title"], 110)
+    op, args = value["op"], value["args"]
+    require(isinstance(op, str) and op in catalogue, "Choose a declared operation for this library.")
+    readings, result = evaluate(op, args)
+    # The lesson renderer already creates a selectable mark per given.
+    givens = []
+    for key in QUANTITIES[op]:
+        item = f"{label(op, key)} = {display(number(args[key]))}"
+        if givens and len(givens[-1]) + len(item) + 3 <= 48:
+            givens[-1] += "   " + item
+        else:
+            givens.append(item)
+    guard = "lean" if runtime.LEAN else "generated"
+    source = (dict(backend="python", guardBackend=guard, approximate=True)
+              if catalogue is NUMERICAL else dict(backend=guard))
+    return dict(op=op, subject=catalogue[op]["subject"], readings=readings,
+                steps=givens + result["steps"], answer=result["answer"], **source)
+
+
+def call(value):
+    return _call(value, LIBRARY)
+
+
+def python_call(value):
+    return _call(value, NUMERICAL)

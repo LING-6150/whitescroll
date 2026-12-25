@@ -9,6 +9,7 @@ from ..drawing.graphics import GraphError, MAX_EDGES, MAX_NODES
 from ..planner import encode
 from . import text_verification as text
 from . import occurrences, spatial
+from .confirmation import confirm as confirm_facts
 
 # The first reading gets no proposed relations. A follow-up sees only the
 # disputed component. Never expose renderers, board contents or history.
@@ -56,7 +57,8 @@ relationship once. A cycle can traverse an existing edge again. Do not list a se
 edge for the next traversal. Always use node IDs. Use "" for an unlabeled edge. Use the supplied eventNames
 only as vocabulary where supported in the language of the request. For an ordered walk use its consecutive leg numbers as strings.
 For a single kind of association shared by all pairs, use "" throughout unless the user
-requires edge captions. Keep all distinct relation types, conditions and directions.
+requires edge captions. If individual edges must be distinguished, copy their matching
+eventNames as captions and leave the others empty. Keep all distinct relation types, conditions and directions.
 Keep both edges of a two-way relation. Do not infer shortcuts, reverse arrows or additional facts."""
 _COMMON_LABEL = """Read the request independently. Is there one and the same relation in the
 same direction for EVERY requested pair? If so, and showing it on each edge is allowed, return
@@ -65,6 +67,9 @@ language. Return {"label":null} for different relations, state transitions, cond
 legs, forbidden captions, or uncertainty. Do not list the pairs."""
 _FORMAT = {"events": _EVENTS, "flow": _FLOW, "links": _LINKS}
 _HINT = {
+    "series": "Give each series a distinct name and identify its rates or ordered samples.",
+    "plane": "Specify reference lines by their fixed coordinate and identify the endpoints.",
+    "circuit": "Specify device order on each branch and whether each switch is open or closed.",
     "response": "Specify the response language and any event that leaves a state unchanged.",
     "links": "Specify each directed relationship and its endpoints.",
     "events": "Specify each event and its starting and ending states.",
@@ -81,7 +86,7 @@ _HINT = {
 
 def scope(op, args):
     """Select a data schema from validated operation arguments only."""
-    if op in ("sketch", "attachments"):
+    if op in ("sketch", "attachments", "plane", "series"):
         return op
     if op == "network" and (args.get("stays") or (
             "ordered" not in args["checks"] and ("return" in args["checks"] or not args.get("legend"))
@@ -91,6 +96,8 @@ def scope(op, args):
         return "links"
     if op == "flow":
         return "flow"
+    if op == "circuit" and args.get("components"):
+        return "circuit"
     if op == "annotate" and args.get("lines"):
         parts = [p for line in args["lines"] for p in line["parts"]]
         if any("insert" in p for p in parts) and args["pointers"]:
@@ -319,7 +326,7 @@ def review_statement(proposal, source, request, complete, trace=None):
 
 def selected_value(source, args, complete):
     """Read a proposed edit without showing the model its previous numerical choice."""
-    from ..subjects.science import QUANTITIES, SYMBOLS
+    from ..subjects.science import QUANTITIES, input_label
     op, data, target = args["study"]["op"], args["study"]["args"], args["target"]
     reference = dict(request=source, operation=op, target=target)
     if op == "circuit":
@@ -328,7 +335,7 @@ def selected_value(source, args, complete):
         reference.update(selectedInput="x coordinate")
     elif op in QUANTITIES:
         name = QUANTITIES[op][int(target[1:])]
-        reference.update(selectedInput=SYMBOLS[name],original=data[name])
+        reference.update(selectedInput=input_label(op, name),original=data[name])
     reading = _read("operands",
         'Extract only the new number requested for selectedInput. Ignore follow-up questions about '
         'the consequences. Copy the new number as a string in {"exact":"..."}, including its sign '
@@ -500,43 +507,101 @@ def repeated_traversal(args, source, complete):
     return dict(args, links=fixed)
 
 
-def unresolved_decision(args, source, complete):
-    """Ask about one ambiguous fork only. Never classify a fork from its captions."""
+def confirm_decision(args, source, complete, trace=None, *, ambiguous=False):
+    """Check a generated network's obligations without changing its topology."""
     from ..drawing.relationships import draft_review
-    if (args.get("legend") or args.get("stays") or
-            {"choice", "retry", "parallel", "ordered"}.intersection(args["checks"])):
+    from ..mcp_tools import NETWORK_TOOL
+    review = draft_review(args)
+    if (not review or review.duplicates or review.repeated or args.get("stays")
+            or "ordered" in args["checks"] or any(a == b for a,b,*_ in args["links"])
+            or type(args.get("legend",False)) is not bool):
         return
-    probe = draft_review(dict(args, checks=["choice"]))
-    if not probe or len(probe.decisions) != 1 or probe.valid or probe.duplicates:
+    # An unsupported junction annotation may be disputed only when the
+    # complete directed edge set has no junction of that kind anywhere.
+    checks, links = args["checks"],args["links"]
+    disputed = [k for k in ("split","merge") if (k in args or k in checks)
+                and not guards.junctions(guards.neighbors(links,k))]
+    if any(k in args and (not isinstance(args[k],str) or args[k] not in args["labels"]) for k in disputed):
         return
-    start, indices = next(iter(probe.decisions.items()))
-    links = args["links"]
-    if len(indices) > 4 or any(links[i][1] == start for i in indices):
+    incomplete_key = args.get("legend") and any(len(e)==2 for e in links)
+    if not (ambiguous or disputed or incomplete_key or review.missing and not review.valid):
         return
-    destinations = {links[i][1]: args["labels"][links[i][1]] for i in indices}
-    answer = _read("links",
-        'Does the request explicitly describe mutually exclusive outcomes at this source? '
-        'For an ordinary association, parallel work, or explicitly unlabeled exits return '
-        '{"support":"absent"}. For a decision return {"links":[[sourceID,targetID,condition]]} '
-        'with one row per given destination. Use the IDs exactly. Copy the distinct outcome or '
-        'action for each in the original language (1–24 characters). For uncertainty return '
-        '{"status":"unclear"}.',
-        dict(request=source, sourceID=start, sourceName=args["labels"][start], destinations=destinations),
-        complete)
-    if answer == {"support": "absent"}:
+    verify = {}
+
+    def facts(decision, legend, junctions, edges):
+        return [["decision",decision], ["legend",legend],
+                *[["junction",k] for k in disputed if k in junctions],
+                *[["edge",a,b,caption] for a,b,caption in edges]]
+
+    def read():
+        result = _read("links",
+            'List every directed edge once with source and target IDs. For caption use "" unless '
+            'the request calls for an edge label, event, condition or mark distinguishing that link. '
+            'Reuse matching eventNames exactly. Do not use a description of connectivity as a condition. '
+            'Use decision "none" unless the user specifies mutually exclusive outcomes. Use "retry" '
+            'for a conditional return with an escape, "choice" for other conditional decisions. '
+            'Give each conditional exit a distinct outcome. A cycle, fork, or terminal by itself '
+            'implies no decision. Set legend only for a requested key explaining edge types. '
+            'In requiredJunctions list only expressly required branching or merging, otherwise []. '
+            'For uncertain or incomplete information return status unclear.',
+            _reference("links",source,args),complete,verification_tool=NETWORK_TOOL,evidence=verify)
+        if "edges" not in result:
+            raise GraphError("Cannot determine the requested network and its conditions.")
+        edges = [(_node(args["labels"],e["source"]), _node(args["labels"],e["target"]), e["caption"])
+                 for e in result["edges"]]
+        return facts(result["decision"],result["legend"],result["requiredJunctions"],edges)
+
+    def project(data):
+        kind = next((k for k in ("retry","choice") if k in data["checks"]), "none")
+        return facts(kind,data.get("legend",False),set(data)|set(data["checks"]),
+                     [(e[0],e[1],e[2] if len(e)==3 else "") for e in data["links"]])
+
+    def protected(data):
+        return [{k:v for k,v in data.items() if k not in ("links","checks","legend",*disputed)},
+                [e[:2] for e in data["links"]],
+                [k for k in data["checks"] if k not in ("choice","retry","return",*disputed)]]
+
+    requested = read()
+    def revise(data):
+        decision,legend = requested[0][1],requested[1][1]
+        captions = {tuple(row[1:3]):row[3] for row in requested if row[0]=="edge"}
+        for link in data["links"]:
+            caption = captions.get(tuple(link[:2]))
+            if len(link)==2 and caption:
+                link.append(caption)
+        for role in disputed:
+            data.pop(role,None)
+        if legend or "legend" in data:
+            data["legend"] = legend
+        # A previously required cycle must survive a revised decision.
+        required = [k for k in checks if k not in ("choice","retry",*disputed)]
+        if "retry" in checks and decision != "retry" and "return" not in required:
+            required.append("return")
+        if decision != "none":
+            required.append(decision)
+        data["checks"] = required
+        return data
+
+    fixed = confirm_facts("network requirements",args,requested,project=project,protected=protected,
+                          reread=read,revise=revise,evidence=verify)
+    if trace is not None:
+        previous = trace.get("confirmation",{}).get("confirmations",[])
+        verify["confirmations"] = [*previous,*verify["confirmations"]]
+        trace["confirmation"] = verify
+    return fixed if fixed is not args else None
+
+
+def unresolved_decision(args, source, complete, trace=None):
+    """Review an unlabeled fork with the same contract as a rejected decision."""
+    from ..drawing.relationships import draft_review
+    if (args.get("legend") or args.get("stays") or any(a==b for a,b,*_ in args["links"]) or
+            {"choice","retry","parallel","ordered"}.intersection(args["checks"])):
         return
-    rows = answer.get("links", [])
-    labels = {b: label for a, b, label in rows if a == start}
-    if len(rows) != len(indices) or labels.keys() != destinations.keys():
-        raise GraphError("The decision reading must identify each exit exactly once.")
-    disputed = set(probe.missing)
-    for pair in probe.repeated:
-        disputed.update(pair)
-    updated = list(links)
-    for i in disputed:
-        a, b = links[i][:2]
-        updated[i] = [a, b, labels[b]]
-    return dict(args, links=updated, checks=[*args["checks"], "choice"])
+    probe = draft_review(dict(args,checks=["choice"]))
+    if not probe or len(probe.decisions)!=1 or probe.valid or probe.duplicates:
+        return
+    fixed = confirm_decision(args,source,complete,trace,ambiguous=True)
+    return fixed, ("links",len(args["links"]))
 
 
 def canonical_links(args, reading):
@@ -1087,6 +1152,79 @@ def recover_repeated(args, gaps, request, complete):
     return candidate
 
 
+def confirm_colliding_pointers(args, source, complete, trace=None):
+    """Confirm a generated duplicate or self-pointer against actual text cells."""
+    from ..mcp_tools import MARKS_TOOL
+    pointers = args.get("pointers")
+    if (not isinstance(pointers,list) or not 1 <= len(pointers) <= 4
+            or not all(isinstance(p,dict) and p.keys()=={"from","to"} and
+                       all(isinstance(k,str) for k in p.values()) for p in pointers)
+            or not args.get("spans") or "example" in args or "lines" not in args):
+        return
+    pairs = [(p["from"],p["to"]) for p in pointers]
+    valid = {(a,b) for a,b in pairs if a!=b}
+    if len(valid)==len(pairs):
+        return
+    # Validate the source and bracket layer separately before reading any
+    # references. The complete operation still has to pass normal dispatch.
+    base = dict(lines=args["lines"],spans=args["spans"],pointers=[])
+    from ..drawing.figures import passage
+    if passage(base,check_marks=False).insertions:
+        return
+    # A declared ownership is protected even when its generated arrow was
+    # malformed. Validate those declarations together before asking a reader.
+    base["pointers"] = [{"from":s["speaker"], "to":s["start"]}
+                        for s in base["spans"] if "speaker" in s]
+    original = occurrences.Source(tuple(line["source"] for line in base["lines"]))
+    cells = original.cells(base)
+    if any(k not in cells for pair in pairs for k in pair):
+        return
+    ids = {r:k for k,r in cells.items()}
+    declared = {(p["from"],p["to"]) for p in base["pointers"]}
+    brackets = {}
+    for span in base["spans"]:
+        a,b = cells[span["start"]],cells[span.get("end",span["start"])]
+        region = occurrences.Range(a.line,a.start,b.stop)
+        brackets[span["label"],region] = span["start"]
+    evidence = {}
+    def read():
+        data = _read("annotation",occurrences.INSTRUCTIONS +
+            "\nReturn only requested directed links and quotations. Leave spans empty. "
+            "A quotation includes the speaker link. Never duplicate it in links.",
+            dict(request=source,sources=original.lines,characters=original.characters(),runs=original.runs(),
+                 roles=sorted({role for role,_ in brackets})),
+            complete,verification_tool=MARKS_TOOL,evidence=evidence)
+        result = occurrences.Reading.parse(data,original)
+        if (result.source!=original or len(result.spans)!=len(result.owners)
+                or len(result.links)+len(result.owners)!=len(pairs)
+                or any(mark not in brackets for mark in result.spans)
+                or any(who not in ids for who,_ in result.owners)
+                or any(a not in ids or b not in ids or mode!="directed" for a,b,mode in result.links)):
+            raise GraphError("Cannot establish distinct directed links between the supplied text cells.")
+        starts = {r:brackets[role,r] for role,r in result.spans}
+        if any(list(brackets.values()).count(start)!=1 for start in starts.values()):
+            raise GraphError("Each quotation must have a unique opening.")
+        owners = {(ids[who],starts[q]) for who,q in result.owners}
+        if not declared.issubset(owners):
+            raise GraphError("A confirmed quotation would change its declared speaker.")
+        return sorted(owners) + [(ids[a],ids[b]) for a,b,_ in result.links]
+
+    wanted = read()
+    if not valid.issubset(wanted):
+        raise GraphError("A confirmed link would displace an existing reference.")
+    def project(data):
+        return [(p["from"],p["to"]) for p in data["pointers"]]
+    def revise(data):
+        data["pointers"] = [{"from":a,"to":b} for a,b in wanted]
+        return data
+    fixed = confirm_facts("reference endpoints",args,wanted,project=project,
+        protected=lambda d:[{k:v for k,v in d.items() if k!="pointers"}],reread=read,
+        revise=revise,evidence=evidence)
+    if trace is not None:
+        trace["confirmation"] = evidence
+    return fixed
+
+
 def _verify_ranges(kind, args, source, complete, evidence):
     from ..mcp_tools import MARKS_TOOL
 
@@ -1157,6 +1295,24 @@ def _verify_ranges(kind, args, source, complete, evidence):
         if evidence is not None and (checked != readback or connected != args):
             evidence["connections"] = "confirmed"
         readback,args = checked,connected
+        def references():
+            # Use a literal and its occurrence, so both readers do not have to
+            # count the same end offset. The witness must reproduce every line.
+            data = _read(kind, "Read the requested marks independently. Return sources, spans, "
+                         "quotations and links. Copy each supplied source verbatim. Use {line,exact,at} "
+                         "for each range, tail and head. Copy the whole literal as exact. Give its "
+                         "first c ID as at, or an empty string for a unique occurrence. Each bracket "
+                         "needs a role copied from roles and a range. Mark only requested brackets. "
+                         "For each link choose the complete requested endpoints, even inside a larger "
+                         "bracket. Use directed for a specified direction, otherwise either. A full "
+                         "phrase includes its determiner and modifiers. Exclude surrounding punctuation. "
+                         "Use empty arrays for unused items and return unclear if uncertain.",
+                         context,complete,verification_tool=MARKS_TOOL,evidence=evidence)
+            if "sources" not in data:
+                raise GraphError("The independent reading must identify the exact source occurrences.")
+            return occurrences.Reading.parse(data)
+        readback = readback.confirm_vocabulary(args,references,evidence)
+        args = readback.confirm_references(args,references,evidence)
     if missing := readback.missing_link(args):
         if read("\nCheck whether a connection between the complete marked ranges is explicitly "
                 "requested. Include all marks.") != readback:
@@ -1214,6 +1370,7 @@ def _verify_text(kind, args, source, complete, evidence=None):
                        verification_tool=CLAIMS_TOOL, evidence=evidence)
         expected = text.check_example(claims, args["example"], source, clarify)
         delimiters = [row["delimiters"] for row in claims["claims"]]
+        excerpts = list(zip(expected,delimiters,strict=True))
     elif copies and text.single_copy(args):
         copy = _read(kind, text.SINGLE_COPY, dict(request=source, roles=data["roles"]), complete,
                      verification_tool=COPY_TOOL, evidence=evidence)
@@ -1256,6 +1413,17 @@ def _verify_text(kind, args, source, complete, evidence=None):
             aligned = text.trim_passages(args, excerpts, source)
         if not aligned:
             raise GraphError("The proposed text differs from the independently verified passages.")
+        if excerpts:
+            def passages():
+                other = _read(kind, text.SOURCES_ONLY, dict(request=source), complete,
+                              verification_tool=SOURCES_TOOL, evidence=evidence)
+                if "lines" not in other:
+                    raise GraphError("Cannot independently confirm the original passages.")
+                return list(enumerate(line for line,_ in text.source_lines(other,source)))
+            aligned = confirm_facts("passage boundaries", args, list(enumerate(expected)),
+                project=lambda d:list(enumerate(line["source"] for line in d["lines"])),
+                protected=lambda d:[{k:v for k,v in d.items() if k!="lines"}],
+                reread=passages,revise=lambda _:aligned,evidence=evidence)
         alignment = "sources"
         args = aligned
         data, ids = text.reference(source, args)
@@ -1450,6 +1618,149 @@ def verify_operand(op, args, source, complete, evidence):
             return dict(args,segments=new), "args.segments"
 
 
+def _verify_series(args, source, complete, evidence):
+    """Bind each named line to independently read samples or a signed rate."""
+    from ..mcp_tools import OPERANDS_TOOL
+    from ..drawing.figures import measurements, series_points
+    names = sorted(row["name"] for row in args["lines"])
+    if not guards.distinct(names):
+        raise GraphError("Give each plotted series a distinct name.")
+
+    def read():
+        result = _read("operands",
+            "Read the original series request. Return traces, intersection and verbatim evidence "
+            "containing the measurements. Use each supplied series name once. For a constant rate "
+            "from time zero toward a specified endpoint give initial, signed rate and target in "
+            "the same reference frame for every trace. Bind each stated speed to its own name. "
+            "A decreasing coordinate has negative rate. Do not compute a meeting, synchronize "
+            "arrival times or estimate durations. For explicit samples, turns or stops use samples "
+            "as ordered {x,y} values at all endpoints and changes. Set intersection only for a "
+            "requested crossing. If the data are ambiguous return status unclear.",
+            dict(request=source,names=names),complete,verification_tool=OPERANDS_TOOL,evidence=evidence)
+        if ("traces" not in result or not guards.quoted(source,result["evidence"])
+                or sorted(r["name"] for r in result["traces"])!=names):
+            raise GraphError("Cannot establish the measurements for every named series.")
+        return dict(lines=[measurements(r) for r in result["traces"]],intersection=result["intersection"])
+
+    def facts(data):
+        return [["intersection",data.get("intersection",False)],
+                *[[row["name"],i,str(x),str(y)] for row in data["lines"]
+                  for i,(x,y) in enumerate(series_points(row))]]
+
+    def protected(data):
+        return [{k:v for k,v in data.items() if k not in ("lines","intersection")},
+                [row["name"] for row in data["lines"]]]
+
+    requested = read()
+    def revise(data):
+        lines = {row["name"]:row for row in requested["lines"]}
+        for i,row in enumerate(data["lines"]):
+            known = lines[row["name"]]
+            before,after = series_points(row),series_points(known)
+            if before == after:
+                continue
+            # Only a constant rate or an equivalent time span can change.
+            # Never edit supplied samples, initial positions or destinations.
+            if ("rate" not in known or len(before)!=2 or before[0]!=after[0]
+                    or before[-1][1]!=after[-1][1]):
+                raise GraphError("The plotted samples or endpoints disagree with the request.")
+            data["lines"][i] = known
+        data["intersection"] = requested["intersection"]
+        return data
+    fixed = confirm_facts("series measurements",args,facts(requested),project=facts,
+        protected=protected,reread=lambda:facts(read()),revise=revise,evidence=evidence)
+    return (None if fixed is args else fixed), ("series",len(names))
+
+
+def _verify_plane(args, source, complete, evidence):
+    """Confirm guide equations separately from the plotted points and paths."""
+    from ..mcp_tools import OPERANDS_TOOL
+    from ..drawing import constructions
+    from ..drawing.figures import number
+    points = {k:tuple(map(number,xy)) for k,xy in args["points"].items()}
+    constructions.construct(points,args.get("construct",[]))
+
+    def read():
+        result = _read("plane",
+            'Read the original Cartesian drawing request. Return reading with guides, reflections '
+            'and evidence (a verbatim excerpt of the request). List every requested axis-aligned '
+            'reference line to display once in guides as {axis,value}, with axis the fixed coordinate '
+            'x or y. Exclude ordinary coordinate axes, ticks, sides, segments and construction strokes. '
+            'For each axis-aligned reflection give {original,image,line} with the two supplied point '
+            'names and line {axis,value}. Use [] for each unused list. Use status unclear if ambiguous.',
+            dict(request=source,names=sorted(points)),complete,verification_tool=OPERANDS_TOOL,evidence=evidence)
+        if "guides" not in result or not guards.quoted(source,result["evidence"]):
+            raise GraphError("Cannot establish the requested reference lines.")
+        for pair in result["reflections"]:
+            a,b = pair["original"],pair["image"]
+            if a not in points or b not in points:
+                raise GraphError("A reflected point is missing from the plane.")
+            axis = 0 if pair["line"]["axis"]=="x" else 1
+            value = number(pair["line"]["value"])
+            p,q = points[a],points[b]
+            if q[1-axis]!=p[1-axis] or q[axis]!=rules.affine(-p[axis],2,value):
+                raise GraphError("The named points do not reflect across the specified line.")
+        evidence["reflections"] = len(result["reflections"])
+        return result["guides"]
+
+    def facts(items):
+        return [[axis,str(value)] for axis,value in constructions.guide_lines(items)]
+
+    guides = read()
+    def add(data):
+        # No existing equation may be moved or removed.
+        known = facts(data.get("guides",[]))
+        data["guides"] = [*data.get("guides",[]),
+                          *(g for g in guides if facts([g])[0] not in known)]
+        return data
+
+    result = confirm_facts("reference lines",args,facts(guides),
+        project=lambda d:facts(d.get("guides",[])),
+        protected=lambda d:[{k:v for k,v in d.items() if k!="guides"}],
+        reread=lambda:facts(read()),revise=add,evidence=evidence)
+    return (None if result is args else result), ("plane",len(guides)+evidence["reflections"])
+
+
+_CIRCUIT = """Inside reading give feed, devicePaths, tail and ordered. Read the original request.
+Assign each offered device exactly ONCE. feed lists devices shared before the split. tail lists
+devices shared after the merge. Use [] for either empty lead. devicePaths is one array of devices
+per branch, in conventional current order, including interrupted branches. Each device is
+{"id":"dN","kind":"lamp" or "resistor" or "open" or "closed"}. Copy only the dN reference
+from the device list as id. Names and source identifiers describe the part. Open means a switch
+with broken contact. Closed means a conducting switch. Only include actual switches. Conductivity
+of a path alone does not imply a switch. A device cannot have multiple states. Omit the supply,
+terminals, junctions and wires. For series put all devices in a single path with empty feed and
+tail. If top/bottom or other branch ordering is specified,
+list paths in that order and set ordered to true, otherwise false. Match the offered names to the
+request, even when the language differs. Use reading with status unclear for an absent required
+device, an extra device, an unspecified switch state or unsupported wiring. Do not compute current."""
+
+
+def _verify_circuit(args, source, complete, evidence):
+    """Keep the proposed paths, roles and switch states out of the second reading."""
+    from ..mcp_tools import DEVICE_REFS, RELATIONS_TOOL
+    from ..subjects.circuits import symbol
+    roles = args["components"]
+    keys = sorted(k for k in roles if roles[k] in (*guards.DEVICES, "switch"))
+    refs = dict(zip(keys, DEVICE_REFS[:len(keys)], strict=True))
+    choices = [dict(id=ref, name=args["labels"][k], sourceId=k) for k,ref in refs.items()]
+    reading = _read("circuit", _CIRCUIT, dict(request=source, devices=choices), complete,
+                    verification_tool=RELATIONS_TOOL, evidence=evidence)
+    if "devicePaths" not in reading:
+        raise GraphError("Cannot establish the circuit from the request. " + _HINT["circuit"])
+    # Encode a complete row as a single unambiguous operand. Pair arrays
+    # preserve arbitrary ID text, role, multiplicity and within-row order.
+    observed = [encode([[refs[k], symbol(roles[k], k in args["blocked"])] for k in route if k in refs]).decode()
+                for route in args["routes"]]
+    expected = [encode([[item["id"], item["kind"]] for item in reading["feed"] + row + reading["tail"]]).decode()
+                for row in reading["devicePaths"]]
+    compare = guards.ordered_circuit if reading["ordered"] else guards.unordered_circuit
+    if not compare(observed, expected):
+        raise GraphError("Device paths or switch states disagree with the independent reading. " + _HINT["circuit"])
+    evidence.update(paths=len(observed), ordered=reading["ordered"])
+    return "circuit", sum(map(len, reading["devicePaths"]))
+
+
 def verify(proposal, source, complete, trace=None, *, drawing=None):
     args = proposal["args"]
     compact = proposal["op"] == "annotate" and "copy" in args
@@ -1489,8 +1800,18 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
                 evidence.update(objects=len(reading["objects"]), checks={key:reading[key] for key in spatial.AXES})
             else:
                 comparison = kind, spatial.check_stations(args, reading)
+        elif kind == "series":
+            fixed, comparison = _verify_series(args, source, complete, evidence)
+        elif kind == "plane":
+            fixed, comparison = _verify_plane(args, source, complete, evidence)
+        elif kind == "circuit":
+            comparison = _verify_circuit(args, source, complete, evidence)
         elif proposal["op"] == "annotate":
             fixed, comparison, rechecked = _verify_text(kind, args, source, complete, evidence)
+        elif kind == "links" and (network := unresolved_decision(args,source,complete,trace)):
+            # This reading already checks every edge, caption and direction.
+            # Use one consistent schema throughout the decision review.
+            fixed, comparison = network
         else:
             from ..mcp_tools import RELATIONS_TOOL
             instructions = ("Use a single reading object. Inside reading follow the format below. "
@@ -1548,5 +1869,6 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
             trace["responseReview"]["confirmedLoops"] = evidence["confirmedLoops"]
     if fixed is not None:
         if trace is not None:
-            trace.setdefault("repaired", []).extend("args." + k for k in fixed if fixed[k] != args.get(k))
+            trace.setdefault("repaired", []).extend("args." + k for k in sorted(fixed.keys() | args.keys())
+                                                     if fixed.get(k) != args.get(k))
         return dict(proposal, args=fixed)

@@ -9,6 +9,17 @@ export const FIRST_VIEWS = Object.freeze(["figure", "change"]);
 export const STEP_VIEWS = Object.freeze(["figure", "change", "keep"]);
 
 /**
+ * @param {readonly string[]} before
+ * @param {readonly string[]} after
+ * @param {readonly string[]} requested
+ * @param {readonly string[]} witness
+ * @param {readonly string[]} projected
+ */
+export function confirmation(before, after, requested, witness, projected) {
+  return (before.length === after.length && before.every((x, i) => x === after[i]) && (new Set(requested).size === requested.length && ((new Set(witness).size === witness.length && (requested.every(id => witness.includes(id)) && witness.every(id => requested.includes(id)))) && (new Set(projected).size === projected.length && (requested.every(id => projected.includes(id)) && projected.every(id => requested.includes(id)))))));
+}
+
+/**
  * @param {readonly string[]} ids
  */
 export function distinct_ids(ids) {
@@ -100,6 +111,40 @@ export function terminals(starts, ends) {
  */
 export function polarity(starts, ends, positive, negative) {
   return ((starts.every(id => positive.includes(id)) && positive.every(id => starts.includes(id))) && (ends.every(id => negative.includes(id)) && negative.every(id => ends.includes(id))));
+}
+
+/**
+ * @param {readonly string[]} declared
+ * @param {readonly string[]} feed
+ * @param {readonly string[]} branches
+ * @param {readonly string[]} tail
+ */
+export function circuit_partition(declared, feed, branches, tail) {
+  return (new Set(feed.concat(branches.concat(tail))).size === feed.concat(branches.concat(tail)).length && (declared.every(id => feed.concat(branches.concat(tail)).includes(id)) && feed.concat(branches.concat(tail)).every(id => declared.includes(id))));
+}
+
+/**
+ * @param {readonly string[]} branch
+ * @param {readonly string[]} devices
+ */
+export function loaded_branch(branch, devices) {
+  return !(branch.every(id => !devices.includes(id)));
+}
+
+/**
+ * @param {readonly string[]} observed
+ * @param {readonly string[]} expected
+ */
+export function ordered_circuit(observed, expected) {
+  return observed.length === expected.length && observed.every((x, i) => x === expected[i]);
+}
+
+/**
+ * @param {readonly string[]} observed
+ * @param {readonly string[]} expected
+ */
+export function unordered_circuit(observed, expected) {
+  return (new Set(expected).size === expected.length && (new Set(observed).size === observed.length && (expected.every(id => observed.includes(id)) && observed.every(id => expected.includes(id)))));
 }
 
 /**

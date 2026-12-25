@@ -264,15 +264,38 @@ export function measuredTarget(focus){
   return {target,study,unit};
 }
 
+const predictions={
+  current:{label:'Circuit current',unit:' A',
+    hint:'Compare the two totals for ΣR. Divide the fixed supply voltage by each total to find the current.',
+    next:'What would happen to the current if you doubled the supply voltage with the same resistors?'},
+  secant:{label:'Secant slope',unit:'',
+    hint:'Look at the moved point and the fixed point. Divide the change in y by the change in x between them.',
+    next:'If you moved the sample halfway back, how would the slope compare with these two slopes?'},
+  tangent:{label:'Tangent slope',unit:'',
+    hint:'Follow the tangent at the new anchor from left to right. Compare its rise over one unit with the original.',
+    next:'Where on the same curve would the tangent be horizontal?'}
+};
+
 // A temporary comparison has its own display and audio lifecycle. Never add
 // proposed marks, cues or text to the class, its history or exported graphics.
-export function compareReading(focus,valid){
+export function compareReading(focus,valid,comparison){
   const source=measuredTarget(focus);
-  if(!source||!valid())return;
+  if(!source||!valid()){
+    if(comparison)throw Error('The selection changed. Ask again.');
+    return;
+  }
   const {target,study,unit}=source,dialog=$('readingDialog'),input=$('readingInput');
+  if(comparison&&(comparison.target!==target||comparison.version!==study.version||
+     !Number.isFinite(comparison.value)||comparison.value<Number(input.min)||comparison.value>Number(input.max)||
+     !['en','zh'].includes(comparison.language)||!comparison.reading))
+    throw Error('The comparison does not match this selection. Ask again.');
   const status=$('readingStatus'),result=$('readingResult'),list=$('readingCues'),diagram=$('readingDiagram');
   const listen=$('listenReading');
-  const language=/\p{Script=Han}/u.test(focus.page.lesson.narrative)?'zh':'en';
+  const metric=study.op==='circuit'?'current':study.op==='secant'?(target==='anchor'?'tangent':'secant'):null;
+  const prediction=predictions[metric],picker=$('readingPrediction'),feedback=$('readingFeedback');
+  const choices=$('readingForm').elements.namedItem('readingDirection');
+  $('readingQuestion').textContent=prediction?'Predict the change in '+prediction.label.toLowerCase()+' (optional)':'';
+  const language=comparison?.language??(/\p{Script=Han}/u.test(focus.page.lesson.narrative)?'zh':'en');
   let request,voice,preview;
   function show(count){
     diagram.innerHTML=previewDrawing(preview.drawing.slice(0,count),true);
@@ -284,30 +307,72 @@ export function compareReading(focus,valid){
     for(const li of list.children)li.classList.remove('currentReading');
     if(preview)show(preview.drawing.length);
   }
-  function reset(){
+  function reset(keepGuess=false){
     request?.abort();request=null;
     preview=null;stop();
     result.hidden=true;
+    picker.hidden=!prediction;
+    if(!keepGuess)choices.value='skip';
+    feedback.hidden=true;
+    $('readingGuess').textContent=$('readingActual').textContent=$('readingHint').textContent='';
     list.replaceChildren();diagram.replaceChildren();
     $('readingBefore').textContent=$('readingAfter').textContent='';
     status.textContent='This comparison leaves the lesson unchanged.';
   }
+  function present(data,guess){
+    const {drawing,cues}=data?.preview??{};
+    const line=s=>typeof s==='string'&&s.length>0&&s.length<=512;
+    const rows=a=>Array.isArray(a)&&a.length>0&&a.length<=8&&a.every(line);
+    if(!rows(data?.before)||!rows(data.steps)||!line(data.answer)||
+       !Array.isArray(drawing)||!drawing.length||drawing.length>64||
+       !Array.isArray(cues)||cues.length!==4||cues.at(-1)?.strokes!==drawing.length||
+       !cues.every((c,i)=>line(c?.text)&&Number.isInteger(c.strokes)&&c.strokes>=(i?cues[i-1].strokes:0)))
+      throw Error('Invalid comparison. Select the object and try again.');
+    const markup=previewDrawing(drawing,true);
+    if(guess){
+      const trend=data.trend;
+      if(!prediction||trend?.metric!==metric||!['lower','same','higher'].includes(trend.direction)||
+         !line(trend.before)||!line(trend.after))throw Error('The prediction could not be checked.');
+      const correct=guess===trend.direction;
+      $('readingGuess').textContent='You predicted '+guess;
+      $('readingActual').textContent=prediction.label+' · '+trend.before+prediction.unit+' → '+
+        trend.after+prediction.unit+' ('+trend.direction+')';
+      status.textContent=correct?'Your prediction was correct.':'Your prediction differed from the result.';
+      $('readingHint').textContent=correct?prediction.next:prediction.hint;
+      feedback.hidden=false;
+    }else status.textContent='The diagram and narration use the proposed value.';
+    picker.hidden=true;
+    preview=data.preview;
+    $('readingBefore').textContent=data.before.join('\n');
+    $('readingAfter').textContent=[...data.steps,data.answer].join('\n');
+    for(const cue of cues){
+      const li=document.createElement('li');
+      li.textContent=cue.text;list.append(li);
+    }
+    diagram.innerHTML=markup;
+    result.hidden=false;
+  }
   reset();
   $('readingTarget').textContent=focus.label;
   $('readingUnit').textContent=unit;
-  input.value='';
-  input.oninput=reset;
+  input.value=comparison?.value??'';
+  if(comparison)present(comparison.reading);
+  input.oninput=()=>reset(!picker.hidden);
   $('closeReading').onclick=()=>dialog.close();
   dialog.onclose=()=>{
     reset();
     $('readingTarget').textContent=input.value='';
+    picker.hidden=true;
+    $('readingQuestion').textContent='';
     $('readingForm').onsubmit=input.oninput=listen.onclick=dialog.onclose=null;
   };
   $('readingForm').onsubmit=async event=>{
     event.preventDefault();
+    const guess=prediction&&choices.value!=='skip'?choices.value:'';
     reset();
     if(!valid())return dialog.close();
     const controller=request=new AbortController();
+    picker.hidden=true;
     status.textContent='Calculating…';
     try{
       const response=await apiFetch('/api/measure',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -316,21 +381,18 @@ export function compareReading(focus,valid){
       if(controller!==request||!dialog.open)return;
       if(!valid())return dialog.close();
       if(!response.ok)throw Error(data.error);
-      preview=data.preview;
-      $('readingBefore').textContent=data.before.join('\n');
-      $('readingAfter').textContent=[...data.steps,data.answer].join('\n');
-      for(const cue of preview.cues){
-        const li=document.createElement('li');
-        li.textContent=cue.text;list.append(li);
+      present(data,guess);
+    }catch(e){
+      if(controller===request){
+        picker.hidden=!prediction;
+        choices.value=guess||'skip';
+        status.textContent=e.message;
       }
-      show(preview.drawing.length);
-      result.hidden=false;
-      status.textContent='The diagram and narration use the proposed value.';
-    }catch(e){if(controller===request)status.textContent=e.message;}
+    }
   };
   listen.onclick=async()=>{
     if(voice)return stop();
-    if(!valid())return dialog.close();
+    if(!valid()||!preview)return dialog.close();
     const controller=voice=new AbortController();
     listen.textContent='Stop';
     const frames=[...list.children];
@@ -923,12 +985,19 @@ export function classroom(ui) {
       }else if(background||composing)await waitForLesson(signal);
       signal.throwIfAborted();
       if(!valid())return;
+      const originalStudy=data.stepHistory?.at(-1)?.study;
       const reply=await stream('chat',data,signal,()=>{},{interruptId});
       signal.throwIfAborted();
       if(!valid())return;
       if(reply.requestId!==requestId)throw Error('Reply did not match this selection. Ask again.');
       const text=reply.result.answer?.trim();
       if(!text)throw Error('No answer returned. Try again.');
+      if(reply.comparison!==undefined){
+        if(reply.tool!=='measure_study'||!reply.comparison||data.selection.markIndex===undefined||
+           !originalStudy||originalStudy!==currentStudy(focus.page))
+          throw Error('The comparison does not match the current lesson. Ask again.');
+        compareReading(focus,valid,reply.comparison);
+      }
       label.textContent=tutorLabel(reply.source)+(concept?' · General meaning':description?' · Based on your text':'');
       if(describing){
         focus.confirmButton?.remove();
@@ -940,13 +1009,14 @@ export function classroom(ui) {
         ui.chatMode();
       }
       answer.textContent=text;
-      if(['measure_study','solve_science','calculate'].includes(reply.tool)){
+      if(['measure_study','solve_science','lean_library','python_library','calculate'].includes(reply.tool)){
         label.textContent='Calculated · '+focus.label;
         const reading=$('objectReading');
         reading.textContent=text;
         reading.hidden=false;
       }
-      history.push({page,question:asked,answer:excerpt(text,2500)});
+      // A temporary replacement must not become a fact about the original lesson.
+      if(!reply.comparison)history.push({page,question:asked,answer:excerpt(text,2500)});
       delivered=true;
       if(history.length>4)history.shift();
       $('messages').scrollTop=$('messages').scrollHeight;

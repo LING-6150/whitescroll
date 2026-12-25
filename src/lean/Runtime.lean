@@ -1,5 +1,7 @@
 import Std.Internal.Rat
 import Science
+import Library
+import Numerical
 import Geometry
 import Shadow
 import DirectedGraph
@@ -33,6 +35,17 @@ def shadow : Shadow.Ops Rat := ⟨(· + ·), (· - ·), (· * ·)⟩
 def calculate (subject op : String) (inputs : List Json) : Result := do
   let qs ← inputs.mapM rational
   match subject, op, qs with
+  | "numerical", name, values =>
+    let some k := Numerical.contracts.find? (·.name == name) | throw "Unknown numerical kernel"
+    if k.inputs.length != values.length then throw "Wrong numerical arity"
+    if k.accepts values then return toJson true
+    return toJson (k.checks.findIdx fun g => !g.holds values)
+  | "library", name, values =>
+    let some law := Library.find? name | throw "Unknown library operation"
+    if law.inputs.length != values.length then throw "Wrong library arity"
+    match law.run values with
+    | none => return toJson (law.checks.findIdx fun g => !g.holds values)
+    | some readings => return Json.arr (readings.map pair).toArray
   | "arithmetic", "add", [a, b] => return number (arithmetic.add a b)
   | "arithmetic", "subtract", [a, b] => return number (arithmetic.sub a b)
   | "arithmetic", "multiply", [a, b] => return number (arithmetic.mul a b)
@@ -51,6 +64,8 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
   | "physics", "energy", [m, v, half] => return number (Science.Physics.energy arithmetic m v half)
   | "physics", "motion", [u, a, t, half] => return pair (Science.Physics.motion arithmetic u a t half)
   | "algebra", "solve", [inv, b, c] => return number (Science.Algebra.solve arithmetic inv b c)
+  | "algebra", "direction", [a, b] =>
+    return number (Science.direction Rat.lt (fun c x y => if c then x else y) (-1) 0 1 a b)
   | "algebra", "quadratic_line", [a, b, c, u, v] =>
     return pair (LessonHistory.line history a b c u v)
   | "algebra", "toward", [u, v] => return number (LessonHistory.toward history u v (mkRat 1 2))
@@ -161,7 +176,12 @@ def generatedFile (write : Bool) (file contents : String) : IO Unit := do
   else unless (← IO.FS.readFile file).replace "\r\n" "\n" == contents do
     throw (IO.userError ("Outdated Lean rules in " ++ file))
 
+def exactContracts := Library.database.flatMap fun (_, laws) => laws.map Formulas.Law.contract
+
 def generate (write : Bool) : IO Unit := do
+  generatedFile write "src/lean/generated/library_rules.py" (Formulas.python Library.database)
+  generatedFile write "src/lean/generated/numerical_rules.py" Numerical.python
+  generatedFile write "web/storage/library-rules.js" (Formulas.browser (exactContracts ++ Numerical.contracts))
   generatedFile write "src/lean/generated/guard_rules.py" (← IO.ofExcept (Guards.emit false))
   generatedFile write "web/storage/guard-rules.js" (← IO.ofExcept (Guards.emit true))
   for (name, contents) in [("science", Science.python), ("history", LessonHistory.python),
@@ -172,6 +192,8 @@ def generate (write : Bool) : IO Unit := do
 end Runtime
 
 def main (args : List String) : IO Unit := do
+  IO.ofExcept (Formulas.validate Library.database)
+  IO.ofExcept (Numerical.validate Runtime.exactContracts)
   if args == ["--check"] then return ← Runtime.generate false
   if args == ["--write"] then return ← Runtime.generate true
   unless args.isEmpty do throw (IO.userError "Expected --check or --write")

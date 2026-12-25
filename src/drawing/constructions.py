@@ -45,8 +45,20 @@ def construct(points, items):
     return lines, angles, lengths
 
 
+def guide_lines(items):
+    result = []
+    for item in array(items, 0, 4):
+        fields(item, "axis value")
+        require(item["axis"] in ("x", "y"), "Choose the fixed x or y coordinate.")
+        pair = item["axis"], number(item["value"])
+        require(pair not in result, "Declare each reference line once.")
+        result.append(pair)
+    return result
+
+
 def plane(args):
-    fields(args, "points", "paths origin construct")
+    fields(args, "points", "paths origin construct guides")
+    guides = guide_lines(args.get("guides", []))
     raw = args["points"]
     require(isinstance(raw,dict) and 1 <= len(raw) <= 8, "Supply 1–8 named points.")
     points = {verbatim(k,8): tuple(map(number,array(v,2,2))) for k,v in raw.items()}
@@ -65,12 +77,14 @@ def plane(args):
     require(len(segments) <= 12, "Show at most twelve distinct segments.")
 
     # Use one scale in both directions so a right angle stays a right angle.
-    xs,ys = zip((0,0), *points.values())
+    xs,ys = zip((0,0), *points.values(), *((v,0) if k=="x" else (0,v) for k,v in guides))
     span = max((max(xs)-min(xs))/9, (max(ys)-min(ys))/6)
     require(not span or span >= Fraction(1,10**12), "Choose larger units for the axes.")
     base = Fraction(10)**floor(log10(float(span))) if span else 1
     step = next(k*base for k in (1,2,5,10,20) if k*base >= span)
-    fixed = 9+len(segments)+len(angles)+len(lengths)+3*len(points)
+    fixed = 9+len(segments)+len(angles)+len(lengths)+3*len(points)+2*len(guides)
+    require(fixed + 2*sum(int(min(a)<0)+int(max(a)>0) for a in (xs,ys)) <= 64,
+            "Too many marks for one coordinate plane.")
     while True:
         xl,xh = floor(min(xs)/step),ceil(max(xs)/step)
         yl,yh = floor(min(ys)/step),ceil(max(ys)/step)
@@ -87,6 +101,12 @@ def plane(args):
         return mark("text",color,x,y,text=name,cell=w,**extra)
 
     wires = [(xy(a),xy(b)) for a,b in segments]
+    guides_xy = []
+    for axis, value in guides:
+        x,y = xy((value,value))
+        pair = ((x,38),(x,342)) if axis == "x" else ((74,y),(638,y))
+        guides_xy.append(pair)
+    wires.extend(guides_xy)
     wires += [((60,oy),(650,oy)),((ox,24),(ox,374))]
     wires += [(xy(p),xy(p)) for p in points.values()]
     occupied = [(667,oy,13,14),(ox+20,23,12,14),(346,380,330,24)]
@@ -129,6 +149,8 @@ def plane(args):
                 out.extend([line("ink",60,y,68,y),label(32,y,48,value)])
                 if internal and i:
                     out.append(line("ink",ox-5,y,ox+5,y))
+    for i, (a,b) in enumerate(guides_xy):
+        out.append(dict(line("purple",*a,*b), id=f"g{i}"))
     for a,b in segments:
         out.append(line("blue",*xy(a),*xy(b)))
     for point,foot,other in angles:
@@ -141,7 +163,8 @@ def plane(args):
         u,v=leg(point),leg(other)
         corner=geometry.at(start,u,1)
         out.append(line("red",*corner,*geometry.at(corner,v,1),*geometry.at(start,v,1)))
-    rows=len(points)+len(lengths)
+    rows=len(points)+len(lengths)+len(guides)
+    require(rows <= 12, "Separate crowded coordinate labels across figures.")
     pitch=min(44,370/rows)
     placed=[]
     for i,(name,p) in enumerate(points.items()):
@@ -158,6 +181,10 @@ def plane(args):
             out.append(label(*labels[name],36,name,color,owner=key))
     for i,caption in enumerate(lengths,len(points)):
         out.append(label(785,200+(i-(rows-1)/2)*pitch,206,caption,"red"))
+    for i,(axis,value) in enumerate(guides):
+        row = len(points)+len(lengths)+i
+        out.append(label(785,200+(row-(rows-1)/2)*pitch,206,
+                         f"{axis} = {fmt(value)}","purple",owner=f"g{i}"))
     return out, ", ".join(lengths)
 
 

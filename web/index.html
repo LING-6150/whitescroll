@@ -506,8 +506,20 @@
         <input type="number" step="any" min="-1000000" max="1000000" required id="readingInput" autofocus>
       </label>
       <button class="primary" type="submit">Compare</button>
+      <fieldset id="readingPrediction" hidden>
+        <legend id="readingQuestion"></legend>
+        <label><input type="radio" name="readingDirection" value="lower"> Lower</label>
+        <label><input type="radio" name="readingDirection" value="same"> Same</label>
+        <label><input type="radio" name="readingDirection" value="higher"> Higher</label>
+        <label><input type="radio" name="readingDirection" value="skip" checked> Skip</label>
+      </fieldset>
       <p id="readingStatus" role="status"></p>
       <div id="readingResult" hidden>
+        <div id="readingFeedback" hidden>
+          <span id="readingGuess"></span>
+          <strong id="readingActual"></strong>
+          <p id="readingHint"></p>
+        </div>
         <div class="measurement"><div><b>Original</b><p id="readingBefore"></p></div>
           <div><b>Proposed</b><p id="readingAfter"></p></div></div>
         <div class="measurement">

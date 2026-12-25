@@ -196,7 +196,31 @@ class LocalGeneration:
                 self.socket = None
 
 
+def narrow_context(messages, max_tokens):
+    # Conservative three UTF-8 bytes per token for menu selection.
+    # llama.cpp enforces the actual limit on the fully tokenized request.
+    return len(encode(messages)) > 3 * (CONFIG["qwen"]["context_tokens"] - max_tokens)
+
+
 def completion(request, key, job=None):
+    if "local_visual" in request:
+        request = request.copy()
+        chat, motion = request.pop("local_visual")
+        system, *turns = request["messages"]
+        if narrow_context(request["messages"], request["max_tokens"]):
+            prompt, rules, deferred = operation_spec.compact_menu(chat, motion)
+            menu = dict(request, grammar=rules, messages=[dict(system, content=prompt), *turns])
+            parts = list(completion(menu, key, job))
+            choice = generated_json("".join(t for t, _ in parts))
+            if not isinstance(choice, dict) or choice.keys() != {"op"}:
+                yield from parts
+                return
+            op = choice["op"]
+            if op not in deferred:
+                raise ValueError("Invalid operation detail request.")
+            detail = operation_spec.operation_detail(op, ART)
+            request.update(grammar=operation_spec.grammar(selected=[op]),
+                           messages=[dict(system, content=detail), *turns])
     req = Request(MODEL_URL + "/v1/chat/completions", encode(request),
                   {"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
     with (job.open(req) if job else LOCAL.open(req, timeout=240)) as stream:

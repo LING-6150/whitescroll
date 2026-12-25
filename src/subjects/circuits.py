@@ -1,11 +1,18 @@
 """Physical routes, electrical roles and exact currents for one ideal DC supply."""
 from typing import NamedTuple
 
-from ..drawing.figures import array, flag, fmt, number, require
+from ..drawing.figures import InvalidFigure, array, fields, flag, fmt, number, require
 from ..lean import guards
+from ..planner import verbatim
 
 COMPONENTS = guards.COMPONENTS
 INTERIOR = tuple(v for v in COMPONENTS if v not in ("positive", "negative"))
+
+
+def symbol(role, is_blocked):
+    if role == "switch":
+        return "open" if is_blocked else "closed"
+    return role
 
 
 class State(NamedTuple):
@@ -15,10 +22,7 @@ class State(NamedTuple):
     suffix: int
 
     def symbol(self, key, blocked):
-        role = self.types[key]
-        if role == "switch":
-            return "open" if key in blocked else "closed"
-        return role
+        return symbol(self.types[key], key in blocked)
 
 
 def load_ids(args):
@@ -36,6 +40,76 @@ def common_lead(paths):
             break
         shared.append(column[0])
     return shared
+
+
+def factored(args):
+    return isinstance(args, dict) and bool(args.keys() & {"feed", "branches", "tail"})
+
+
+def _repeated(key, first, second):
+    return InvalidFigure(f"Circuit branches must be independent after splitting. "
+                         f"ID {key!r} appears at {first} and {second}. Declare common leads once.")
+
+
+def _contact(role):
+    return guards.selection(["positive", "negative", "junction"], [role])
+
+
+def expand(args):
+    """Lower an ordered component tree to the original physical route contract."""
+    from ..drawing.graphics import MAX_NODES
+    fields(args, "feed branches tail", "volts")
+    labels, roles, blocked, ohms, locations = {}, {}, [], {}, {}
+
+    def segment(items, path):
+        result = []
+        for i, item in enumerate(array(items, 1, MAX_NODES)):
+            where = f"{path}[{i}]"
+            fields(item, "id role label", "open ohms")
+            key = verbatim(item["id"], 32)
+            role = item["role"]
+            require(role in COMPONENTS, f"Invalid electrical role at {where}.")
+            require(len(labels) < MAX_NODES, f"Use at most {MAX_NODES} components including terminals.")
+            if key in locations:
+                raise _repeated(key, locations[key], where)
+            locations[key] = where
+            labels[key] = verbatim(item["label"], 48)
+            roles[key] = role
+            require(("open" in item) == (role == "switch"),
+                    f"Only switches require an explicit open boolean at {where}.")
+            if role == "switch" and flag(item["open"]):
+                blocked.append(key)
+            if "ohms" in item:
+                require(role in guards.DEVICES, f"Only loads have resistance at {where}.")
+                ohms[key] = item["ohms"]
+            result.append(key)
+        return result
+
+    feed = segment(args["feed"], "feed")
+    rows = [segment(row, f"branches[{i}]") for i, row in enumerate(array(args["branches"], 1, MAX_NODES))]
+    tail = segment(args["tail"], "tail")
+    # A parallel cut is explicit in the tree. A two-terminal part on the
+    # common lead needs a separate contact at that cut. Materialize only
+    # the connection node, never a switch, device, state or rating.
+    if len(rows) > 1:
+        for lead, at in ((feed, -1), (tail, 0)):
+            if _contact(roles[lead[at]]):
+                continue
+            require(len(labels) < MAX_NODES, "The common leads need space for a junction.")
+            i = 1
+            while f"j{i}" in labels or f"J{i}" in labels.values():
+                i += 1
+            key = f"j{i}"
+            labels[key], roles[key] = f"J{i}", "junction"
+            lead.insert(len(lead) if at == -1 else 0, key)
+    # Check the supplied boundaries before expansion can hide a misplaced
+    # common load in the single-route case.
+    for row in rows:
+        require(guards.loaded_branch(row, [k for k in row if roles[k] in guards.DEVICES]),
+                "Each branch needs a load. Short circuits are unsupported.")
+    return dict(labels=labels, components=roles, blocked=blocked,
+                routes=[feed + row + tail for row in rows], parallel=len(rows) > 1,
+                **({"ohms":ohms} if ohms else {}), **({"volts":args["volts"]} if "volts" in args else {}))
 
 
 def _terminal(sign, label):
@@ -66,9 +140,18 @@ def solve(args, paths, names, blocked):
     # time would require a general circuit solver, which is outside this adapter.
     prefix = 1 if len(paths) == 1 else len(common_lead(paths))
     suffix = 1 if len(paths) == 1 else len(common_lead([p[::-1] for p in paths]))
-    branches = [set(p[prefix:-suffix]) for p in paths]
-    require(guards.distinct([k for ids in branches for k in ids]),
-            "Circuit branches must be independent after splitting.")
+    interiors = [p[prefix:-suffix] for p in paths]
+    flat = [key for row in interiors for key in row]
+    if not guards.circuit_partition(list(names), paths[0][:prefix], flat, paths[0][-suffix:]):
+        positions = {}
+        for i, row in enumerate(interiors):
+            for j, key in enumerate(row, prefix):
+                here = f"routes[{i}][{j}]"
+                if key in positions:
+                    raise _repeated(key, positions[key], here)
+                positions[key] = here
+        raise InvalidFigure("Circuit branches must be independent after splitting. Check common leads and coverage.")
+    branches = [set(row) for row in interiors]
     leads = parts - set().union(*branches)
     resistance = args.get("ohms", {})
     require(isinstance(resistance, dict) and resistance.keys() <= set(parts),
@@ -88,7 +171,7 @@ def solve(args, paths, names, blocked):
                 "Only the first and last IDs can be supply terminals, in polarity order.")
         require(guards.selection(ids_for("switch"), blocked), "Only open switches may be blocked.")
         if len(paths) > 1:
-            require(all(types[k] in ("junction", "positive", "negative")
+            require(all(_contact(types[k])
                         for k in (paths[0][prefix-1], paths[0][-suffix])),
                     "Use a junction or terminal where branches split or meet.")
     inferred = load_ids(args)
@@ -102,7 +185,7 @@ def solve(args, paths, names, blocked):
     labels[positive] = _terminal("+", labels[positive])
     labels[negative] = _terminal("−", labels[negative])
     for ids in branches:
-        require(not guards.disjoint(list(ids), loads), "Each branch needs a load. Short circuits are unsupported.")
+        require(guards.loaded_branch(list(ids), loads), "Each branch needs a load. Short circuits are unsupported.")
     active = [ids for ids in branches if guards.disjoint(list(ids | leads), blocked)]
     connected = leads.union(*active) if active else set()
     known = volts and connected.intersection(loads) <= resistance.keys()

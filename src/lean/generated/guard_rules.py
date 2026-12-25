@@ -8,6 +8,10 @@ FIRST_VIEWS = ("figure", "change")
 STEP_VIEWS = ("figure", "change", "keep")
 
 
+def confirmation(before, after, requested, witness, projected):
+    return (before == after and (len(set(requested)) == len(requested) and ((len(set(witness)) == len(witness) and (set(requested) <= set(witness) and set(witness) <= set(requested))) and (len(set(projected)) == len(projected) and (set(requested) <= set(projected) and set(projected) <= set(requested))))))
+
+
 def distinct_ids(ids):
     return len(set(ids)) == len(ids)
 
@@ -54,6 +58,22 @@ def terminals(starts, ends):
 
 def polarity(starts, ends, positive, negative):
     return ((set(starts) <= set(positive) and set(positive) <= set(starts)) and (set(ends) <= set(negative) and set(negative) <= set(ends)))
+
+
+def circuit_partition(declared, feed, branches, tail):
+    return (len(set((feed + (branches + tail)))) == len((feed + (branches + tail))) and (set(declared) <= set((feed + (branches + tail))) and set((feed + (branches + tail))) <= set(declared)))
+
+
+def loaded_branch(branch, devices):
+    return not (set(branch).isdisjoint(devices))
+
+
+def ordered_circuit(observed, expected):
+    return observed == expected
+
+
+def unordered_circuit(observed, expected):
+    return (len(set(expected)) == len(expected) and (len(set(observed)) == len(observed) and (set(expected) <= set(observed) and set(observed) <= set(expected))))
 
 
 def loads(devices, declared, rated):

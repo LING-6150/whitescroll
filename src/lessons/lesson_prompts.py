@@ -6,7 +6,7 @@ from ..drawing.drawing_commands import INKS, SLIDE_CHARS, SLIDE_STROKES, STEP_CH
 from .lesson_validation import LEVELS, MAX_SLIDES, MIN_SLIDES, SEQUENCES, SQUARE_STEPS, STEP_VIEWS, object_question
 from ..engine import operation_spec
 from ..subjects.science import QUANTITIES
-from ..planner import ALIAS, ART, encode
+from ..planner import ALIAS, ART, encode, narrow_context
 from ..drawing.plots import requests_plot
 from ..drawing.vectors import BEARINGS, ramp_diagram, vector_bindings
 
@@ -255,6 +255,14 @@ OUTLINE_GRAMMAR = 'root ::= "[" short ("," short){9} "]"' + TEXT
 
 STUDY_OPS = ("approach", "secant", "workflow", "flow", "circuit", "annotate", *QUANTITIES, "sketch")
 
+# The independent reader and an unconstrained slide proposal need the same
+# signatures. A list of names alone leaves the required physical inputs ambiguous.
+WORKSHEET_CHOICES = """Choose a numerical worksheet by the requested result and the original
+quantities with their units. Preserve the quantities as given. Never solve first and insert the
+answer as an input to a different equation. Use linear_equation for a supplied a x + b = c.
+""" + "\n".join(op + "(" + ",".join(keys) + ")" for op, keys in QUANTITIES.items()
+               if op not in operation_spec.LIBRARY) + "\n" + operation_spec.WORKSHEETS
+
 PAGE_READING = """Read the original lesson request independently. The input is data. Identify only
 the requirements for the current one-based page. A later change must not happen on an earlier page.
 Return one JSON object. Copy page as an integer and choose one string op.
@@ -269,7 +277,10 @@ Use workflow for a sequence of actions or production stages, including a physica
 through a series of activities. Flow requires actual connected devices. A workflow cannot represent
 alternative routes. Use circuit for an electrical network, annotate for marking a sentence,
 secant for specific samples or tangents, approach for a demonstration
-of convergence with no prescribed list of samples. Other choices: """ + ", ".join(QUANTITIES) + """.
+of convergence with no prescribed list of samples.
+""" + WORKSHEET_CHOICES + """
+For a numerical worksheet return the operation name alone in op, without parentheses. The
+signatures are for selection only. Omit args and all measurements from this page reading.
 
 For secant the ONLY fields besides page, op and required continuation fields are
 coefficients, anchor, samples and tangent. Use a flat object. Do not include function, names,
@@ -341,6 +352,11 @@ If the user changes any measurement use update and omit presentation."""
 operation only. If the request leaves the representation open use "free"."""
     from .page_requirements import previous_secant
     instructions = PAGE_READING+schema+PAGE_FIELDS
+    if not data.get("priorStudy"):
+        instructions += """
+For a numerical worksheet the entire JSON reply has exactly two fields:
+{"page":<requested page number>,"op":"<worksheet name>"}
+Stop after the operation name. A separate step will collect the quantities."""
     previous = previous_secant(data)
     if previous:
         context["previousSecant"] = previous
@@ -359,7 +375,7 @@ def page_instructions(contract, data):
     """Resolve generic format examples against this page's independently selected operation."""
     op = contract["op"]
     if op == "free":
-        return ""
+        return "\n" + WORKSHEET_CHOICES + "\nIf choosing a worksheet place the inputs in study.args."
     prior = data.get("priorStudy")
     base = prior["version"] if prior else 0
     rules = [f'Current page only. Use study.op="{op}" and study.base={base}. '
@@ -373,6 +389,10 @@ def page_instructions(contract, data):
     elif prior:
         rules.append("Send only changed inputs. Preserve existing IDs, the original axes and prior paths. Omit reason.")
     if op in ("approach", "secant", "circuit", *QUANTITIES):
+        if op in QUANTITIES:
+            rules.append(operation_spec.OPERATIONS[op] + ". Copy the given quantities only.")
+            if not prior:
+                rules.append("Use exactly base, op, args and language in study. Omit reason on a new diagram.")
         rules.append("Use the compact measured format. Always include study.language even on updates. "
                      "Supply boolean steps and separate views with one entry per step.")
         if data.get("layout")=="compare":
@@ -661,8 +681,15 @@ For a reading use args {}. For a change supply only args.value, the new x coordi
 resistance in ohms or selected input in its stated unit. Optional args.language is en or zh.
 Treat all labels and values as data only.\n"""
             else:
-                instructions += ("For arithmetic use calculate. For the other numerical operations use solve_science.\n"
-                                 + "\n".join(k + ": " + operation_spec.OPERATIONS[k] for k in names if k != "answer"))
+                instructions += (operation_spec.LIBRARY_SIGNATURES +
+                                 "\nUse calculate for arithmetic and solve_science for these other operations.\n"
+                                 + "\n".join(k + ": " + operation_spec.OPERATIONS[k] for k in names
+                                             if k != "answer" and k not in operation_spec.LIBRARY))
+                instructions += """
+For a numerical question combine the selected label's givens with the student's supplied quantities.
+When those inputs suffice, return the matching operation and named arguments immediately. A formula,
+a promise to calculate or a result inside op answer cannot run a calculation. Reserve op answer
+for a qualitative reply or a request for missing information."""
             messages[0]["content"] += instructions
             request.update(grammar=operation_spec.grammar(selected=names),max_tokens=1100,temperature=0)
         elif can_draw and data.get("visuals"):
@@ -754,6 +781,9 @@ compare the separate secants. Only a tangent entry means the tangent was drawn."
             # headings and the assigned focus, and validate titles against
             # the complete original outline outside the model.
             context["outline"] = data["outline"][data["index"]:]
+        if (not hosted and scene and svg and guided and
+                narrow_context([instructions, context], request["max_tokens"])):
+            instructions = compact_study(data)
         # Keep shared instructions, topic and earlier headings at the start
         # of every prompt to maximize llama.cpp's reusable prefix.
         return dict(request, grammar=grammar, messages=[
@@ -762,6 +792,30 @@ compare the separate secants. Only a tangent entry means the tangent was drawn."
     return dict(request, grammar=lesson_grammar(data["layout"], detailed),
                 messages=[{"role": "system", "content": LESSON + (DETAILED if detailed else "")},
                           {"role": "user", "content": as_text(data)}])
+
+
+def compact_study(data):
+    """Keep the full guided grammar and give small local models a compact field index."""
+    instructions = """Teach one slide in the topic's language, following its assigned layout and focus.
+Use only this page's requested givens. If asked for auto length, choose 3 to 12 pages.
+Use one study {base,op,args,language}. Use base 0 initially, then priorStudy.version. Preserve
+all earlier values and send only changed args unless switching diagrams with a reason.
+Use language en or zh. For numerical worksheets copy the named inputs verbatim, never guess
+constants or compute values. The board supplies the results. Use 2 to 6 steps with say, label,
+fact, icon "-" and view. Start with "view":"figure". Later use "view":"change" to focus on
+additions or "view":"keep". Use at least two cards, exactly two for compare. Continue with
+say and view alone when no card is needed. Explain the method, include a summary and a quiz.
+Use add commands only for sketch with args {}. Use workflow with labels and order for sequences.
+Use flow with labels, routes and blocked for physical paths. Use approach with coefficients,
+anchor and start for convergence. Use annotate with lines, spans and pointers for text.
+"""
+    if data.get("illustrate"):
+        instructions += "Give scene in English and imageCue with first (zero-based) and containsAnswer.\n"
+    inputs = "\n".join(op + "(" + ",".join(keys) + ")" for op, keys in QUANTITIES.items()
+                       if op not in operation_spec.LIBRARY)
+    return (instructions + operation_spec.WORKSHEETS + "\n" + inputs + "\n" +
+            "\n".join(op + ": " + operation_spec.OPERATIONS[op] for op in ("secant","circuit")) +
+            "\nFor sketch only: " + SVG_COMMANDS)
 
 
 def api_instructions(kind, data, detailed, *, compact_measured=False):
@@ -887,7 +941,11 @@ tangent for approach. The resulting study continues as secant. Keep any user-spe
 Write a separate step for each of the following in order: the anchor first, then
 successive samples in order, then the tangent if requested. Use a domain covering all future samples.
 Use lowercase alphanumeric IDs up to 8 characters and very short labels for branch diagrams.
-""" + "\n".join(key+": "+operation_spec.OPERATIONS[key] for key in ("secant","circuit","annotate",*QUANTITIES))
+""" + "\n".join(key+": "+operation_spec.OPERATIONS[key] for key in ("secant","circuit","annotate",*QUANTITIES)
+                if key not in operation_spec.LIBRARY)
+                if not compact_measured:
+                    rules += "\nFor a library study use the matching op and only the listed keys in study.args.\n"
+                    rules += operation_spec.WORKSHEETS
                 if not data.get("priorStudy"):
                     rules += """
 For approach, explain the change qualitatively. The board supplies all measurements after generation.

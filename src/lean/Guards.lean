@@ -17,6 +17,9 @@ structure Ops (L B : Type) where
   both : B → B → B
   subset : L → L → B
   apart : L → L → B
+  append : L → L → L
+  equal : L → L → B
+  negate : B → B
   distinct : L → B
   single : L → B
   branches : L → B
@@ -37,6 +40,13 @@ def permutation (o : Ops L B) (names order : L) : B :=
 def selection (o : Ops L B) (names selected : L) : B :=
   o.both (o.distinct selected) (o.subset selected names)
 
+-- Keep ordered context immutable. Facts are canonical, typed rows: order
+-- inside a row matters, presentation order between distinct rows does not.
+def confirmation (o : Ops L B) (before after requested witness projected : L) : B :=
+  o.both (o.equal before after)
+    (o.both (o.distinct requested)
+      (o.both (permutation o requested witness) (permutation o requested projected)))
+
 def terminals (o : Ops L B) (starts ends : L) : B :=
   o.both (o.both (o.single starts) (o.single ends)) (o.apart starts ends)
 
@@ -47,6 +57,20 @@ def polarity (o : Ops L B) (starts ends positive negative : L) : B :=
 
 def loads (o : Ops L B) (devices declared rated : L) : B :=
   o.both (permutation o devices declared) (o.subset rated devices)
+
+-- Factor the two common leads out once. Concatenate branch interiors
+-- without deduplicating them, so reuse anywhere invalidates the partition.
+def circuitPartition (o : Ops L B) (declared feed branches tail : L) : B :=
+  permutation o declared (o.append feed (o.append branches tail))
+
+def loadedBranch (o : Ops L B) (branch devices : L) : B :=
+  o.negate (o.apart branch devices)
+
+-- Each element is one ordered path of typed device observations. When
+-- the request does not constrain row order, only whole paths may move.
+def circuitReading (o : Ops L B) (observed expected : L) (ordered : Bool) : B :=
+  if ordered then o.equal observed expected
+  else o.both (o.distinct expected) (permutation o expected observed)
 
 def noSwitch (o : Ops L B) (nodes typed roles : L) : B :=
   o.both (sameIds o nodes typed) (o.subset roles o.nonSwitch)
@@ -62,6 +86,9 @@ def native : Ops Ids Bool where
   both := (· && ·)
   subset xs ys := decide (xs ⊆ ys)
   apart xs ys := xs.all fun k => !ys.contains k
+  append := (· ++ ·)
+  equal xs ys := decide (xs = ys)
+  negate := (!·)
   distinct xs := decide xs.Nodup
   single xs := !xs.isEmpty && xs.all (· == xs.headD "")
   branches xs := xs.any (· != xs.headD "")
@@ -92,6 +119,35 @@ theorem authorized_selection (names selected : Ids) :
     selection native names selected = true ↔ selected.Nodup ∧ selected ⊆ names := by
   simp [selection, native]
 
+theorem confirmation_spec (before after requested witness projected : Ids) :
+    confirmation native before after requested witness projected = true ↔
+      before = after ∧ requested.Nodup ∧
+      (witness.Nodup ∧ requested ⊆ witness ∧ witness ⊆ requested) ∧
+      (projected.Nodup ∧ requested ⊆ projected ∧ projected ⊆ requested) := by
+  simp [confirmation, permutation, sameIds, native]
+
+theorem confirmed_coverage {before after requested witness projected : Ids}
+    (h : confirmation native before after requested witness projected = true) (k : String) :
+    (k ∈ projected ↔ k ∈ requested) ∧ (k ∈ projected ↔ k ∈ witness) := by
+  obtain ⟨_, _, ⟨_, rw', wr⟩, _, rp, pr⟩ := (confirmation_spec ..).mp h
+  exact ⟨⟨fun x => pr x, fun x => rp x⟩, ⟨fun x => rw' (pr x), fun x => rp (wr x)⟩⟩
+
+theorem circuit_partition_spec (declared feed branches tail : Ids) :
+    circuitPartition native declared feed branches tail = true ↔
+      let parts := feed ++ (branches ++ tail)
+      parts.Nodup ∧ declared ⊆ parts ∧ parts ⊆ declared := by
+  exact stage_order _ _
+
+theorem loaded_branch_spec (branch devices : Ids) :
+    loadedBranch native branch devices = true ↔ ∃ id ∈ branch, id ∈ devices := by
+  simp [loadedBranch, native]
+
+theorem circuit_reading_spec (observed expected : Ids) (ordered : Bool) :
+    circuitReading native observed expected ordered = true ↔
+      if ordered then observed = expected
+      else expected.Nodup ∧ observed.Nodup ∧ expected ⊆ observed ∧ observed ⊆ expected := by
+  cases ordered <;> simp [circuitReading, permutation, sameIds, native]
+
 theorem cannot_share_terminal (starts ends : Ids) (h : terminals native starts ends = true)
     (k : String) (first : k ∈ starts) : k ∉ ends := by
   have sep := (Bool.and_eq_true_iff.mp h).2
@@ -118,6 +174,8 @@ structure Rule (L B : Type) where
   apply : List L → Option B
 
 def catalogue (o : Ops L B) : List (Rule L B) := [
+  ⟨"confirmation", ["before", "after", "requested", "witness", "projected"],
+    fun | [a,b,r,w,p] => some (confirmation o a b r w p) | _ => none⟩,
   ⟨"distinct_ids", ["ids"], fun | [xs] => some (o.distinct xs) | _ => none⟩,
   ⟨"path_labels", ["labels"], fun | [xs] => some (o.bounded pathLabelLimit xs) | _ => none⟩,
   ⟨"stage_labels", ["labels"], fun | [xs] => some (o.bounded stageLabelLimit xs) | _ => none⟩,
@@ -132,6 +190,14 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
   ⟨"terminals", ["starts", "ends"], fun | [x,y] => some (terminals o x y) | _ => none⟩,
   ⟨"polarity", ["starts", "ends", "positive", "negative"],
     fun | [x,y,p,n] => some (polarity o x y p n) | _ => none⟩,
+  ⟨"circuit_partition", ["declared", "feed", "branches", "tail"],
+    fun | [d,f,b,t] => some (circuitPartition o d f b t) | _ => none⟩,
+  ⟨"loaded_branch", ["branch", "devices"],
+    fun | [b,d] => some (loadedBranch o b d) | _ => none⟩,
+  ⟨"ordered_circuit", ["observed", "expected"],
+    fun | [a,b] => some (circuitReading o a b true) | _ => none⟩,
+  ⟨"unordered_circuit", ["observed", "expected"],
+    fun | [a,b] => some (circuitReading o a b false) | _ => none⟩,
   ⟨"loads", ["devices", "declared", "rated"],
     fun | [x,y,z] => some (loads o x y z) | _ => none⟩
 ]
@@ -146,6 +212,9 @@ def pythonOps : Ops String String where
   both a b := "(" ++ a ++ " and " ++ b ++ ")"
   subset a b := "set(" ++ a ++ ") <= set(" ++ b ++ ")"
   apart a b := "set(" ++ a ++ ").isdisjoint(" ++ b ++ ")"
+  append a b := "(" ++ a ++ " + " ++ b ++ ")"
+  equal a b := a ++ " == " ++ b
+  negate b := "not (" ++ b ++ ")"
   distinct a := "len(set(" ++ a ++ ")) == len(" ++ a ++ ")"
   single a := "len(set(" ++ a ++ ")) == 1"
   branches a := "len(set(" ++ a ++ ")) >= 2"
@@ -160,6 +229,9 @@ def browserOps : Ops String String where
   both a b := "(" ++ a ++ " && " ++ b ++ ")"
   subset a b := a ++ ".every(id => " ++ b ++ ".includes(id))"
   apart a b := a ++ ".every(id => !" ++ b ++ ".includes(id))"
+  append a b := a ++ ".concat(" ++ b ++ ")"
+  equal a b := a ++ ".length === " ++ b ++ ".length && " ++ a ++ ".every((x, i) => x === " ++ b ++ "[i])"
+  negate b := "!(" ++ b ++ ")"
   distinct a := "new Set(" ++ a ++ ").size === " ++ a ++ ".length"
   single a := "new Set(" ++ a ++ ").size === 1"
   branches a := "new Set(" ++ a ++ ").size >= 2"

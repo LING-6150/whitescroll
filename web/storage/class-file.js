@@ -4,6 +4,7 @@ import {art, starter, uid} from '../board/scene.js';
 import {dependents} from '../board/board.js';
 import {inclineLesson} from '../lessons/classroom.js';
 import * as guards from './guard-rules.js';
+import {libraryInputs} from './library-rules.js';
 
 export const CLASS_FILE_LIMIT=2*1024*1024;
 export const RECOVERY_FILE_LIMIT=16*1024*1024;
@@ -377,11 +378,29 @@ function checkCircuit(paths,blocked,spec){
   const starts=paths.map(p=>p[0]),ends=paths.map(p=>p.at(-1));
   check(guards.terminals(starts,ends)&&guards.disjoint([starts[0],ends[0]],blocked));
   const parts=paths.flatMap(path=>path.slice(1,-1));
+  // Project the shared lead on each side once, retaining every interior
+  // occurrence so that a repeated device cannot disappear in a set.
+  function shared(reverse){
+    let n=1;
+    if(paths.length>1){
+      const limit=Math.min(...paths.map(p=>p.length));
+      while(n<limit){
+        const at=reverse?-1-n:n;
+        if(!paths.every(p=>p.at(at)===paths[0].at(at)))break;
+        n++;
+      }
+    }
+    return n;
+  }
+  const left=shared(false),right=shared(true);
+  const rows=paths.map(p=>p.slice(left,-right));
+  check(guards.circuit_partition(paths.flat(),paths[0].slice(0,left),rows.flat(),paths[0].slice(-right)));
   const rated=Object.keys(spec.ohms??{});
   const {components}=spec;
   if(!components){
     const loads=spec.loads??rated;
     check(guards.selection(parts,loads)&&guards.selection(loads,rated));
+    check(rows.every(row=>guards.loaded_branch(row,loads)));
     return;
   }
   const roles={[starts[0]]:'positive',[ends[0]]:'negative',...components};
@@ -391,6 +410,7 @@ function checkCircuit(paths,blocked,spec){
   check(guards.selection(matching(['switch']),blocked));
   const devices=matching(guards.DEVICES);
   check(guards.loads(devices,spec.loads??devices,rated));
+  check(rows.every(row=>guards.loaded_branch(row,devices)));
 }
 
 const circuitRating=value=>number(value,Number.MIN_VALUE,1e6);
@@ -495,6 +515,12 @@ function measuredInputs(op,source){
     const points=args.samples.filter(x=>x!==args.anchor);
     check(points.length||args.tangent);
     return {args,type:'circle',names:['anchor',...points.map((_,i)=>'p'+i)]};
+  }
+  const inputs=libraryInputs(op,a);
+  check(inputs!==null,'Invalid quantities for this worksheet.');
+  if(inputs){
+    const args=Object.fromEntries(inputs.map(k=>[k,number(a[k])]));
+    return {args,type:'text',names:inputs.map((_,i)=>'q'+i)};
   }
   if(worksheetInputs.has(op)){
     const keys=worksheetInputs.get(op);

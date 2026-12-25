@@ -47,29 +47,34 @@ theorem opposesSliding (up : Bool) (force : Int) (h : 0 < force) :
     downhillSign up * (frictionSign up * force) < 0 := by
   cases up <;> simp [downhillSign, frictionSign, h]
 
-def values (mass g mu cosine : Int) (up : Bool) : List Int :=
-  let rows := equations scale (scale/2) mass g mu cosine (frictionSign up)
-  rows.map fun r =>
-    let rounded := cents 2 100 (Int.ofNat r.value.natAbs) r.divisor
-    if r.value < 0 then -rounded else rounded
+-- Both readings share the signed numerator before rounding. Their
+-- denominators differ by the mass factor in the fixed-point units.
+theorem netAndAcceleration (s half mass g mu cosine : Int) (up : Bool) :
+    let drive := mass*g*half*s
+    let resistance := mu*(mass*g*cosine)
+    let net := if up then drive + resistance else drive - resistance
+    let rows := equations s half mass g mu cosine (frictionSign up)
+    (rows.drop 4).map (fun r => (r.value, r.divisor)) =
+      [(net, s*s*s*s), (net, mass*s*s*s)] := by
+  cases up <;> simp [equations, frictionSign, downhillSign, Int.sub_eq_add_neg, Int.neg_mul]
 
-theorem examples : ∀ c ∈ [cosLo, cosHi],
-    values (2*scale) (98*scale/10) (scale/5) c false = [1960,1697,980,-339,641,320] ∧
-    values (2*scale) (98*scale/10) (scale/5) c true = [1960,1697,980,339,1319,660] ∧
-    values (2*scale) (98*scale/10) (3*scale/10) c false = [1960,1697,980,-509,471,235] ∧
-    values (2*scale) (98*scale/10) (4*scale/5) c false = [1960,1697,980,-1358,-378,-189] ∧
-    values (2*scale) (98*scale/10) 0 c false = [1960,1697,980,0,980,490] := by decide
+-- In downhill motion the sign changes exactly at force balance, even
+-- when the magnitude is too small to survive rounding for display.
+theorem reversal (drive resistance : Int) :
+    (drive - resistance).sign =
+      if drive < resistance then -1 else if drive = resistance then 0 else 1 := by
+  split
+  · exact Int.sign_eq_neg_one_of_neg (by omega)
+  · split
+    · subst drive
+      simp
+    · exact Int.sign_eq_one_of_pos (by omega)
 
--- Adjacent decimal inputs straddle tan(30°). Both accelerations round to
--- zero, so an arrow based on the displayed magnitude would lose its sign.
-def nearBalance (c digits : Int) :=
-  let mu := digits * (scale / 10^18)
-  let rows := equations scale (scale/2) (2*scale) (98*scale/10) mu c (frictionSign false)
-  rows.drop 4 |>.map fun r => (r.value.sign, cents 2 100 (Int.ofNat r.value.natAbs) r.divisor)
-
-theorem reversal : ∀ c ∈ [cosLo, cosHi],
-    nearBalance c 577350269189625764 = [(1,0),(1,0)] ∧
-    nearBalance c 577350269189625765 = [(-1,0),(-1,0)] := by decide
+theorem belowHalfCent (magnitude divisor : Int)
+    (nonneg : 0 ≤ magnitude) (small : 200 * magnitude < divisor) :
+    cents 2 100 magnitude divisor = 0 := by
+  unfold cents
+  apply Int.ediv_eq_zero_of_lt <;> omega
 
 -- Reify only closed arithmetic on named inputs. No user text becomes code.
 structure JS where
@@ -85,10 +90,19 @@ def ticks : Int := 10^12
 def forceLength {α : Type} [Mul α] [Div α] (size resolution magnitude largest : α) : α :=
   size * resolution * magnitude / largest
 
-theorem commonScale :
-    forceLength span ticks 0 10 = 0 ∧
-    forceLength span ticks 10 10 = span*ticks ∧
-    forceLength span ticks 4 10 = 2 * forceLength span ticks 2 10 := by decide
+theorem commonScale (size resolution largest : Int) (positive : 0 < largest) :
+    forceLength size resolution 0 largest = 0 ∧
+    forceLength size resolution largest largest = size * resolution := by
+  simp [forceLength, Int.mul_ediv_cancel _ (Int.ne_of_gt positive)]
+
+-- An exact tick count scales linearly. Truncation can break this
+-- identity when the original count has a fractional tick.
+theorem proportional (size resolution magnitude largest k : Int)
+    (ticksExact : largest ∣ size * resolution * magnitude) :
+    forceLength size resolution (k * magnitude) largest =
+      k * forceLength size resolution magnitude largest := by
+  unfold forceLength
+  rw [Int.mul_left_comm (size * resolution) k, Int.mul_ediv_assoc _ ticksExact]
 
 def calculator : String :=
   let sign := s!"(up?{frictionSign true}n:{frictionSign false}n)"

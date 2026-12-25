@@ -6,6 +6,7 @@ from unicodedata import category
 from ..drawing.figures import passage
 from ..drawing.graphics import GraphError
 from ..lean import runtime as rules
+from . import confirmation
 from .text_verification import Marks
 
 
@@ -19,8 +20,11 @@ same ID twice. Select visible endpoints. Internal spaces and punctuation come fr
 source. Use runs to look up whole-word endpoints directly. Runs show consecutive letters
 and digits, which can include many words in unspaced writing. Select individual characters
 from the table when the requested unit is a substring. Never count offsets yourself.
-The unordered roles are available captions, not evidence for marking anything. Reuse the
-matching role verbatim. Mark the requested units, excluding unrelated adjacent punctuation.
+Before listing links, account for every request to box, underline or otherwise mark a
+range. Each such request needs a span, including when the range contains a link endpoint.
+Use only exact strings from roles for bracket captions. A role can label multiple
+occurrences. Never split, shorten or translate a caption. Unused roles may be omitted.
+Mark the requested units, excluding unrelated adjacent punctuation.
 For a lexical verb exclude aspect particles even without a space. For a phrase include
 all its modifiers and determiners. In a comparison distinguish and mark the corresponding
 units in BOTH versions with their applicable roles. For every requested correspondence
@@ -35,6 +39,9 @@ arrow. Include nested quotations. For a quotation-only request use empty spans a
 empty links. A role naming a speaker describes their quotation. Only bracket a
 speaker separately when explicitly requested. For other links use tail, head and mode
 directed or either (only for a directionless association). Use complete endpoints.
+Keep each explicitly requested phrase intact as an endpoint. Two links may have the same
+head. Link endpoints alone do not require spans. Preserve the separate bracket list. For matching
+versions use either unless the request specifies a direction.
 Do not insert words. Return unclear if the task requires them."""
 
 
@@ -275,6 +282,157 @@ class Reading:
 
     def with_links(self, links):
         return Reading(self.source,self.spans,tuple(sorted(links)),self.owners)
+
+    def confirm_vocabulary(self, args, reread, evidence):
+        """Require two matching locations and the draft's exact captions when a reader
+        uses its own terminology. No bracket, endpoint or displayed text can change.
+        """
+        vocab = {s["label"] for s in args["spans"]}
+        if self.owners or not any(role not in vocab for role,_ in self.spans):
+            return self
+        cells = self.source.cells(args)
+        declared = {}
+        for span in args["spans"]:
+            a,b = cells[span["start"]],cells[span.get("end",span["start"])]
+            region = Range(a.line,a.start,b.stop)
+            if region in declared:
+                return self
+            declared[region] = span["label"]
+        if any(role in vocab and declared.get(r)!=role for role,r in self.spans):
+            return self
+        other = reread()
+        def locations(spans):
+            return [(r.line,r.start,r.stop) for _,r in spans]
+        expected = tuple(sorted((name,r) for r,name in declared.items()))
+        if (other.owners or other.links != self.links or other.spans != expected
+                or not confirmation.agree(self.source.lines,other.source.lines,locations(self.spans),
+                                          locations(other.spans),locations(expected))):
+            raise GraphError("The independent reading disputed a caption, occurrence or link.")
+        if evidence is not None:
+            evidence["vocabulary"] = "confirmed"
+        return other
+
+    def confirm_references(self, args, reread, evidence):
+        """Bind whole reference ranges before projecting them onto editable cells.
+
+        Only uniquely aligned endpoints may expand or split. An occurrence cannot
+        jump to another mention. Quotations and insertions have separate ownership.
+        """
+        if (self.owners or not self.links or len(self.links)!=len(args["pointers"])
+                or "example" in args or any("speaker" in s for s in args["spans"])):
+            return args
+
+        def related(a,b):
+            if not (a.contains(b) or b.contains(a)):
+                return False
+            outer,inner = (a,b) if a.contains(b) else (b,a)
+            body,word = self.source.text(outer),self.source.text(inner)
+            return body.find(word)==body.rfind(word)
+
+        def same_mark(old, new):
+            if related(old,new):
+                return True
+            if old.line != new.line:
+                return False
+            # An enclosing phrase can also drop edge punctuation from
+            # the draft. Never trade one word for another on opposite edges.
+            common = Range(old.line,max(old.start,new.start),min(old.stop,new.stop))
+            return (common.start < common.stop and punctuated(self.source,old,common)
+                    and related(old,common) and related(new,common))
+
+        cells = self.source.cells(args)
+        pending = [(cells[p["from"]],cells[p["to"]]) for p in args["pointers"]]
+        targets = []
+        for a,b,mode in sorted(self.links,key=lambda link:link[2]=="either"):
+            matches = [(old,(x,y)) for old in pending
+                       for x,y in ([(a,b),(b,a)] if mode=="either" else [(a,b)])
+                       if related(old[0],x) and related(old[1],y)]
+            if len(matches)!=1:
+                return args
+            old,new = matches[0]
+            pending.remove(old)
+            targets.append(new)
+
+        def brackets(data, positions):
+            for s in data["spans"]:
+                a,b = positions[s["start"]],positions[s.get("end",s["start"])]
+                yield s["label"], Range(a.line,a.start,b.stop)
+
+        # Keep roles attached to their occurrences. A permutation of existing
+        # roles is eligible only if the ranges alone give a unique bijection.
+        # A redundant highlight on a link endpoint may be removed, but an
+        # unrelated bracket must never disappear in the process.
+        old = list(brackets(args,cells))
+        by_location = (Counter(k for k,_ in old)==Counter(k for k,_ in self.spans)
+                       and all(sum(same_mark(item,r) for _,item in old)==1 for _,r in self.spans))
+        for role,r in self.spans:
+            matches = [s for s in old if (by_location or s[0]==role) and same_mark(s[1],r)]
+            if len(matches)!=1:
+                return args
+            old.remove(matches[0])
+        ends = {r for pair in targets for r in pair}
+        if any(not any(related(r,end) for end in ends) for _,r in old):
+            return args
+
+        def pos(r):
+            return (r.line,r.start,r.stop)
+
+        def facts(spans,links):
+            return ([("span",role,pos(r)) for role,r in spans] +
+                    [("link",pos(a),pos(b)) for a,b in links])
+
+        def project(data):
+            positions = self.source.cells(data)
+            arrows = [(positions[p["from"]],positions[p["to"]]) for p in data["pointers"]]
+            return facts(brackets(data,positions),arrows)
+
+        def witness():
+            other = reread()
+            if other.source!=self.source or other.owners:
+                raise GraphError("The independent check changed the source or quotation ownership.")
+            available = list(other.links)
+            for a,b in targets:
+                matches = [p for p in available if p[:2]==(a,b) or p==(b,a,"either")]
+                if len(matches)!=1:
+                    raise GraphError("Independent readings disagree on reference direction or range.")
+                available.remove(matches[0])
+            if available:
+                raise GraphError("The independent reading added a reference.")
+            return facts(other.spans,targets)
+
+        return confirmation.confirm("text marks",args,facts(self.spans,targets),project=project,
+            protected=lambda data:[line["source"] for line in data["lines"]],
+            reread=witness,revise=lambda data:self._resegment(data,targets,ends),evidence=evidence)
+
+    def _resegment(self, args, links, endpoints):
+        """Keep each pointer endpoint in one cell, with brackets around any number of cells."""
+        ranges = endpoints.union(r for _,r in self.spans)
+        lines,starts,stops = [],{},{}
+        for n,source in enumerate(self.source.lines,1):
+            cuts = sorted({0,len(source)} | {i for r in ranges if r.line==n for i in (r.start,r.stop)})
+            parts = []
+            for left,right in zip(cuts,cuts[1:]):
+                while left < right:
+                    stop = min(right,left+32)
+                    raw = source[left:stop]
+                    if raw.strip():
+                        key = f"v{n}p{len(parts)}"
+                        starts[n,left+len(raw)-len(raw.lstrip())] = key
+                        stops[n,left+len(raw.rstrip())] = key
+                        parts.append(dict(id=key,text=raw))
+                    left = stop
+            lines.append(dict(source=source,parts=parts))
+        def first(r):
+            return starts[r.line,r.start]
+        def last(r):
+            return stops[r.line,r.stop]
+        if any(first(r)!=last(r) for r in endpoints):
+            raise GraphError("A reference crosses another required mark or exceeds the cell limit.")
+        spans = [dict(label=role,start=first(r),end=last(r),exact=self.source.text(r)) for role,r in self.spans]
+        pointers = [{"from":first(a),"to":first(b)} for a,b in links]
+        if "spans" in args.get("requirements",{}):
+            args["requirements"]["spans"] = len(spans)
+        return dict(args,lines=lines,spans=spans,pointers=pointers)
 
     def link_completion(self, args, reread):
         """Ask independently about a missing connection. No previous connection can disappear."""

@@ -179,6 +179,14 @@ dialog::backdrop{background:#12221f30}
 #readingDialog{width:min(780px,96vw);max-height:94dvh;overflow:auto}
 #readingInput{width:130px;max-width:100%;margin:6px 4px;padding:8px;border-radius:8px;border:1px solid var(--line)}
 #readingStatus{font-size:14px;color:#496962}
+#readingPrediction{margin:10px 0 0;padding:6px 10px;border:1px solid var(--line);border-radius:10px;min-width:0}
+#readingPrediction legend{font-weight:600;padding:0 5px}
+#readingPrediction label{display:inline-flex;align-items:center;gap:5px;cursor:pointer;padding:8px 6px}
+#readingPrediction input{margin:0;accent-color:var(--green)}
+#readingFeedback{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:baseline}
+#readingGuess{border-bottom:2px dashed #995514;color:#83460c}
+#readingActual{border-bottom:2px solid var(--green);color:#006958}
+#readingHint{margin:0;flex-basis:100%}
 .measurement{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:10px;align-items:start}
 .measurement p{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .measurement>div{border-radius:14px;padding:12px;background:#f5f8f8}
