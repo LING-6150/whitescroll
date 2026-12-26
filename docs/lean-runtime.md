@@ -218,7 +218,7 @@ The curve and secant renderers share an 81-point stroke. The selected worksheet 
 
 ## Linear theorems
 
-Automatic Draw and board Chat ask the selected model to translate a mathematical request into a typed `linear_theorem`. A separate call to the same model reads only the original request, without the proposed theorem, its title or a proof. Both calls use the [MCP contracts](../README.md#reuse-from-an-mcp-client). The second call must supply an exact excerpt and agree on the domain, variables, hypotheses and conclusion. The score in `verification` is the fraction of matching dimensions. Every dimension must match.
+Automatic Draw and board Chat ask the selected model to translate a mathematical request into a typed `linear_theorem`. A separate call to the same model reads only the original request, without the proposed theorem, its title or a proof. Both calls use the [MCP contracts](mcp.md#linear-proofs-and-calculations). The second call must supply an exact excerpt and agree on the domain, variables, hypotheses and conclusion. The score in `verification` is the fraction of matching dimensions. Every dimension must match.
 
 The comparison allows reordered variables and hypotheses, reversed comparisons with swapped sides, and moving a term across a comparison. It preserves multiplicity, strictness and the signed coefficient differences. An incomplete proposal can request only missing fields. A disagreement stops publication. The reviewer cannot edit the theorem.
 

@@ -77,7 +77,7 @@ python -B -m src.server --no-model
 
 想用现成的课验证实时问答，选 **Library → Resources → Friction on a ramp → Create lesson**，点 **Friction**，输入 `如果木块质量加倍，摩擦力的大小和方向分别会怎么变？`。看回答旁是否出现 **Tutor · Model**。即使接了模型，**Ramp demo · No model** 和 **Why this direction?** 快捷提问仍使用本地规则。
 
-更多操作见英文文档中的[白板编辑与快捷键](docs/guide.md#draw-and-edit)、[课程分享](docs/guide.md#share-an-editable-class)、[白板布局检查](docs/layout-audit.md)、[MCP 客户端示例](docs/guide.md#reuse-from-an-mcp-client)、[开发检查](docs/guide.md#development-and-checks)和[设计与实测](RESEARCH.md)。
+更多操作见英文文档中的[白板编辑与快捷键](docs/guide.md#draw-and-edit)、[课程分享](docs/guide.md#share-an-editable-class)、[白板布局检查](docs/layout-audit.md)、[MCP 客户端示例](docs/mcp.md)、[开发检查](docs/guide.md#development-and-checks)和[设计与实测](RESEARCH.md)。
 
 ## Lean 运行时
 
@@ -85,7 +85,7 @@ python -B -m src.server --no-model
 
 普通引导课无需开启 SVG 或配图也可以调用计算工具。调用 `generate_lesson` 时，设置 `guided: true` 和 `sceneVersion: 1`。模型只提交计算操作和已知量，程序用同一次工具调用的结果生成计算步骤、例题和测验答案。纯概念页可以引用题目中的数字。工具失败时停止生成该页。
 
-调用 `render_shadow` 时，按光线传播方向给出光源、遮挡物和接收面的名称。球形接收面的示意图可用 `receiverSize` 表示它相对遮挡物更小（`smaller`）、更大（`larger`）或大小未知（`unspecified`）。未给尺寸时，图中会注明“非按比例”。要按比例绘制，请在 `geometry` 中给出全部五个尺寸，省略 `receiverSize`。详见[投影示意图](docs/guide.md#shadow-diagrams)。
+调用 `render_shadow` 时，按光线传播方向给出光源、遮挡物和接收面的名称。球形接收面的示意图可用 `receiverSize` 表示它相对遮挡物更小（`smaller`）、更大（`larger`）或大小未知（`unspecified`）。未给尺寸时，图中会注明“非按比例”。要按比例绘制，请在 `geometry` 中给出全部五个尺寸，省略 `receiverSize`。详见[投影示意图](docs/mcp.md#shadow-diagrams)。
 
 ## 许可证
 

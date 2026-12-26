@@ -2,7 +2,7 @@
 
 Use the scene that the browser measured to find labels worth inspecting. The audit runs locally, needs no model and leaves the board unchanged.
 
-1. In an MCP client connected to a shared board, call [`wb_get_scene`](guide.md#reuse-from-an-mcp-client).
+1. In an MCP client connected to a shared board, call [`wb_get_scene`](mcp.md#editing-a-shared-section).
 2. Save the `structuredContent` object as UTF-8 JSON in `tmp/scene.json`. A JSON array lets you compare multiple scenes.
 3. From the repository root, run the command below with Python 3.11 or later.
 
