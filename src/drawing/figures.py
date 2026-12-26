@@ -1,15 +1,17 @@
 """Small deterministic coordinate and text drawings. No evaluation of model code."""
 from fractions import Fraction
 from itertools import accumulate, combinations
-from math import isfinite
+from math import cos, isfinite, sin, tau
 from typing import NamedTuple
 from ..planner import clean
 from .drawing_commands import SKETCH_REF
+from .locations import PassageText
 from ..subjects import geometry
-from ..lean import runtime as rules
+from ..lean import guards, runtime as rules
 from ..subjects.geometry import InvalidFigure, require
 
 PALETTE = ("blue", "orange", "green", "purple", "red")
+SPAN_STYLES = ("bracket", "underline", "box", "circle")
 
 
 def fields(args, required, optional=""):
@@ -44,6 +46,20 @@ def fmt(x):
     return f"{display:.8g}"
 
 
+def exact(value):
+    label = fmt(value)
+    require(Fraction(label) == value, "The measurement needs more display precision.")
+    return label
+
+
+def rational_label(value):
+    """Use a compact exact fraction when decimal formatting would round."""
+    decimal = fmt(value)
+    label = decimal if Fraction(decimal) == value else str(value)
+    require(len(label) <= 16, "The exact value is too long for a label.")
+    return label
+
+
 def mark(kind, color, *points, **extra):
     require(2 <= len(points) <= 194 and all(isfinite(v) and 0 <= v <= (400 if i % 2 else 900)
                                            for i, v in enumerate(points)), "Geometry is outside the board.")
@@ -56,6 +72,25 @@ def text(x, y, caption, color="ink", **extra):
 
 def line(color, *points):
     return mark("line", color, *points)
+
+
+def quadratic_samples(coefficients, low, high):
+    """Build the stroke with exact rational increments from the Lean worksheet.
+
+    Library.quadratic_increment gives f(t+h) = f(t) + f'(t)h + ah².
+    Keep the 81 screen samples local and check the far endpoint independently.
+    """
+    def at(x):
+        return rules.library("quadratic_derivative",(*coefficients,x))
+
+    (start,_),(slope,_) = at(low)
+    step = (high-low)/80
+    values = {}
+    for i in range(81):
+        h = step*i
+        values[low+h] = start + h*(slope + coefficients[0]*h)
+    require(values[high] == at(high)[0][0], "The curve does not reach the verified endpoint.")
+    return values
 
 
 class QuadraticStudy(NamedTuple):
@@ -119,8 +154,8 @@ def secant(args, *, square=False):
                mark("arrow", "ink", left, bottom, left, top-18),
                text(left, bottom+23, fmt(low)), text(right, bottom+23, fmt(high)),
                text(left/2-2, top, fmt(ymax)), text(left/2-2, bottom, fmt(ymin))]
-    curve = [low+(high-low)*i/80 for i in range(81)]
-    drawing.append(line("ink", *(v for x in curve for v in xy(x, f(x)))))
+    curve = quadratic_samples(study.coefficients,low,high)
+    drawing.append(line("ink", *(v for x,y in curve.items() for v in xy(x,y))))
     drawing.append(mark("circle", "blue", *xy(anchor, f(anchor)), 7, id="anchor"))
     drawing.append(caption(0, f"{fixed} ({fmt(anchor)}, {fmt(f(anchor))})", "blue", owner="anchor"))
     facts = [f"{fixed}({fmt(anchor)}, {fmt(f(anchor))})"]
@@ -246,25 +281,111 @@ def series(args):
     return out, caption
 
 
+def shade(color, x, y, width, rows):
+    """Fill an inset band with one editable zigzag stroke."""
+    return line(color, *(v for j in range(rows)
+                         for u in ((x, x+width) if j%2 == 0 else (x+width, x))
+                         for v in (u, y+4*j)))
+
+
+def share(part, total):
+    require(total > 0 and rules.contains(0, total, True, True, part),
+            "The part must be within the positive total.")
+    ratio = rules.ARITHMETIC["divide"](part, total)
+    return ratio, fmt(100*ratio)+"%"
+
+
 def shares(args):
     fields(args, "groups")
     out, labels = [], []
     for i, group in enumerate(array(args["groups"], 1, 4)):
         name, part, total = array(group, 3, 3)
         part, total = number(part), number(total)
-        require(0 <= part <= total and total > 0, "The part must be within the positive total.")
-        percent = fmt(100*part/total)+"%"
+        ratio, percent = share(part, total)
         y = 35+i*96
         out += [text(122, y+20, clean(name, 12)), mark("box", "ink", 250, y, 435, 44),
                 text(794, y+20, percent, PALETTE[i])]
         if part:
-            width = rules.affine(0,435,part/total)
+            width = rules.affine(0,435,ratio)
             out.append(mark("box", PALETTE[i], 250, y, width, 44))
-            if width>6:
-                out.append(line(PALETTE[i],*(v for j in range(9)
-                    for x in ((254,246+width) if j%2==0 else (246+width,254)) for v in (x,y+6+4*j))))
+            if width>8:
+                out.append(shade(PALETTE[i], 254, y+6, width-8, 9))
         labels.append(f"{name} {percent}")
     return out, ", ".join(labels)
+
+
+def _minutes(value):
+    require(isinstance(value, str) and value.isascii(), "Use a same-day clock time.")
+    h, _, m = value.partition(":")
+    require(1 <= len(h) <= 2 and len(m) == 2 and h.isdecimal() and m.isdecimal()
+            and int(m) < 60 and (int(h) < 24 or value == "24:00"), "Use H:MM or HH:MM.")
+    return Fraction(60*int(h)+int(m))
+
+
+def bounds(bar, unit):
+    parse = _minutes if unit == "clock" else number
+    return parse(bar["start"]), parse(bar["end"])
+
+
+def range_data(args):
+    fields(args, "bars unit overlap")
+    flag(args["overlap"])
+    unit = clean(args["unit"], 8, True)
+    require(unit == args["unit"], "Use one compact unit.")
+    rows = []
+    for bar in array(args["bars"], 2, 6):
+        fields(bar, "name start end")
+        name = clean(bar["name"], 16)
+        require(name == bar["name"], "Use a compact bar name without extra whitespace.")
+        start, end = bounds(bar, unit)
+        require(start < end, "Each bar must start before its end on the same scale.")
+        rows.append((name, start, end))
+    require(guards.distinct([name for name,_,_ in rows]), "Give each bar a distinct name.")
+    return rows
+
+
+def ranges(args):
+    rows = range_data(args)
+    clock = args["unit"] == "clock"
+    unit = "min" if clock else args["unit"]
+
+    def label(v):
+        if clock:
+            h,m = divmod(int(v), 60)
+            return f"{h:02}:{m:02}"
+        return exact(v)
+
+    values = {v for _,a,b in rows for v in (a,b)}
+    low, high = min(values), max(values)
+    x = {v: rules.affine(240, 580, (v-low)/(high-low)) for v in values}
+    out, answer, highlight = [], "", None
+    if args["overlap"]:
+        _, left, right = rows[0]
+        for _,a,b in rows[1:]:
+            left, right, size = rules.shared(left, right, a, b)
+        width = x[right]-x[left]
+        if size:
+            require(width >= 8, "The common interval is too small to highlight on this scale.")
+            highlight = x[left]+2, width-4
+            out.append(line("orange", x[left], 332, x[left], 344, x[right], 344, x[right], 332))
+        answer = (str(int(size)) if clock else label(size)) + (" "+unit if unit else "")
+        out.append(text(max(360, min(735, (x[left]+x[right])/2)), 373, "∩ = "+answer, "orange", cell=310))
+    elif unit and not clock:
+        out.append(text(530, 372, unit))
+
+    for i,(name,a,b) in enumerate(rows):
+        y = 28 + 312*(i+0.5)/len(rows)
+        start, end = x[a], x[b]
+        require(end-start >= 8, "The bar is too small to show on this scale.")
+        out += [text(96, y, name, cell=178), mark("box", "blue", start, y-9, end-start, 18)]
+        if highlight:
+            u, length = highlight
+            out.append(shade("orange", u, y-6, length, 4))
+        if end-start >= 130:
+            out += [text(x[v], y-26, label(v), "blue", cell=126) for v in (a,b)]
+        else:
+            out.append(text(min(782, (start+end)/2), y-26, label(a)+" – "+label(b), "blue", cell=224))
+    return out, answer
 
 
 def projection(args):
@@ -317,6 +438,7 @@ class Passage(NamedTuple):
     breaks: set[int]
     insertions: set[int]
     source: str
+    notes: tuple[tuple[str,str], ...] = ()
 
 
 def _fragment(value, limit):
@@ -347,6 +469,10 @@ def _source_parts(source, tokens, indices, row):
                 (explicit == separator or previous is not None and not explicit), error)
         split = start-len(leading)
         if previous is not None:
+            # A separator omitted from both fragments can fit on the next cell
+            # when the previous one already fills the 32-character transport slot.
+            if not explicit and len(tokens[previous])+len(separator)>32:
+                split = cursor
             tokens[previous] += source[cursor:split]
         cursor = start+len(body)
         tokens[i] = source[split:cursor]
@@ -358,7 +484,7 @@ def _source_parts(source, tokens, indices, row):
 
 def _named_passage(args, *, check_marks=True):
     """Resolve only explicit part IDs. Never search for a word in a prompt."""
-    fields(args, "lines spans pointers", "requirements")
+    fields(args, "lines spans pointers", "requirements notes")
     tokens, positions, sources, breaks, insertions = [], {}, [], set(), set()
     copies, speakers = [], []
     for row, item in enumerate(array(args["lines"], 1, 2)):
@@ -417,7 +543,10 @@ def _named_passage(args, *, check_marks=True):
 
     spans, pairs = [], []
     for span in array(args["spans"], 0, 10):
-        fields(span, "start label", "end exact speaker")
+        fields(span, "start label", "end exact speaker style showLabel")
+        if "showLabel" in span:
+            flag(span["showLabel"])
+        require(span.get("style", "bracket") in SPAN_STYLES, "Choose a supported text mark.")
         a, b = resolve(span["start"]), resolve(span.get("end", span["start"]))
         lo = max((cut for cut in breaks if cut <= a), default=0)
         hi = min((cut for cut in breaks if cut > a), default=len(tokens)) - 1
@@ -438,8 +567,11 @@ def _named_passage(args, *, check_marks=True):
             require(rules.bracket(exact, visible, True),
                     "The bracket endpoints must select the exact declared text, including internal spaces.")
             if speaker is not None:
-                require(rules.speaker_outside(speaker, a, b, speaker not in insertions),
-                        "The speaker must be an original part outside their own quotation.")
+                speaker_line = sum(cut <= speaker for cut in breaks)
+                quote_line = sum(cut <= a for cut in breaks)
+                require(speaker not in insertions and rules.quoted_by(
+                        speaker_line, speaker, speaker+1, quote_line, a, b+1),
+                        "The speaker must be an original part outside their own quotation on the same line.")
                 speakers.append((speaker, a, b))
         spans.append((a,b,caption))
     for pair in array(args["pointers"], 0, 4):
@@ -447,8 +579,13 @@ def _named_passage(args, *, check_marks=True):
         a, b = resolve(pair["from"]), resolve(pair["to"])
         require(a != b and (a,b) not in pairs, "Use distinct pointer endpoints and no duplicate arrows.")
         pairs.append((a,b))
+    original = PassageText(tuple(sources))
+    references = original.note_pairs(args.get("notes", []))
+    require(not references or not insertions, "Written references must use the original passage.")
+    notes = tuple(tuple(_fragment(f"“{original.text(r)}”", 48) for r in pair)
+                  for pair in references)
     if check_marks:
-        require(spans or pairs, "Add a bracket or a pointer.")
+        require(spans or pairs or notes, "Add a bracket, a pointer or a written reference.")
         for who, first, last in speakers:
             incoming = [(tail, head) for tail, head in pairs if head == first]
             claims = sum(start == first for _, start, _ in speakers)
@@ -471,7 +608,7 @@ def _named_passage(args, *, check_marks=True):
             require(type(limits[key]) is int and 0 <= limits[key] <= maximum and len(items) == limits[key],
                     f"Supply exactly the declared number of {key}.")
     return Passage(tokens, [k for k,v in positions.items() if v is not None], spans, pairs,
-                   breaks, insertions, "\n".join(sources))
+                   breaks, insertions, "\n".join(sources), notes)
 
 
 def passage(args, *, check_marks=True):
@@ -521,6 +658,22 @@ def _annotation_colors(data, *, token_pointers):
     return spans, arrows
 
 
+def _span_stroke(style, color, left, right, baseline, y, square):
+    """Bind each outline to the actual token cells on its displayed row."""
+    if style == "bracket":
+        return line(color, left, y-9, left, y, right, y, right, y-9)
+    if style == "underline":
+        return line(color, left, y, right, y)
+    top = baseline - (15 if square else 19)
+    bottom = baseline + (15 if square else 19)
+    if style == "box":
+        return line(color, left, top, right, top, right, bottom, left, bottom, left, top)
+    # A closed oval fits multi-character ranges without covering adjacent words.
+    cx, rx, ry = (left+right)/2, (right-left)/2, (bottom-top)/2
+    points = [(cx + rx*cos(tau*i/48), baseline + ry*sin(tau*i/48)) for i in range(49)]
+    return line(color, *(v for p in points for v in p))
+
+
 def annotation(args, *, square=False):
     """Lay out complete tokens before projecting any spans or pointer endpoints."""
     data = passage(args)
@@ -531,13 +684,16 @@ def annotation(args, *, square=False):
     def width(s):
         return 12+sum((22 if square else 29) if ord(c)>255 else (13 if square else 18) for c in s)
 
+    def visible(i):
+        return not named or args["spans"][i].get("showLabel", True)
+
     widths = [width(token) for token in data.tokens]
     if data.breaks:
         # Give short, individually labeled tokens room for their captions
         # when the expanded line fits without wrapping.
         wide = widths.copy()
-        for start, end, label in data.spans:
-            if start == end:
+        for i,(start, end, label) in enumerate(data.spans):
+            if start == end and visible(i):
                 wide[start] = max(wide[start], width(label))
         cut, = data.breaks
         for a, b in ((0, cut), (cut, len(widths))):
@@ -551,7 +707,7 @@ def annotation(args, *, square=False):
         if i in data.breaks or offsets[i+1]-offsets[start] > available:
             cuts.append(i)
             start = i
-    require(len(cuts) < (3 if square else 2), "Split this passage into shorter clauses.")
+    require(len(cuts) < 3, "Split this passage into shorter clauses.")
 
     def sections(breaks):
         return zip((0, *breaks), (*breaks, len(widths)))
@@ -574,7 +730,11 @@ def annotation(args, *, square=False):
     rows = [list(zip(data.tokens[a:b], widths[a:b])) for a,b in sections(cuts)]
     lengths = [offsets[b]-offsets[a] for a,b in sections(cuts)]
 
-    height = 400/len(rows)
+    # Reserve a separate line for each requested explanation. Marks on the
+    # passage still have to fit below their own row before the footer begins.
+    note_height = 44
+    bottom_edge = 400 - note_height * len(data.notes)
+    height = bottom_edge/len(rows)
     first = min(180, height*.44)
     if named and len(rows)==2:
         first = 80
@@ -592,7 +752,8 @@ def annotation(args, *, square=False):
     anchors, reserved = [], []
     span_colors, pointer_colors = _annotation_colors(data, token_pointers="pointers" in args)
     for i, (start,end,label) in enumerate(data.spans):
-        caption = min(board-20, width(label))
+        style = args["spans"][i].get("style", "bracket") if named else "bracket"
+        caption = min(board-20, width(label)) if visible(i) else 0
         runs = []
         for row in range(cells[start][2], cells[end][2]+1):
             section = [(l,r) for l,r,k in cells[start:end+1] if k == row]
@@ -609,10 +770,11 @@ def annotation(args, *, square=False):
             require(level is not None, "Too many nested brackets.")
             pitch = 44 if named and len(rows)>1 else 53
             y = first+row*height+(22+39*level if square else 32+pitch*level)
-            require(y+(34 if square else 40) <= (row+1)*height, "Separate crowded annotations into steps.")
+            padding = (34 if square else 40) if caption else 5
+            require(y+padding <= (row+1)*height, "Separate crowded annotations into steps.")
             reserved.append((row,level,l,r))
-            out.append(line(color,x,y-9,x,y,right,y,right,y-9))
-            if run==longest:
+            out.append(_span_stroke(style, color, x, right, first+row*height, y, square))
+            if caption and run==longest:
                 out.append(text(center,y+(16 if square else 21),label,color,cell=caption))
         ends.append(len(out))
 
@@ -637,6 +799,25 @@ def annotation(args, *, square=False):
         color = pointer_colors[i]
         out.extend([line(color,*route,target,bottom-lift),
                     mark("arrow",color,target,bottom-lift,target,bottom-16)])
+        ends.append(len(out))
+    if data.notes:
+        # Keep short passages together instead of pinning notes to the page edge.
+        last = max(max(item["points"][1::2]) for item in out)
+        bottom_edge = min(bottom_edge, last + 42)
+    for i, (term, referent) in enumerate(data.notes):
+        # Draw an equality sign between the two source literals. Its strokes
+        # and both captions form a single step even on a notes-only board.
+        left, right = width(term), width(referent)
+        room = available - 44
+        scale = min(1, room/(left+right))
+        require(scale >= .6, "Use shorter reference phrases or a wider board.")
+        left, right = left*scale, right*scale
+        x = (board+left-right)/2
+        y = bottom_edge + (i+.5)*note_height
+        out.extend([mark("text", "green", x-22-left/2, y, text=term, cell=left),
+                    line("green", x-10, y-4, x+10, y-4),
+                    line("green", x-10, y+4, x+10, y+4),
+                    mark("text", "green", x+22+right/2, y, text=referent, cell=right)])
         ends.append(len(out))
     return out, ends
 
@@ -691,6 +872,12 @@ def annotate(args):
                 marks.append(line(color,x+27*dx,y+27*dy,x+38*dx,y+38*dy))
         marks.append(text(x,y+58,on if lit else off,color,cell=96))
     return marks, ""
+
+
+def step_segments(reading):
+    """Convert named MCP interval records into the renderer's ordered operand rows."""
+    return [[r[k] for k in ("low", "high", "value", "includeLow", "includeHigh")]
+            for r in reading["segments"]]
 
 
 def piecewise(args):
@@ -774,23 +961,28 @@ def displacement(args):
     return out, fmt(levels[-1])+unit
 
 
-def inset(args):
+def inset_data(args):
     fields(args, "width height margin", "unit")
     width, height, d = (number(args[k]) for k in ("width", "height", "margin"))
     require(0 < 2*d < min(width, height), "The margin must leave a positive inner rectangle.")
     unit = clean(args.get("unit",""), 6, True)
+    return width, height, d, unit
+
+
+def inset(args):
+    width, height, d, unit = inset_data(args)
     scale = min(650/width, 306/height)
     w, h, offset = width*scale, height*scale, d*scale
     require(offset >= 4 and w-2*offset > 110 and h-2*offset > 80, "Insufficient space for inner labels.")
     a, b, area = rules.inset(width, height, d)
     x, y = 450-w/2, 210-h/2
-    caption = fmt(area)+unit+("²" if unit else "")
+    caption = exact(area)+unit+("²" if unit else "")
     return [mark("box","ink",x,y,w,h), mark("box","green",x+offset,y+offset,w-2*offset,h-2*offset),
-            text(450,y-25,fmt(width)+unit), text(x-48,210,fmt(height)+unit),
-            text(450,210,f"{fmt(a)}{unit} × {fmt(b)}{unit}", "green"),
+            text(450,y-25,exact(width)+unit), text(x-48,210,exact(height)+unit),
+            text(450,210,f"{exact(a)}{unit} × {exact(b)}{unit}", "green"),
             text(450,250,caption,"green"), line("blue",x+w-offset,210,x+w,210),
-            text(x+w+50,210,fmt(d)+unit,"blue")], caption
+            text(x+w+50,210,exact(d)+unit,"blue")], caption
 
 
-FIGURES = {f.__name__: f for f in (secant, interval, series, shares, projection, piecewise, displacement, inset,
+FIGURES = {f.__name__: f for f in (secant, interval, series, ranges, shares, projection, piecewise, displacement, inset,
                                     sequence, annotate)}

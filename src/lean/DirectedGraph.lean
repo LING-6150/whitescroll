@@ -27,6 +27,92 @@ def choice (l : Logic B) (branches namedLeft namedRight different : B) : B :=
 -- Check the original list before projecting to a relation (which loses multiplicity).
 def uniquePairs (pairs : List (String × String)) : Bool := decide pairs.Nodup
 
+-- A source has no incoming edge, a sink no outgoing edge. An isolated
+-- vertex qualifies for either query. A loop rules out both.
+def boundary (nodes : List String) (edges : List (String × String)) (sources : Bool) :=
+  let incident := edges.map (fun e => if sources then e.2 else e.1)
+  nodes.filter fun n => !incident.contains n
+
+theorem boundary_spec (nodes : List String) (edges : List (String × String))
+    (sources : Bool) (n : String) :
+    n ∈ boundary nodes edges sources ↔
+    n ∈ nodes ∧ ∀ e ∈ edges, (if sources then e.2 else e.1) ≠ n := by
+  simp [boundary, List.mem_map]
+
+abbrev Arc := String × String
+
+def neighbors (nodes : List String) (edges : List Arc) (pivot : String) (outgoing : Bool) :=
+  nodes.filter fun n => edges.contains (if outgoing then (pivot,n) else (n,pivot))
+
+theorem neighbors_spec (nodes : List String) (edges : List Arc) (p n : String) (outgoing : Bool) :
+    n ∈ neighbors nodes edges p outgoing ↔
+    n ∈ nodes ∧ (if outgoing then (p,n) else (n,p)) ∈ edges := by
+  simp [neighbors]
+
+def adjacent (nodes : List String) (edges : List Arc) (pivot : String) :=
+  nodes.filter fun n => edges.contains (pivot,n) || edges.contains (n,pivot)
+
+theorem adjacent_spec (nodes : List String) (edges : List Arc) (p n : String) :
+    n ∈ adjacent nodes edges p ↔ n ∈ nodes ∧ ((p,n) ∈ edges ∨ (n,p) ∈ edges) := by
+  simp [adjacent]
+
+-- A breadth-first layer only contains new vertices. Keep the layers in
+-- reverse order, then take every predecessor of every tied minimum route.
+def frontier (edges : List Arc) (current seen : List String) :=
+  (edges.filter fun e => current.contains e.1 && !seen.contains e.2).map Prod.snd
+
+theorem frontier_spec (edges : List Arc) (current seen : List String) (v : String) :
+    v ∈ frontier edges current seen ↔ v ∉ seen ∧ ∃ u ∈ current, (u,v) ∈ edges := by
+  simp [frontier, List.mem_map]
+  grind
+
+def predecessors (edges : List Arc) (prev goals : List String) :=
+  edges.filter fun e => prev.contains e.1 && goals.contains e.2
+
+theorem predecessors_spec (edges : List Arc) (prev goals : List String) (a b : String) :
+    (a,b) ∈ predecessors edges prev goals ↔ (a,b) ∈ edges ∧ a ∈ prev ∧ b ∈ goals := by
+  simp [predecessors]
+
+def traceBack (edges : List Arc) (goals : List String) : List (List String) → List Arc
+  | [] => []
+  | prev :: rest =>
+    let step := predecessors edges prev goals
+    step ++ traceBack edges (step.map Prod.fst) rest
+
+def explore (edges : List Arc) (target : String) (current seen : List String)
+    (prior : List (List String)) : Nat → List Arc
+  | 0 => []
+  | fuel+1 =>
+    let next := frontier edges current seen
+    if next.contains target then traceBack edges [target] (current :: prior)
+    else if next.isEmpty then []
+    else explore edges target next (next ++ seen) (current :: prior) fuel
+
+def shortest (nodes : List String) (edges : List Arc) (start target : String) :=
+  explore edges target [start] [start] [] nodes.length
+
+-- The caller supplies distinct ordered stops. A leg may use other vertices,
+-- but may neither skip ahead to a later stop nor revisit an earlier one.
+def legEdges (edges : List Arc) (stops : List String) (leg : Arc) :=
+  edges.filter fun e =>
+    (e.1 == leg.1 || !stops.contains e.1) && (e.2 == leg.2 || !stops.contains e.2)
+
+theorem leg_edges_spec (edges : List Arc) (stops : List String) (leg e : Arc) :
+    e ∈ legEdges edges stops leg ↔ e ∈ edges ∧
+      (e.1 = leg.1 ∨ e.1 ∉ stops) ∧ (e.2 = leg.2 ∨ e.2 ∉ stops) := by
+  simp [legEdges]
+
+def joinLegs (legs : List (List Arc)) : List Arc :=
+  if [] ∈ legs then [] else legs.flatten
+
+theorem join_legs_spec (legs : List (List Arc)) (edge : Arc) :
+    edge ∈ joinLegs legs ↔ [] ∉ legs ∧ ∃ leg ∈ legs, edge ∈ leg := by
+  by_cases empty : [] ∈ legs <;> simp [joinLegs, empty]
+
+def via (nodes : List String) (edges : List Arc) (stops : List String) :=
+  joinLegs ((stops.zip stops.tail).map fun leg =>
+    shortest nodes (legEdges edges stops leg) leg.1 leg.2)
+
 theorem repeated_pair (p : String × String) (ps : List (String × String)) :
     uniquePairs (p :: ps) = true ↔ p ∉ ps ∧ ps.Nodup := by
   simp [uniquePairs]
@@ -181,6 +267,41 @@ def python : String :=
   "def fork(edges, s, a, b):\n    return " ++
     fork py "a != b" "(s, a) in edges" "(s, b) in edges" ++ "\n\n\n" ++
   "def unique_pairs(pairs):\n    return len(pairs) == len(set(map(tuple, pairs)))\n\n\n" ++
+  "def boundary(nodes, edges, sources):\n" ++
+  "    incident = {b if sources else a for a, b in edges}\n" ++
+  "    return [n for n in nodes if n not in incident]\n\n\n" ++
+  "def neighbors(nodes, edges, pivot, outgoing):\n" ++
+  "    arcs = set(map(tuple, edges))\n" ++
+  "    return [n for n in nodes if ((pivot, n) if outgoing else (n, pivot)) in arcs]\n\n\n" ++
+  "def adjacent(nodes, edges, pivot):\n" ++
+  "    arcs = set(map(tuple, edges))\n" ++
+  "    return [n for n in nodes if (pivot, n) in arcs or (n, pivot) in arcs]\n\n\n" ++
+  "def shortest(nodes, edges, start, target):\n" ++
+  "    prior, current, seen = [], {start}, {start}\n" ++
+  "    for _ in nodes:\n" ++
+  "        prior.append(current)\n" ++
+  "        current = {b for a, b in edges if a in current and b not in seen}\n" ++
+  "        if target in current:\n" ++
+  "            goals, result = {target}, set()\n" ++
+  "            for prev in reversed(prior):\n" ++
+  "                step = {(a, b) for a, b in edges if a in prev and b in goals}\n" ++
+  "                result.update(step)\n" ++
+  "                goals = {a for a, b in step}\n" ++
+  "            return result\n" ++
+  "        if not current:\n" ++
+  "            break\n" ++
+  "        seen.update(current)\n" ++
+  "    return set()\n\n\n" ++
+  "def via(nodes, edges, stops):\n" ++
+  "    result = set()\n" ++
+  "    for start, target in zip(stops, stops[1:]):\n" ++
+  "        allowed = [(a, b) for a, b in edges if (a == start or a not in stops)\n" ++
+  "                   and (b == target or b not in stops)]\n" ++
+  "        leg = shortest(nodes, allowed, start, target)\n" ++
+  "        if not leg:\n" ++
+  "            return set()\n" ++
+  "        result.update(leg)\n" ++
+  "    return result\n\n\n" ++
   "def condition_labels(labels):\n    return " ++
     completeChoice py "len(labels) >= 2" "'' not in labels" "len(labels) == len(set(labels))" ++ "\n\n\n" ++
   "def choice(edges, s, a, b, x, y):\n    return " ++

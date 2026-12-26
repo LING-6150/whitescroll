@@ -14,6 +14,19 @@ def radicand {A} (o : Ops A) (r h : A) := o.sub (o.mul r r) (o.mul h h)
 
 def affine {A} (o : Ops A) (x v t : A) := o.add x (o.mul v t)
 
+-- A perpendicular partition between parallel bases. The sides are
+-- independently specified by the overhang of the longer base on the left
+-- and the remaining width on the right. Height is supplied in half units.
+def sections {A} (o : Ops A) (narrow wide left halfHeight : A) :=
+  let right := o.sub (o.sub wide narrow) left
+  (o.mul left halfHeight, o.mul narrow (o.add halfHeight halfHeight), o.mul right halfHeight)
+
+-- Quantities in each family share one exact reference unit.
+def units : List (String × String × Nat) :=
+  [("mL","volume",1), ("cL","volume",10), ("dL","volume",100), ("L","volume",1000),
+   ("mm","length",1), ("cm","length",10), ("dm","length",100), ("m","length",1000),
+   ("mg","mass",1), ("g","mass",1000), ("kg","mass",1000000)]
+
 def inset {A} (o : Ops A) (w h d : A) :=
   let a := o.sub w (o.add d d)
   let b := o.sub h (o.add d d)
@@ -28,8 +41,43 @@ def point {A} (o : Ops A) (x h p q t : A) :=
 def project {A} (o : Ops A) (a b x y : A) :=
   (o.add (o.mul a x) (o.mul b y), o.sub (o.mul a y) (o.mul b x))
 
+-- Rational parametrization of the circle. Divide both coordinates
+-- by the common denominator after choosing the half-angle parameter.
+def unitNormal {A} (o : Ops A) (one t : A) :=
+  let square := o.mul t t
+  (o.sub one square, o.add t t, o.add one square)
+
 variable {R : Type} [Lean.Grind.CommRing R]
 def ops : Ops R := ⟨(· + ·), (· - ·), (· * ·)⟩
+
+-- Apply the same affine primitive used by the planar construction renderer.
+def translate (p d : R × R) : R × R :=
+  (affine ops p.1 d.1 1, affine ops p.2 d.2 1)
+
+theorem translate_spec (p d : R × R) :
+    (translate p d).1 - p.1 = d.1 ∧ (translate p d).2 - p.2 = d.2 ∧
+    translate (translate p d) (-d.1, -d.2) = p := by
+  obtain ⟨x,y⟩ := p
+  simp only [translate, affine, ops, Prod.mk.injEq]
+  grind
+
+-- In the normal/tangent frame the mirror fixes the tangent coordinate.
+-- Use the existing affine primitive for exact arithmetic on both backends.
+def mirror (p : R × R) (fixed : R) : R × R :=
+  (affine ops (-p.1) 2 fixed, p.2)
+
+theorem mirror_spec (p : R × R) (fixed : R) :
+    (mirror p fixed).1 - fixed = fixed - p.1 ∧
+    (mirror p fixed).2 = p.2 ∧ mirror (mirror p fixed) fixed = p := by
+  obtain ⟨x,y⟩ := p
+  simp only [mirror, affine, ops, Prod.mk.injEq]
+  grind
+
+theorem unit_normal_spec (t : R) :
+    let (x, y, d) := unitNormal ops 1 t
+    x*x + y*y = d*d ∧ project ops x y (-y) x = (0, d*d) := by
+  simp only [unitNormal, project, ops, Prod.mk.injEq]
+  grind
 
 theorem clearance (a b x y t : R) (unit : a*a + b*b = 1) :
     let (along, side) := project ops a b x y
@@ -64,6 +112,27 @@ theorem scale (x v t k : R) :
 theorem subdivision (x w t : R) :
     let cut := affine ops x w t
     cut-x = w*t ∧ x+w-cut = w*(1-t) := by
+  simp only [affine, ops]
+  grind
+
+theorem sections_spec (n w l h k : R) (half : k + k = h) :
+    let (a,b,c) := sections ops n w l k
+    2*a = l*h ∧ b = n*h ∧ 2*c = (w-n-l)*h ∧
+    2*(a+b+c) = (n+w)*h ∧ (l+l = w-n → a = c) := by
+  simp only [sections, ops]
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · grind
+  · rw [half]
+  · grind
+  · grind
+  · intro centered
+    rw [← centered]
+    grind
+
+-- Two scales with common physical endpoints show the same quantity
+-- at every fractional position. Factors convert to the reference unit.
+theorem calibration (a b p q u v t : R) (lo : a*u = p*v) (hi : b*u = q*v) :
+    affine ops a (b-a) t * u = affine ops p (q-p) t * v := by
   simp only [affine, ops]
   grind
 
@@ -107,23 +176,252 @@ def contains {A B} (o : Order A B) (lo hi : A) (left right : B) (x : A) :=
 def intOrder : Order Int Bool :=
   ⟨fun a b => decide (a < b), (· == ·), (· || ·), (· && ·)⟩
 
+def aligned {A B} (o : Order A B) (a b p q : A) :=
+  o.both (o.eq a p) (o.eq b q)
+
+-- A source reading must preserve both operands. Addition and multiplication
+-- permit a different order. Keep the per-hundred rate in its declared role.
+def barOperands {A B} (ord : Order A B) (op : String) (a b p q : A) :=
+  if op = "add" ∨ op = "multiply" then
+    ord.either (aligned ord a b p q) (aligned ord a b q p)
+  else aligned ord a b p q
+
+theorem bar_operands_spec (op : String) (a b p q : Int) :
+    barOperands intOrder op a b p q = true ↔
+      (a = p ∧ b = q) ∨ ((op = "add" ∨ op = "multiply") ∧ a = q ∧ b = p) := by
+  unfold barOperands
+  split <;> simp [aligned, intOrder] <;> grind
+
+theorem swapped_bar_values (a b : R) : a+b = b+a ∧ a*b = b*a := by grind
+
+-- Check the proposed output by an equation in the original operands.
+-- A quotient needs a nonzero divisor even when its numerator is zero.
+def nonzero {A B} (ord : Order A B) (zero x : A) :=
+  ord.either (ord.lt zero x) (ord.lt x zero)
+
+def barChecks {A B} (o : Ops A) (ord : Order A B) (zero hundred a b value : A) :=
+  [("add", ord.eq (o.sub value b) a),
+   ("subtract", ord.eq (o.add value b) a),
+   ("multiply", ord.eq (o.mul a b) value),
+   ("divide", ord.both (nonzero ord zero b) (ord.eq (o.mul value b) a)),
+   ("percent", ord.eq (o.mul value hundred) (o.mul a b))]
+
+theorem bar_checks_spec (a b v : Int) :
+    barChecks ops intOrder 0 100 a b v =
+      [("add", decide (v = a + b)), ("subtract", decide (v = a - b)),
+       ("multiply", decide (v = a*b)), ("divide", decide (b ≠ 0 ∧ v*b = a)),
+       ("percent", decide (v*100 = a*b))] := by
+  simp [barChecks, ops, intOrder, nonzero]
+  grind
+
+-- Both axis intersections reduce to k*t = c. The other coordinate is
+-- zero. A line parallel to or coinciding with the axis has no unique cut.
+def axisCut {A B} (o : Ops A) (ord : Order A B) (zero k c t other : A) :=
+  ord.both (nonzero ord zero k) (ord.both (ord.eq other zero) (ord.eq (o.mul k t) c))
+
+theorem axis_cut_spec (k c t other : Int) :
+    axisCut ops intOrder 0 k c t other = true ↔ k ≠ 0 ∧ other = 0 ∧ k*t = c := by
+  simp [axisCut, ops, intOrder, nonzero]
+  omega
+
+theorem cut_on_line (a b c x y : R) (hx : a*x = c) (hy : y = 0) :
+    a*x + b*y = c := by grind
+
+-- Equality up to nonzero scale, including a change of sign. Only compare
+-- valid lines. This also distinguishes lines through the same origin.
+def sameLine {A B} (o : Ops A) (ord : Order A B) (zero a b c d e f : A) :=
+  let valid := fun u v => ord.either (nonzero ord zero u) (nonzero ord zero v)
+  ord.both (valid a b) (ord.both (valid d e)
+    (ord.both (ord.eq (o.mul a e) (o.mul d b))
+      (ord.both (ord.eq (o.mul a f) (o.mul d c)) (ord.eq (o.mul b f) (o.mul e c)))))
+
+theorem same_line_spec (a b c d e f : Int) :
+    sameLine ops intOrder 0 a b c d e f = true ↔
+      (a ≠ 0 ∨ b ≠ 0) ∧ (d ≠ 0 ∨ e ≠ 0) ∧ a*e = d*b ∧ a*f = d*c ∧ b*f = e*c := by
+  simp [sameLine, nonzero, ops, intOrder]
+  omega
+
+-- After orienting a boundary, each other vertex must lie strictly on
+-- its interior side. A square marker additionally certifies orthogonality.
+def interiorTurn {A B} (arith : Ops A) (ord : Order A B) (zero a b x y : A) (plain : B) :=
+  let (dot, det) := project arith a b x y
+  ord.both (ord.lt zero det) (ord.either plain (ord.eq dot zero))
+
+theorem interior_turn_spec (a b x y : Int) (plain : Bool) :
+    interiorTurn ops intOrder 0 a b x y plain = true ↔
+    0 < a*y-b*x ∧ (plain = true ∨ a*x+b*y = 0) := by
+  simp [interiorTurn, project, ops, intOrder]
+
+theorem square_marker (a b x y : Int)
+    (ok : interiorTurn ops intOrder 0 a b x y false = true) :
+    (a-x)^2 + (b-y)^2 = a^2 + b^2 + x^2 + y^2 := by
+  have dot := ((interior_turn_spec ..).mp ok).2
+  simp at dot
+  grind
+
+theorem aligned_spec (a b p q : Int) :
+    aligned intOrder a b p q = true ↔ a = p ∧ b = q := by
+  simp [aligned, intOrder]
+
+-- The parent anchor is fixed by the preceding item in the chain. The
+-- connector must start there and end on the child's upper edge.
+def suspended {A B} (o : Order A B) (x y left right top a b c d : A) :=
+  o.both (aligned o x y a b) (o.both (aligned o x top c d)
+    (o.both (o.lt y top) (o.both (o.lt left x) (o.lt x right))))
+
+theorem suspended_spec (x y l r t a b c d : Int) :
+    suspended intOrder x y l r t a b c d = true ↔
+      (x = a ∧ y = b) ∧ (x = c ∧ t = d) ∧ y < t ∧ l < x ∧ x < r := by
+  simp [suspended, aligned, intOrder]
+
 theorem endpoints (lo hi : Int) (left right : Bool) (h : lo < hi) :
     contains intOrder lo hi left right lo = left ∧
     contains intOrder lo hi left right hi = right := by
   simp [contains, intOrder, h]
 
+-- Keep the raw bounds even for an empty intersection so a fold over
+-- additional ranges can never turn an empty span into a positive one.
+def shared {A} (larger smaller sub : A → A → A) (zero a b c d : A) :=
+  let lo := larger a c
+  let hi := smaller b d
+  (lo, hi, larger zero (sub hi lo))
+
+theorem shared_span (a b c d t : Int) :
+    let (lo, hi, size) := shared max min (· - ·) 0 a b c d
+    (lo ≤ t ∧ t < hi ↔ (a ≤ t ∧ t < b) ∧ (c ≤ t ∧ t < d)) ∧
+    (0 < size ↔ lo < hi) ∧ 0 ≤ size ∧ (lo ≤ hi → lo + size = hi) := by
+  simp only [shared]
+  omega
+
+-- One partition of a positive total. Each supplied amount is checked
+-- against [0,total] separately. Only one missing amount is determined.
+def balanced {A B} (o : Order A B) (zero one total known missing : A) :=
+  o.both (o.lt zero total)
+    (o.either (o.both (o.eq missing zero) (o.eq known total))
+      (o.both (o.eq missing one) (o.either (o.lt known total) (o.eq known total))))
+
+theorem balanced_spec (total known missing : Int) :
+    balanced intOrder 0 1 total known missing = true ↔
+      0 < total ∧ ((missing = 0 ∧ known = total) ∨ (missing = 1 ∧
+        ∃ r : Int, 0 ≤ r ∧ known + r = total ∧ ∀ x : Int, known + x = total → x = r)) := by
+  have rest : (∃ r : Int, 0 ≤ r ∧ known + r = total ∧ ∀ x : Int, known + x = total → x = r)
+      ↔ known ≤ total := by
+    constructor
+    · rintro ⟨r, hr, he, _⟩
+      omega
+    · intro h
+      exact ⟨total-known, by omega, by omega, by intros; omega⟩
+  rw [rest]
+  simp [balanced, intOrder]
+  omega
+
+-- Guide comparisons are made in data coordinates, before axis projection.
+def selected {A B} (o : Order A B) (value guide : A) (below equal above : B) :=
+  o.either (o.both below (o.lt value guide))
+    (o.either (o.both equal (o.eq value guide)) (o.both above (o.lt guide value)))
+
+theorem selected_spec (x t : Int) (a b c : Bool) :
+    selected intOrder x t a b c = (if x < t then a else if x = t then b else c) := by
+  by_cases lt : x < t
+  · have ne : x ≠ t := by omega
+    have gt : ¬ t < x := by omega
+    simp [selected, intOrder, lt, ne, gt, beq_iff_eq]
+  by_cases eq : x = t
+  · subst t
+    simp [selected, intOrder]
+  have gt : t < x := by omega
+  simp [selected, intOrder, lt, eq, gt, beq_iff_eq]
+
+-- Consecutive signed changes recover every reading by addition, even when
+-- a series falls or stays flat. A missing origin denotes independent values.
+def changes {A} (o : Ops A) (previous : A) : List A → List A
+  | [] => []
+  | x :: xs => o.sub x previous :: changes o x xs
+
+def cumulative {A} (o : Ops A) (start : A) : List A → List A
+  | [] => []
+  | d :: ds => o.add start d :: cumulative o (o.add start d) ds
+
+theorem changes_spec (start : R) (xs : List R) :
+    cumulative ops start (changes ops start xs) = xs := by
+  induction xs generalizing start with
+  | nil => rfl
+  | cons x xs ih =>
+    have cancel : start + (x - start) = x := by grind
+    rw [changes, cumulative, show ops.add start (ops.sub x start) = x from cancel, ih]
+
+-- A level plot includes its origin. Differencing its remaining stages
+-- recovers the exact signed operands, including zero and repeated values.
+theorem cumulative_spec (start : R) (ds : List R) :
+    changes ops start (cumulative ops start ds) = ds := by
+  induction ds generalizing start with
+  | nil => rfl
+  | cons d ds ih =>
+    have cancel : (start + d) - start = d := by grind
+    rw [cumulative, changes, show ops.sub (ops.add start d) start = d from cancel, ih]
+
+def extreme {A} (o : Order A Bool) (xs : List A) (low high : Bool) (x : A) :=
+  (low && xs.all fun y => !o.lt y x) || (high && xs.all fun y => !o.lt x y)
+
+theorem extreme_spec (xs : List Int) (low high : Bool) (x : Int) :
+    extreme intOrder xs low high x = true ↔
+    (low = true ∧ ∀ y ∈ xs, x ≤ y) ∨ (high = true ∧ ∀ y ∈ xs, y ≤ x) := by
+  simp [extreme, intOrder, List.all_eq_true, Int.not_lt]
+
+def comparisonBars {A} (o : Ops A) (ord : Order A Bool) (initial : Option A)
+    (readings : List A) (low high : Bool) :=
+  let values := initial.elim readings (fun x => changes o x readings)
+  values.map fun v => (v, extreme ord values low high v)
+
 def python : String :=
   let o := Ops.mk (bin "+") (bin "-") (bin "*")
   let ord := Order.mk (bin "<") (bin "==") (bin "or") (bin "and")
+  let bars := barChecks o ord "0" "100" "a" "b" "value"
+  let pairs := bars.map fun (key, _) =>
+    "    '" ++ key ++ "': lambda a, b, p, q: " ++ barOperands ord key "a" "b" "p" "q" ++ ","
+  let checks := bars.map fun (key, test) =>
+    "    '" ++ key ++ "': lambda a, b, value: " ++ test ++ ","
   let (w,h,area) := inset o "w" "h" "d"
+  let (left,mid,right) := sections o "narrow" "wide" "left" "half_height"
+  let factors := units.map fun (name, family, factor) =>
+    "    \"" ++ name ++ "\": (\"" ++ family ++ "\", " ++ toString factor ++ "),"
   let (u,v) := point o "x" "h" "p" "q" "t"
   let (along,side) := project o "a" "b" "x" "y"
+  let (nx,ny,den) := unitNormal o "1" "t"
+  let call := fun f x y => f ++ "(" ++ x ++ ", " ++ y ++ ")"
+  let (lo,hi,size) := shared (call "max") (call "min") o.sub "0" "a" "b" "c" "d"
   "# Generated by src/lean/Geometry.lean. Run python -B -m src.lean write after editing.\n\n\n" ++
+  "UNITS = {\n" ++ String.intercalate "\n" factors ++ "\n}\n\n\n" ++
+  "BAR_OPERANDS = {\n" ++ String.intercalate "\n" pairs ++ "\n}\n\n\n" ++
+  "BAR_CHECKS = {\n" ++ String.intercalate "\n" checks ++ "\n}\n\n\n" ++
+  "def axis_cut(k, c, t, other):\n    return " ++ axisCut o ord "0" "k" "c" "t" "other" ++
+  "\n\n\ndef same_line(a, b, c, d, e, f):\n    return " ++
+    sameLine o ord "0" "a" "b" "c" "d" "e" "f" ++ "\n\n\n" ++
   "def affine(x, v, t):\n    return " ++ affine o "x" "v" "t" ++
+  "\n\n\ndef sections(narrow, wide, left, half_height):\n    return " ++ left ++ ", " ++ mid ++ ", " ++ right ++
+  "\n\n\ndef aligned(a, b, p, q):\n    return " ++ aligned ord "a" "b" "p" "q" ++
+  "\n\n\ndef suspended(x, y, left, right, top, a, b, c, d):\n    return " ++
+    suspended ord "x" "y" "left" "right" "top" "a" "b" "c" "d" ++
   "\n\n\ndef inset(w, h, d):\n    return " ++ w ++ ", " ++ h ++ ", " ++ area ++
   "\n\n\ndef radicand(r, h):\n    return " ++ radicand o "r" "h" ++
   "\n\n\ndef point(x, h, p, q, t):\n    return " ++ u ++ ", " ++ v ++
   "\n\n\ndef project(a, b, x, y):\n    return " ++ along ++ ", " ++ side ++
+  "\n\n\ndef unit_normal(t):\n    return " ++ nx ++ ", " ++ ny ++ ", " ++ den ++
+  "\n\n\ndef interior_turn(a, b, x, y, plain):\n    return " ++
+    interiorTurn o ord "0" "a" "b" "x" "y" "plain" ++
+  "\n\n\ndef shared(a, b, c, d):\n    return " ++ lo ++ ", " ++ hi ++ ", " ++ size ++
+  "\n\n\ndef balanced(total, known, missing):\n    return " ++
+  balanced ord "0" "1" "total" "known" "missing" ++
+  "\n\n\ndef selected(value, guide, below, equal, above):\n    return " ++
+  selected ord "value" "guide" "below" "equal" "above" ++
+  "\n\n\ndef levels(initial, changes):\n" ++
+  "    values = [initial]\n    for delta in changes:\n" ++
+  "        values.append(" ++ o.add "values[-1]" "delta" ++ ")\n    return values\n" ++
+  "\n\ndef comparison_bars(initial, readings, low, high):\n" ++
+  "    values = readings if initial is None else [" ++ o.sub "x" "prev" ++
+  " for x, prev in zip(readings, [initial, *readings])]\n" ++
+  "    target = min(values) if low else max(values) if high else None\n" ++
+  "    return [(v, v == target) for v in values]" ++
   "\n\n\ndef contains(lo, hi, left, right, x):\n    return " ++
   contains ord "lo" "hi" "left" "right" "x" ++ "\n"
 

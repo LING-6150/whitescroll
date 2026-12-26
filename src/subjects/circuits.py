@@ -42,6 +42,30 @@ def common_lead(paths):
     return shared
 
 
+def lead_lengths(paths):
+    if len(paths) == 1:
+        return 1, 1
+    return len(common_lead(paths)), len(common_lead([p[::-1] for p in paths]))
+
+
+def junctions(args):
+    """Identify the two common contacts by topology, never by their labels."""
+    paths = args["routes"]
+    if len(paths) < 2:
+        return {}
+    prefix, suffix = lead_lengths(paths)
+    cuts = {"split": paths[0][prefix-1], "merge": paths[0][-suffix]}
+    return {side: key for side, key in cuts.items() if args["components"].get(key) == "junction"}
+
+
+def junction_tags(taken):
+    """Neutral identifiers in traversal order, skipping existing names and IDs."""
+    from itertools import count
+    for i in count(1):
+        if f"j{i}" not in taken and f"J{i}" not in taken:
+            yield f"J{i}"
+
+
 def factored(args):
     return isinstance(args, dict) and bool(args.keys() & {"feed", "branches", "tail"})
 
@@ -92,15 +116,14 @@ def expand(args):
     # common lead needs a separate contact at that cut. Materialize only
     # the connection node, never a switch, device, state or rating.
     if len(rows) > 1:
+        tags = junction_tags(set(labels) | set(labels.values()))
         for lead, at in ((feed, -1), (tail, 0)):
             if _contact(roles[lead[at]]):
                 continue
             require(len(labels) < MAX_NODES, "The common leads need space for a junction.")
-            i = 1
-            while f"j{i}" in labels or f"J{i}" in labels.values():
-                i += 1
-            key = f"j{i}"
-            labels[key], roles[key] = f"J{i}", "junction"
+            tag = next(tags)
+            key = tag.lower()
+            labels[key], roles[key] = tag, "junction"
             lead.insert(len(lead) if at == -1 else 0, key)
     # Check the supplied boundaries before expansion can hide a misplaced
     # common load in the single-route case.
@@ -138,8 +161,7 @@ def solve(args, paths, names, blocked):
             "The two terminals must be distinct and available.")
     # Factor out common leads and switches. Recombining the branches a second
     # time would require a general circuit solver, which is outside this adapter.
-    prefix = 1 if len(paths) == 1 else len(common_lead(paths))
-    suffix = 1 if len(paths) == 1 else len(common_lead([p[::-1] for p in paths]))
+    prefix, suffix = lead_lengths(paths)
     interiors = [p[prefix:-suffix] for p in paths]
     flat = [key for row in interiors for key in row]
     if not guards.circuit_partition(list(names), paths[0][:prefix], flat, paths[0][-suffix:]):

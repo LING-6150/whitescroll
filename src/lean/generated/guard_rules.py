@@ -9,7 +9,19 @@ STEP_VIEWS = ("figure", "change", "keep")
 
 
 def confirmation(before, after, requested, witness, projected):
-    return (before == after and (len(set(requested)) == len(requested) and ((len(set(witness)) == len(witness) and (set(requested) <= set(witness) and set(witness) <= set(requested))) and (len(set(projected)) == len(projected) and (set(requested) <= set(projected) and set(projected) <= set(requested))))))
+    return ((before == after and (len(set(requested)) == len(requested) and (len(set(witness)) == len(witness) and (set(requested) <= set(witness) and set(witness) <= set(requested))))) and (len(set(projected)) == len(projected) and (set(requested) <= set(projected) and set(projected) <= set(requested))))
+
+
+def confirmed_subset(candidates, optional, omitted, requested, witness, kept):
+    return ((len(set((omitted + kept))) == len((omitted + kept)) and (len(set(candidates)) == len(candidates) and (set((omitted + kept)) <= set(candidates) and set(candidates) <= set((omitted + kept))))) and ((len(set(omitted)) == len(omitted) and set(omitted) <= set(optional)) and ((len(set(witness)) == len(witness) and (len(set(requested)) == len(requested) and (set(witness) <= set(requested) and set(requested) <= set(witness)))) and (len(set(kept)) == len(kept) and (set(requested) <= set(kept) and set(kept) <= set(requested))))))
+
+
+def reviewed(before, after, requested, witness, verdicts):
+    return ((before == after and (len(set(requested)) == len(requested) and (len(set(witness)) == len(witness) and (set(requested) <= set(witness) and set(witness) <= set(requested))))) and len(witness) == len(verdicts) and all(v == "match" for v in verdicts))
+
+
+def caption_groups(subjects, classified, repeated, roles, within_source):
+    return ((len(set(classified)) == len(classified) and (len(set(subjects)) == len(subjects) and (set(classified) <= set(subjects) and set(subjects) <= set(classified)))) and ((len(set(repeated)) == len(repeated) and set(repeated) <= set(roles)) and (len(set(within_source)) == len(within_source) and set(within_source) <= set(repeated))))
 
 
 def distinct_ids(ids):
@@ -36,6 +48,10 @@ def selection(names, selected):
     return (len(set(selected)) == len(selected) and set(selected) <= set(names))
 
 
+def mark_direction(kind, mode):
+    return (len(kind) == len(kind) and all(v == "none" for v in kind) or ((len(kind) == len(kind) and all(v == "neighbors" for v in kind) and len(mode) == len(mode) and all(v == "undirected" for v in mode)) or (not (len(kind) == len(kind) and all(v == "neighbors" for v in kind)) and len(mode) == len(mode) and all(v == "directed" for v in mode))))
+
+
 def permutation(names, order):
     return (len(set(order)) == len(order) and (set(names) <= set(order) and set(order) <= set(names)))
 
@@ -56,6 +72,18 @@ def terminals(starts, ends):
     return ((len(set(starts)) == 1 and len(set(ends)) == 1) and set(starts).isdisjoint(ends))
 
 
+def distribution(starts, ends, upstream, blocked):
+    return ((len(set(starts)) == 1 and len(set(ends)) >= 2) and (len(set(ends)) == len(ends) and (set(ends).isdisjoint(upstream) and set(blocked).isdisjoint(blocked))))
+
+
+def open_transport(starts, ends, tails, heads, blocked, paths, legs, edges):
+    return ((len(set(starts)) >= 2 or ((len(set(starts)) == 1 and len(set(ends)) >= 2) and (len(set(ends)) == len(ends) and (set(ends).isdisjoint(tails) and set(blocked).isdisjoint(blocked))))) and (set(starts).isdisjoint(heads) and (set(ends).isdisjoint(tails) and (set(blocked).isdisjoint(blocked) and (len(set(paths)) == len(paths) and (len(set(edges)) == len(edges) and (set(legs) <= set(edges) and set(edges) <= set(legs))))))))
+
+
+def annotation_cover(plain, quotes, openings, others, ranges, visible):
+    return (len(set(plain)) == len(plain) and (len(set(openings)) == len(openings) and (set(others).isdisjoint(ranges) and (len(set(visible)) == len(visible) and (set((plain + quotes)) <= set(visible) and set(visible) <= set((plain + quotes)))))))
+
+
 def polarity(starts, ends, positive, negative):
     return ((set(starts) <= set(positive) and set(positive) <= set(starts)) and (set(ends) <= set(negative) and set(negative) <= set(ends)))
 
@@ -64,15 +92,23 @@ def circuit_partition(declared, feed, branches, tail):
     return (len(set((feed + (branches + tail)))) == len((feed + (branches + tail))) and (set(declared) <= set((feed + (branches + tail))) and set((feed + (branches + tail))) <= set(declared)))
 
 
+def route_cover(nodes, stops, edges, legs, trips, colors):
+    return ((len(set(nodes)) == len(nodes) and (set(stops) <= set(nodes) and set(nodes) <= set(stops))) and ((len(set(edges)) == len(edges) and (set(legs) <= set(edges) and set(edges) <= set(legs))) and (len(set(trips)) == len(trips) and len(set(colors)) == len(colors))))
+
+
 def loaded_branch(branch, devices):
     return not (set(branch).isdisjoint(devices))
 
 
-def ordered_circuit(observed, expected):
+def simple_edges(forward, reverse, requirements):
+    return (len(set((forward + reverse))) == len((forward + reverse)) and set(requirements).isdisjoint(requirements))
+
+
+def ordered_rows(observed, expected):
     return observed == expected
 
 
-def unordered_circuit(observed, expected):
+def same_rows(observed, expected):
     return (len(set(expected)) == len(expected) and (len(set(observed)) == len(observed) and (set(expected) <= set(observed) and set(observed) <= set(expected))))
 
 

@@ -2,6 +2,7 @@
 import argparse
 
 from ..settings import LEAN
+from .linglib import project
 from .worker import GENERATORS, SOURCE, LeanError, prepare, run
 
 
@@ -13,6 +14,7 @@ def main():
         parser.error("Install Lean on PATH or set WHITESCROLL_LEAN to the Lean executable.")
     flag = "--" + args.command
     try:
+        project(args.command == "write")
         run("--run", SOURCE / "Runtime.lean", flag, env=prepare())
         for module in GENERATORS:
             run("--run", SOURCE / (module + ".lean"), flag)

@@ -9,6 +9,18 @@ def within_line(lo, first, last, hi):
     return (lo <= first and (first <= last and last <= hi))
 
 
+def separate(i, a, b, j, c, d):
+    return ((a < b and c < d) and ((i < j or j < i) or (b <= c or d <= a)))
+
+
+def quoted_by(i, a, b, j, c, d):
+    return (i == j and ((a < b and c < d) and ((i < j or j < i) or (b <= c or d <= a))))
+
+
+def same_occurrence(i, a, b, j, c, d, unique):
+    return ((unique and i == j) and ((a < b and c < d) and ((a <= c and d <= b) or (c <= a and b <= d))))
+
+
 def laminar(a, b, c, d):
     return ((b < c or d < a) or ((a <= c and d <= b) or (c <= a and b <= d)))
 
@@ -47,6 +59,40 @@ def stay_repair(a, b, old_event, x, y, event):
 
 def quoted(source, excerpt):
     return bool(excerpt) and excerpt in source
+
+
+def reflow(left, gap, right, whole):
+    return left + gap + right == whole and all(c in ' \t' for c in gap)
+
+
+def needs_evidence(source, names):
+    return any(not quoted(source, name) for name in names)
+
+
+def bounded_series(source, span, names, witness):
+    return (len(names) >= 2 and quoted(source, span) and span.startswith(names[0])
+            and span.endswith(names[-1]) and len(names[0]) + len(names[-1]) < len(span)
+            and len(set(names)) == len(names) and names == witness)
+
+
+def spelling(source, draft, copy, fd, fc):
+    return (quoted(source, copy) and (draft == copy or (not quoted(source, draft) and fd == fc)))
+
+
+def stage_labels(source, draft, copy):
+    return len(draft) == len(copy) and all(quoted(source, c) and (d == c or
+        [name for name in copy if quoted(name, d)] == [c]) for d, c in zip(draft, copy))
+
+
+def label_series(source, draft, copy, numbered):
+    if numbered and not copy:
+        return all(not quoted(source, d) for d, _ in draft)
+    return len(draft) == len(copy) and all(spelling(source, d, c, fd, fc)
+        for (d, fd), (c, fc) in zip(draft, copy))
+
+
+def caption(source, draft, literal, neutral, shown, role):
+    return ((quoted(source, literal) and (draft == literal and shown == literal)) or (literal == '' and ((quoted(source, role) and (draft == role and shown == role)) or (shown == neutral and (not quoted(source, draft) or draft == neutral)))))
 
 
 def stays(actual, declared):

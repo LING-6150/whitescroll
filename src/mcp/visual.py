@@ -1,0 +1,341 @@
+"""Typed inputs and results for drawings, calculations and measured figures."""
+from ..drawing import constructions, data_plots, figures, graphics, polygons
+from ..drawing.locations import MAX_NOTES
+from ..drawing.plots import MAX_LINE_POINTS
+from ..engine import text_verification
+from ..engine.operations import MAX_MARKS
+from ..lean import runtime
+from ..lessons.classroom import INKS
+from ..planner import STRING, VISUAL_CARDS, obj
+from ..subjects import calculations, library, logic, optics, science
+from .core import operation_schema, optional, row, sequence, text
+
+STROKE = optional(
+    obj(type={"type": "string", "enum": ["icon", "circle", "box", "line", "arrow", "text"]},
+        points={"type": "array", "minItems": 2, "maxItems": 2 * MAX_LINE_POINTS,
+                "items": {"type": "number", "minimum": 0, "maximum": 900}}),
+    name=STRING, color={"type": "string", "enum": list(INKS)}, text=text(48))
+SKETCH_ID = {**text(8), "pattern": "^[a-z][a-z0-9]{0,7}$"}
+SKETCH_LINK = obj(type={"const": "link"}, color=STROKE["properties"]["color"],
+                  **{"from": SKETCH_ID, "to": SKETCH_ID})
+SKETCH = {"type": "array", "minItems": 1, "maxItems": MAX_MARKS,
+          "items": {"oneOf": [optional(STROKE, id=SKETCH_ID, owner=SKETCH_ID,
+                                      cell={"type":"number", "exclusiveMinimum":0, "maximum":900}), SKETCH_LINK]},
+          "description": "Local IDs bind links (from, to) and labels (owner) on a 900 by 400 board."}
+
+LITERAL = dict(source={**text(256), "description": "Exact sentence without enclosing quotation marks."},
+               delimiters={**text(2, 0), "pattern": "^(..)?$",
+                           "description": "Opening and closing marks together, or an empty string."})
+COPY_FIELDS = dict(word=text(24), beforeGap=text(256, 0), beforePrinted=text(256, 0))
+COPY_ENDPOINT = {"type": "string", "enum": ["printed", "inserted"]}
+COPY_PLAN = optional(obj(source=LITERAL["source"], word=COPY_FIELDS["word"],
+                         beforeGap={**COPY_FIELDS["beforeGap"], "description": "Exact source prefix up to the insertion point."},
+                         **{"from": COPY_ENDPOINT, "to": COPY_ENDPOINT}),
+                     beforePrinted={**COPY_FIELDS["beforePrinted"],
+                                    "description": "Only for a repeated word. Exact prefix excluding the printed word."})
+COPY_PLAN["description"] = ("One copied word and one arrow only. Use distinct from and to roles. "
+                            "Omit beforePrinted for a unique word.")
+LOCATION = obj(line={"type":"integer", "minimum":1, "maximum":2}, exact=text(256),
+               at={**text(4,0), "description":"First character ID cN for repeated text. Empty if unique."})
+POSITION = obj(line={"type":"integer", "minimum":1, "maximum":2},
+               first=text(4), last=text(4))
+REFERENCE_NOTES = sequence(obj(term=LOCATION, referent=LOCATION), 0, MAX_NOTES)
+
+
+def calculation_schema():
+    operand = {"oneOf": [{"type": "number", "minimum": -calculations.LIMIT, "maximum": calculations.LIMIT},
+                         {"type": "string", "enum": list(calculations.REFERENCES[:-1])}]}
+    step = obj(kind={"type": "string", "enum": list(calculations.SYMBOLS)}, left=operand, right=operand)
+    args = optional(obj(steps=sequence(step, 1, calculations.MAX_STEPS)), unit=text(12))
+    return obj(op={"type": "string", "enum": ["calculate"]}, title=text(110), args=args)
+
+
+def science_schema():
+    def parameter(key):
+        n = {"type": "number", "minimum": -1000000, "maximum": 1000000}
+        if key in science.POSITIVE:
+            n.update(exclusiveMinimum=0)
+        if key in science.NONNEGATIVE:
+            n.update(minimum=0)
+        return n
+    choices = {name: obj(**{k: parameter(k) for k in keys}) for name, keys in science.SCIENCE_INPUTS.items()}
+    change = obj(index={"type": "integer", "minimum": 0, "maximum": 5}, ohms=parameter("ohms"))
+    choices["series_dc"] = optional(obj(volts=parameter("volts"), ohms=sequence(parameter("ohms"),1,6)),
+                                    change=change)
+    return operation_schema(choices)
+
+
+READING = optional(obj(answer=STRING, steps=sequence(STRING,1,8)), before=sequence(STRING,1,8))
+
+
+def library_schema(entries):
+    bounds = {
+        "signed": {}, "positive": {"exclusiveMinimum": 0}, "nonnegative": {"minimum": 0},
+        "count": {"type": "integer", "minimum": 0}, "index": {"type": "integer", "minimum": 1},
+        "probability": {"minimum": 0, "maximum": 1},
+        "beta": {"exclusiveMinimum": -1, "exclusiveMaximum": 1},
+    }
+    choices = {}
+    for name, entry in entries.items():
+        args = {key: {"type": "number", "minimum": -1000000, "maximum": 1000000,
+                      **bounds[domain], "description": symbol + (" (" + unit + ")" if unit else "")}
+                for key, symbol, unit, domain in entry["inputs"]}
+        choices[name] = {**obj(**args), "description": entry["description"]}
+    return operation_schema(choices)
+
+
+LIBRARY_RESULT = obj(op={"enum": list(library.LIBRARY)}, subject={"enum": list(library.SUBJECTS)},
+                     backend={"enum": ["lean", "generated"]}, answer=STRING, steps=sequence(STRING, 1, 13),
+                     readings=sequence(obj(symbol=STRING, unit=STRING, value=STRING,
+                                           factor=STRING, radicand=STRING), 1, 3))
+PYTHON_RESULT = obj(op={"enum": list(library.NUMERICAL)}, subject={"enum": list(library.PYTHON_SUBJECTS)},
+                    backend={"const": "python"}, guardBackend={"enum": ["lean", "generated"]},
+                    approximate={"const": True}, answer=STRING, steps=sequence(STRING, 1, 13),
+                    readings=sequence(obj(symbol=STRING, unit=STRING, value=STRING,
+                                          estimate={"type": "number"}), 1, 3))
+
+
+def plot_schema():
+    n = {"type": "number", "minimum": -1000000, "maximum": 1000000}
+    boolean = {"type": "boolean"}
+    chart = {**graphics.CHART, "required": ["type", "points"],
+             "properties": {k: v for k, v in graphics.CHART["properties"].items() if k != "title"}}
+    secant = optional(obj(coefficients=sequence(n,3,3), anchor=n, samples=sequence(n,1,4),
+                          tangent=boolean), domain=sequence(n,2,2), names=sequence(text(4),2,2))
+    wave = optional(obj(function={"enum": ["sin", "cos"]}, initial={"enum": [0,1]},
+                        cycles={"type":"integer","minimum":1,"maximum":8}), chinese=boolean)
+    square = obj(domain=sequence({"type":"integer","minimum":-99,"maximum":99},2,2))
+    vector = obj(origin=sequence(n,2,2), length={**n,"exclusiveMinimum":0}, angle=n,
+                 color={"type": "string", "enum": list(INKS)})
+    return operation_schema(dict(chart=chart, secant=secant, wave=wave, square=square,
+                                 rotary=optional(obj(), chinese=boolean), vectors=obj(arrows=sequence(vector,1,8))))
+
+
+def cards_schema():
+    cards = optional(obj(layout=VISUAL_CARDS["properties"]["layout"],
+                         items=sequence(row(text(80), text(210)), 2, 6)),
+                     **{k: VISUAL_CARDS["properties"][k] for k in ("art", "icons")})
+    return operation_schema(dict(cards=cards))
+
+
+SPAN_STYLE = {"type":"string", "enum":list(figures.SPAN_STYLES)}
+
+
+def composition_schema():
+    idx = {"type": "integer", "minimum": 0, "maximum": 31}
+    pointer = sequence(sequence(idx, 2, 2), 0, 4)
+    labels = obj(tokens=sequence(text(32), 1, 32), spans=sequence(row(idx, idx, text(18)), 1, 10))
+    neighbors = sequence({"oneOf":[SKETCH_ID, {"enum":["^","$"]}]},2,2)
+    part = {"oneOf": [obj(id=SKETCH_ID, text=text(32)),
+                      optional(obj(id=SKETCH_ID, insert=text(24)), between=neighbors, copyFrom=SKETCH_ID)]}
+    passage = obj(
+        lines=sequence(obj(source=text(256), parts=sequence(part, 1, 32)), 1, 2),
+        spans=sequence(optional(obj(start=SKETCH_ID, label=text(18)), end=SKETCH_ID,
+                                exact=text(320), speaker=SKETCH_ID, style=SPAN_STYLE, showLabel={"type":"boolean"}), 0, 10),
+        pointers=sequence(obj(**{"from": SKETCH_ID, "to": SKETCH_ID}), 0, 4))
+    count = {"type":"integer", "minimum":0}
+    claim = obj(rule={"enum": list(text_verification.QUANTIFIERS)},
+                state={"enum": list(text_verification.STATES)},
+                truth={"type":"boolean"})
+    passage = optional(passage, notes=REFERENCE_NOTES, requirements=optional(obj(), spans={**count,"maximum":10},
+                                                      pointers={**count,"maximum":4}, example={"type":"boolean"}),
+                       example=obj(count={"type":"integer","minimum":1,"maximum":8}, subject=text(16),
+                                   on=text(16), off=text(16), claims=sequence(claim,1,2)))
+    passage["description"] = ("Use distinct IDs for up to 32 parts in total. Cover each source exactly "
+                              "in order. Omit spaces between parts, which come from source. Supply missing "
+                              "words in insert, separate from the original text. Brackets "
+                              "use inclusive IDs on one line. Omit exact for source ranges. "
+                              "A speaker points to the first quoted part. For insertions supply between "
+                              "with both neighboring source IDs. Use copyFrom for a linked ellipsis. "
+                              "Declare requested counts in requirements. Use notes for an explicit written "
+                              "reference below the passage. Bind term and referent to exact occurrences. "
+                              "A written reference alone requires no pointer or bracket. For plain marks without "
+                              "a requested caption set showLabel to false and use the marked literal as label. "
+                              "For a shared binary example include example with one claim per line in order. "
+                              "Each rule quantifies objects in that claim's state. The tool computes the assignment.")
+    legacy = [{**labels, "properties": {**labels["properties"], k:pointer},
+               "required": [*labels["required"],k]} for k in ("pointers","links")]
+    return operation_schema(dict(
+        image=obj(),
+        sequence=obj(actors=sequence(text(16), 2, 2),
+                     messages=sequence(row({"enum":[0,1]}, text(22)), 1, 5)),
+        annotate={"oneOf":[passage, *legacy, obj(copy=COPY_PLAN)]},
+        sketch=obj(commands=sequence(text(12+8*MAX_LINE_POINTS), 1, MAX_MARKS))))
+
+
+ROUTES = obj(services=graphics.service_schema([*graphics.COLORS,"auto"]),
+             layout={"type":"string","enum":list(graphics.LAYOUTS)})
+LOGIC = obj(inputs=sequence(obj(name=text(32), value={"anyOf":[
+                {"type":"integer","minimum":0,"maximum":1}, {"type":"null"}]}), 1, graphics.MAX_NODES),
+            gates=sequence(obj(id=text(32), kind={"type":"string","enum":list(runtime.GATES)},
+                               sources=sequence(text(32),1,graphics.MAX_NODES)),1,graphics.MAX_NODES),
+            outputs=sequence(obj(name=text(32), source=text(32)),1,graphics.MAX_NODES),
+            layout={"type":"string","enum":list(logic.LAYOUTS)})
+
+
+def relationship_schema():
+    """Describe the operation arguments once for MCP and native function calls."""
+    node = text(32)
+    def mapping(items, minimum):
+        return {"type": "object", "propertyNames": node, "additionalProperties": items,
+                "minProperties": minimum, "maxProperties": graphics.MAX_NODES}
+
+    junctions = dict(split={**node, "description": "Only if named, a node with two distinct outgoing neighbors."},
+                     merge={**node, "description": "Only if named, a node with two distinct incoming neighbors. A cycle alone has no merge."})
+    link = {**sequence(node, 2, 3), "prefixItems": [node, node, text(24)],
+            "description": "[source, target, optional condition]. A self-loop needs a condition."}
+    checks = {"type": "string", "enum": [k for k in graphics.CHECKS if k != "blockage"]}
+    network = optional(obj(labels=mapping(text(48), 1), links=sequence(link, 1, graphics.MAX_EDGES),
+                           checks={**sequence(checks, 0, len(checks["enum"])), "uniqueItems": True,
+                                   "description":"Use [] for plain edges. Never put a highlight query here. "
+                                                 "Split requires two arrowheads from one node, merge the reverse."}),
+                       stays=sequence(obj(node=node,event=text(24),evidence=text(256)),0,graphics.MAX_NODES),
+                       layout={"type": "string", "enum": list(graphics.LAYOUTS)},
+                       nodeMark=graphics.NODE_MARK, directed=graphics.DIRECTED,
+                       legend={"type":"boolean","description":"Only for an explicit key to edge types. Every link must have a caption."}, **junctions)
+    route = {**sequence(node, 2, graphics.MAX_NODES), "uniqueItems": True,
+             "description": "Complete path. Use each ID at most once. Circuits, blocked or parallel paths require shared terminals. Open transport must connect real origins and destinations in one acyclic network."}
+    routes = sequence(route, 1, graphics.MAX_EDGES)
+    flow = optional(obj(labels=mapping(text(48), 2), routes=routes,
+                        blocked={**sequence(node, 0, graphics.MAX_NODES), "uniqueItems": True}),
+                    parallel={"type": "boolean"}, **junctions)
+    circuit = optional(flow, loads={**sequence(node, 1, 10), "uniqueItems": True},
+                       **graphics.CIRCUIT["properties"])
+    def part(*roles, **attributes):
+        return obj(id=node, label=text(48), role={"type":"string","enum":list(roles)}, **attributes)
+    def segment(*terminals):
+        return sequence({"oneOf":[part("wire","junction",*terminals),
+                                  part("switch",open={"type":"boolean"}),
+                                  optional(part("lamp","resistor"),ohms=graphics.RATING)]},
+                        1, graphics.MAX_NODES)
+    # JSON Schema has no suffixItems. The shared polarity guard checks the last position.
+    feed = dict(segment(), prefixItems=[part("positive")])
+    tail = dict(segment("negative"), contains=part("negative"), maxContains=1)
+    factored = optional(obj(feed=feed, branches=sequence(segment(),1,graphics.MAX_NODES), tail=tail),
+                        volts=graphics.RATING)
+    factored["description"] = ("Declare each component once. Feed starts at positive, tail ends at negative. "
+                               "Each branch is an ordered array with its own load. Use a junction or terminal "
+                               "at both boundaries of parallel branches. At most 12 components in total.")
+    return operation_schema(dict(network=network,flow=flow,circuit={"oneOf":[factored,circuit]},
+                                 logic=LOGIC,routes=ROUTES))
+
+
+OPERAND = {"type":"number","minimum":-1000000,"maximum":1000000}
+METRIC = {"type":"string","enum":list(runtime.UNITS)}
+SCALE = obj(unit=METRIC, start=OPERAND, end=OPERAND, step=OPERAND)
+DIMENSIONS = dict(
+    gauge=dict(scales=sequence(SCALE,1,2), level=obj(value=OPERAND,unit=METRIC), vessel={"type":"boolean"}),
+    trapezoid=dict(top=OPERAND, bottom=OPERAND, height=OPERAND, unit=text(6,0),
+                   offset={"anyOf":[OPERAND,{"type":"string","enum":["center"]}]}),
+    inset=dict(width=OPERAND, height=OPERAND, margin=OPERAND, unit=text(6,0)))
+DIMENSION_READINGS = dict(DIMENSIONS, trapezoid=dict(
+    longer={"type":"string","enum":["upper","lower","equal"]}, wide=OPERAND, narrow=OPERAND,
+    height=OPERAND, offset=DIMENSIONS["trapezoid"]["offset"], unit=text(6,0)))
+GUIDE = obj(axis={"type":"string","enum":["x","y"]}, value=OPERAND)
+MIRROR_LINE = {"anyOf":[{"type":"string","enum":list(constructions.AXIS_LINES)}, GUIDE]}
+PLANE_PATHS = sequence(sequence(text(8),2,9),0,8)
+POLYGON = dict(boundary=sequence(text(4),3,polygons.LIMIT),
+               rightAngles=sequence(text(4),0,polygons.LIMIT),
+               sides=sequence(obj(start=text(4),end=text(4),label=text(16)),0,polygons.LIMIT))
+GUIDES = sequence(GUIDE,0,4)
+AMOUNT = {"anyOf":[{**OPERAND,"minimum":0},{"type":"null"}]}
+BARS = dict(initial={"anyOf":[OPERAND,{"type":"null"}],
+                     "description":"Explicit origin for changes, null for independent values."},
+            readings={**sequence(OPERAND,1,runtime.MAX_BARS),
+                      "description":"Copy the original observations after the origin. Never subtract."},
+            labels={**sequence(text(16),0,runtime.MAX_BARS),
+                    "description":"Use [] for numbered or unnamed items. Never generate names from a "
+                                  "shared noun and index. Otherwise copy exact individual names."},
+            unit={**text(12,0),"description":"Copy the full original unit verbatim, without abbreviation "
+                                             "or conversion. Use an empty string for counts."},
+            highlight={"type":"string","enum":list(runtime.BAR_CHOICES)})
+LEVEL_BARS = {k:BARS[k] for k in ("unit","highlight")}
+LEVEL_BARS.update(initial={**OPERAND,"description":"Stated level before any change. Display this stage first."},
+              changes={**sequence(OPERAND,1,runtime.MAX_BARS-1),
+                       "description":"Signed increments in order. Decreases are negative. Never supply computed totals."},
+              labels={**sequence(text(16),0,runtime.MAX_BARS),
+                      "description":"Exact stage names including the initial stage, or [] to number every stage."})
+BAR_DISPLAY = dict(orientation={"type":"string","enum":list(data_plots.BAR_AXES)},
+                   guide={"anyOf":[obj(value=OPERAND, label=text(16,0),
+                                        pattern={"type":"string","enum":list(data_plots.LINE_PATTERNS)}),
+                                   {"type":"null"}]})
+PIE = dict(total=AMOUNT, unit=text(12,0), parts=sequence(obj(name=text(16),value=AMOUNT),2,len(figures.PALETTE)))
+SCATTER = dict(samples=sequence(obj(name=text(16),x=OPERAND,y=OPERAND),1,8),
+               xLabel=text(36,0), yLabel=text(36,0),
+               guide={"anyOf":[obj(**GUIDE["properties"],select={"type":"string","enum":list(data_plots.SIDES)}),
+                               {"type":"null"}]})
+INTERCEPTS = dict(a=OPERAND, b=OPERAND, c=OPERAND, xName=text(8,0), yName=text(8,0),
+                  drawLine={"type":"boolean"})
+COMPUTED_BARS = dict(rows=sequence(obj(name=text(16), operation={"type":"string","enum":list(runtime.BAR_OPERATIONS)},
+                                       left=OPERAND, right=OPERAND), 1, runtime.MAX_BARS),
+                     unit=text(12,0), orientation=BAR_DISPLAY["orientation"], highlight=BARS["highlight"])
+BOUND = {"anyOf":[OPERAND, text(5,4)]}
+RANGES = dict(bars=sequence(obj(name=text(16),start=BOUND,end=BOUND),2,6),
+              unit={**text(8,0),"description":"clock for H:MM values, otherwise a common numeric unit or empty."},
+              overlap={"type":"boolean"})
+CURVE = obj(coefficients=sequence(OPERAND,3,3),domain=sequence(OPERAND,2,2),
+            features=sequence({"type":"string","enum":list(constructions.CURVE_FEATURES)},
+                              0,len(constructions.CURVE_FEATURES)))
+
+
+def geometry_schema():
+    n = OPERAND
+    ratio = {"oneOf":[{"enum":list(constructions.POSITIONS)}, {"type":"number","minimum":0,"maximum":1}]}
+    point, name, switch = sequence(n,2,2), text(8), {"type":"boolean"}
+    units = sequence(name,2,2)
+    line = {"oneOf": [obj(name=text(16),points=sequence(point,2,16)),
+                      obj(name=text(16),initial=n,speed={**n,"exclusiveMinimum":0},target=n),
+                      obj(name=text(16),initial=n,rate=n,target=n)]}
+    params = {"reflection":dict(line=MIRROR_LINE), "translation":dict(delta=point)}
+    construct = {"oneOf": [obj(kind={"const":kind}, name=name, refs=sequence(name,size,size),
+                              **params.get(kind, {}))
+                           for kind,size in constructions.ARITY.items()]}
+    points = {"type":"object", "propertyNames":name, "additionalProperties":point,
+              "minProperties":1, "maxProperties":8}
+    station = obj(position=ratio, items=sequence(text(16),1,3))
+    movement = obj(direction={"enum":list(figures.DIRECTIONS)},distance={**n,"minimum":0})
+    kinds = dict(
+        bars={"oneOf":[optional(obj(**form), **BAR_DISPLAY) for form in (BARS, LEVEL_BARS)]},
+        pie=obj(**PIE), scatter=obj(**SCATTER),
+        polygon=obj(**POLYGON),
+        plane={"oneOf":[obj(curve=CURVE),
+                        optional(obj(points=points), paths=PLANE_PATHS,
+                                 origin=name, construct=sequence(construct,0,4), guides=GUIDES)]},
+        attachments=optional(obj(anchors=sequence(station,1,5)),pivot=obj(position=ratio,label=text(16))),
+        series=optional(obj(lines=sequence(line,1,3)),units=units,intersection=switch),
+        ranges=obj(**RANGES),
+        piecewise=optional(obj(segments=sequence(row(n,n,n,switch,switch),1,5)),
+                           units=units,domain=row(n,n,switch,switch)),
+        interval=obj(lower=n,upper=n,includeLower=switch,includeUpper=switch),
+        displacement={"oneOf":[optional(obj(start=n,moves=sequence(movement,1,5)),unit=text(6,0)),
+                               optional(obj(start=n,changes=sequence(n,1,5)),unit=text(6,0))]},
+        shares=obj(groups=sequence(row(text(12),n,n),1,4)),
+        projection=optional(obj(point={**point,"description":"Explicitly supplied off-line point. Never invent a point for an axis crossing."},axis={"enum":["x","y"],
+                            "description":"Fixed coordinate in the line equation. y for horizontal, x for vertical."},value=n),
+                            name={**name,"description":"Original given point name. Copy exactly."},
+                            footName={**name,"description":"Optional separate name for the computed foot."}))
+    kinds.update({k:obj(**v) for k,v in DIMENSIONS.items()})
+    kinds["inset"]["required"] = ["width","height","margin"]
+    return operation_schema(kinds)
+
+
+def shadow_schema():
+    label = text(optics.LABEL_LIMIT)
+    size = {"type": "number", "exclusiveMinimum": 0, "maximum": 1000000}
+    geometry = obj(**{key: size for key in optics.DIMENSIONS})
+    geometry["description"] = ("Omit for a schematic. Use one unit. Both distances are from the blocker's "
+                               "center. For a screen, receiverRadius is its half-height.")
+    args = optional(obj(source=label, blocker=label, receiver=label, umbra=label,
+                        surface={"type": "string", "enum": list(optics.SURFACES)}),
+                    penumbra={**label, "description": "Label only when adding two partial-shadow rays."},
+                    geometry=geometry)
+    return obj(op={"type": "string", "enum": ["shadow"]}, title=text(110), args=args)
+
+
+VISUAL_PLAN = {"type": "object", "oneOf": [
+    VISUAL_CARDS, obj(title=text(110), drawing=SKETCH), obj(graphic=graphics.OUTPUT), obj(image={"type": "boolean", "const": True})]}
+MEASURED = optional(obj(title=text(110), drawing=SKETCH), answer=STRING)
+CHECKED = obj(title=text(110), drawing=SKETCH, answer=STRING,
+              verification=obj(rule={"type":"string","enum":["axis_cut","bar_checks"]},
+                               count={"type":"integer","minimum":1,"maximum":runtime.MAX_BARS},
+                               backend={"type":"string","enum":["native","generated"]}))

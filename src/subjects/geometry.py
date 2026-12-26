@@ -73,15 +73,22 @@ def clears_segment(center, half_width, half_height, a, b):
     return abs(project(dx,dy,*delta(a,center))[1]) > abs(dy)*half_width + abs(dx)*half_height
 
 
-def label_position(candidates, width, segments, occupied):
-    """Reserve a collision-free position near the corresponding data mark."""
+def reserve_label(candidates, width, segments, occupied, *, canvas=(900,400)):
+    """Reserve the first free rectangle or leave occupied unchanged if none fits."""
     w, h = width/2, 14
     for x,y in candidates:
-        if not (w <= x <= 900-w and h <= y <= 400-h):
+        if not (w <= x <= canvas[0]-w and h <= y <= canvas[1]-h):
             continue
         if any(abs(x-u) < w+a+2 and abs(y-v) < h+b+2 for u,v,a,b in occupied):
             continue
         if all(clears_segment((x,y),w+3,h+3,a,b) for a,b in segments):
             occupied.append((x,y,w,h))
             return x,y
+
+
+def label_position(candidates, width, segments, occupied, *, canvas=(900,400)):
+    """Require a collision-free position near the corresponding data mark."""
+    position = reserve_label(candidates, width, segments, occupied, canvas=canvas)
+    if position is not None:
+        return position
     raise InvalidFigure("Labels overlap the plotted geometry. Use fewer points or shorter labels.")

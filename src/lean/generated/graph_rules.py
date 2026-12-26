@@ -19,6 +19,51 @@ def unique_pairs(pairs):
     return len(pairs) == len(set(map(tuple, pairs)))
 
 
+def boundary(nodes, edges, sources):
+    incident = {b if sources else a for a, b in edges}
+    return [n for n in nodes if n not in incident]
+
+
+def neighbors(nodes, edges, pivot, outgoing):
+    arcs = set(map(tuple, edges))
+    return [n for n in nodes if ((pivot, n) if outgoing else (n, pivot)) in arcs]
+
+
+def adjacent(nodes, edges, pivot):
+    arcs = set(map(tuple, edges))
+    return [n for n in nodes if (pivot, n) in arcs or (n, pivot) in arcs]
+
+
+def shortest(nodes, edges, start, target):
+    prior, current, seen = [], {start}, {start}
+    for _ in nodes:
+        prior.append(current)
+        current = {b for a, b in edges if a in current and b not in seen}
+        if target in current:
+            goals, result = {target}, set()
+            for prev in reversed(prior):
+                step = {(a, b) for a, b in edges if a in prev and b in goals}
+                result.update(step)
+                goals = {a for a, b in step}
+            return result
+        if not current:
+            break
+        seen.update(current)
+    return set()
+
+
+def via(nodes, edges, stops):
+    result = set()
+    for start, target in zip(stops, stops[1:]):
+        allowed = [(a, b) for a, b in edges if (a == start or a not in stops)
+                   and (b == target or b not in stops)]
+        leg = shortest(nodes, allowed, start, target)
+        if not leg:
+            return set()
+        result.update(leg)
+    return result
+
+
 def condition_labels(labels):
     return (len(labels) >= 2 and ('' not in labels and len(labels) == len(set(labels))))
 

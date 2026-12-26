@@ -6,6 +6,8 @@ import Geometry
 import Shadow
 import DirectedGraph
 import Guards
+import Gates
+import Annotation
 import Intent
 import LessonHistory
 import LessonGuard
@@ -25,10 +27,12 @@ def rational (j : Json) : Except String Rat := do
 
 def number (q : Rat) : Json := toJson (q.num, q.den)
 def pair (v : Rat × Rat) : Json := Json.arr #[number v.1, number v.2]
+def triple (v : Rat × Rat × Rat) : Json := Json.arr #[number v.1, number v.2.1, number v.2.2]
 def lt (a b : Nat) := decide (a < b)
 
 def arithmetic : Science.Ops Rat := ⟨(· + ·), (· - ·), (· * ·)⟩
 def plane : Geometry.Ops Rat := ⟨(· + ·), (· - ·), (· * ·)⟩
+def order : Geometry.Order Rat Bool := ⟨Rat.lt, (· == ·), (· || ·), (· && ·)⟩
 def history : LessonHistory.Arithmetic Rat := ⟨(· + ·), (· - ·), (· * ·)⟩
 def shadow : Shadow.Ops Rat := ⟨(· + ·), (· - ·), (· * ·)⟩
 
@@ -70,9 +74,27 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
     return pair (LessonHistory.line history a b c u v)
   | "algebra", "toward", [u, v] => return number (LessonHistory.toward history u v (mkRat 1 2))
   | "geometry", "affine", [x, v, t] => return number (Geometry.affine plane x v t)
-  | "geometry", "inset", [w, h, d] =>
-    let (a, b, area) := Geometry.inset plane w h d
-    return Json.arr #[number a, number b, number area]
+  | "geometry", "sections", [n, w, l, k] => return triple (Geometry.sections plane n w l k)
+  | "geometry", "unit_normal", [t] => return triple (Geometry.unitNormal plane 1 t)
+  | "geometry", "aligned", [a, b, p, q] => return toJson (Geometry.aligned order a b p q)
+  | "geometry", "axis_cut", [k, c, t, other] =>
+    return toJson (Geometry.axisCut plane order 0 k c t other)
+  | "geometry", "same_line", [a, b, c, d, e, f] =>
+    return toJson (Geometry.sameLine plane order 0 a b c d e f)
+  | "bar_operands", name, [a, b, p, q] =>
+    return toJson (Geometry.barOperands order name a b p q)
+  | "chart", name, [a, b, v] =>
+    let some valid := (Geometry.barChecks plane order 0 100 a b v).lookup name
+      | throw "Unknown bar calculation"
+    return toJson valid
+  | "geometry", "suspended", [x, y, l, r, t, a, b, c, d] =>
+    return toJson (Geometry.suspended order x y l r t a b c d)
+  | "geometry", "balanced", [total, known, missing] =>
+    return toJson (Geometry.balanced order 0 1 total known missing)
+  | "geometry", "inset", [w, h, d] => return triple (Geometry.inset plane w h d)
+  | "geometry", "shared", [a, b, c, d] =>
+    return triple (Geometry.shared (fun x y => if Rat.lt x y then y else x)
+      (fun x y => if Rat.lt x y then x else y) plane.sub 0 a b c d)
   | "geometry", "radicand", [r, h] => return number (Geometry.radicand plane r h)
   | "geometry", "point", [x, h, p, q, t] => return pair (Geometry.point plane x h p q t)
   | "geometry", "project", [a, b, x, y] => return pair (Geometry.project plane a b x y)
@@ -94,11 +116,30 @@ def closure (nodes : List String) (edges : List (String × String)) (exclude : L
 
 def dispatch (subject op : String) (args : List Json) : Result := do
   match subject, op, args with
+  | "language", "classified", [scheme, rows] =>
+    return toJson (Annotation.classified (← scheme.getStr?) (← fromJson? rows))
+  | "logic", "signal", [name, values] =>
+    return toJson (← Gates.run (← name.getStr?) (← fromJson? values))
   | "guard", name, rows =>
     return toJson (← Guards.check name (← rows.mapM (fromJson? (α := Guards.Ids))))
   | "geometry", "contains", [a, b, l, r, x] =>
-    return toJson (Geometry.contains ⟨Rat.lt, (· == ·), (· || ·), (· && ·)⟩
+    return toJson (Geometry.contains order
       (← rational a) (← rational b) (← l.getBool?) (← r.getBool?) (← rational x))
+  | "geometry", "interior_turn", [a, b, x, y, plain] =>
+    return toJson (Geometry.interiorTurn plane order 0
+      (← rational a) (← rational b) (← rational x) (← rational y) (← plain.getBool?))
+  | "geometry", "levels", [start, changes] =>
+    let origin ← rational start
+    let ds ← (← changes.getArr?).toList.mapM rational
+    return Json.arr ((origin :: Geometry.cumulative plane origin ds).map number).toArray
+  | "geometry", "comparison_bars", [start, readings, low, high] =>
+    let initial ← if start == Json.null then pure none else some <$> rational start
+    let values ← (← readings.getArr?).toList.mapM rational
+    let bars := Geometry.comparisonBars plane order initial values (← low.getBool?) (← high.getBool?)
+    return Json.arr (bars.map fun p => Json.arr #[number p.1, toJson p.2]).toArray
+  | "geometry", "selected", [v, t, a, b, c] =>
+    return toJson (Geometry.selected order (← rational v) (← rational t)
+      (← a.getBool?) (← b.getBool?) (← c.getBool?))
   | "geometry", "compatible", [a, b, c] =>
     return toJson (Directed.compatible Directed.truth (← a.getBool?) (← b.getBool?) (← c.getBool?))
   | "language", "anchored", [l, r, a, b] =>
@@ -106,6 +147,16 @@ def dispatch (subject op : String) (args : List Json) : Result := do
   | "language", "within_line", [a, b, c, d] =>
     return toJson (Intent.withinLine Intent.truth (fun x y => decide (x ≤ y))
       (← a.getNat?) (← b.getNat?) (← c.getNat?) (← d.getNat?))
+  | "language", "separate", [i, a, b, j, c, d] =>
+    return toJson (Intent.separate Intent.truth lt (fun x y => decide (x ≤ y))
+      (← i.getNat?) (← a.getNat?) (← b.getNat?) (← j.getNat?) (← c.getNat?) (← d.getNat?))
+  | "language", "quoted_by", [i, a, b, j, c, d] =>
+    return toJson (Intent.quotedBy Intent.truth lt (fun x y => decide (x ≤ y))
+      (← i.getNat?) (← a.getNat?) (← b.getNat?) (← j.getNat?) (← c.getNat?) (← d.getNat?))
+  | "language", "same_occurrence", [i, a, b, j, c, d, unique] =>
+    return toJson (Intent.sameOccurrence Intent.truth lt (fun x y => decide (x ≤ y))
+      (← i.getNat?) (← a.getNat?) (← b.getNat?) (← j.getNat?) (← c.getNat?) (← d.getNat?)
+      (← unique.getBool?))
   | "language", "laminar", [a, b, c, d] =>
     return toJson (Intent.laminar Intent.truth lt (fun x y => decide (x ≤ y))
       (← a.getNat?) (← b.getNat?) (← c.getNat?) (← d.getNat?))
@@ -136,6 +187,25 @@ def dispatch (subject op : String) (args : List Json) : Result := do
       (← f.getStr?) ((← a.getStr?) != old))
   | "language", "quoted", [source, excerpt] =>
     return toJson (Intent.quoted (← source.getStr?) (← excerpt.getStr?))
+  | "language", "reflow", [left, gap, right, whole] =>
+    return toJson (Intent.reflow (← left.getStr?) (← gap.getStr?) (← right.getStr?) (← whole.getStr?))
+  | "language", "needs_evidence", [source, names] =>
+    return toJson (Intent.needsEvidence (← source.getStr?) (← fromJson? names))
+  | "language", "bounded_series", [source, span, names, witness] =>
+    return toJson (Intent.boundedSeries (← source.getStr?) (← span.getStr?)
+      (← fromJson? names) (← fromJson? witness))
+  | "language", "caption", [s, d, l, n, v, r] =>
+    let source ← s.getStr?
+    let draft ← d.getStr?
+    let literal ← l.getStr?
+    let role ← r.getStr?
+    return toJson (Intent.caption Intent.truth "" draft literal (← n.getStr?) (← v.getStr?)
+      role (!(Intent.quoted source draft)) (Intent.quoted source literal) (Intent.quoted source role))
+  | "language", "stage_labels", [s, a, b] =>
+    return toJson (Intent.stageLabels (← s.getStr?) (← fromJson? a) (← fromJson? b))
+  | "language", "label_series", [s, a, b, numbered] =>
+    return toJson (Intent.labelSeries (← s.getStr?) (← fromJson? a) (← fromJson? b)
+      (← numbered.getBool?))
   | "graph", "extends_path", [a, b] =>
     return toJson (Intent.extendsPath (A := String) (← fromJson? a) (← fromJson? b))
   | "graph", "complete_path", [a, b] =>
@@ -144,6 +214,18 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     return toJson (Directed.uniquePairs (← fromJson? pairs))
   | "graph", "condition_labels", [labels] =>
     return toJson (Directed.conditionLabels (← fromJson? labels))
+  | "graph", "boundary", [nodes, edges, sources] =>
+    return toJson (Directed.boundary (← fromJson? nodes) (← fromJson? edges) (← sources.getBool?))
+  | "graph", "neighbors", [nodes, edges, pivot, outgoing] =>
+    return toJson (Directed.neighbors (← fromJson? nodes) (← fromJson? edges)
+      (← pivot.getStr?) (← outgoing.getBool?))
+  | "graph", "adjacent", [nodes, edges, pivot] =>
+    return toJson (Directed.adjacent (← fromJson? nodes) (← fromJson? edges) (← pivot.getStr?))
+  | "graph", "via", [nodes, edges, stops] =>
+    return toJson (Directed.via (← fromJson? nodes) (← fromJson? edges) (← fromJson? stops))
+  | "graph", "shortest", [nodes, edges, start, target] =>
+    return toJson (Directed.shortest (← fromJson? nodes) (← fromJson? edges)
+      (← start.getStr?) (← target.getStr?))
   | "graph", "closure", [nodes, edges, exclude] =>
     let ns : List String ← fromJson? nodes
     if ns.length > 12 then throw "Too many vertices"
@@ -186,7 +268,8 @@ def generate (write : Bool) : IO Unit := do
   generatedFile write "web/storage/guard-rules.js" (← IO.ofExcept (Guards.emit true))
   for (name, contents) in [("science", Science.python), ("history", LessonHistory.python),
       ("intent", Intent.python), ("shadow", Shadow.python), ("geometry", Geometry.python),
-      ("graph", Directed.python), ("lesson_guard", LessonGuard.python)] do
+      ("graph", Directed.python), ("gates", Gates.python), ("annotation", Annotation.python),
+      ("lesson_guard", LessonGuard.python)] do
     generatedFile write ("src/lean/generated/" ++ name ++ "_rules.py") contents
 
 end Runtime

@@ -2,26 +2,37 @@
 from contextlib import closing, nullcontext
 import json
 
-from ..subjects import circuits, optics
-from ..drawing import constructions, graphics, vectors
+from ..subjects import circuits, logic, optics
+from ..drawing import constructions, data_plots, graphics, measurements, polygons, routes, vectors
 from ..lean import guards, runtime as rules
 from ..drawing.drawing_commands import INKS, SKETCH_REF, sketch_stroke
-from ..drawing.figures import FIGURES, InvalidFigure, array, fields, flag, fmt, number, require
+from ..drawing.figures import FIGURES, InvalidFigure, array, fields, flag, fmt, number, passage, require
 from ..planner import ART, clean, generated_json, verbatim, visual_cards
 from ..drawing.plots import calculated_plot
 
 MAX_MARKS = 64
-RELATIONSHIPS = ("network", "flow", "circuit")
+RELATIONSHIPS = ("network", "flow", "circuit", "logic", "routes")
 GEOMETRY = {name: FIGURES[name] for name in
-            ("series", "piecewise", "interval", "displacement", "shares", "inset", "projection")}
-GEOMETRY.update(plane=constructions.plane, attachments=constructions.attachments)
+            ("series", "ranges", "piecewise", "interval", "displacement", "shares", "inset", "projection")}
+GEOMETRY.update(plane=constructions.plane, attachments=constructions.attachments, polygon=polygons.render,
+                trapezoid=measurements.trapezoid, gauge=measurements.gauge,
+                bars=data_plots.bars, pie=data_plots.pie, scatter=data_plots.scatter)
+
+
+def _connected(labels, pairs):
+    """Project one weak component using Lean reachability and exact coverage."""
+    start = next(iter(labels))
+    both = set(pairs) | {(b, a) for a, b in pairs}
+    reach = rules.closure(labels, both)
+    # Nonempty reachability omits an isolated start. Include it explicitly.
+    return guards.same_ids(list(labels), [start] + [b for a, b in reach if a == start])
 
 
 def network(op, title, args):
     if op == "circuit" and circuits.factored(args):
         args = circuits.expand(args)
     if op == "network":
-        fields(args, "labels links checks", "layout split merge legend stays")
+        fields(args, "labels links checks", "layout split merge legend stays nodeMark directed")
     else:
         fields(args, "labels routes blocked", "parallel split merge" + (" volts ohms loads components" if op == "circuit" else ""))
     minimum = 1 if op == "network" else 2
@@ -54,6 +65,12 @@ def network(op, title, args):
             require(all(isinstance(event, str) for _,event in loops) and guards.stays(loops, declared),
                     "Each self-loop must match exactly one declared state-preserving event and vice versa.")
         graph.update(edges=edges, checks=args["checks"], layout=args.get("layout", "horizontal"))
+        if "directed" in args:
+            graph["directed"] = flag(args["directed"])
+            require(graph["directed"] or not ({"split","merge","stays"} & args.keys()),
+                    "Junctions and transitions need directed links.")
+        if "nodeMark" in args:
+            graph["nodeMark"] = args["nodeMark"]
         if "legend" in args:
             graph["legend"] = flag(args["legend"])
     else:
@@ -79,7 +96,26 @@ def network(op, title, args):
                 graph["circuit"] = {"components": state.types, **{k:args[k] for k in ("ohms","volts") if k in args}}
             else:
                 labels = state.labels
-        graph.update(paths=routes, checks=checks, blocked=blocked)
+        if op == "flow" and not guards.endpoint_pair(routes):
+            # Transport the complete walks as compact rows, retaining order and
+            # multiplicity even when different paths share several directed legs.
+            index = {node:i for i,node in enumerate(labels)}
+            def rows(paths):
+                return [json.dumps([index[k] for k in path]) for path in paths]
+            edges = list(dict.fromkeys(pairs))
+            require("parallel" not in checks and guards.open_transport(
+                    [p[0] for p in routes], [p[-1] for p in routes],
+                    [a for a,_ in pairs], [b for _,b in pairs], blocked,
+                    rows(routes), rows(pairs), rows(edges)),
+                    "Use complete paths from inlets to outlets. Blockage and parallel flow need shared endpoints.")
+            reach = rules.closure(labels, edges)
+            require(guards.disjoint(rows(reach), rows((k,k) for k in labels)),
+                    "Use acyclic physical routes.")
+            require(_connected(labels, edges),
+                    "Use one connected physical flow. Use a network for independent routes.")
+            graph.update(directed=True, checks=[], edges=[dict(source=a, target=b) for a,b in edges])
+        else:
+            graph.update(paths=routes, checks=checks, blocked=blocked)
     # A named junction must be the node where the wires actually meet.
     # Shared route segments and self-loops cannot supply a second branch.
     for role in ("split", "merge"):
@@ -92,12 +128,7 @@ def network(op, title, args):
     graph["nodes"] = [dict(id=k, label=v) for k, v in labels.items()]
     graphic = graphics.model_graph(graph)
     if op == "network" and ("choice" in args["checks"] or "retry" in args["checks"]):
-        # A workflow may have several ends. Check weak connectivity without
-        # adding reverse links to its actual directed transition set.
-        undirected = set(pairs) | {(b, a) for a, b in pairs}
-        reach = rules.closure(labels, undirected)
-        start = next(iter(labels))
-        require(all(k == start or (start, k) in reach for k in labels),
+        require(_connected(labels, pairs),
                 "Each state in a decision workflow must be connected. Keep outcomes on the edges.")
     return graphic
 
@@ -105,8 +136,13 @@ def network(op, title, args):
 def render_relationships(value):
     """The same local execution boundary for structured tools and operation JSON."""
     fields(value, "op title args")
-    require(value["op"] in RELATIONSHIPS, "Choose network, flow or circuit.")
-    return network(value["op"], verbatim(value["title"], 110), value["args"])
+    require(value["op"] in RELATIONSHIPS, "Choose network, flow, circuit, logic or routes.")
+    title, args = verbatim(value["title"], 110), value["args"]
+    if value["op"] == "logic":
+        return logic.parse(args).render(title, args["layout"])
+    if value["op"] == "routes":
+        return graphics.render(dict(routes.graph(args), title=title))
+    return network(value["op"], title, args)
 
 
 def render_shadow(value):
@@ -129,12 +165,32 @@ def _figure(title, drawing, facts=""):
     return result
 
 
+def _checked_figure(title, result, rule, count):
+    check = dict(rule=rule, count=count, backend="native" if rules.LEAN is not None else "generated")
+    return dict(_figure(title, *result), verification=check)
+
+
+def render_algebra(value):
+    fields(value, "op title args")
+    require(value["op"] == "intercepts", "Choose the intercepts operation.")
+    args = value["args"]
+    result = constructions.intercepts(args)
+    return _checked_figure(value["title"], result, "axis_cut", sum(bool(args[k]) for k in ("xName", "yName")))
+
+
+def render_derived_chart(value):
+    fields(value, "op title args")
+    require(value["op"] == "computed_bars", "Choose the computed_bars operation.")
+    result = data_plots.computed_bars(value["args"])
+    return _checked_figure(value["title"], result, "bar_checks", len(value["args"]["rows"]))
+
+
 def render_plot(value):
     fields(value, "op title args")
     op, args = value["op"], value["args"]
     title = verbatim(value["title"], 110)
     if op == "chart":
-        fields(args, "type points", "color xLabel yLabel showValues")
+        fields(args, "type points", "color xLabel yLabel showValues change")
         return {"graphic": graphics.model_graph(dict(args, title=title))}
     if op == "secant":
         return _figure(title, *FIGURES[op](args))
@@ -216,9 +272,10 @@ def validate_drawing(drawing):
     return drawing
 
 
-def sketch(args):
+def indexed_sketch(args):
+    """Keep command indices when ordering subjects before their labels and links."""
     fields(args, "commands")
-    drawing, links = [], []
+    drawing = []
     for i, command in enumerate(array(args["commands"], 1, MAX_MARKS)):
         stroke = sketch_stroke(command)
         require(stroke, f"Invalid drawing command {i+1}. Check names and coordinates.")
@@ -227,8 +284,12 @@ def sketch(args):
             caption = command.split(None, 5 if "owner" in stroke else 4)[-1].rstrip()
             require(len(caption) <= 48 and caption.isprintable(), "Use one printable sketch caption.")
             stroke["text"] = caption
-        (links if stroke["type"] == "link" else drawing).append(stroke)
-    return sorted(drawing, key=lambda s: "owner" in s) + links
+        drawing.append((i, stroke))
+    return sorted(drawing, key=lambda pair: (pair[1]["type"] == "link", "owner" in pair[1]))
+
+
+def sketch(args):
+    return [stroke for _,stroke in indexed_sketch(args)]
 
 
 def compose_reply(value):
@@ -296,6 +357,8 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None):
         # A corrected proposal replaces all evidence from the earlier calculation.
         trace.pop("comparison", None)
         trace.update(tool=name, operation=op)
+        if "verification" in result:
+            trace["calculation"] = result["verification"]
     if name == "formalize_linear":
         require(result["verified"], "Native Lean is required to verify this theorem. Configure paths.lean.")
         if trace is not None:
@@ -335,10 +398,33 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None):
     return result
 
 
+def _prepare(proposal, *, hosted, chat, ramp, trace, selection):
+    """Bind original text before review. Only the confirmed marks consume layout space."""
+    if hosted and isinstance(proposal, dict) and proposal.get("op") == "annotate":
+        args = proposal.get("args")
+        if isinstance(args, dict) and "lines" in args and "example" not in args:
+            fields(proposal, "op title args")
+            verbatim(proposal["title"], 110)
+            passage(args)
+            return None
+    return execute(proposal, chat=chat, ramp=ramp, trace=trace, selection=selection)
+
+
 def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None, selection=None, source=None):
     """Independently check the final hosted proposal before publishing any result."""
     result, corrections, proposal = _plan(request, complete, chat=chat, ramp=ramp, tick=tick,
                                           trace=trace, selection=selection, source=source)
+    hosted = request.get("json_object") and source and selection is None
+    if hosted and proposal["op"] == "flow" and "paths" not in result["graphic"]["graph"]:
+        # Verify all directed legs against the request. The closed-flow
+        # verifier discards shared boundaries and cannot check separate terminals.
+        args = proposal["args"]
+        links = [[e["source"], e["target"]] for e in result["graphic"]["graph"]["edges"]]
+        boundaries = {key: args[key] for key in ("split", "merge") if key in args}
+        proposal = dict(proposal, op="network", args=dict(labels=args["labels"], links=links,
+                                                        checks=[], directed=True, **boundaries))
+        if trace is not None:
+            trace["representation"] = "distribution"
     if (request.get("json_object") and source and selection is not None and
             proposal["op"] == "study_reading"):
         from .intent_verification import selected_value
@@ -356,18 +442,19 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
         if reviewed is not None:
             from .completeness import generated_requirements
             generated_requirements(reviewed["op"], reviewed["args"], source)
-            result = execute(reviewed, chat=chat, ramp=ramp, trace=trace, selection=selection)
+            result = _prepare(reviewed, hosted=hosted, chat=chat, ramp=ramp, trace=trace, selection=selection)
             corrections += 1
             proposal = reviewed
-    if request.get("json_object") and source and selection is None:
+    if hosted:
         from .intent_verification import verify
-        fixed = verify(proposal, source, complete, trace, drawing=result.get("drawing"))
+        fixed = verify(proposal, source, complete, trace, drawing=result.get("drawing") if result else None)
         if fixed is not None:
             from .completeness import generated_requirements
             generated_requirements(fixed["op"], fixed["args"], source)
-            result = execute(fixed, chat=chat, ramp=ramp, trace=trace)
             corrections += 1
             proposal = fixed
+        if fixed is not None or result is None:
+            result = execute(proposal, chat=chat, ramp=ramp, trace=trace)
     if chat and request.get("json_object") and source and "graphic" in result:
         # Use the verified title instead of an English-only review instruction.
         result["answer"] = proposal["title"]
@@ -380,7 +467,7 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
 
 
 def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
-    """Keep the original operation and validated inputs. Allow one completion call."""
+    """Allow one correction, bound to the original sources and required operation."""
     from .completeness import Missing, arguments, local_defaults, check_repair, generated_requirements
     from ..mcp_tools import CALCULATION_TOOLS, planner_tools, OPERATION_TOOLS
     from ..providers.model_api import ToolCallShapeError
@@ -391,6 +478,9 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
     if request.get("json_object"):
         # Only automatic Draw and board Chat can request these local renderers.
         request = dict(request, visual_tools=mode)
+    hosted = request.get("json_object") and source and selection is None
+    required_op = passages = None
+
     def dispatch(proposal):
         # Newly generated schematics need roles. Direct MCP clients and saved
         # graphs may still use the original untyped network representation.
@@ -408,9 +498,8 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
             verbatim(proposal["title"], 110)
             require(source, "A generated theorem requires the original statement.")
             review_statement(proposal, source, request, complete, trace)
-        result = execute(proposal, chat=chat, ramp=ramp, trace=trace, selection=selection)
-        if (tool in CALCULATION_TOOLS and request.get("json_object")
-                and source and selection is None):
+        result = _prepare(proposal, hosted=hosted, chat=chat, ramp=ramp, trace=trace, selection=selection)
+        if hosted and tool in CALCULATION_TOOLS:
             from .intent_verification import review_statement, schematic_requested
             review_statement(proposal, source, request, complete, trace)
             if op == "series_dc" and "change" not in proposal["args"] and schematic_requested(source, complete):
@@ -456,6 +545,31 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
         proposal = None
         try:
             proposal = generated_json(raw)
+            if required_op:
+                require(isinstance(proposal, dict) and proposal.get("op") == required_op,
+                        "Use the independently established representation.")
+            elif hosted and isinstance(proposal, dict) and proposal.get("op") == "sketch":
+                from .intent_verification import sketch_requirements
+                # Classify the source before binding any proposed marks. An
+                # invalid sketch cannot hide a need for a typed representation.
+                operation, passages = sketch_requirements(source, complete, trace)
+                if operation != "sketch":
+                    require(not attempt, "The sketch cannot establish the requested relationships.")
+                    required_op = operation
+                    system, *rest = request["messages"]
+                    reminder = ("Use compose_board with op annotate and full lines, spans and pointers. "
+                                "Keep each complete original passage verbatim. Do not use sketch or copy."
+                                if operation == "annotate" else
+                                "Use op attachments. Give every chain in top-to-bottom order from its "
+                                "own anchor. Keep any pivot separate. Do not use sketch.")
+                    request = dict(request, messages=[dict(system,content=system["content"]+"\n"+reminder), *rest])
+                    if trace is not None:
+                        trace["representation"] = operation
+                    continue
+            if passages is not None:
+                require(isinstance(proposal, dict) and proposal.get("op") == "annotate"
+                        and isinstance(proposal.get("args"), dict) and "lines" in proposal["args"],
+                        "Use text spans on the supplied passages.")
             if isinstance(proposal, dict):
                 if mode == "study" and proposal.get("op") == "study_reading":
                     args = proposal.get("args")
@@ -470,23 +584,21 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                     if trace is not None:
                         trace["representation"] = "factored"
                 local_defaults(proposal.get("op"), proposal.get("args"))
-                if (proposal.get("op") == "circuit" and request.get("json_object") and source
-                        and selection is None and isinstance(proposal.get("args"),dict)):
+                generated = hosted and isinstance(proposal.get("args"), dict)
+                if generated and proposal.get("op") == "circuit":
                     from .completeness import complete_circuit_fields, complete_junctions
                     added = complete_circuit_fields(proposal["args"])
                     if added and trace is not None:
                         trace.setdefault("repaired", []).extend("args." + k for k in added)
                     if complete_junctions(proposal["args"]) and trace is not None:
                         trace.setdefault("repaired", []).append("args.routes")
-                if (proposal.get("op") == "network" and request.get("json_object") and source
-                        and selection is None and isinstance(proposal.get("args"),dict)):
+                if generated and proposal.get("op") == "network":
                     from .intent_verification import canonical_network
                     mapped = canonical_network(proposal["args"], trace)
                     if trace is not None and mapped != proposal["args"]:
                         trace["canonicalized"] = [k for k in mapped if mapped[k] != proposal["args"][k]]
                     proposal = dict(proposal,args=mapped)
-                if (proposal.get("op") == "annotate" and request.get("json_object") and source
-                        and selection is None and isinstance(proposal.get("args"), dict)
+                if (generated and proposal.get("op") == "annotate"
                         and isinstance(proposal["args"].get("lines"), list)):
                     from .text_verification import prepare_copy
                     from .completeness import (bind_spans, complete_literal, separate_versions,
@@ -504,6 +616,9 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                             trace["repaired"] = ["args." + k for k in prepared if prepared[k] != proposal["args"][k]]
                         proposal = dict(proposal, args=prepared)
             result = dispatch(proposal)
+            if passages is not None:
+                require(guards.ordered_rows([row["source"] for row in proposal["args"]["lines"]], passages),
+                        "Use the complete original passages in order.")
             if trace is not None:
                 trace["transport"] = "native" if native else "structured"
             return result, attempt, proposal
@@ -514,7 +629,7 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 reason = "Malformed JSON. Return exactly one object without tags or Markdown."
             else:
                 reason = "Invalid operation arguments. Check types, lengths and references."
-            if attempt:
+            if attempt or (hosted and isinstance(proposal, dict) and proposal.get("op") == "sketch"):
                 raise graphics.GraphError(reason) from None
             messages = request["messages"]
             op = proposal.get("op") if isinstance(proposal, dict) else None
@@ -526,8 +641,8 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 if not isinstance(proposal.get("title"),str) or not proposal["title"].strip():
                     gaps.add(("title",), "Brief topic title without calculations")
                 args = proposal.get("args")
-                if (op == "annotate" and isinstance(args,dict) and request.get("json_object") and source
-                        and selection is None and not gaps):
+                complete_args = hosted and isinstance(args, dict) and not gaps
+                if complete_args and op == "annotate":
                     from .intent_verification import confirm_colliding_pointers
                     confirmed = confirm_colliding_pointers(args,source,complete,trace)
                     if confirmed is not None:
@@ -536,8 +651,7 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                         if trace is not None:
                             trace.update(transport="native" if native else "structured",repaired=["args.pointers"])
                         return result,1,fixed
-                if (op == "circuit" and isinstance(args, dict) and request.get("json_object") and source
-                        and selection is None and not gaps):
+                if complete_args and op == "circuit":
                     from .intent_verification import confirm_supply_caption
                     confirmed = confirm_supply_caption(args, source, complete)
                     if confirmed is not None:
@@ -547,8 +661,7 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                             trace.update(transport="native" if native else "structured", confirmedSupply=True)
                             trace.setdefault("repaired", []).append("args.labels")
                         return result, 1, fixed
-                if (op == "network" and isinstance(args, dict) and request.get("json_object") and source
-                        and selection is None and not gaps):
+                if complete_args and op == "network":
                     from .response_review import confirm_incomplete
                     from .intent_verification import confirm_decision
                     confirmed = confirm_decision(args, source, complete, trace)
@@ -558,7 +671,7 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                         fixed = dict(proposal, args=confirmed)
                         result = dispatch(fixed)
                         if trace is not None:
-                            repaired = ["args." + k for k in ("stays", "links", "checks", "legend", "split", "merge")
+                            repaired = ["args." + k for k in ("stays", "links", "checks", "legend", "nodeMark", "split", "merge")
                                         if confirmed.get(k) != args.get(k)]
                             trace.update(transport="native" if native else "structured", repaired=repaired)
                         return result, 1, fixed
@@ -575,8 +688,7 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                         key, role = terminal
                         gaps.add(("args","labels",key), f"Short name for the missing {role} supply terminal, "
                                  "without polarity signs. Return null unless this completes the requested circuit.")
-                if (not gaps and op in ("series","shares","piecewise") and isinstance(args,dict)
-                        and request.get("json_object") and source and selection is None):
+                if complete_args and not gaps and op in ("series","shares","piecewise"):
                     from .intent_verification import verify_operand
                     evidence = {}
                     correction = verify_operand(op,args,source,complete,evidence)
@@ -588,8 +700,7 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                             trace.update(transport="native" if native else "structured", repaired=[path],
                                          verification=dict(kind="operands", **evidence))
                         return result, 1, fixed
-                if (not gaps and op == "network" and isinstance(args, dict) and isinstance(exc, graphics.GraphError)
-                        and request.get("json_object") and source and selection is None):
+                if complete_args and not gaps and op == "network" and isinstance(exc, graphics.GraphError):
                     from .intent_verification import repeated_traversal
                     repaired = repeated_traversal(args, source, complete)
                     if repaired is not None:
@@ -607,7 +718,7 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                     fixed = gaps.fill(proposal, request, complete, dict(
                         input=messages[-1]["content"], operation=op, arguments=args, diagnostic=reason))
                     if fixed == proposal:
-                        if op != "annotate" or not request.get("json_object") or not source or selection is not None:
+                        if op != "annotate" or not hosted:
                             raise graphics.GraphError(reason)
                         from .intent_verification import recover_repeated
                         recovered = recover_repeated(args,gaps,source,complete)
@@ -641,7 +752,7 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                             gaps.add(("args",role), "Junction determined by the completed physical routes")
                     if op == "annotate":
                         local_defaults(op, fixed["args"])
-                        if request.get("json_object") and source and selection is None and "lines" in fixed["args"]:
+                        if hosted and "lines" in fixed["args"]:
                             from .completeness import bind_spans, split_span_boundaries
                             bind_spans(fixed["args"])
                             split_span_boundaries(fixed["args"],verified=True)

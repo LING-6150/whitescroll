@@ -19,9 +19,31 @@ def anchored (l : Logic A B) (left right before after : A) : B :=
 def withinLine (l : Logic A B) (le : A → A → B) (lo first last hi : A) : B :=
   l.both (le lo first) (l.both (le first last) (le last hi))
 
+-- A written reference binds two nonempty half-open ranges. Equal offsets
+-- on distinct source lines are independent. Touching is allowed.
+def separate (l : Logic A B) (lt le : A → A → B) (i a b j c d : A) : B :=
+  l.both (l.both (lt a b) (lt c d))
+    (l.either (l.either (lt i j) (lt j i)) (l.either (le b c) (le d a)))
+
+-- The visible speaker can occupy several characters. Its complete range
+-- must lie outside the utterance on the same original line.
+def quotedBy (l : Logic A B) (lt le : A → A → B) (i a b j c d : A) : B :=
+  l.both (l.eq i j) (separate l lt le i a b j c d)
+
+def nested (l : Logic A B) (le : A → A → B) (a b c d : A) : B :=
+  l.either (l.both (le a c) (le d b)) (l.both (le c a) (le b d))
+
+-- For a change of phrase boundary the shorter literal must have one
+-- placement in the longer one. The host resolves the literal offsets.
+def sameOccurrence (l : Logic A B) (lt le : A → A → B)
+    (i a b j c d : A) (unique : B) : B :=
+  l.both (l.both unique (l.eq i j))
+    (l.both (l.both (lt a b) (lt c d))
+      (nested l le a b c d))
+
 def laminar (l : Logic A B) (lt le : A → A → B) (a b c d : A) : B :=
   l.either (l.either (lt b c) (lt d a))
-    (l.either (l.both (le a c) (le d b)) (l.both (le c a) (le b d)))
+    (nested l le a b c d)
 
 def linked (l : Logic A B) (tail head expectedTail expectedHead : A) (symmetric : B) : B :=
   l.either (anchored l tail head expectedTail expectedHead)
@@ -56,6 +78,58 @@ def stayRepair (l : Logic A B) (oldTarget oldEvent source target event : A) (was
 def quoted (source excerpt : String) : Bool :=
   !excerpt.isEmpty && (source.splitOn excerpt).length > 1
 
+-- A visual line break can only occupy an exact gap in a single passage.
+def reflow (left gap right whole : String) : Bool :=
+  (left ++ gap ++ right == whole) && gap.toList.all (fun c => c == ' ' || c == '\t')
+
+theorem reflow_spec (left gap right whole : String) :
+    reflow left gap right whole = true ↔
+    left ++ gap ++ right = whole ∧ ∀ c ∈ gap.toList, c = ' ' ∨ c = '\t' := by
+  simp [reflow]
+
+-- Ordinary labels require individual quotations. An explicitly bounded
+-- sequence may leave the interior implicit. Two independent enumerations
+-- must agree on the entire ordered list, including the named endpoints.
+def needsEvidence (source : String) (names : List String) : Bool :=
+  names.any (fun name => !quoted source name)
+
+theorem needs_evidence_spec (source : String) (names : List String) :
+    needsEvidence source names = true ↔ ∃ name ∈ names, quoted source name = false := by
+  simp [needsEvidence]
+
+def boundedSeries (source span : String) (names witness : List String) : Bool :=
+  match names with
+  | a :: b :: rest =>
+    let z := (b :: rest).getLastD b
+    quoted source span && span.startsWith a && span.endsWith z &&
+      decide (a.length + z.length < span.length) && decide names.Nodup && names == witness
+  | _ => false
+
+theorem bounded_series_spec (source span : String) (names witness : List String)
+    (h : boundedSeries source span names witness = true) :
+    quoted source span = true ∧ 2 ≤ names.length ∧ names.Nodup ∧ names = witness := by
+  match names with
+  | [] | [_] => simp [boundedSeries] at h
+  | a :: b :: rest =>
+    simp only [boundedSeries, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+    exact ⟨h.1.1.1.1.1, by simp, h.1.2, h.2⟩
+
+-- A source-backed name is immutable. A capitalization correction can
+-- only restore a quoted spelling of the same name. The host supplies
+-- the Unicode case folds of the two labels, never of the request.
+def spelling (l : Logic A B) (draft copy foldedDraft foldedCopy : A)
+    (missing supplied : B) : B :=
+  l.both supplied (l.either (l.eq draft copy) (l.both missing (l.eq foldedDraft foldedCopy)))
+
+-- A name takes priority. An unnamed mark may retain its own independently
+-- attributed role word. Other source-backed wording cannot be overwritten.
+def caption (l : Logic A B) (empty draft literal neutral shown role : A)
+    (unquoted supplied described : B) : B :=
+  l.either (l.both supplied (anchored l draft shown literal literal))
+    (l.both (l.eq literal empty)
+      (l.either (l.both described (anchored l draft shown role role))
+        (l.both (l.eq shown neutral) (l.either unquoted (l.eq draft neutral)))))
+
 theorem empty_is_not_evidence (source : String) : quoted source "" = false := by
   rfl
 
@@ -81,6 +155,74 @@ def relation (l : Logic A B) (a b c d w x y z : A) : B :=
 
 def truth [DecidableEq A] : Logic A Bool := ⟨fun a b => decide (a = b), (· && ·), (· || ·)⟩
 
+theorem separate_spec (i a b j c d : Nat) :
+    separate truth (fun x y => decide (x < y)) (fun x y => decide (x ≤ y))
+      i a b j c d = true ↔
+    a < b ∧ c < d ∧ (i = j → b ≤ c ∨ d ≤ a) := by
+  simp [separate, truth]
+  omega
+
+theorem quoted_by_spec (i a b j c d : Nat) :
+    quotedBy truth (fun x y => decide (x < y)) (fun x y => decide (x ≤ y))
+      i a b j c d = true ↔ i = j ∧ a < b ∧ c < d ∧ (b ≤ c ∨ d ≤ a) := by
+  simp [quotedBy, separate, truth]
+  omega
+
+theorem same_occurrence_spec (i a b j c d : Nat) (unique : Bool) :
+    sameOccurrence truth (fun x y => decide (x < y)) (fun x y => decide (x ≤ y))
+      i a b j c d unique = true ↔
+    unique = true ∧ i = j ∧ a < b ∧ c < d ∧ ((a ≤ c ∧ d ≤ b) ∨ (c ≤ a ∧ b ≤ d)) := by
+  simp [sameOccurrence, nested, truth, and_assoc]
+
+theorem spelling_spec (source draft copy fd fc : String) :
+    spelling truth draft copy fd fc (!(quoted source draft)) (quoted source copy) = true ↔
+    quoted source copy = true ∧ (draft = copy ∨ (quoted source draft = false ∧ fd = fc)) := by
+  simp [spelling, truth]
+
+-- Submit the request once for the entire ordered series. Only an explicit
+-- numbering decision can drop a list of captions, and none may be quoted.
+def labelSeries (source : String) (draft copy : List (String × String)) (numbered : Bool) :=
+  if numbered && copy.isEmpty then
+    draft.all fun p => !(quoted source p.1)
+  else
+    draft.length == copy.length && (draft.zip copy).all fun (d,c) =>
+      spelling truth d.1 c.1 d.2 c.2 (!(quoted source d.1)) (quoted source c.1)
+
+-- A short stage name may expand to a source caption only in its own
+-- position and only when it cannot also designate another stage.
+def stageLabels (source : String) (draft copy : List String) :=
+  draft.length == copy.length && (draft.zip copy).all fun (d,c) =>
+    quoted source c && (d == c || (copy.filter fun name => quoted name d) == [c])
+
+theorem stage_labels_spec (source : String) (draft copy : List String)
+    (h : stageLabels source draft copy = true) :
+    draft.length = copy.length ∧ ∀ p ∈ draft.zip copy,
+      quoted source p.2 = true ∧
+      (p.1 = p.2 ∨ (copy.filter fun name => quoted name p.1) = [p.2]) := by
+  simpa [stageLabels, List.all_eq_true] using h
+
+theorem discard_spec (source : String) (draft : List (String × String)) :
+    labelSeries source draft [] true = true ↔
+    ∀ p ∈ draft, quoted source p.1 = false := by
+  simp [labelSeries, List.all_eq_true]
+
+theorem label_count (source : String) (draft copy : List (String × String)) (numbered : Bool)
+    (h : labelSeries source draft copy numbered = true) :
+    draft.length = copy.length ∨ (numbered = true ∧ copy = []) := by
+  unfold labelSeries at h
+  split at h
+  · right
+    simpa using ‹(numbered && copy.isEmpty) = true›
+  · exact Or.inl (beq_iff_eq.mp (Bool.and_eq_true_iff.mp h).1)
+
+theorem caption_spec (s draft literal neutral shown role : String) :
+    caption truth "" draft literal neutral shown role
+      (!(quoted s draft)) (quoted s literal) (quoted s role) = true ↔
+    (quoted s literal = true ∧ draft = literal ∧ shown = literal) ∨
+    (literal = "" ∧ ((quoted s role = true ∧ draft = role ∧ shown = role) ∨
+      (shown = neutral ∧ (quoted s draft = false ∨ draft = neutral)))) := by
+  simp [caption, anchored, truth]
+
 variable [DecidableEq A]
 
 theorem correct_gap (a b x y : A) :
@@ -95,7 +237,7 @@ theorem single_line (lo first last hi : Nat) :
 theorem disjoint_or_nested (a b c d : Nat) :
     laminar truth (fun x y => decide (x < y)) (fun x y => decide (x ≤ y)) a b c d = true ↔
     (b < c ∨ d < a) ∨ (a ≤ c ∧ d ≤ b) ∨ (c ≤ a ∧ b ≤ d) := by
-  simp [laminar, truth]
+  simp [laminar, nested, truth]
 
 theorem allowed_endpoints (a b x y : A) (s : Bool) :
     linked truth a b x y s = true ↔
@@ -176,6 +318,12 @@ def python : String :=
     anchored py "left" "right" "before" "after" ++ "\n\n\n" ++
   "def within_line(lo, first, last, hi):\n    return " ++
     withinLine py pyLe "lo" "first" "last" "hi" ++ "\n\n\n" ++
+  "def separate(i, a, b, j, c, d):\n    return " ++
+    separate py pyLt pyLe "i" "a" "b" "j" "c" "d" ++ "\n\n\n" ++
+  "def quoted_by(i, a, b, j, c, d):\n    return " ++
+    quotedBy py pyLt pyLe "i" "a" "b" "j" "c" "d" ++ "\n\n\n" ++
+  "def same_occurrence(i, a, b, j, c, d, unique):\n    return " ++
+    sameOccurrence py pyLt pyLe "i" "a" "b" "j" "c" "d" "unique" ++ "\n\n\n" ++
   "def laminar(a, b, c, d):\n    return " ++
     laminar py pyLt pyLe "a" "b" "c" "d" ++ "\n\n\n" ++
   "def linked(tail, head, expected_tail, expected_head, symmetric):\n    return " ++
@@ -195,6 +343,26 @@ def python : String :=
   "def stay_repair(a, b, old_event, x, y, event):\n    return " ++
     stayRepair py "b" "old_event" "x" "y" "event" "a != b" ++ "\n\n\n" ++
   "def quoted(source, excerpt):\n    return bool(excerpt) and excerpt in source\n\n\n" ++
+  "def reflow(left, gap, right, whole):\n" ++
+  "    return left + gap + right == whole and all(c in ' \\t' for c in gap)\n\n\n" ++
+  "def needs_evidence(source, names):\n" ++
+  "    return any(not quoted(source, name) for name in names)\n\n\n" ++
+  "def bounded_series(source, span, names, witness):\n" ++
+  "    return (len(names) >= 2 and quoted(source, span) and span.startswith(names[0])\n" ++
+  "            and span.endswith(names[-1]) and len(names[0]) + len(names[-1]) < len(span)\n" ++
+  "            and len(set(names)) == len(names) and names == witness)\n\n\n" ++
+  "def spelling(source, draft, copy, fd, fc):\n    return " ++
+    spelling py "draft" "copy" "fd" "fc" "not quoted(source, draft)" "quoted(source, copy)" ++ "\n\n\n" ++
+  "def stage_labels(source, draft, copy):\n" ++
+  "    return len(draft) == len(copy) and all(quoted(source, c) and (d == c or\n" ++
+  "        [name for name in copy if quoted(name, d)] == [c]) for d, c in zip(draft, copy))\n\n\n" ++
+  "def label_series(source, draft, copy, numbered):\n" ++
+  "    if numbered and not copy:\n        return all(not quoted(source, d) for d, _ in draft)\n" ++
+  "    return len(draft) == len(copy) and all(spelling(source, d, c, fd, fc)\n" ++
+  "        for (d, fd), (c, fc) in zip(draft, copy))\n\n\n" ++
+  "def caption(source, draft, literal, neutral, shown, role):\n    return " ++
+    caption py "''" "draft" "literal" "neutral" "shown" "role"
+      "not quoted(source, draft)" "quoted(source, literal)" "quoted(source, role)" ++ "\n\n\n" ++
   "def stays(actual, declared):\n    left, right = set(map(tuple, actual)), set(map(tuple, declared))\n" ++
   "    return len(left) == len(actual) and len(right) == len(declared) and left == right\n\n\n" ++
   "def relation(a, b, c, d, w, x, y, z):\n    return " ++

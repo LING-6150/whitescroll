@@ -251,12 +251,14 @@ class CodexPlan:
         prompt = turns[-1]["content"]
         instructions = system["content"]
         if tool := request.get("verification_tool"):
-            from ..mcp_tools import TOOLS, VERIFICATION_TOOLS
-            if tool not in VERIFICATION_TOOLS:
-                raise ModelError("Unknown verification tool.")
+            from ..mcp_tools import verification_contract
+            try:
+                contract = verification_contract(tool, request.get("verification_component"))
+            except ValueError as exc:
+                raise ModelError(str(exc)) from None
             # This adapter returns JSON text. Provide the same argument schema
             # a native tool client receives, including the outer reading field.
-            definition = TOOLS[tool].definition(tool, structured=True)
+            definition = contract.definition(tool, structured=True)
             instructions += ("\nReturn only the input arguments of the following MCP tool as JSON. "
                              "Use exactly one top-level key, reading. Put your answer inside it. "
                              "Do not include the tool name, Markdown or a second wrapper.\n" +

@@ -221,6 +221,10 @@ function shape(o,context,nested){
   }
   if(type==='link'){
     item.arrow=flag(o.arrow);
+    if(o.undirected!==undefined){
+      item.undirected=flag(o.undirected);
+      if(item.undirected)check(!item.arrow&&o.wire===undefined&&o.a!==o.b);
+    }
     if(o.wire!==undefined){
       item.wire=choice(o.wire,['cell','out','in','lead']);
       check(o.a!==o.b&&(item.wire!=='cell'||!item.arrow));
@@ -275,6 +279,10 @@ function shape(o,context,nested){
     case 'title':
     case 'node':
       if(type==='node'&&o.symbol!==undefined)item.symbol=choice(o.symbol,circuitSymbols);
+      if(type==='node'&&o.ring!==undefined){
+        check(!item.symbol&&flag(o.ring));
+        item.ring=true;
+      }
       if(o.size!==undefined)item.size=number(o.size,0.01,128);
       if(type==='text'&&!nested&&o.gridColumns!==undefined)item.gridColumns=integer(o.gridColumns,64,2);
       break;
@@ -415,12 +423,36 @@ function checkCircuit(paths,blocked,spec){
 
 const circuitRating=value=>number(value,Number.MIN_VALUE,1e6);
 const circuitRole=value=>choice(value,guards.COMPONENTS);
+const graphColors=['blue','green','orange','red','purple'];
+
+function readServices(source,graph,nodes){
+  check(!['paths','checks','blocked','legend','circuit'].some(k=>source[k]!==undefined)
+    &&graph.edges.every(e=>!e.label),'Unexpected fields on a route map.');
+  const stops=[],legs=[],trips=[];
+  const services=list(source.services,graphColors.length,1).map(item=>{
+    const name=text(record(item).name,24,true),color=choice(item.color,graphColors);
+    check(!name||name.trim());
+    const path=list(item.stops,25,2).map(k=>nodes.get(k));
+    check(path.every(Boolean));
+    stops.push(...path);
+    for(let i=1;i<path.length;i++){
+      const a=path[i-1],b=path[i];
+      legs.push(JSON.stringify([a,b]));
+      trips.push(JSON.stringify([color,a,b]));
+    }
+    return {name,color,stops:path};
+  });
+  const edges=graph.edges.map(e=>JSON.stringify([e.source,e.target]));
+  check(legs.length<=24&&guards.route_cover([...nodes.values()],stops,edges,legs,trips,
+    services.map(s=>s.color)),'Invalid route map.');
+  return services;
+}
 
 // Keep graph source editable without carrying the generated SVG. Node IDs
 // are scoped to the source graph and never become board object IDs.
 function graphData(source,title){
   record(source);
-  const graph={title,color:choice(source.color,['blue','green','orange','red','purple'])};
+  const graph={title,color:choice(source.color,graphColors)};
   if(source.points!==undefined){
     const amount=n=>number(n,-1e12,1e12);
     graph.type=choice(source.type,['bar','line','scatter']);
@@ -435,6 +467,11 @@ function graphData(source,title){
     });
     if(category||graph.type==='bar')
       check(points.length<=12&&new Set(points.map(([x])=>x)).size===points.length);
+    if(source.change!==undefined){
+      const query=record(source.change);
+      check(graph.type!=='scatter'&&points.length>=2&&points.length<=12&&Object.keys(query).length===2);
+      graph.change={kind:choice(query.kind,['rise','fall']),unit:query.unit===''?'':text(query.unit,12)};
+    }
   }else{
     graph.layout=choice(source.layout,['horizontal','vertical','circular']);
     const nodes=new Map();
@@ -454,6 +491,27 @@ function graphData(source,title){
       if(source===target)check(link.label,'A self-loop needs a condition label.');
       graph.edges.push(link);
     }
+    if(typeof source.nodeMark==='object'){
+      const mark=record(source.nodeMark),kind=choice(mark.kind,['incoming','outgoing','neighbors','shortest','via']);
+      const keys=kind==='via'?['stops']:kind==='shortest'?['source','target']:['node'];
+      const selected=kind==='via'?list(mark.stops,12,3):keys.map(key=>mark[key]);
+      check(Object.keys(mark).length===keys.length+1&&guards.selection([...nodes.keys()],selected));
+      check(!['shortest','via'].includes(kind)||!source.legend);
+      graph.nodeMark={kind};
+      if(kind==='via')graph.nodeMark.stops=selected.map(id=>nodes.get(id));
+      else for(const key of keys)graph.nodeMark[key]=nodes.get(mark[key]);
+    }else if(source.nodeMark!==undefined)graph.nodeMark=choice(source.nodeMark,['none','sources','sinks']);
+    if(graph.nodeMark&&graph.nodeMark!=='none')check(['blocked','paths','services','circuit'].every(k=>source[k]===undefined));
+    if(source.directed!==undefined)graph.directed=flag(source.directed);
+    if(graph.nodeMark)check(guards.mark_direction([graph.nodeMark.kind??graph.nodeMark],
+      [graph.directed===false?'undirected':'directed']));
+    if(graph.directed===false){
+      const constraints=['checks','blocked','paths','services','circuit'].filter(k=>source[k]!==undefined);
+      const forward=graph.edges.map(e=>JSON.stringify([e.source,e.target]));
+      const reverse=graph.edges.map(e=>JSON.stringify([e.target,e.source]));
+      check(guards.simple_edges(forward,reverse,constraints),'Invalid undirected connections.');
+    }
+    if(source.services!==undefined)graph.services=readServices(source,graph,nodes);
     if(source.legend!==undefined)graph.legend=flag(source.legend);
     if(source.checks!==undefined){
       const rules=['split','merge','parallel','return','choice','retry','blockage','ordered'];

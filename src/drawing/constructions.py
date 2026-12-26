@@ -1,28 +1,36 @@
 """Editable planar figures and anchored objects on the shared board canvas."""
 from fractions import Fraction
-from math import ceil, floor, hypot, log10
+from math import ceil, floor, hypot, isqrt, log10, sqrt
 
 from ..subjects import geometry
-from .figures import PALETTE, array, fields, fmt, line, mark, number, require, text
+from .figures import PALETTE, array, fields, fmt, line, mark, number, quadratic_samples, require, text
+from .figures import flag, rational_label
+from ..lean import guards, runtime
 from ..lean.runtime import affine
 from ..planner import verbatim
 
-ARITY = {"midpoint": 2, "foot": 3, "intersection": 4}
+ARITY = {"midpoint": 2, "foot": 3, "intersection": 4, "reflection": 1, "translation": 1}
+TRANSFORMS = {"reflection": "line", "translation": "delta"}
+AXIS_LINES = {"xAxis": ("y", 0), "yAxis": ("x", 0)}
 POSITIONS = {"left": 0, "center": Fraction(1,2), "right": 1}
+CURVE_FEATURES = ("vertex", "zeros", "yIntercept", "endpoints")
 
 
 def construct(points, items):
     """Add named results in dependency order, collecting their supporting segments."""
     lines, angles, lengths = [], [], []
     for item in array(items, 0, 4):
-        fields(item, "kind name refs")
-        name, kind = verbatim(item["name"], 8), item["kind"]
-        require(name not in points, "A construction must introduce a new name.")
+        kind = item.get("kind") if isinstance(item, dict) else None
         require(isinstance(kind, str) and kind in ARITY, "Unknown construction.")
+        fields(item, ("kind name refs " + TRANSFORMS.get(kind, "")).rstrip())
+        name = verbatim(item["name"], 8)
+        require(name not in points, "A construction must introduce a new name.")
         refs = array(item["refs"], ARITY[kind], ARITY[kind])
         require(all(isinstance(k,str) and k in points for k in refs), "Reference only previously defined points.")
         args = [points[k] for k in refs]
-        if kind == "midpoint":
+        if kind in TRANSFORMS:
+            value = transform(args[0],kind,item[TRANSFORMS[kind]])
+        elif kind == "midpoint":
             a, b = args
             value = geometry.at(a, geometry.delta(a,b), Fraction(1,2))
             lines.append((a,b))
@@ -45,6 +53,30 @@ def construct(points, items):
     return lines, angles, lengths
 
 
+def mirror_line(line):
+    """Named axes specify the running coordinate. Equations specify the fixed one."""
+    if isinstance(line, str):
+        require(line in AXIS_LINES, "Use a named coordinate axis or a line equation.")
+        return AXIS_LINES[line]
+    return guide_lines([line])[0]
+
+
+def reflected(point, line):
+    """Use Geometry.mirror_spec in the normal/tangent frame of the given line."""
+    axis, fixed = mirror_line(line)
+    normal = 0 if axis == "x" else 1
+    image = list(point)
+    image[normal] = affine(-point[normal], 2, fixed)
+    return tuple(image)
+
+
+def transform(point, kind, operand):
+    if kind == "reflection":
+        return reflected(point, operand)
+    require(kind == "translation", "Unknown point transformation.")
+    return geometry.at(point, tuple(map(number, array(operand,2,2))), 1)
+
+
 def guide_lines(items):
     result = []
     for item in array(items, 0, 4):
@@ -56,7 +88,151 @@ def guide_lines(items):
     return result
 
 
+def curve_data(curve):
+    """An explicit quadratic on a finite interval, without model-supplied samples."""
+    fields(curve, "coefficients domain features")
+    coefficients = tuple(map(number,array(curve["coefficients"],3,3)))
+    low,high = map(number,array(curve["domain"],2,2))
+    features = array(curve["features"],0,len(CURVE_FEATURES))
+    require(coefficients[0] and low < high, "Use a quadratic and a nonempty increasing domain.")
+    require(all(isinstance(k,str) for k in features) and guards.selection(list(CURVE_FEATURES),features),
+            "Choose distinct curve features.")
+    return coefficients,low,high,sorted(features)
+
+
+def quadratic(curve):
+    """Sample the exact worksheet and include every indicated landmark in the stroke."""
+    coeff,low,high,features = curve_data(curve)
+    (disc,_),(vx,_),(vy,_) = runtime.library("quadratic_vertex",coeff)
+    a,_,c = coeff
+    values = quadratic_samples(coeff,low,high)
+    labels = {}
+    def label(x,y,approx=False):
+        values[x] = y
+        labels[x] = ("≈ " if approx else "") + f"({fmt(x)}, {fmt(y)})"
+
+    if low <= vx <= high:
+        values[vx] = vy
+    if "vertex" in features:
+        require(low <= vx <= high, "The vertex is outside the requested domain.")
+        label(vx,vy)
+    if "yIntercept" in features:
+        require(low <= 0 <= high, "The domain excludes the vertical axis.")
+        label(Fraction(0),c)
+    if "endpoints" in features:
+        for x in (low,high):
+            label(x,values[x])
+    if "zeros" in features:
+        require(disc >= 0, "The quadratic has no real zeros.")
+        root = Fraction(isqrt(disc.numerator),isqrt(disc.denominator))
+        exact = root*root == disc
+        if not exact:
+            root = Fraction(sqrt(disc))
+        zeros = {vx+sign*root/(2*a) for sign in (-1,1)}
+        visible = [x for x in zeros if low <= x <= high]
+        require(visible, "The domain contains no real zeros.")
+        for x in visible:
+            require(not exact or runtime.library("quadratic_derivative",(*coeff,x))[0][0]==0,
+                    "Inconsistent quadratic root.")
+            label(x,0,not exact)
+
+    xmin,xmax = min(0,low),max(0,high)
+    ymin,ymax = min(0,min(values.values())),max(0,max(values.values()))
+    require(ymax > ymin, "The curve needs a nonzero vertical extent.")
+    def xy(x,y):
+        return 100+464*(x-xmin)/(xmax-xmin),320-262*(y-ymin)/(ymax-ymin)
+    ox,oy = xy(0,0)
+    left,right = xy(low,0)[0],xy(high,0)[0]
+    require(right-left>=100, "Choose an interval visible at the scale of the axes.")
+    drawing = [mark("arrow","ink",68,oy,601,oy),mark("arrow","ink",ox,349,ox,26),
+               text(620,oy,"x"),text(ox+21,26,"y")]
+    for x,u in ((low,left),(high,right)):
+        drawing.extend([line("ink",u,oy-5,u,oy+5),text(u,373,fmt(x),cell=110)])
+    for y in (ymin,ymax):
+        v = xy(0,y)[1]
+        drawing.extend([line("ink",ox-5,v,ox+5,v),text(44,v,fmt(y),cell=84)])
+    drawing.append(line("blue",*(v for pair in sorted(values.items()) for v in xy(*pair))))
+    placed = []
+    for i,x in enumerate(sorted(labels)):
+        u,v = xy(x,values[x])
+        require(all(hypot(u-p,v-q)>=14 for p,q in placed), "Curve labels are too close at this scale.")
+        placed.append((u,v))
+        key,color = f"pt{i}",PALETTE[(i+1)%len(PALETTE)]
+        drawing.extend([mark("circle",color,u,v,6,id=key),
+                        text(758,200+48*(i-(len(labels)-1)/2),labels[x],color,owner=key,cell=268)])
+    return drawing, ", ".join(labels[x] for x in sorted(labels))
+
+
+def path_segments(paths, points):
+    """Reduce polylines to undirected connections between named vertices."""
+    edges = []
+    for path in array(paths,0,8):
+        ids = array(path,2,9)
+        require(all(isinstance(k,str) and k in points for k in ids), "Path endpoints need named points.")
+        for a,b in zip(ids,ids[1:]):
+            require(a != b, "Consecutive vertices must be distinct.")
+            edges.append(tuple(sorted((a,b))))
+    return list(dict.fromkeys(edges))
+
+
+def axis_points(args):
+    """Solve the named axis cuts of a*x + b*y = c using exact rationals."""
+    fields(args, "a b c xName yName drawLine")
+    flag(args["drawLine"])
+    c = number(args["c"])
+    cuts = {}
+    for axis, key in (("x", "a"), ("y", "b")):
+        k = number(args[key])
+        name = verbatim(args[axis+"Name"], 8, optional=True)
+        if not name:
+            continue
+        require(name.strip() and name not in cuts, "Give each intercept a distinct name.")
+        require(k != 0, f"The {axis}-axis intersection is not unique or does not exist.")
+        t = runtime.solve(runtime.ARITHMETIC["divide"](Fraction(1), k), Fraction(), c)
+        point = (t, Fraction()) if axis == "x" else (Fraction(), t)
+        value, other = point if axis == "x" else point[::-1]
+        require(runtime.axis_cut(k, c, value, other),
+                "The proposed point failed its axis equation.")
+        cuts[name] = point
+    require(cuts, "Name at least one requested intercept.")
+    return cuts
+
+
+def intercepts(args):
+    cuts = axis_points(args)
+    labels = {}
+    facts = []
+    for name, point in cuts.items():
+        labels.setdefault(point, []).append(name)
+        facts.append(f"{name} ({rational_label(point[0])}, {rational_label(point[1])})")
+    points = {", ".join(names): point for point, names in labels.items()}
+    equation = tuple(number(args[k]) for k in "abc") if args["drawLine"] else None
+    drawing, _ = _coordinate_drawing(points, [], [], [], [], "0", equation=equation, both_axes=True)
+    return drawing, ", ".join(facts)
+
+
+def _clip_line(equation, left, right, low, high):
+    """Clip in data space before converting to board coordinates."""
+    a, b, c = equation
+    ends = set()
+    if b:
+        for x in (left, right):
+            y = (c-a*x)/b
+            if low <= y <= high:
+                ends.add((x, y))
+    if a:
+        for y in (low, high):
+            x = (c-b*y)/a
+            if left <= x <= right:
+                ends.add((x, y))
+    require(len(ends) == 2, "The line cannot be displayed at this scale.")
+    return tuple(sorted(ends))
+
+
 def plane(args):
+    if isinstance(args,dict) and "curve" in args:
+        fields(args,"curve")
+        return quadratic(args["curve"])
     fields(args, "points", "paths origin construct guides")
     guides = guide_lines(args.get("guides", []))
     raw = args["points"]
@@ -67,27 +243,30 @@ def plane(args):
     require(len(points) <= 8, "Show at most eight points including constructed points.")
     origin = verbatim(args.get("origin","0"), 8)
     require(origin not in points or points[origin] == (0,0), "The origin must be at (0,0).")
-    for path in array(args.get("paths",[]),0,8):
-        ids = array(path,2,9)
-        require(all(isinstance(k,str) and k in points for k in ids), "Path endpoints need named points.")
-        for a,b in zip(ids,ids[1:]):
-            require(a != b, "Consecutive vertices must be distinct.")
-            segments.append((points[a],points[b]))
+    segments.extend((points[a],points[b]) for a,b in path_segments(args.get("paths",[]),points))
     segments = list(dict.fromkeys(tuple(sorted(pair)) for pair in segments))
     require(len(segments) <= 12, "Show at most twelve distinct segments.")
+    return _coordinate_drawing(points, segments, angles, lengths, guides, origin)
+
+
+def _coordinate_drawing(points, segments, angles, lengths, guides, origin, *, equation=None, both_axes=False):
+    display = rational_label if both_axes else fmt
 
     # Use one scale in both directions so a right angle stays a right angle.
     xs,ys = zip((0,0), *points.values(), *((v,0) if k=="x" else (0,v) for k,v in guides))
     span = max((max(xs)-min(xs))/9, (max(ys)-min(ys))/6)
     require(not span or span >= Fraction(1,10**12), "Choose larger units for the axes.")
-    base = Fraction(10)**floor(log10(float(span))) if span else 1
+    base = Fraction(10)**floor(log10(float(span))) if span else Fraction(1)
     step = next(k*base for k in (1,2,5,10,20) if k*base >= span)
     fixed = 9+len(segments)+len(angles)+len(lengths)+3*len(points)+2*len(guides)
+    fixed += int(equation is not None)
     require(fixed + 2*sum(int(min(a)<0)+int(max(a)>0) for a in (xs,ys)) <= 64,
             "Too many marks for one coordinate plane.")
     while True:
         xl,xh = floor(min(xs)/step),ceil(max(xs)/step)
         yl,yh = floor(min(ys)/step),ceil(max(ys)/step)
+        if both_axes:
+            xl, xh, yl, yh = min(xl, -1), max(xh, 1), min(yl, -1), max(yh, 1)
         if fixed+2*(xh-xl+yh-yl) <= 64:
             break
         step *= 2
@@ -100,6 +279,8 @@ def plane(args):
     def label(x,y,w,name,color="ink",**extra):
         return mark("text",color,x,y,text=name,cell=w,**extra)
 
+    if equation is not None:
+        segments = [_clip_line(equation, (xl-1)*step, (xh+1)*step, (yl-1)*step, (yh+1)*step)]
     wires = [(xy(a),xy(b)) for a,b in segments]
     guides_xy = []
     for axis, value in guides:
@@ -132,7 +313,8 @@ def plane(args):
                   (32,0),(-32,0),(0,28),(0,-28),(34,27),(-34,27),(34,-27),(-34,-27))]
         options.extend((x+u,y+v) for a,b in ((45,0),(0,43),(46,20),(19,52),(52,35),(35,52))
                        for u in (a,-a) for v in (b,-b))
-        labels[name]=geometry.label_position(options,min(36,16*len(name)+2),wires,occupied)
+        labels[name]=len(occupied)
+        geometry.label_position(options,min(36,16*len(name)+2),wires,occupied)
     # Number both scales along the margins. A horizontal edge can otherwise
     # bisect its own tick label, and moving a single number changes its reading.
     internal = fixed+3*(xh-xl+yh-yl) <= 64
@@ -174,11 +356,29 @@ def plane(args):
         color=PALETTE[(i+1)%len(PALETTE)]
         key="pt"+str(i)
         out.append(mark("circle",color,x,y,6,id=key))
-        # Keep coordinate labels clear of the axes and the line work.
-        caption=f"{name} ({fmt(p[0])}, {fmt(p[1])})"
+        # Expand the reserved name into a full coordinate pair when there is
+        # room. Leave the other points' reservations and scale margins intact.
+        caption=f"{name} ({display(p[0])}, {display(p[1])})"
+        width=14*len(caption)+6
+        if width <= 206:
+            free=occupied.copy()
+            if name in labels:
+                free.pop(labels[name])
+            dy=-1 if y<=oy else 1
+            dx=1 if x>=ox else -1
+            options=((x+dx*u,y+dy*v) for v in (26,-26,0)
+                     for u in (0,32,-32,width/2+14,-width/2-14) if x+dx*u>=68+width/2)
+            near=geometry.reserve_label(options,width,wires,free,canvas=(644,340))
+            if near is not None:
+                if name in labels:
+                    occupied[labels[name]]=free[-1]
+                else:
+                    occupied.append(free[-1])
+                out.append(label(*near,width,caption,color,owner=key))
+                continue
         out.append(label(785,200+(i-(rows-1)/2)*pitch,206,caption,color,owner=key))
         if name in labels:
-            out.append(label(*labels[name],36,name,color,owner=key))
+            out.append(label(*occupied[labels[name]][:2],36,name,color,owner=key))
     for i,caption in enumerate(lengths,len(points)):
         out.append(label(785,200+(i-(rows-1)/2)*pitch,206,caption,"red"))
     for i,(axis,value) in enumerate(guides):
@@ -222,12 +422,19 @@ def attachments(args):
             out.append(line("purple",x,48,x-31,100,x+31,100,x,48))
             out.append(mark("text","purple",x,131,cell=width,text=verbatim(args["pivot"]["label"],16)))
             continue
-        last=48
+        # Start at the rendered station. Each successive anchor comes from
+        # the preceding box, using the same rounded coordinates as the UI.
+        axis, last, _ = out[-1]["points"]
         for j,name in enumerate(items):
             top=affine(103,100,j)
             key=f"n{i}{j}"
             color=PALETTE[i%len(PALETTE)]
-            out.extend([line("ink",x,last,x,top),mark("box",color,x-width/2,top,width,50,id=key),
+            wire = line("ink",x,last,x,top)
+            box = mark("box",color,x-width/2,top,width,50,id=key)
+            left, edge, span, height = box["points"]
+            require(runtime.suspended(axis,last,left,left+span,edge,*wire["points"]),
+                    "A hanging connection does not join the requested parent and child.")
+            out.extend([wire,box,
                         mark("text",color,x,top+25,text=name,cell=width-10,owner=key)])
-            last=top+50
+            last=edge+height
     return out, ""

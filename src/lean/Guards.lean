@@ -15,10 +15,12 @@ def views := firstViews ++ ["keep"]
 structure Ops (L B : Type) where
   nonSwitch : L
   both : B → B → B
+  either : B → B → B
   subset : L → L → B
   apart : L → L → B
   append : L → L → L
   equal : L → L → B
+  uniform : L → L → String → B
   negate : B → B
   distinct : L → B
   single : L → B
@@ -40,15 +42,65 @@ def permutation (o : Ops L B) (names order : L) : B :=
 def selection (o : Ops L B) (names selected : L) : B :=
   o.both (o.distinct selected) (o.subset selected names)
 
+-- A query and the graph mode are singleton tags, checked by the schema.
+def markDirection (o : Ops L B) (kind mode : L) : B :=
+  let symmetric := o.uniform kind kind "neighbors"
+  o.either (o.uniform kind kind "none")
+    (o.either (o.both symmetric (o.uniform mode mode "undirected"))
+      (o.both (o.negate symmetric) (o.uniform mode mode "directed")))
+
 -- Keep ordered context immutable. Facts are canonical, typed rows: order
 -- inside a row matters, presentation order between distinct rows does not.
+def sameRows (o : Ops L B) (observed expected : L) : B :=
+  o.both (o.distinct expected) (permutation o expected observed)
+
+def agreement (o : Ops L B) (before after requested witness : L) : B :=
+  o.both (o.equal before after) (sameRows o witness requested)
+
 def confirmation (o : Ops L B) (before after requested witness projected : L) : B :=
-  o.both (o.equal before after)
-    (o.both (o.distinct requested)
-      (o.both (permutation o requested witness) (permutation o requested projected)))
+  o.both (agreement o before after requested witness) (permutation o requested projected)
+
+-- A correction by omission partitions the candidate keys without duplicates.
+-- The two independent readings must name exactly the keys that remain.
+def confirmedSubset (o : Ops L B) (candidates optional omitted requested witness kept : L) : B :=
+  o.both (sameRows o candidates (o.append omitted kept))
+    (o.both (selection o optional omitted)
+      (o.both (sameRows o requested witness) (permutation o requested kept)))
+
+-- The host projects keys and verdicts from the same rows. Check both
+-- cardinality and value so an absent judgement cannot count as approval.
+def reviewed (o : Ops L B) (before after requested witness verdicts : L) : B :=
+  o.both (agreement o before after requested witness) (o.uniform witness verdicts "match")
+
+-- Equal labels imply equal roles. Within a single source, equal roles
+-- also require equal labels. The operands are unordered occurrence pairs.
+def captionGroups (o : Ops L B) (subjects classified repeated roles withinSource : L) : B :=
+  o.both (sameRows o subjects classified)
+    (o.both (selection o roles repeated) (selection o repeated withinSource))
 
 def terminals (o : Ops L B) (starts ends : L) : B :=
   o.both (o.both (o.single starts) (o.single ends)) (o.apart starts ends)
+
+-- An open distribution has a common origin and several distinct sinks.
+-- Only an unobstructed network can be expressed by ordinary directed links.
+def distribution (o : Ops L B) (starts ends upstream blocked : L) : B :=
+  o.both (o.both (o.single starts) (o.branches ends))
+    (o.both (o.distinct ends) (o.both (o.apart ends upstream) (o.apart blocked blocked)))
+
+-- An open physical network may have several roots, with shared downstream
+-- segments. A declared origin cannot have an incoming edge, nor can a
+-- destination have an outgoing one. Keep the union of immediate legs.
+def openTransport (o : Ops L B) (starts ends tails heads blocked paths legs edges : L) : B :=
+  let openEnds := o.either (o.branches starts) (distribution o starts ends tails blocked)
+  o.both openEnds (o.both (o.apart starts heads) (o.both (o.apart ends tails)
+    (o.both (o.apart blocked blocked) (o.both (o.distinct paths) (permutation o legs edges)))))
+
+-- A quotation can also be listed as a plain span. Collapse that overlap
+-- only for identical (line, start, stop, role) keys. Each opening has one
+-- owner, and another caption at the same quotation range is ambiguous.
+def annotationCover (o : Ops L B) (plain quotes openings otherRanges quoteRanges visible : L) :=
+  o.both (o.distinct plain) (o.both (o.distinct openings)
+    (o.both (o.apart otherRanges quoteRanges) (permutation o (o.append plain quotes) visible)))
 
 -- Infer missing polarity only at the two route endpoints. After inference
 -- the sets of IDs with each polarity must be exactly the respective ends.
@@ -63,14 +115,25 @@ def loads (o : Ops L B) (devices declared rated : L) : B :=
 def circuitPartition (o : Ops L B) (declared feed branches tail : L) : B :=
   permutation o declared (o.append feed (o.append branches tail))
 
+-- The graph stores a directed pair once. Several routes can traverse
+-- that pair, but each (route, source, target) must remain distinguishable.
+def routeCover (o : Ops L B) (nodes stops edges legs trips colors : L) : B :=
+  o.both (permutation o stops nodes)
+    (o.both (permutation o legs edges) (o.both (o.distinct trips) (o.distinct colors)))
+
 def loadedBranch (o : Ops L B) (branch devices : L) : B :=
   o.negate (o.apart branch devices)
 
--- Each element is one ordered path of typed device observations. When
--- the request does not constrain row order, only whole paths may move.
-def circuitReading (o : Ops L B) (observed expected : L) (ordered : Bool) : B :=
+-- An undirected edge has two distinct orientations. Their union must be
+-- duplicate-free and cannot carry any direction-dependent obligations.
+def simpleEdges (o : Ops L B) (forward reverse requirements : L) : B :=
+  o.both (o.distinct (o.append forward reverse)) (o.apart requirements requirements)
+
+-- A row represents one complete observation. Ordered comparison preserves
+-- multiplicity. An unordered set must contain distinct observations.
+def compareRows (o : Ops L B) (observed expected : L) (ordered : Bool) : B :=
   if ordered then o.equal observed expected
-  else o.both (o.distinct expected) (permutation o expected observed)
+  else sameRows o observed expected
 
 def noSwitch (o : Ops L B) (nodes typed roles : L) : B :=
   o.both (sameIds o nodes typed) (o.subset roles o.nonSwitch)
@@ -84,10 +147,12 @@ abbrev Ids := List String
 def native : Ops Ids Bool where
   nonSwitch := nonSwitchRoles
   both := (· && ·)
+  either := (· || ·)
   subset xs ys := decide (xs ⊆ ys)
   apart xs ys := xs.all fun k => !ys.contains k
   append := (· ++ ·)
   equal xs ys := decide (xs = ys)
+  uniform xs ys value := decide (xs.length = ys.length ∧ ∀ y ∈ ys, y = value)
   negate := (!·)
   distinct xs := decide xs.Nodup
   single xs := !xs.isEmpty && xs.all (· == xs.headD "")
@@ -119,12 +184,31 @@ theorem authorized_selection (names selected : Ids) :
     selection native names selected = true ↔ selected.Nodup ∧ selected ⊆ names := by
   simp [selection, native]
 
+-- A key identifies a source position within one scope. Claims that require
+-- separate witnesses cannot spend the same position in both roles.
+theorem separate_support (left right : Ids) :
+    native.apart left right = true ↔ ∀ k ∈ left, k ∉ right := by
+  simp [native]
+
+-- Each group is encoded as one canonical row of occurrence IDs. Reordering
+-- entire groups preserves membership. Merging or splitting a group does not.
+theorem same_rows_spec (observed expected : Ids) :
+    sameRows native observed expected = true ↔
+      expected.Nodup ∧ observed.Nodup ∧ expected ⊆ observed ∧ observed ⊆ expected := by
+  simp [sameRows, permutation, sameIds, native]
+
+theorem preserves_groups {observed expected : Ids}
+    (h : sameRows native observed expected = true) (group : String) :
+    group ∈ observed ↔ group ∈ expected := by
+  obtain ⟨_, _, forward, back⟩ := (same_rows_spec ..).mp h
+  exact ⟨fun p => back p, fun p => forward p⟩
+
 theorem confirmation_spec (before after requested witness projected : Ids) :
     confirmation native before after requested witness projected = true ↔
       before = after ∧ requested.Nodup ∧
       (witness.Nodup ∧ requested ⊆ witness ∧ witness ⊆ requested) ∧
       (projected.Nodup ∧ requested ⊆ projected ∧ projected ⊆ requested) := by
-  simp [confirmation, permutation, sameIds, native]
+  simp [confirmation, agreement, sameRows, permutation, sameIds, native, and_assoc]
 
 theorem confirmed_coverage {before after requested witness projected : Ids}
     (h : confirmation native before after requested witness projected = true) (k : String) :
@@ -132,21 +216,101 @@ theorem confirmed_coverage {before after requested witness projected : Ids}
   obtain ⟨_, _, ⟨_, rw', wr⟩, _, rp, pr⟩ := (confirmation_spec ..).mp h
   exact ⟨⟨fun x => pr x, fun x => rp x⟩, ⟨fun x => rw' (pr x), fun x => rp (wr x)⟩⟩
 
+theorem confirmed_subset_spec (candidates optional omitted requested witness kept : Ids) :
+    confirmedSubset native candidates optional omitted requested witness kept = true ↔
+      ((omitted ++ kept).Nodup ∧ candidates.Nodup ∧
+        omitted ++ kept ⊆ candidates ∧ candidates ⊆ omitted ++ kept) ∧
+      (omitted.Nodup ∧ omitted ⊆ optional) ∧
+      (witness.Nodup ∧ requested.Nodup ∧ witness ⊆ requested ∧ requested ⊆ witness) ∧
+      (kept.Nodup ∧ requested ⊆ kept ∧ kept ⊆ requested) := by
+  simp only [confirmedSubset, show native.both = Bool.and from rfl,
+    show native.append = (· ++ ·) from rfl, Bool.and_eq_true,
+    same_rows_spec, authorized_selection, stage_order]
+
+theorem absent_from_both {candidates optional omitted requested witness kept : Ids}
+    (h : confirmedSubset native candidates optional omitted requested witness kept = true)
+    {k : String} (hk : k ∈ omitted) :
+    k ∈ optional ∧ k ∉ requested ∧ k ∉ witness := by
+  obtain ⟨⟨nd, _⟩, ⟨_, allowed⟩, ⟨_, _, wr, _⟩, _, rk, _⟩ := (confirmed_subset_spec ..).mp h
+  have absent : k ∉ kept := fun member => (List.nodup_append.mp nd).2.2 k hk k member rfl
+  exact ⟨allowed hk, fun r => absent (rk r), fun w => absent (rk (wr w))⟩
+
+theorem reviewed_spec (before after subjects reviews verdicts : Ids) :
+    reviewed native before after subjects reviews verdicts = true ↔
+      before = after ∧ subjects.Nodup ∧ reviews.Nodup ∧
+      subjects ⊆ reviews ∧ reviews ⊆ subjects ∧ reviews.length = verdicts.length ∧
+      ∀ v ∈ verdicts, v = "match" := by
+  simp [reviewed, agreement, sameRows, permutation, sameIds, native, and_assoc]
+
+theorem caption_groups_spec (subjects classified repeated roles withinSource : Ids) :
+    captionGroups native subjects classified repeated roles withinSource = true ↔
+      (classified.Nodup ∧ subjects.Nodup ∧ classified ⊆ subjects ∧ subjects ⊆ classified) ∧
+      (repeated.Nodup ∧ repeated ⊆ roles) ∧
+      (withinSource.Nodup ∧ withinSource ⊆ repeated) := by
+  simp only [captionGroups, show native.both = Bool.and from rfl, Bool.and_eq_true,
+    same_rows_spec, authorized_selection]
+
 theorem circuit_partition_spec (declared feed branches tail : Ids) :
     circuitPartition native declared feed branches tail = true ↔
       let parts := feed ++ (branches ++ tail)
       parts.Nodup ∧ declared ⊆ parts ∧ parts ⊆ declared := by
   exact stage_order _ _
 
+theorem route_cover_spec (nodes stops edges legs trips colors : Ids) :
+    routeCover native nodes stops edges legs trips colors = true ↔
+    (nodes.Nodup ∧ stops ⊆ nodes ∧ nodes ⊆ stops) ∧
+    (edges.Nodup ∧ legs ⊆ edges ∧ edges ⊆ legs) ∧ trips.Nodup ∧ colors.Nodup := by
+  simp [routeCover, permutation, sameIds, native]
+
 theorem loaded_branch_spec (branch devices : Ids) :
     loadedBranch native branch devices = true ↔ ∃ id ∈ branch, id ∈ devices := by
   simp [loadedBranch, native]
 
-theorem circuit_reading_spec (observed expected : Ids) (ordered : Bool) :
-    circuitReading native observed expected ordered = true ↔
+theorem distribution_sinks {starts ends upstream blocked : Ids}
+    (ok : distribution native starts ends upstream blocked = true) :
+    ends.Nodup ∧ (∀ x ∈ ends, x ∉ upstream) ∧ blocked = [] := by
+  have valid := (Bool.and_eq_true _ _ |>.mp ok).2
+  cases blocked <;> simp [native] at valid ⊢
+  exact valid
+
+theorem open_transport_spec {starts ends tails heads blocked paths legs edges : Ids}
+    (ok : openTransport native starts ends tails heads blocked paths legs edges = true) :
+    (∀ x ∈ starts, x ∉ heads) ∧ (∀ x ∈ ends, x ∉ tails) ∧ blocked = [] ∧
+    paths.Nodup ∧ edges.Nodup ∧ legs ⊆ edges ∧ edges ⊆ legs := by
+  have valid := (Bool.and_eq_true _ _ |>.mp ok).2
+  cases blocked <;> simp [native, permutation, sameIds] at valid ⊢
+  exact valid
+
+theorem annotation_cover_spec (plain quotes openings others ranges visible : Ids) :
+    annotationCover native plain quotes openings others ranges visible = true ↔
+    plain.Nodup ∧ openings.Nodup ∧ (∀ r ∈ others, r ∉ ranges) ∧
+    visible.Nodup ∧ plain ++ quotes ⊆ visible ∧ visible ⊆ plain ++ quotes := by
+  simp [annotationCover, permutation, sameIds, native]
+
+theorem mark_direction_spec (k d : String) :
+    markDirection native [k] [d] = true ↔
+      k = "none" ∨ (k = "neighbors" ∧ d = "undirected") ∨
+        (k ≠ "neighbors" ∧ d = "directed") := by
+  simp [markDirection, native]
+
+theorem simple_edges_spec (forward reverse requirements : Ids) :
+    simpleEdges native forward reverse requirements = true ↔
+    (forward ++ reverse).Nodup ∧ requirements = [] := by
+  cases requirements <;> simp [simpleEdges, native]
+
+theorem no_reverse_duplicate {forward reverse requirements : Ids}
+    (valid : simpleEdges native forward reverse requirements = true)
+    (edge : String) (present : edge ∈ forward) : edge ∉ reverse := by
+  have h := ((simple_edges_spec ..).mp valid).1
+  exact fun back => (List.nodup_append.mp h).2.2 edge present edge back rfl
+
+theorem compare_rows_spec (observed expected : Ids) (ordered : Bool) :
+    compareRows native observed expected ordered = true ↔
       if ordered then observed = expected
       else expected.Nodup ∧ observed.Nodup ∧ expected ⊆ observed ∧ observed ⊆ expected := by
-  cases ordered <;> simp [circuitReading, permutation, sameIds, native]
+  cases ordered
+  · exact same_rows_spec observed expected
+  · simp [compareRows, native]
 
 theorem cannot_share_terminal (starts ends : Ids) (h : terminals native starts ends = true)
     (k : String) (first : k ∈ starts) : k ∉ ends := by
@@ -176,28 +340,45 @@ structure Rule (L B : Type) where
 def catalogue (o : Ops L B) : List (Rule L B) := [
   ⟨"confirmation", ["before", "after", "requested", "witness", "projected"],
     fun | [a,b,r,w,p] => some (confirmation o a b r w p) | _ => none⟩,
+  ⟨"confirmed_subset", ["candidates", "optional", "omitted", "requested", "witness", "kept"],
+    fun | [c,a,d,r,w,p] => some (confirmedSubset o c a d r w p) | _ => none⟩,
+  ⟨"reviewed", ["before", "after", "requested", "witness", "verdicts"],
+    fun | [a,b,r,w,v] => some (reviewed o a b r w v) | _ => none⟩,
+  ⟨"caption_groups", ["subjects", "classified", "repeated", "roles", "within_source"],
+    fun | [s,c,r,g,w] => some (captionGroups o s c r g w) | _ => none⟩,
   ⟨"distinct_ids", ["ids"], fun | [xs] => some (o.distinct xs) | _ => none⟩,
   ⟨"path_labels", ["labels"], fun | [xs] => some (o.bounded pathLabelLimit xs) | _ => none⟩,
   ⟨"stage_labels", ["labels"], fun | [xs] => some (o.bounded stageLabelLimit xs) | _ => none⟩,
   ⟨"framing", ["views"], fun | [xs] => some (framing o xs) | _ => none⟩,
   ⟨"same_ids", ["left", "right"], fun | [x,y] => some (sameIds o x y) | _ => none⟩,
   ⟨"selection", ["names", "selected"], fun | [x,y] => some (selection o x y) | _ => none⟩,
+  ⟨"mark_direction", ["kind","mode"], fun | [k,m] => some (markDirection o k m) | _ => none⟩,
   ⟨"permutation", ["names", "order"], fun | [x,y] => some (permutation o x y) | _ => none⟩,
   ⟨"disjoint", ["left", "right"], fun | [x,y] => some (o.apart x y) | _ => none⟩,
   ⟨"branching", ["neighbors"], fun | [xs] => some (o.branches xs) | _ => none⟩,
   ⟨"no_switch", ["nodes", "typed", "roles"],
     fun | [x,y,z] => some (noSwitch o x y z) | _ => none⟩,
   ⟨"terminals", ["starts", "ends"], fun | [x,y] => some (terminals o x y) | _ => none⟩,
+  ⟨"distribution", ["starts", "ends", "upstream", "blocked"],
+    fun | [s,e,u,b] => some (distribution o s e u b) | _ => none⟩,
+  ⟨"open_transport", ["starts","ends","tails","heads","blocked","paths","legs","edges"],
+    fun | [s,e,t,h,b,p,l,v] => some (openTransport o s e t h b p l v) | _ => none⟩,
+  ⟨"annotation_cover", ["plain","quotes","openings","others","ranges","visible"],
+    fun | [p,q,a,b,c,v] => some (annotationCover o p q a b c v) | _ => none⟩,
   ⟨"polarity", ["starts", "ends", "positive", "negative"],
     fun | [x,y,p,n] => some (polarity o x y p n) | _ => none⟩,
   ⟨"circuit_partition", ["declared", "feed", "branches", "tail"],
     fun | [d,f,b,t] => some (circuitPartition o d f b t) | _ => none⟩,
+  ⟨"route_cover", ["nodes", "stops", "edges", "legs", "trips", "colors"],
+    fun | [n,s,e,l,t,c] => some (routeCover o n s e l t c) | _ => none⟩,
   ⟨"loaded_branch", ["branch", "devices"],
     fun | [b,d] => some (loadedBranch o b d) | _ => none⟩,
-  ⟨"ordered_circuit", ["observed", "expected"],
-    fun | [a,b] => some (circuitReading o a b true) | _ => none⟩,
-  ⟨"unordered_circuit", ["observed", "expected"],
-    fun | [a,b] => some (circuitReading o a b false) | _ => none⟩,
+  ⟨"simple_edges", ["forward", "reverse", "requirements"],
+    fun | [f,r,c] => some (simpleEdges o f r c) | _ => none⟩,
+  ⟨"ordered_rows", ["observed", "expected"],
+    fun | [a,b] => some (compareRows o a b true) | _ => none⟩,
+  ⟨"same_rows", ["observed", "expected"],
+    fun | [a,b] => some (sameRows o a b) | _ => none⟩,
   ⟨"loads", ["devices", "declared", "rated"],
     fun | [x,y,z] => some (loads o x y z) | _ => none⟩
 ]
@@ -210,10 +391,12 @@ def check (name : String) (args : List Ids) : Except String Bool := do
 def pythonOps : Ops String String where
   nonSwitch := "NON_SWITCH_ROLES"
   both a b := "(" ++ a ++ " and " ++ b ++ ")"
+  either a b := "(" ++ a ++ " or " ++ b ++ ")"
   subset a b := "set(" ++ a ++ ") <= set(" ++ b ++ ")"
   apart a b := "set(" ++ a ++ ").isdisjoint(" ++ b ++ ")"
   append a b := "(" ++ a ++ " + " ++ b ++ ")"
   equal a b := a ++ " == " ++ b
+  uniform a b value := "len(" ++ a ++ ") == len(" ++ b ++ ") and all(v == \"" ++ value ++ "\" for v in " ++ b ++ ")"
   negate b := "not (" ++ b ++ ")"
   distinct a := "len(set(" ++ a ++ ")) == len(" ++ a ++ ")"
   single a := "len(set(" ++ a ++ ")) == 1"
@@ -227,10 +410,12 @@ def pythonOps : Ops String String where
 def browserOps : Ops String String where
   nonSwitch := "NON_SWITCH_ROLES"
   both a b := "(" ++ a ++ " && " ++ b ++ ")"
+  either a b := "(" ++ a ++ " || " ++ b ++ ")"
   subset a b := a ++ ".every(id => " ++ b ++ ".includes(id))"
   apart a b := a ++ ".every(id => !" ++ b ++ ".includes(id))"
   append a b := a ++ ".concat(" ++ b ++ ")"
   equal a b := a ++ ".length === " ++ b ++ ".length && " ++ a ++ ".every((x, i) => x === " ++ b ++ "[i])"
+  uniform a b value := a ++ ".length === " ++ b ++ ".length && " ++ b ++ ".every(v => v === \"" ++ value ++ "\")"
   negate b := "!(" ++ b ++ ")"
   distinct a := "new Set(" ++ a ++ ").size === " ++ a ++ ".length"
   single a := "new Set(" ++ a ++ ").size === 1"

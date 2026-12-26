@@ -666,7 +666,7 @@ def check_repair(op, before, after, fields):
             for i, span in enumerate(before["spans"]):
                 if isinstance(span, dict) and f"args.spans.{i}" in fields:
                     require(isinstance(after["spans"][i], dict) and all(after["spans"][i].get(k) == span[k]
-                                for k in ("exact", "speaker", "label") if k in span),
+                                for k in ("exact", "speaker", "label", "style") if k in span),
                             "Keep the requested text, speaker and label when correcting a bracket.")
         if isinstance(before.get("lines"), list):
             for i, line in enumerate(before["lines"]):
@@ -891,7 +891,7 @@ def annotation_gaps(gaps, args, prefix, *, generated=False):
     limits = args.get("requirements", {})
     if not isinstance(limits, dict):
         return
-    empty = args.get("spans")==[] and args.get("pointers")==[] and not any(
+    empty = not args.get("notes") and args.get("spans")==[] and args.get("pointers")==[] and not any(
         limits.get(k) for k in ("spans","pointers"))
     both_zero = limits.get("spans")==0 and limits.get("pointers")==0
     for key, cap, shape in (("spans",10,"{exact,start,end,label} inclusive IDs matching exact text in a line"),

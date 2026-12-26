@@ -1,5 +1,5 @@
 """Typed boundaries for the shared Lean guards. Keep user text and IDs verbatim."""
-from .generated import guard_rules as ids, intent_rules as intent
+from .generated import annotation_rules, guard_rules as ids, intent_rules as intent
 from .runtime import Rule
 
 COMPONENTS, DEVICES = ids.COMPONENTS, ids.DEVICES
@@ -7,23 +7,37 @@ STEP_VIEWS, FIRST_VIEWS = ids.STEP_VIEWS, ids.FIRST_VIEWS
 
 distinct = Rule("guard", ids.distinct_ids, 1)
 confirmation = Rule("guard", ids.confirmation, 5)
+confirmed_subset = Rule("guard", ids.confirmed_subset, 6)
+reviewed = Rule("guard", ids.reviewed, 5)
+caption_groups = Rule("guard", ids.caption_groups, 5)
+VOCABULARIES = annotation_rules.VOCABULARIES
+classified = Rule("language", annotation_rules.classified, 2)
 same_ids = Rule("guard", ids.same_ids, 2)
 selection = Rule("guard", ids.selection, 2)
+mark_direction = Rule("guard", ids.mark_direction, 2)
 permutation = Rule("guard", ids.permutation, 2)
 disjoint = Rule("guard", ids.disjoint, 2)
 branching = Rule("guard", ids.branching, 1)
 terminals = Rule("guard", ids.terminals, 2)
+distribution = Rule("guard", ids.distribution, 4)
+open_transport = Rule("guard", ids.open_transport, 8)
+annotation_cover = Rule("guard", ids.annotation_cover, 6)
 polarity = Rule("guard", ids.polarity, 4)
 loads = Rule("guard", ids.loads, 3)
 circuit_partition = Rule("guard", ids.circuit_partition, 4)
+route_cover = Rule("guard", ids.route_cover, 6)
 loaded_branch = Rule("guard", ids.loaded_branch, 2)
-ordered_circuit = Rule("guard", ids.ordered_circuit, 2)
-unordered_circuit = Rule("guard", ids.unordered_circuit, 2)
+simple_edges = Rule("guard", ids.simple_edges, 3)
+ordered_rows = Rule("guard", ids.ordered_rows, 2)
+same_rows = Rule("guard", ids.same_rows, 2)
 no_switch = Rule("guard", ids.no_switch, 3)
 stays = Rule("graph", intent.stays, 2)
 stay_repair = Rule("graph", intent.stay_repair, 6)
 complete_path = Rule("graph", intent.complete_path, 2)
 _quoted = Rule("language", intent.quoted, 2)
+_label_series = Rule("language", intent.label_series, 4)
+stage_labels = Rule("language", intent.stage_labels, 3)
+caption = Rule("language", intent.caption, 6)
 _stage_labels = Rule("guard", ids.stage_labels, 1)
 _path_labels = Rule("guard", ids.path_labels, 1)
 _framing = Rule("guard", ids.framing, 1)
@@ -42,10 +56,34 @@ def caption_guard(op):
     raise ValueError("Unknown study caption type.")
 
 
+def category_key(row):
+    """Extract one typed category from a closed MCP occurrence row."""
+    fields = row.keys() - {"id"}
+    if len(fields) != 1:
+        raise ValueError("Use one classification per occurrence.")
+    key = next(iter(fields))
+    return key, row[key]
+
+
 def quoted(source, excerpt):
     """Reject blank evidence without trimming or normalizing the matched text."""
     return (isinstance(source, str) and isinstance(excerpt, str) and bool(excerpt.strip())
             and _quoted(source, excerpt))
+
+
+def spelling(source, draft, copy):
+    """Compare typed labels. Only the exact source spelling can be published."""
+    return label_series(source, [draft], [copy])
+
+
+def label_series(source, draft, copy, *, numbered=False):
+    """Send the source once. Keep literal and folded spellings paired by index."""
+    if (type(numbered) is not bool or not isinstance(draft, list) or not isinstance(copy, list)
+            or not all(isinstance(s, str) and s.strip() for s in (source, *draft, *copy))):
+        return False
+    def paired(names):
+        return [(name, name.casefold()) for name in names]
+    return _label_series(source, paired(draft), paired(copy), numbered)
 
 
 def routes(value, names=None, *, minimum=2):

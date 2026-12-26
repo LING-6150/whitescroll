@@ -1,33 +1,36 @@
-"""Whitescroll commands shared by MCP discovery and execution."""
-from collections.abc import Callable
+"""One registry for Whitescroll MCP discovery, planning and execution."""
 from contextvars import ContextVar
-from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
 import json
 
-from .lessons.classroom import (COUNT, INKS, LEVELS, MAX_SLIDES, MIN_SLIDES,
-                        normalize_request, titles)
+from .lessons.classroom import COUNT, LEVELS, MAX_SLIDES, MIN_SLIDES, normalize_request, titles
 from .lessons.lesson_validation import STEP_VIEWS
 from .providers.illustrations import ENGINES, image_engine, image_path, validate_request as validate_illustration
-from .planner import INPUT, PORT, SCHEMA, STRING, VISUAL_CARDS, clean, encode, normalize, obj, validate, verbatim, visual_cards
-from .drawing.plots import MAX_LINE_POINTS
-from .engine import occurrences, spatial, text_verification
-from .lean import guards, linear
-from .engine.operations import (MAX_MARKS, compose_board, compose_cards, compose_reply, render_geometry, render_plot,
-                         render_relationships, render_shadow, validate_drawing)
-from .drawing import board, constructions, figures, graphics
-from .subjects import calculations, library, optics, science
+from .planner import (
+    INPUT, PORT, SCHEMA, STRING, VISUAL_CARDS, clean, encode, normalize, obj, validate, verbatim, visual_cards,
+)
+from .engine import text_verification
+from .engine.operation_spec import MARK_OWNERS
+from .lean import linear
+from .engine.operations import (
+    MAX_MARKS, compose_board, compose_cards, compose_reply, render_geometry, render_plot,
+    render_algebra, render_derived_chart, render_relationships, render_shadow, validate_drawing,
+)
+from .drawing import board, graphics
+from .subjects import calculations, library, science
+from .mcp.core import Tool, operation_schema, optional, sequence, text
+from .mcp.visual import (
+    CHECKED, COMPUTED_BARS, INTERCEPTS, LIBRARY_RESULT, MEASURED, PYTHON_RESULT, READING, SKETCH,
+    SKETCH_ID, SKETCH_LINK, VISUAL_PLAN, calculation_schema, cards_schema, composition_schema,
+    geometry_schema, library_schema, plot_schema, relationship_schema, science_schema, shadow_schema,
+)
+from .mcp.readings import (
+    CLAIM_READING, COMPONENT_READING, COPY_LINK_READING, COPY_READING, DEVICE_REFS, LINEAR_INPUT,
+    MARK_NUMBER, MARK_READING, NETWORK_READING, OPERAND_READING, RELATION_READING, RESPONSE_READING,
+    REVIEW_AXIS, SKETCH_READING, SOURCE_READING, STATEMENT_READING, UNCLEAR, reading_tool,
+)
 
 CANCELLED = ContextVar("mcp_cancelled", default=None)
-
-
-def text(limit, minimum=1):
-    return {"type": "string", "minLength": minimum, "maxLength": limit}
-
-
-def optional(schema, **fields):
-    return {**schema, "properties": {**schema["properties"], **fields}}
-
 
 SUBJECT = obj(topic=text(200), level={"type": "string", "enum": list(LEVELS)})
 HEADINGS = {"type": "array", "items": text(90), "maxItems": MAX_SLIDES}
@@ -49,18 +52,6 @@ CHAT = optional(
     visuals={"type": "boolean", "description": "In board chat allow a graph or image proposal."},
     rampMotion={"type": "string", "enum": ["up", "down"], "description": "Current direction for a ramp proposal."},
     board={"type": "boolean", "description": "Allow a sketch and board layout suggestions."})
-STROKE = optional(
-    obj(type={"type": "string", "enum": ["icon", "circle", "box", "line", "arrow", "text"]},
-        points={"type": "array", "minItems": 2, "maxItems": 2 * MAX_LINE_POINTS,
-                "items": {"type": "number", "minimum": 0, "maximum": 900}}),
-    name=STRING, color={"type": "string", "enum": list(INKS)}, text=text(48))
-SKETCH_ID = {**text(8), "pattern": "^[a-z][a-z0-9]{0,7}$"}
-SKETCH_LINK = obj(type={"const": "link"}, color=STROKE["properties"]["color"],
-                  **{"from": SKETCH_ID, "to": SKETCH_ID})
-SKETCH = {"type": "array", "minItems": 1, "maxItems": MAX_MARKS,
-          "items": {"oneOf": [optional(STROKE, id=SKETCH_ID, owner=SKETCH_ID,
-                                      cell={"type":"number", "exclusiveMinimum":0, "maximum":900}), SKETCH_LINK]},
-          "description": "Local IDs bind links (from, to) and labels (owner) on a 900 by 400 board."}
 STUDY = obj(version=SLIDES | {"minimum": 1}, op={"enum": ["secant", "workflow", "flow", "circuit", "annotate", *science.QUANTITIES]},
             args={"type": "object", "maxProperties": 10})
 STUDY["if"] = {"properties": {"op": {"const": "workflow"}}}
@@ -215,38 +206,6 @@ def status(args):
     state.setdefault("imagegen", False)  # Servers predating the image tool only support Krea2.
     return {key: state[key] for key in STATUS["properties"]}
 
-
-@dataclass(frozen=True)
-class Tool:
-    description: str
-    input_schema: dict
-    output_schema: dict
-    run: Callable[[dict], dict]
-
-    def definition(self, name, structured):
-        result = {"name": name, "description": self.description, "inputSchema": self.input_schema}
-        if structured:
-            result["outputSchema"] = self.output_schema
-        return result
-
-    def call(self, args):
-        missing = set(self.input_schema["required"]) - args.keys()
-        if missing:
-            raise ValueError("Missing arguments: " + ", ".join(sorted(missing)))
-        if args.keys() - self.input_schema["properties"].keys():
-            raise ValueError("Unexpected tool arguments. Check the input schema.")
-        try:
-            result = self.run(args)
-            shapes = self.output_schema.get("oneOf", [self.output_schema])
-            if not isinstance(result, dict) or sum(
-                    set(shape["required"]) <= result.keys() <= shape["properties"].keys()
-                    for shape in shapes) != 1:
-                raise ValueError("Unexpected result from Whitescroll.")
-            return result
-        except (KeyError, TypeError, json.JSONDecodeError, RecursionError):
-            raise ValueError("Incomplete or invalid result from Whitescroll.") from None
-
-
 PROVIDER = " Uses the server's default text model, which may send inputs to a cloud API."
 CLAIMS_TOOL = "validate_claims"
 COPY_TOOL = "validate_word_copy"
@@ -269,6 +228,7 @@ SHADOW_TOOL = "render_shadow"
 GEOMETRY_TOOL = "render_geometry"
 CALCULATION_TOOLS = ("calculate", "solve_science", "lean_library", "python_library")
 SHARED_TOOLS = (RELATIONSHIP_TOOL, SHADOW_TOOL, GEOMETRY_TOOL, "render_plot",
+                "render_algebra", "render_derived_chart",
                 *CALCULATION_TOOLS, "formalize_linear", "compose_board")
 VISUAL_TOOLS = (*SHARED_TOOLS, "compose_cards", "compose_reply", "measure_study")
 
@@ -281,11 +241,6 @@ def planner_tools(mode):
     return (*SHARED_TOOLS, "compose_reply" if mode == "chat" else "compose_cards")
 
 
-def operation_schema(kinds):
-    return {**obj(op={"type": "string", "enum": list(kinds)}, title=text(110), args={"type": "object"}),
-            "oneOf": [{"properties": {"op": {"const": op}, "args": schema}} for op, schema in kinds.items()]}
-
-
 def planner_parameters(mode, name):
     """Expose only unbound arguments when a verified UI selection owns the study."""
     schema = TOOLS[name].input_schema
@@ -296,489 +251,41 @@ def planner_parameters(mode, name):
     return operation_schema({"study_reading": optional(obj(), **editable)})
 
 
-def sequence(items, minimum, maximum):
-    return {"type": "array", "items": items, "minItems": minimum, "maxItems": maximum}
+def verification_contract(name, component=None):
+    """Limit a single-field review to the registered variant or explicit uncertainty."""
+    if name not in VERIFICATION_TOOLS:
+        raise ValueError("Unknown verification tool.")
+    if component is None:
+        return TOOLS[name]
+    if name != COMPONENT_TOOL or not isinstance(component, str):
+        raise ValueError("Only a component reading can select a field.")
+    choices = COMPONENT_READING["properties"]["reading"]["anyOf"]
+    selected = [row for row in choices if row is not UNCLEAR and row["properties"].keys() == {component}]
+    if len(selected) != 1:
+        raise ValueError("Expected a unique single-field reading.")
+    return reading_tool(f"Report only {component} or status unclear.", COMPONENT_READING,
+                         contract=obj(reading={"anyOf": [selected[0], UNCLEAR]}))
 
 
-def row(*fields):
-    return {"type": "array", "minItems": len(fields), "maxItems": len(fields), "prefixItems": list(fields)}
-
-
-def calculation_schema():
-    operand = {"oneOf": [{"type": "number", "minimum": -calculations.LIMIT, "maximum": calculations.LIMIT},
-                         {"type": "string", "enum": list(calculations.REFERENCES[:-1])}]}
-    step = obj(kind={"type": "string", "enum": list(calculations.SYMBOLS)}, left=operand, right=operand)
-    args = optional(obj(steps=sequence(step, 1, calculations.MAX_STEPS)), unit=text(12))
-    return obj(op={"type": "string", "enum": ["calculate"]}, title=text(110), args=args)
-
-
-def science_schema():
-    def parameter(key):
-        n = {"type": "number", "minimum": -1000000, "maximum": 1000000}
-        if key in science.POSITIVE:
-            n.update(exclusiveMinimum=0)
-        if key in science.NONNEGATIVE:
-            n.update(minimum=0)
-        return n
-    choices = {name: obj(**{k: parameter(k) for k in keys}) for name, keys in science.SCIENCE_INPUTS.items()}
-    change = obj(index={"type": "integer", "minimum": 0, "maximum": 5}, ohms=parameter("ohms"))
-    choices["series_dc"] = optional(obj(volts=parameter("volts"), ohms=sequence(parameter("ohms"),1,6)),
-                                    change=change)
-    return operation_schema(choices)
-
-
-READING = optional(obj(answer=STRING, steps=sequence(STRING,1,8)), before=sequence(STRING,1,8))
-
-
-def library_schema(entries):
-    bounds = {
-        "signed": {}, "positive": {"exclusiveMinimum": 0}, "nonnegative": {"minimum": 0},
-        "count": {"type": "integer", "minimum": 0}, "index": {"type": "integer", "minimum": 1},
-        "probability": {"minimum": 0, "maximum": 1},
-        "beta": {"exclusiveMinimum": -1, "exclusiveMaximum": 1},
-    }
-    choices = {}
-    for name, entry in entries.items():
-        args = {key: {"type": "number", "minimum": -1000000, "maximum": 1000000,
-                      **bounds[domain], "description": symbol + (" (" + unit + ")" if unit else "")}
-                for key, symbol, unit, domain in entry["inputs"]}
-        choices[name] = {**obj(**args), "description": entry["description"]}
-    return operation_schema(choices)
-
-
-LIBRARY_RESULT = obj(op={"enum": list(library.LIBRARY)}, subject={"enum": list(library.SUBJECTS)},
-                     backend={"enum": ["lean", "generated"]}, answer=STRING, steps=sequence(STRING, 1, 13),
-                     readings=sequence(obj(symbol=STRING, unit=STRING, value=STRING,
-                                           factor=STRING, radicand=STRING), 1, 3))
-PYTHON_RESULT = obj(op={"enum": list(library.NUMERICAL)}, subject={"enum": list(library.PYTHON_SUBJECTS)},
-                    backend={"const": "python"}, guardBackend={"enum": ["lean", "generated"]},
-                    approximate={"const": True}, answer=STRING, steps=sequence(STRING, 1, 13),
-                    readings=sequence(obj(symbol=STRING, unit=STRING, value=STRING,
-                                          estimate={"type": "number"}), 1, 3))
-
-
-def plot_schema():
-    n = {"type": "number", "minimum": -1000000, "maximum": 1000000}
-    boolean = {"type": "boolean"}
-    chart = {**graphics.CHART, "required": ["type", "points"],
-             "properties": {k: v for k, v in graphics.CHART["properties"].items() if k != "title"}}
-    secant = optional(obj(coefficients=sequence(n,3,3), anchor=n, samples=sequence(n,1,4),
-                          tangent=boolean), domain=sequence(n,2,2), names=sequence(text(4),2,2))
-    wave = optional(obj(function={"enum": ["sin", "cos"]}, initial={"enum": [0,1]},
-                        cycles={"type":"integer","minimum":1,"maximum":8}), chinese=boolean)
-    square = obj(domain=sequence({"type":"integer","minimum":-99,"maximum":99},2,2))
-    vector = obj(origin=sequence(n,2,2), length={**n,"exclusiveMinimum":0}, angle=n,
-                 color={"type": "string", "enum": list(INKS)})
-    return operation_schema(dict(chart=chart, secant=secant, wave=wave, square=square,
-                                 rotary=optional(obj(), chinese=boolean), vectors=obj(arrows=sequence(vector,1,8))))
-
-
-def cards_schema():
-    cards = optional(obj(layout=VISUAL_CARDS["properties"]["layout"],
-                         items=sequence(row(text(80), text(210)), 2, 6)),
-                     **{k: VISUAL_CARDS["properties"][k] for k in ("art", "icons")})
-    return operation_schema(dict(cards=cards))
-
-
-def composition_schema():
-    idx = {"type": "integer", "minimum": 0, "maximum": 31}
-    pointer = sequence(sequence(idx, 2, 2), 0, 4)
-    labels = obj(tokens=sequence(text(32), 1, 32), spans=sequence(row(idx, idx, text(18)), 1, 10))
-    neighbors = sequence({"oneOf":[SKETCH_ID, {"enum":["^","$"]}]},2,2)
-    part = {"oneOf": [obj(id=SKETCH_ID, text=text(32)),
-                      optional(obj(id=SKETCH_ID, insert=text(24)), between=neighbors, copyFrom=SKETCH_ID)]}
-    passage = obj(
-        lines=sequence(obj(source=text(256), parts=sequence(part, 1, 32)), 1, 2),
-        spans=sequence(optional(obj(start=SKETCH_ID, label=text(18)), end=SKETCH_ID,
-                                exact=text(320), speaker=SKETCH_ID), 0, 10),
-        pointers=sequence(obj(**{"from": SKETCH_ID, "to": SKETCH_ID}), 0, 4))
-    count = {"type":"integer", "minimum":0}
-    claim = obj(rule={"enum": list(text_verification.QUANTIFIERS)},
-                state={"enum": list(text_verification.STATES)},
-                truth={"type":"boolean"})
-    passage = optional(passage, requirements=optional(obj(), spans={**count,"maximum":10},
-                                                      pointers={**count,"maximum":4}, example={"type":"boolean"}),
-                       example=obj(count={"type":"integer","minimum":1,"maximum":8}, subject=text(16),
-                                   on=text(16), off=text(16), claims=sequence(claim,1,2)))
-    passage["description"] = ("Use distinct IDs for up to 32 parts in total. Cover each source exactly "
-                              "in order. Omit spaces between parts, which come from source. Supply missing "
-                              "words in insert, separate from the original text. Brackets "
-                              "use inclusive IDs on one line. Omit exact for source ranges. "
-                              "A speaker points to the first quoted part. For insertions supply between "
-                              "with both neighboring source IDs. Use copyFrom for a linked ellipsis. "
-                              "Declare requested counts in requirements. "
-                              "For a shared binary example include example with one claim per line in order. "
-                              "Each rule quantifies objects in that claim's state. The tool computes the assignment.")
-    legacy = [{**labels, "properties": {**labels["properties"], k:pointer},
-               "required": [*labels["required"],k]} for k in ("pointers","links")]
-    return operation_schema(dict(
-        image=obj(),
-        sequence=obj(actors=sequence(text(16), 2, 2),
-                     messages=sequence(row({"enum":[0,1]}, text(22)), 1, 5)),
-        annotate={"oneOf":[passage, *legacy, obj(copy=COPY_PLAN)]},
-        sketch=obj(commands=sequence(text(12+8*MAX_LINE_POINTS), 1, MAX_MARKS))))
-
-
-def relationship_schema():
-    """Describe the operation arguments once for MCP and native function calls."""
-    node = text(32)
-    def mapping(items, minimum):
-        return {"type": "object", "propertyNames": node, "additionalProperties": items,
-                "minProperties": minimum, "maxProperties": graphics.MAX_NODES}
-
-    junctions = dict(split={**node, "description": "Only if named, a node with two distinct outgoing neighbors."},
-                     merge={**node, "description": "Only if named, a node with two distinct incoming neighbors. A cycle alone has no merge."})
-    link = {**sequence(node, 2, 3), "prefixItems": [node, node, text(24)],
-            "description": "[source, target, optional condition]. A self-loop needs a condition."}
-    checks = {"type": "string", "enum": [k for k in graphics.CHECKS if k != "blockage"]}
-    network = optional(obj(labels=mapping(text(48), 1), links=sequence(link, 1, graphics.MAX_EDGES),
-                           checks={**sequence(checks, 0, len(checks["enum"])), "uniqueItems": True}),
-                       stays=sequence(obj(node=node,event=text(24),evidence=text(256)),0,graphics.MAX_NODES),
-                       layout={"type": "string", "enum": list(graphics.LAYOUTS)},
-                       legend={"type":"boolean","description":"Only for an explicit key to edge types. Every link must have a caption."}, **junctions)
-    route = {**sequence(node, 2, graphics.MAX_NODES), "uniqueItems": True,
-             "description": "Complete path. Use each ID at most once. All routes share their first and last IDs."}
-    routes = sequence(route, 1, graphics.MAX_EDGES)
-    flow = optional(obj(labels=mapping(text(48), 2), routes=routes,
-                        blocked={**sequence(node, 0, graphics.MAX_NODES), "uniqueItems": True}),
-                    parallel={"type": "boolean"}, **junctions)
-    circuit = optional(flow, loads={**sequence(node, 1, 10), "uniqueItems": True},
-                       **graphics.CIRCUIT["properties"])
-    def part(*roles, **attributes):
-        return obj(id=node, label=text(48), role={"type":"string","enum":list(roles)}, **attributes)
-    components = {"oneOf":[part("positive","negative","wire","junction"),
-                           part("switch",open={"type":"boolean"}),
-                           optional(part("lamp","resistor"),ohms=graphics.RATING)]}
-    segment = sequence(components, 1, graphics.MAX_NODES)
-    factored = optional(obj(feed=segment, branches=sequence(segment,1,graphics.MAX_NODES), tail=segment),
-                        volts=graphics.RATING)
-    factored["description"] = ("Declare each component once. Feed starts at positive, tail ends at negative. "
-                               "Each branch is an ordered array with its own load. Use a junction or terminal "
-                               "at both boundaries of parallel branches. At most 12 components in total.")
-    return operation_schema(dict(network=network,flow=flow,circuit={"oneOf":[factored,circuit]}))
-
-
-GUIDE = obj(axis={"type":"string","enum":["x","y"]},
-            value={"type":"number","minimum":-1000000,"maximum":1000000})
-GUIDES = sequence(GUIDE,0,4)
-
-
-def geometry_schema():
-    n = {"type": "number", "minimum": -1000000, "maximum": 1000000}
-    ratio = {"oneOf":[{"enum":list(constructions.POSITIONS)}, {"type":"number","minimum":0,"maximum":1}]}
-    point, name, switch = sequence(n,2,2), text(8), {"type":"boolean"}
-    units = sequence(name,2,2)
-    line = {"oneOf": [obj(name=text(16),points=sequence(point,2,16)),
-                      obj(name=text(16),initial=n,speed={**n,"exclusiveMinimum":0},target=n),
-                      obj(name=text(16),initial=n,rate=n,target=n)]}
-    construct = {"oneOf": [obj(kind={"const":kind}, name=name, refs=sequence(name,size,size))
-                           for kind,size in constructions.ARITY.items()]}
-    points = {"type":"object", "propertyNames":name, "additionalProperties":point,
-              "minProperties":1, "maxProperties":8}
-    station = obj(position=ratio, items=sequence(text(16),1,3))
-    movement = obj(direction={"enum":list(figures.DIRECTIONS)},distance={**n,"minimum":0})
-    kinds = dict(
-        plane=optional(obj(points=points), paths=sequence(sequence(name,2,9),0,8),
-                       origin=name, construct=sequence(construct,0,4), guides=GUIDES),
-        attachments=optional(obj(anchors=sequence(station,1,5)),pivot=obj(position=ratio,label=text(16))),
-        series=optional(obj(lines=sequence(line,1,3)),units=units,intersection=switch),
-        piecewise=optional(obj(segments=sequence(row(n,n,n,switch,switch),1,5)),
-                           units=units,domain=row(n,n,switch,switch)),
-        interval=obj(lower=n,upper=n,includeLower=switch,includeUpper=switch),
-        displacement={"oneOf":[optional(obj(start=n,moves=sequence(movement,1,5)),unit=text(6,0)),
-                               optional(obj(start=n,changes=sequence(n,1,5)),unit=text(6,0))]},
-        shares=obj(groups=sequence(row(text(12),n,n),1,4)),
-        inset=optional(obj(width=n,height=n,margin=n),unit=text(6,0)),
-        projection=optional(obj(point=point,axis={"enum":["x","y"],
-                            "description":"Fixed coordinate in the line equation. y for horizontal, x for vertical."},value=n),
-                            name={**name,"description":"Original given point name. Copy exactly."},
-                            footName={**name,"description":"Optional separate name for the computed foot."}))
-    return operation_schema(kinds)
-
-
-def shadow_schema():
-    label = text(optics.LABEL_LIMIT)
-    size = {"type": "number", "exclusiveMinimum": 0, "maximum": 1000000}
-    geometry = obj(**{key: size for key in optics.DIMENSIONS})
-    geometry["description"] = ("Omit for a schematic. Use one unit. Both distances are from the blocker's "
-                               "center. For a screen, receiverRadius is its half-height.")
-    args = optional(obj(source=label, blocker=label, receiver=label, umbra=label,
-                        surface={"type": "string", "enum": list(optics.SURFACES)}),
-                    penumbra={**label, "description": "Label only when adding two partial-shadow rays."},
-                    geometry=geometry)
-    return obj(op={"type": "string", "enum": ["shadow"]}, title=text(110), args=args)
-
-
-VISUAL_PLAN = {"type": "object", "oneOf": [
-    VISUAL_CARDS, obj(title=text(110), drawing=SKETCH), obj(graphic=graphics.OUTPUT), obj(image={"type": "boolean", "const": True})]}
-MEASURED = optional(obj(title=text(110), drawing=SKETCH), answer=STRING)
-# Offline verifiers are excluded from the visual planner's tool set.
-LITERAL = dict(source={**text(256), "description": "Exact sentence without enclosing quotation marks."},
-               delimiters={**text(2, 0), "pattern": "^(..)?$",
-                           "description": "Opening and closing marks together, or an empty string."})
-UNCLEAR = obj(status={"type": "string", "enum": ["unclear"]})
-SOURCE_READING = obj(reading={"anyOf":[
-    obj(directive={**text(256),"description":"Exact marking instruction, separate from the passage."},
-        lines=sequence(obj(literal={**text(258),"description":"Complete passage with enclosing quotes."},
-                           wrapped={"type":"boolean"}),1,2)),
-    obj(status={"type":"string", "enum":["invented","unclear"]})]})
-COEFFICIENTS = sequence({"type":"integer", "minimum":-linear.LIMIT, "maximum":linear.LIMIT},
-                        2, linear.MAX_VARIABLES+1)
-COMPARISON = obj(left=COEFFICIENTS, relation={"type":"string", "enum":list(linear.RELATIONS)},
-                 right=COEFFICIENTS)
-LINEAR_STATEMENT = obj(domain={"type":"string", "enum":list(linear.DOMAINS)},
-                       variables=sequence(text(1), 1, linear.MAX_VARIABLES),
-                       assumptions=sequence(COMPARISON, 0, linear.MAX_ASSUMPTIONS),
-                       conclusion=COMPARISON)
-LINEAR_INPUT = obj(op={"type":"string", "enum":["linear_theorem"]}, title=text(110), args=LINEAR_STATEMENT)
-REVIEW_AXIS = {"type":"string", "enum":["match", "mismatch", "unclear"]}
-MARK_NUMBER = {"type":"integer", "minimum":1, "maximum":MAX_MARKS}
-OPTIONAL_MARK = dict(MARK_NUMBER, minimum=0)
-STATION_POSITION = {"type":"number", "minimum":0, "maximum":1}
-SKETCH_READING = obj(reading={"anyOf":[
-    obj(objects=sequence(obj(mark={**MARK_NUMBER,"description":"Shape number only. Exclude all captions and connectors."},
-                             label={**OPTIONAL_MARK,"description":"Caption number for this shape or zero when absent."},
-                             literal=text(48,0), evidence=text(600)),1,MAX_MARKS),
-        relations=sequence(obj(first=MARK_NUMBER, second=MARK_NUMBER, via=OPTIONAL_MARK,
-                               kind={"type":"string","enum":list(spatial.RELATIONS)},
-                               evidence=text(600)),0,MAX_MARKS),
-        **dict.fromkeys(spatial.AXES,REVIEW_AXIS)),
-    obj(stations=sequence(obj(position=STATION_POSITION,items=sequence(text(16),1,3)),1,5),
-        supports=sequence(obj(position=STATION_POSITION,label=text(16)),0,1)), UNCLEAR]})
-STATEMENT_READING = obj(reading={"anyOf":[
-    obj(statement=LINEAR_STATEMENT, evidence=text(600)),
-    obj(goal=REVIEW_AXIS, givens=REVIEW_AXIS, conditions=REVIEW_AXIS, units=REVIEW_AXIS, evidence=text(600)),
-    UNCLEAR]})
-CLAIM_ROW = obj(
-    **LITERAL,
-    requestedTruth={"type": "boolean", "description": "Requested truth of the whole sentence including negation."},
-    quantifier={"type": "string", "enum": list(text_verification.QUANTIFIERS)},
-    state={"type": "string", "enum": list(text_verification.STATES)})
-CLAIM_READING = obj(reading={"anyOf": [
-    obj(count={"type": "integer", "minimum": 1, "maximum": 8}, claims=sequence(CLAIM_ROW, 1, 2)),
-    UNCLEAR,
-]})
-COPY_FIELDS = dict(word=text(24), beforeGap=text(256, 0), beforePrinted=text(256, 0))
-COPY_ENDPOINT = {"type": "string", "enum": ["printed", "inserted"]}
-COPY_PLAN = optional(obj(source=LITERAL["source"], word=COPY_FIELDS["word"],
-                         beforeGap={**COPY_FIELDS["beforeGap"], "description": "Exact source prefix up to the insertion point."},
-                         **{"from": COPY_ENDPOINT, "to": COPY_ENDPOINT}),
-                     beforePrinted={**COPY_FIELDS["beforePrinted"],
-                                    "description": "Only for a repeated word. Exact prefix excluding the printed word."})
-COPY_PLAN["description"] = ("One copied word and one arrow only. Use distinct from and to roles. "
-                            "Omit beforePrinted for a unique word.")
-COPY_LINK_READING = obj(reading={"anyOf": [
-    obj(evidence={**text(1024), "description": "Exact excerpt giving the requested link."},
-        tail={**COPY_ENDPOINT, "description": "Start of the arrow."},
-        head={**COPY_ENDPOINT, "description": "Occurrence that the arrow points to."}),
-    UNCLEAR,
-]})
-COPY_READING = obj(reading={"anyOf": [
-    obj(**LITERAL, **COPY_FIELDS,
-        direction={"type": "string", "enum": list(text_verification.COPY_DIRECTIONS)},
-        labels=sequence(obj(role=text(18), occurrence=COPY_ENDPOINT), 0, 10)),
-    UNCLEAR,
-]})
-
-LOCATION = obj(line={"type":"integer", "minimum":1, "maximum":2}, exact=text(256),
-               at={**text(4,0), "description":"First character ID cN for repeated text. Empty if unique."})
-POSITION = obj(line={"type":"integer", "minimum":1, "maximum":2},
-               first=text(4), last=text(4))
-MARK_READING = obj(reading={"anyOf":[obj(
-    spans=sequence(obj(role=text(18),range=POSITION),0,10),
-    quotations=sequence(obj(role=text(18),range=POSITION,speaker=POSITION),0,4),
-    links=sequence(obj(tail=POSITION,head=POSITION,mode={"type":"string","enum":["directed","either"]}),0,4)),
-    obj(
-    sources=sequence(text(256),1,2),
-    spans=sequence(obj(role=text(18),range=LOCATION),0,10),
-    quotations=sequence(obj(role=text(18),range=LOCATION,speaker=LOCATION),0,4),
-    links=sequence(obj(tail=LOCATION,head=LOCATION,mode={"type":"string","enum":["directed","either"]}),0,4)),
-    UNCLEAR]})
-TRIPLES = sequence(sequence(text(128,0),3,3),1,graphics.MAX_EDGES)
-DECISION = {"type":"string","enum":["none","choice","retry"]}
-NETWORK_READING = obj(reading={"anyOf":[obj(
-    edges=sequence(obj(source=text(32),target=text(32),caption=text(24,0)),1,graphics.MAX_EDGES),
-    decision=DECISION, legend={"type":"boolean"},
-    requiredJunctions=sequence({"type":"string","enum":["split","merge"]},0,2)), UNCLEAR]})
-DEVICE_REFS = [f"d{i+1}" for i in range(graphics.MAX_NODES)]
-DEVICE_READING = obj(id={"type":"string","enum":DEVICE_REFS},
-                     kind={"type":"string","enum":["lamp","resistor","open","closed"]})
-RELATION_READING = obj(reading={"anyOf":[obj(links=TRIPLES), obj(events=TRIPLES),
-    obj(edges=TRIPLES, decision=DECISION),
-    obj(feed=sequence(DEVICE_READING,0,graphics.MAX_NODES),
-        devicePaths=sequence(sequence(DEVICE_READING,1,graphics.MAX_NODES),1,graphics.MAX_NODES),
-        tail=sequence(DEVICE_READING,0,graphics.MAX_NODES), ordered={"type":"boolean"}),
-    obj(pairs=sequence(sequence(text(128),2,2),1,graphics.MAX_EDGES)),
-    obj(blocked=sequence(text(128,0),0,graphics.MAX_NODES),
-        placements=sequence(sequence(text(128,0),3,3),0,graphics.MAX_EDGES),
-        branches=sequence(sequence(text(128),0,graphics.MAX_NODES),1,graphics.MAX_EDGES)), UNCLEAR]})
-RESPONSE_READING = obj(reading={"anyOf":[obj(
-    language=text(48),
-    edits=sequence(obj(field=text(4), replacement=text(2500)), 0, 40),
-    loops=sequence(obj(id=text(4), support={"type":"string","enum":["explicit","absent"]},
-                       evidence=text(256,0)), 0, graphics.MAX_NODES)), UNCLEAR]})
-OPERAND = {"type":"number","minimum":-1000000,"maximum":1000000}
-OPERAND_READING = obj(reading={"anyOf":[
-    obj(traces=sequence({"anyOf":[obj(name=text(16),initial=OPERAND,rate=OPERAND,target=OPERAND),
-                                  obj(name=text(16),samples=sequence(obj(x=OPERAND,y=OPERAND),2,16))]},1,3),
-        intersection={"type":"boolean"},evidence=text(1024)),
-    obj(guides=GUIDES, reflections=sequence(obj(original=text(8),image=text(8),line=GUIDE),0,8),
-        evidence=text(1024)),
-    obj(name=text(16),initial=OPERAND, target=OPERAND, speed=OPERAND, evidence=text(1024)),
-    obj(groups=sequence(obj(name=text(12),part=OPERAND,total=OPERAND),1,4), evidence=text(1024)),
-    obj(segments=sequence(obj(low=OPERAND,high=OPERAND,value=OPERAND,
-                              includeLow={"type":"boolean"},includeHigh={"type":"boolean"}),1,5),
-        evidence=text(1024)), UNCLEAR]})
-SOURCES = sequence(text(256),1,2)
-SPAN_ROW = sequence(text(320),4,4)
-SPANS = sequence(SPAN_ROW,0,10)
-LINK_ROWS = sequence(sequence(text(128),3,3),0,4)
-COMPONENT_READING = obj(reading={"anyOf":[obj(at=text(4)),
-    obj(captions=sequence(OPTIONAL_MARK,1,MAX_MARKS)),
-    obj(selections=sequence({"type":"string","enum":[f"r{i}" for i in range(1,21)]},1,10)),
-    obj(bounds=sequence(POSITION,1,2)),
-    obj(label=text(128)), obj(speaker=text(256)), obj(support={"type":"string","enum":["explicit","absent"]}),
-    obj(blocked=sequence(text(128),0,graphics.MAX_NODES)),
-    obj(branches=sequence(sequence(text(128),0,graphics.MAX_NODES),1,graphics.MAX_EDGES)),
-    obj(sources=SOURCES,delimiters=sequence(text(2,0),1,2)), obj(invented={"type":"boolean"}),
-    obj(beforeGap=text(256,0)), obj(beforePrinted=text(256,0)), obj(exact=text(320)),
-    obj(span=SPAN_ROW), obj(links=LINK_ROWS), obj(spans=SPANS,links=LINK_ROWS),
-    obj(brackets=sequence(sequence(text(256),0,10),1,2)),
-    obj(count={"type":"integer","minimum":1,"maximum":8}),
-    *(obj(**{key: CLAIM_ROW["properties"][key]}) for key in ("quantifier","state","requestedTruth")),
-    obj(sources=SOURCES, spans=SPANS, copies=sequence(sequence(text(128),6,6),1,4)),
-    obj(sources=SOURCES, spans=SPANS, links=LINK_ROWS, owners=sequence(sequence(text(128),3,3),0,4),
-        gaps=sequence(sequence(text(128,0),5,5),0,32)), UNCLEAR]})
-
-
-def _conforms(value, spec):
-    """Check the closed, all-required subset used by the strict reading tools."""
-    if "anyOf" in spec:
-        return any(_conforms(value, choice) for choice in spec["anyOf"])
-    kind = spec["type"]
-    if kind == "object":
-        return (isinstance(value,dict) and value.keys() == spec["properties"].keys()
-                and all(_conforms(value[k], child) for k,child in spec["properties"].items()))
-    if kind == "array":
-        return (isinstance(value,list) and spec["minItems"] <= len(value) <= spec["maxItems"]
-                and all(_conforms(item,spec["items"]) for item in value))
-    if kind == "string":
-        return (isinstance(value,str) and spec.get("minLength",0) <= len(value) <= spec.get("maxLength",256)
-                and (not value or value.replace("\t"," ").isprintable())
-                and ("enum" not in spec or value in spec["enum"]))
-    if kind == "boolean":
-        return type(value) is bool
-    return (kind in ("integer","number") and (type(value) is int or kind == "number" and type(value) is float)
-            and spec["minimum"] <= value <= spec["maximum"])
-
-
-def _reading_tool(description, schema):
-    def validate(args):
-        if not _conforms(args,schema):
-            raise ValueError("Invalid reading. Check fields, types, bounds and references.")
-        data = args["reading"]
-        if data == {"status":"unclear"}:
-            return args
-        if schema is SOURCE_READING:
-            if "directive" in data and not data["directive"].strip():
-                raise ValueError("Identify the instruction separately from its passages.")
-            for line in data.get("lines", []):
-                text_verification.source_literal(line)
-        elif schema is SKETCH_READING:
-            spatial.validate_reading(data)
-        elif schema is MARK_READING:
-            occurrences.Reading.parse(data)
-        elif schema is RESPONSE_READING:
-            if not data["language"].strip():
-                raise ValueError("Specify the requested response language.")
-            for rows, key in ((data["edits"], "field"), (data["loops"], "id")):
-                ids = {row[key] for row in rows}
-                if len(ids) != len(rows) or any(not k.strip() for k in ids):
-                    raise ValueError("Use each review ID once.")
-            if any(not edit["replacement"].strip() for edit in data["edits"]):
-                raise ValueError("A language correction cannot be empty.")
-            for row in data["loops"]:
-                if (not row["evidence"].strip() if row["support"] == "explicit" else row["evidence"] != ""):
-                    raise ValueError("Only confirmed self-loops require a verbatim excerpt.")
-        elif schema is COMPONENT_READING:
-            if "selections" in data and any(key not in (f"r{2*i+1}",f"r{2*i+2}")
-                                             for i,key in enumerate(data["selections"])):
-                raise ValueError("Select one offered range ID per dispute, in order.")
-            for item in data.get("bounds", []):
-                occurrences.interval(item)
-            if "delimiters" in data and (len(data["sources"]) != len(data["delimiters"]) or
-                                          any(len(d) not in (0,2) for d in data["delimiters"])):
-                raise ValueError("Supply one delimiter pair per sentence.")
-            if "invented" in data and not data["invented"]:
-                raise ValueError("Supply the source or return unclear.")
-        elif schema is NETWORK_READING:
-            edges = [[e["source"],e["target"],e["caption"]] for e in data["edges"]]
-            TOOLS[RELATIONS_TOOL].call(dict(reading=dict(edges=edges,decision=data["decision"])))
-            roles = data["requiredJunctions"]
-            if not guards.distinct(roles) or any(not guards.junctions(guards.neighbors(edges,k)) for k in roles):
-                raise ValueError("Each required junction needs distinct neighbors in the specified direction.")
-            if data["legend"] and not all(e[2] for e in edges):
-                raise ValueError("A key to edge types requires a caption on each edge.")
-        elif schema is RELATION_READING:
-            if "devicePaths" in data:
-                paths = [data["feed"], *data["devicePaths"], data["tail"]]
-                if not guards.distinct([part["id"] for path in paths for part in path]):
-                    raise ValueError("Use each device ID once. Place shared devices in feed or tail.")
-            elif "edges" in data:
-                for a,b,caption in data["edges"]:
-                    if (not a.strip() or not b.strip() or a == b or len(caption)>24
-                            or caption and not caption.strip()):
-                        raise ValueError("Use distinct endpoints and a short caption or empty string.")
-                if not guards.distinct([encode([a,b]).decode() for a,b,_ in data["edges"]]):
-                    raise ValueError("A directed pair can occur only once.")
-            elif "placements" in data:
-                if any(row[2] not in ("before","after","unknown") for row in data["placements"]):
-                    raise ValueError("Invalid placement side.")
-            else:
-                for values in data.get("events", data.get("links",data.get("pairs"))):
-                    if "pairs" in data and values[0] == values[1]:
-                        raise ValueError("A self-loop requires an explicitly labeled event.")
-                    if not all(s.strip() for s in (values if "events" in data else values[:2])):
-                        raise ValueError("Missing relation endpoint or event.")
-        elif not data["evidence"].strip():
-            raise ValueError("Supply the original excerpt.")
-        elif schema is STATEMENT_READING:
-            if "statement" in data:
-                linear.Statement.parse(data["statement"])
-        elif "traces" in data:
-            rows = data["traces"]
-            if not guards.distinct([r["name"] for r in rows]) or data["intersection"] and len(rows)!=2:
-                raise ValueError("Use distinct series names and two series for an intersection.")
-            for row in rows:
-                figures.series_points(figures.measurements(row))
-        elif "guides" in data:
-            constructions.guide_lines(data["guides"])
-            for item in data["reflections"]:
-                if not item["original"].strip() or not item["image"].strip():
-                    raise ValueError("Use named reflection endpoints.")
-        elif "speed" in data:
-            if data["speed"] <= 0 or data["initial"] == data["target"]:
-                raise ValueError("Use a positive speed between distinct endpoints.")
-        elif "groups" in data:
-            figures.shares(dict(groups=[[r["name"],r["part"],r["total"]] for r in data["groups"]]))
-        else:
-            figures.piecewise(dict(segments=[[r[k] for k in ("low","high","value","includeLow","includeHigh")]
-                                             for r in data["segments"]]))
-        return args
-    return Tool(description, schema, schema, validate)
+# Validate network edges with the same registered command used for relation readings.
+_relations = reading_tool(
+    "Validate colored routes, logic gates, links, decision requirements, transitions, flow branches or circuit device paths "
+    "including switch states and supplied ratings. Preserve multiplicity and direction.", RELATION_READING)
 
 TOOLS = {
-    RESPONSE_TOOL: _reading_tool("Validate a language review and explicit self-loop verdicts. "
+    RESPONSE_TOOL: reading_tool("Validate a language review and explicit self-loop verdicts. "
                                  "Use only supplied field and loop IDs. Give verbatim evidence for "
                                  "each explicit stay and empty evidence for absent stays.", RESPONSE_READING),
-    SOURCES_TOOL: _reading_tool("Validate a directive and separate complete passages with original punctuation. Set "
-                                "wrapped only when literal includes two enclosing delimiters.",
+    SOURCES_TOOL: reading_tool("Validate a directive and separate complete passages with original punctuation. Set "
+                                "wrapped only when literal includes two enclosing delimiters. Use status suspension "
+                                "for objects hanging from supports or one another. Use status graphic "
+                                "for a drawing with object captions or independent notes.",
                                 SOURCE_READING),
-    SKETCH_TOOL: _reading_tool("Validate numbered sketch objects, labels, directed connections and spatial "
+    SKETCH_TOOL: reading_tool("Validate numbered sketch objects, labels, independent notes, directed connections and spatial "
                                "relations, or an independent reading of hanging chains and supports. "
                                "Use one-based mark numbers and zero for an absent label or connector.",
                                SKETCH_READING),
-    STATEMENT_TOOL: _reading_tool("Validate an independent linear theorem reading or a review of a "
+    STATEMENT_TOOL: reading_tool("Validate an independent linear theorem reading or a review of a "
                                   "calculation's goal, givens, conditions and units. Include an exact "
                                   "excerpt of the request or return unclear.", STATEMENT_READING),
     "formalize_linear": Tool("Compile a universal linear theorem to Lean 4. Use linear_theorem with "
@@ -788,21 +295,44 @@ TOOLS = {
                              LINEAR_INPUT, obj(lean=STRING, statementId=text(64,64), verified={"type":"boolean"},
                                                steps=sequence(STRING,1,linear.MAX_ASSUMPTIONS+1), answer=STRING),
                              linear.formalize),
-    MARKS_TOOL: _reading_tool("Check inclusive character ranges, quotation ownership and directed links. "
+    MARKS_TOOL: reading_tool("Check inclusive character ranges, quotation ownership, links and written references. "
                               "Use line, first and last with the supplied character tables. "
                               "Return unclear for ambiguous locations.", MARK_READING),
-    RELATIONS_TOOL: _reading_tool("Validate links, decision requirements, transitions, flow branches or circuit device paths "
-                                  "including switch states. Preserve multiplicity and direction.", RELATION_READING),
-    NETWORK_TOOL: _reading_tool("Check the directed edges of a network, required junctions, decision outcomes "
-                                "and any requested key. Use an empty caption for each plain edge.", NETWORK_READING),
-    OPERANDS_TOOL: _reading_tool("Check an independent reading of a speed toward a target, part/total pairs "
-                                 "ordered intervals, Cartesian guides or reflections. Include a verbatim excerpt.", OPERAND_READING),
-    COMPONENT_TOOL: _reading_tool("Validate a single requested evidence component or insertion reading. "
+    RELATIONS_TOOL: _relations,
+    NETWORK_TOOL: reading_tool("Check the directed edges of a network, required junctions, decision outcomes "
+                                "and any requested key. Use an empty caption for each plain edge.", NETWORK_READING, relations=_relations),
+    OPERANDS_TOOL: reading_tool("Check an independent reading of a named polygon boundary, right angles, labeled sides, bar values and changes, pie sectors, scatter samples and guides, chart form, motion, part/total pairs, interval bars, "
+                                 "steps, curves, line coefficients and intercept names, per-category arithmetic, "
+                                 "guides, reflections, translations, scale readings or region dimensions. Include a verbatim excerpt.", OPERAND_READING),
+    COMPONENT_TOOL: reading_tool("Validate one evidence component, link direction, assessments of visible subjects, categories by occurrence ID, a pair of junction names and roles, or an insertion. "
                                   "Return unclear when indeterminate.", COMPONENT_READING),
-    GEOMETRY_TOOL: Tool("Construct editable geometry locally. Use attachments for hanging objects, pivots "
-                        "and chains on a beam. Use plane for Cartesian paths and named constructions, projection "
-                        "for shortest distance to an axis-aligned line, series for measured lines and "
-                        "crossings, inset for uniform borders. Supply the operation and its data in one call. "
+    "render_algebra": Tool("Mark where a line crosses either coordinate axis, including vertical x=c (a=1,b=0) "
+                           "or horizontal y=c (a=0,b=1). Use intercepts with a*x+b*y=c. "
+                           "For y=m*x+k set a=-m, b=1, c=k. Give xName and yName, empty for omitted axes. "
+                           "Set drawLine true only if requested. The tool solves for and verifies each point.",
+                           operation_schema(dict(intercepts=obj(**INTERCEPTS))), CHECKED, render_algebra),
+    "render_derived_chart": Tool("Draw bars when each category requires arithmetic, including rate times quantity. "
+                                 "Use computed_bars with rows in source order. Each row has name, operation, "
+                                 "left and right operands. Copy just the category name without quantities or units. "
+                                 "Put rate first for multiply. Give the result unit or "
+                                 "empty string, orientation (default vertical), highlight (default none). "
+                                 "The tool calculates and checks the values. Never precompute them.",
+                                 operation_schema(dict(computed_bars=obj(**COMPUTED_BARS))), CHECKED, render_derived_chart),
+    GEOMETRY_TOOL: Tool("For axis intercepts use render_algebra. For per-category arithmetic use render_derived_chart. "
+                        "Use bars for direct readings, reference lines, consecutive changes or extrema. Pass "
+                        "original readings and the initial value for differences, null for direct values. "
+                        "For running totals use initial and signed changes instead of readings. Include the initial label. "
+                        "Use labels [] for numbered items and copy the unit verbatim. "
+                        "Draw a pie chart with pie, or labeled scatter points and a threshold with scatter. "
+                        "Use polygon for named triangles and other convex polygons with right angles or side labels. "
+                        "Use attachments for hanging objects, pivots "
+                        "and chains on a beam. Use plane for quadratic curves, Cartesian paths and named constructions, projection "
+                        "only for distance from a specified point to a line, series for measured lines and "
+                        "crossings, piecewise for constant levels on intervals with open or closed endpoints, "
+                        "ranges for interval bars and overlaps, inset for uniform borders, "
+                        "trapezoid for perpendicular partitions and region areas, gauge for a calibrated "
+                        "vessel or level on one or two vertical metric scales. "
+                        "Supply the operation and its data in one call. "
                         "Use a short topic title without measurements or answers. The renderer labels the results.",
                         geometry_schema(), MEASURED, render_geometry),
     SHADOW_TOOL: Tool("Draw an aligned eclipse or cast shadow in side view. Supply short labels for the "
@@ -810,15 +340,25 @@ TOOLS = {
                       "receiver or screen for a flat one. The local renderer computes two tangent light rays "
                       "and marks the shadow on the receiver. Omit geometry unless all dimensions are given.",
                       shadow_schema(), obj(title=text(110), drawing=SKETCH), render_shadow),
-    RELATIONSHIP_TOOL: Tool("Render directed relationships locally. Use network for labeled links or cycles, "
-                            "flow for complete physical paths, circuit for one DC supply. For circuits prefer "
+    RELATIONSHIP_TOOL: Tool("Render relationships locally. Use network for dependencies, arbitrary pairings, "
+                            "multiple inlets or outlets, labeled links or cycles. For transport with distinct endpoints "
+                            "give every immediate directed link once, sharing junction IDs. For plain connections without arrows "
+                            "use network with directed:false. Use nodeMark for requested sources, sinks, "
+                            "direct neighbors, minimum-hop paths or ordered waypoints. Use "
+                            "routes for travel along ordered stops, "
+                            "logic for Boolean gates with computed wire levels, flow for complete physical paths, "
+                            "circuit for one DC supply. For circuits prefer "
                             "feed, branches and tail. Declare each part once with id, label and role. "
                             "Specify open on each switch. Branches are ordered arrays of parts. "
                             "Alternatively supply complete positive-to-negative routes with labels, "
                             "components and blocked open switch IDs. "
-                            "Use only supplied ratings. No inference or board changes.",
+                            "Omit ohms and volts for unrated parts. No inference or board changes.",
                             relationship_schema(), graphics.OUTPUT, render_relationships),
-    "render_plot": Tool("Draw a chart, wave, function, rotary example or measured vectors. Use square for "
+    "render_plot": Tool("Draw a chart, wave, function, rotary example or measured vectors. "
+                        "For per-category arithmetic use render_derived_chart. For linear intercepts use render_algebra. "
+                        "Line charts join samples. For jumps between constant levels with endpoint "
+                        "membership use render_geometry with piecewise. Use chart with "
+                        "change to compare adjacent increases or decreases. Use square for "
                         "the graph of y = x². Use secant only for requested secants, tangents or slopes. "
                         "Copy the inputs. The tool computes the coordinates.",
                         plot_schema(), {"type":"object", "oneOf":[MEASURED,obj(graphic=graphics.OUTPUT)]},
@@ -847,14 +387,17 @@ TOOLS = {
                               preview=obj(drawing=PAGE["properties"]["drawing"],
                               cues=sequence(obj(text=text(178),strokes={"type":"integer","minimum":0,"maximum":64}),4,4))),
                           science.measure),
-    "calculate": Tool("Calculate numerical answers locally. Pass the original operands and ordered binary "
+    "calculate": Tool("For arithmetic alone. Use the corresponding rendering tool for charts. Pass the original operands and ordered binary "
                       "steps. Use r1 for the first result, r2 for the second and so on. Percent means "
                       "left percent of right. Never supply an answer.",
                       calculation_schema(), obj(answer=STRING, steps=sequence(STRING,1,calculations.MAX_STEPS)),
                       calculations.calculate),
-    "compose_board": Tool("Compose a sequence, annotation, image proposal or free sketch. "
+    "compose_board": Tool("Compose a sequence, annotation, image proposal or free sketch. " + MARK_OWNERS + " "
+                          "For sketch captions belonging to icons use label COLOR ownerID cx cy text. "
                           "For a single copied word with one arrow and no other marks use annotate with "
                           "args.copy alone. For other annotations use lines, spans and pointers. "
+                          "Partition each literal in reading order. Preserve repeated characters and internal punctuation. "
+                          "Use one consistent role per correspondence and a different role for each distinct function. "
                           "For measurements or calculations use a dedicated tool.",
                           composition_schema(), {"type":"object", "oneOf":[obj(title=text(110),drawing=SKETCH),
                           obj(image={"const":True})]}, compose_board),
@@ -892,8 +435,9 @@ TOOLS = {
                       "With board enabled, ask for a measured vector, e.g. draw an arrow of length 87.5 "
                       "at 30 degrees. Angles increase counterclockwise from right." + PROVIDER,
                       CHAT, REPLY, chat),
-    "render_graphic": Tool("Render an editable chart or directed diagram and SVG. Supply graph points as "
+    "render_graphic": Tool("Render an editable chart or diagram and SVG. Supply graph points as "
                            "[x,y] pairs or nodes and edges for offline rendering. Use each directed pair once. "
+                           "For directed:false give each unordered pair once without directional requirements. "
                            "Edges may carry a label. A self-loop requires a label for the event that keeps the state. "
                            "Graph paths require ordered node IDs. Graph checks can require a split, merge, "
                            "parallel branches, return, choice, retry, ordered legs or blockage. Supply blocked node IDs "

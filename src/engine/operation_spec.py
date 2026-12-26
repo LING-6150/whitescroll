@@ -1,6 +1,7 @@
 """One versioned request language for local and hosted automatic whiteboard generation."""
 import json
 
+from ..lean.generated.geometry_rules import UNITS
 from ..subjects.numerical import LIBRARY as EXACT, NUMERICAL, WORKSHEETS as LIBRARY
 
 # The grammar controls the envelope. Semantic bounds are enforced by the same
@@ -13,6 +14,18 @@ include zero coefficients and zero constants. For variables [x,y], [2,0,3] means
 [0,0,5] is the constant 5. Keep terms on their original sides. Copy each hypothesis and the
 exact strictness. Never move all terms to one side. Do not solve or simplify
 the claim. No natural subtraction, nonlinear terms, mixed domains or existential claims."""
+
+MARK_REQUEST = """Set nodeMark only for an explicit highlight. For undirected links, use
+{"kind":"neighbors","node":ID} to circle all direct partners of one node, regardless of edge order.
+On directed graphs use "sources" for all nodes with no incoming edges (including tasks without prerequisites)
+or "sinks" for all nodes with no outgoing edges. To circle direct neighbors of a named node,
+use {"kind":"outgoing","node":ID} for arrowheads reached from it, or
+{"kind":"incoming","node":ID} for arrow tails pointing into it. If a directed route must pass
+through one or more places, use {"kind":"via","stops":[startID,requiredID,...,endID]}.
+Include every required stop in order. Leave intermediate connections for the renderer.
+Use {"kind":"shortest","source":ID,"target":ID} only for a minimum-hop path without required stops.
+Supply the question's node IDs only.
+Do not solve the query, decorate names, add links or put the answer on edges. Otherwise use "none"."""
 
 OPERATIONS = {
     "linear_theorem": """formalize or prove a universally quantified linear equality or inequality.
@@ -27,7 +40,8 @@ For a numerical solution of one equation use linear_equation instead. """ + LINE
     "linear_equation": "solve a x + b = c. args: a, b, c.",
     "series_dc": """closed series circuit readings. args: volts, ohms (ordered array of 1–6 resistances).
 For a replacement include change:{index:zero-based resistor position,ohms:new resistance}. Use the original values in ohms.""",
-    "calculate": """numerical answer or arithmetic working. args: steps (1–8 ordered objects with
+    "calculate": """numerical answer or arithmetic working only. For charts use the requested
+visual operation even when its values require arithmetic. args: steps (1–8 ordered objects with
 kind, left, right) and optional unit (short label only). kind is add, subtract, multiply, divide,
 power (integer exponent −12 to 12), or percent (left percent of right). Each operand is a supplied
 number or the string r1 for the first result, r2 for the second, etc. Never supply precomputed answers.
@@ -43,9 +57,35 @@ shadow as well. The renderer computes tangents and shadow footprints. Use a sche
 Only for explicit dimensions give geometry with all five positive values in one unit: sourceRadius,
 blockerRadius, receiverRadius (screen half-height), sourceDistance and receiverDistance (both center
 distances from blocker). Never invent measurements. Off-axis and annular configurations are unsupported.""",
-    "flow": """acyclic physical transport only. For process diagrams and returns use network.
-args: routes (list of COMPLETE paths of short string IDs, same inlet
-and outlet, including idle branches), labels (ID to displayed name), blocked (unavailable IDs NOW,
+    "routes": """ordered journeys along colored transit lines, itineraries or shared corridors.
+Each successive stop must be reached from the previous stop. Use network for independent
+pairings or memberships. Shared destinations alone do not establish travel order.
+args: services and layout. services is an array of {name,color,stops}. One service per line.
+name defaults to "". Use a nonempty name ONLY for an explicit proper name or line ID,
+copied exactly. Color descriptions, vehicle types and generic nouns are never proper names.
+color defaults to "auto". If asked for distinct colors, use "auto" on every unspecified
+service. The renderer assigns distinct colors. Copy a specified hue as blue, green, orange,
+red or purple. A key is produced from all nonempty names.
+stops is the complete array of stop names in travel order. Copy names literally and repeat
+the exact same name at a shared stop. Include every intermediate stop for every service.
+Same or opposite directions on a shared segment get separate lanes and arrows automatically.
+layout is horizontal by default, vertical for top to bottom or circular for loops.
+At most five services with distinct colors, twelve unique stops and 24 legs in total.""",
+    "logic": """combinational logic circuit with Boolean gates and computed signal levels.
+args: inputs, gates, outputs and layout. inputs is an array of {name,value} for primary inputs.
+Use integers 0 or 1 for stated bits and null for an unspecified input. gates is an array of
+{id,kind,sources}. kind is not, and, or, xor, nand, nor or xnor. Give each gate a unique
+internal string id. sources lists input names or gate IDs feeding that gate. NOT takes
+one source, other gates at least two distinct sources. Reuse a gate ID for fan-out.
+outputs is an array of {name,source} linking each output name to its driving signal ID.
+Keep port names verbatim. Use OUT for an unnamed output. layout is horizontal for
+left-to-right flow (default), vertical for top-to-bottom. At most 12 ports and gates
+combined and 24 wires. Never supply computed levels or add a power source.""",
+    "flow": """one connected, acyclic system of complete physical paths. Prefer network for multiple
+origins or destinations. Only unrestricted paths may have separate terminals. Blockage
+and parallel:true require the same inlet and outlet for every path.
+args: routes (list of COMPLETE paths of short string IDs, each from a real source to a real sink),
+labels (ID to displayed name), blocked (unavailable IDs NOW,
 [] if all open), optional parallel (boolean). A closed component is an existing ID, never add a
 node for a condition. Reuse IDs at junctions. Keep each supplied component ID exactly as written.
 Include all routes in physical order. Give a separate ID to each specified device, including
@@ -59,14 +99,24 @@ parallel routes. Series means parallel:false with ONE route through ALL loads in
 Parallel means parallel:true with one complete route per branch. Use a separate ID per load or switch.
 List every declared junction in the routes. If branches run directly between terminals, use the
 terminals as endpoints and omit separate junctions. Never create a spare label for the supply.
+Preserve stated junction names. Use neutral J1, J2 in traversal order for unnamed junctions.
 Give terminals plain names without polarity signs. The renderer adds the signs.
 Set components to an ID-to-type object for every part (positive, negative, lamp, resistor, switch,
 junction, wire). Only a terminal or junction can split or merge. Supply blocked with only OPEN switch IDs,
 [] when closed. List every lamp and resistor in loads. Optional volts and ohms (load ID to positive
 resistance). Use stable names for components, without changing readings in their names. Use this
 operation for a schematic even if the request also asks for a numerical reading. Do not guess ratings.""",
-    "network": """directed relationships. args: labels (ID to name), links (list of [fromID,toID]
+    "network": """connections between named entities. args: labels (ID to name), links (list of [fromID,toID]
 or [fromID,toID,short condition]), checks (default []), optional layout horizontal/vertical/circular.
+Use directed:false for simple connections without arrows. Include each unordered pair once,
+checks:[], no stays, split or merge. Only the neighbors query applies. For arrows use directed:true (default).
+Use checks:[] for plain directed links and for a highlight alone. A query belongs in nodeMark only.
+Use network for physical transport with multiple sources or sinks. Identify each source and
+sink first. Give one link per immediate directed connection, including shared segments once.
+Keep junctions in physical order. A merge may precede a split.
+""" + MARK_REQUEST + """
+For many-to-many associations give each distinct entity one ID and each pair one link.
+Shared endpoints keep their original IDs. Independent pairs have no travel order.
 In a decision workflow connect every state. Put outcomes on links and do not repeat them as spare nodes.
 Only for an explicitly unchanged state, declare stays:[{node,event,evidence}] and add
 [node,node,event]. Copy the SAME event string verbatim into both places. Copy evidence verbatim
@@ -94,8 +144,56 @@ directions separate links so the renderer can separate their paths and label eac
 Keep checks empty for arbitrary associations. Preserve exact direction. For a single kind of
 association shared by all pairs, use two IDs per edge unless the user requests edge captions.
 Keep labels for distinct relations, conditions, events and numbered legs.""",
-    "chart": """args: type bar/line/scatter, points as [x,y] pairs, optional xLabel, yLabel, color,
-showValues. Copy measurements exactly.""",
+    "pie": """pie chart with one labeled sector per category, amounts and percentages.
+args: total (number if stated, null if omitted), parts (2–5 objects {name,value} in source order),
+unit (verbatim shared measurement symbol or unit from the request, "" for simple counts).
+Copy the supplied names and amounts in that unit. For the one remaining category give
+value null and the stated total. Never guess or calculate the remainder. Use pie even if
+calculations are needed. Do not substitute bars, shares or a text calculation.""",
+    "scatter": """labeled scatter plot with optional reference line and circled subset.
+args: samples (1–8 {name,x,y} in source order with exact names and numbers), xLabel, yLabel
+(copy stated axis names verbatim, empty string if absent), guide (null or {axis,value,select}).
+Use axis y for a horizontal line, x for vertical. select is lt, le, eq, ge, gt or none,
+comparing the fixed coordinate with the threshold. Use none for a line without a selection.
+Do not list matching points yourself. Repeated x or y values are allowed.""",
+    "computed_bars": """bar chart with an independent calculation for each named category.
+args: rows in requested order, unit (verbatim result unit or ""), orientation (vertical unless horizontal
+is requested), highlight (none unless min or max is requested). Each row has name copied verbatim,
+operation (add, subtract, multiply, divide or percent), left and right. Use just the category name,
+excluding quantities and units unless explicitly part of the name. Copy both source operands.
+Use rate as left and quantity as right for products. Percent means left times right divided by 100.
+Never supply totals. Omit no categories. Use bars for running levels or a shared initial baseline.""",
+    "intercepts": """named axis crossings of a straight line. args: a,b,c for a*x+b*y=c, xName, yName,
+drawLine. This includes a vertical or horizontal line crossing the other axis. For y=m*x+k
+use a=-m,b=1,c=k. Give the requested labels verbatim. Use X or Y for a
+requested but unnamed crossing and "" for an omitted crossing. Set drawLine true only if drawing
+the line itself is requested. Never calculate coordinates.""",
+    "bars": """vertical or horizontal bars with units, highlights and optional reference lines.
+Use computed_bars for individual category calculations such as a rate times a quantity.
+For running totals starting with an original amount use initial and changes IN PLACE OF
+readings. Supply 1–7 signed changes in event order. A loss is negative, a gain positive.
+Do not compute levels. Include the initial stage and every following stage in labels,
+copying each full stage name verbatim in the requested order. Use [] for unnamed stages.
+For direct values or differences between given observations use readings instead.
+args: readings (1–8 original numbers in order), initial (number or null), labels (array),
+unit (exact shared unit, "" if absent), highlight (min, max or none), orientation (horizontal
+or vertical, default horizontal), guide (null or {value,label,pattern}). A target is a guide
+across the bars on their shared scale. Copy its value and requested label verbatim ("" if unnamed).
+Use pattern dashed or solid. A horizontal reference line requires vertical bars and vice versa.
+Never put the reference in readings. For changes from successive
+cumulative measurements supply the stated initial reading separately and ALL later readings,
+never precomputed differences. Require an explicit starting value for changes. For independent
+amounts set initial to null. Use [] for unnamed or sequentially numbered items starting at 1,
+otherwise copy one distinct short label per reading. Select min for the smallest displayed
+quantity (including shortest duration), max for largest, none if no highlight is requested.""",
+    "chart": """plain bar, line or unlabeled scatter chart. Use bars for specified orientation,
+reference lines on bar charts, changes or highlighted
+extrema in bar charts. Use pie for pie charts and scatter
+for named points or guides. args: type bar/line/scatter, points as [x,y] pairs, optional xLabel, yLabel, color,
+showValues. Copy measurements exactly. For a requested largest increase or decrease between
+consecutive readings keep the original points and add change:{kind:"rise" or "fall",unit}.
+Copy the unit from the request or use "". Do not compute or name the winning interval.
+For a consecutive range of categories expand the labels in order only when unambiguous.""",
     "wave": """args: function sin or cos, initial (numeric unit value at time zero), cycles (1–8
 whole cycles over four seconds), optional chinese boolean. Determine starting value independently.""",
     "square": """graph the parabola y = x². args: domain [integer lower,integer upper].
@@ -106,13 +204,31 @@ function. Never invent a secant for a plain curve. args: coefficients [a,b,c] in
 anchor (x coordinate), samples (array of 1–4 x coordinates), tangent (boolean). Optional domain
 [low,high] and names [anchorName,movingName] defaulting to A and B. Do not calculate y or slopes. Use for varying sample points and derivatives.""",
     "interval": """number line. args: lower, upper (numbers), includeLower, includeUpper (booleans).""",
-    "plane": """Cartesian points and paths on numbered axes, equal scale. args: points (map of short
+    "plane": """Use one of two Cartesian forms. For a quadratic function on a given interval use
+args containing ONLY curve {coefficients:[a,b,c],domain:[lower,upper],features:[]} for ax²+bx+c.
+List the requested features using vertex (turning point), zeros (horizontal-axis intersections),
+yIntercept or endpoints. The tool computes and labels the coordinates. Never approximate a
+curve with a path, scatter plot or chart. For straight segments or isolated points use
+equal scale axes. args: points (map of short
 names to [x,y]), optional origin (label), paths (list of lists of point names, repeat first to close).
+Use the point name alone as the key. Put its coordinate pair only in the value, even
+when the pair immediately follows the name in the input. The tool prints the coordinates.
+Preserve the exact case, punctuation, primes and subscripts of each name in points, construct
+and paths. List only the requested segments, including each edge of a transformed figure.
+Omit paths for unconnected points.
 Optional construct list of {kind,name,refs} defining new named points. refs are existing names in order:
 midpoint [A,B], foot [point,A,B] onto line AB, intersection [A,B,C,D] of lines AB and CD.
-For displayed reference lines, including axes of symmetry, supply guides as an array of
+For movement by a displacement use {kind:"translation",name,refs:[original],delta:[dx,dy]}.
+Use signed coordinate increments, positive right and up. Put the given starting point alone
+in points. The tool computes the endpoint. Omit paths unless a connection is requested.
+For a reflection use {kind:"reflection",name,refs:[original],line}. Put only the supplied
+coordinates in points. The tool computes the image. Refer to its new name in paths when
+a connecting segment is requested. Use line "xAxis" or "yAxis" for a named coordinate
+axis. For an equation use line {axis,value} where axis is the fixed coordinate.
+The coordinate axes, origin and ticks are automatic. Never list ordinary axes in guides.
+For additional reference lines, including axes of symmetry, supply guides as an array of
 {axis,value} where axis is the fixed coordinate x or y and value is its number. Do not
-invent points to extend a reference line. Include the original and image paths.
+invent points to extend a reference line.
 Use up to 8 points total. Never estimate constructed coordinates.""",
     "attachments": """side view of objects suspended from a horizontal rail, beam or bar, including
 a pivoted lever or balance with hanging chains. Prefer this over sketch for suspension. args: anchors
@@ -121,6 +237,13 @@ fraction from 0 to 1 for measured positions. One station per position, including
 items lists short labels top to bottom, each hanging from the one before it. Optional pivot
 {position,label} marks a support. Never list that support in anchors. A hanging chain is ONE
 anchor with multiple items, never two anchors at the same position.""",
+    "ranges": """horizontal interval bars on a common clock or numeric scale, including overlap.
+args: bars (2–6 objects {name,start,end} in requested order), unit, overlap (boolean).
+For same-day clock readings use unit "clock" and 24-hour H:MM strings. Otherwise use numbers
+in one original unit, or unit "" for unitless ranges. Copy both endpoints and the short name
+verbatim, including its exact capitalization. Preserve order of mention unless otherwise specified.
+Set overlap true only to show the span common to all bars and its length. Never calculate it.
+Use series for crossings of plotted lines.""",
     "series": """shared axes. args: lines as array of {name,points:[[x,y],...]}, one to three series
 with increasing x. For continuous movement with turns or stops give one points list including
 each change in order. Keep a stop horizontal. For uniform motion with unsigned speed toward
@@ -129,7 +252,9 @@ Use {name,initial,rate,target} only for an explicitly signed rate. Start at time
 use the same reference point for all positions. Keep each rate bound to its own series.
 For uniform motion leave durations and crossing coordinates to the renderer.
 Optional units [xUnit,yUnit], intersection true to calculate and mark where two series meet.""",
-    "piecewise": """horizontal steps only. For any sloped segment use series with points instead.
+    "piecewise": """A value held constant over each interval, with possible jumps between levels.
+Use separate horizontal steps when equality at a boundary matters. A continuous polyline
+cannot show an excluded endpoint. For sloped segments use series with points instead.
 args: segments array of [low,high,yValue,includeLow,includeHigh]
 with boolean endpoint flags in increasing order. Verify to which interval each exact boundary belongs.
 includeLow means equality at the LEFT endpoint. includeHigh means equality at the RIGHT endpoint.
@@ -138,19 +263,52 @@ If a continuous domain is specified, first copy it as domain [low,high,includeLo
 {direction,distance}), optional unit. Copy each movement's direction as up or down and give a
 positive magnitude. For a pause use hold with distance 0. Only when the input already gives signed
 offsets may you supply changes (array of signed numbers) instead of moves.""",
-    "inset": "nested rectangles. args: width, height, margin (uniform inward offset), optional unit.",
+    "inset": """rectangular interior and its area after a uniform border on all four sides.
+args: width, height, margin (inward distance per side), unit (standard length symbol or "").""",
+    "polygon": """one named convex polygon, including triangles, with right angles and side annotations.
+For a schematic without axes use boundary (3–8 unique vertex names in cyclic order,
+each up to 4 characters). Never supply coordinates or repeat the first name at the end.
+rightAngles lists the vertex names to mark with a square. sides lists {start,end,label}
+with both endpoint names and the exact supplied side caption including spaces and units.
+Use [] for unused arrays. No inferred lengths, extra labels, scale drawing or calculations.""",
+    "trapezoid": """trapezoid divided by perpendiculars, with dimensions and individual region areas.
+args: top, bottom, height, offset and unit (standard length symbol or ""). Copy the edge
+at the TOP into top and the edge at the BOTTOM into bottom. Either edge may be longer.
+Never sort lengths or turn the figure over. offset is "center" for isosceles or symmetric
+figures. Otherwise provide the specified horizontal distance from the longer base's left end
+to the foot of the shorter base's left end. Its projection must lie inside the longer base.
+Do not supply projected points, area values or labels. The renderer derives all regions.""",
+    "gauge": """vertical calibrated scales, graduated measuring vessels and shaded levels.
+args: scales (one or two rows from left to right, each {unit,start,end,step}), level
+({unit,value} with the single given amount) and vessel. Set vessel to false for scales,
+level bars and gauges. Set it to true only when a physical container is requested.
+Use standard metric symbols """ + ", ".join(UNITS) + """ from one physical family.
+Use decimal numbers for fractions. Use 1–8 equal intervals per side, common physical bounds
+and zero start for a vessel. Supply no derived conversions. All ticks and the level are drawn.""",
     "shares": """aligned fraction bars. args: groups (array of [label,part,total] triples).
 Use a short string label and the original two numeric counts in that order. Never precompute percentages.""",
-    "projection": """perpendicular to horizontal or vertical line. args: point [x,y], axis
+    "projection": """perpendicular from a supplied point to a horizontal or vertical line.
+Never invent an origin or point. For an axis crossing use intercepts. args: point [x,y], axis
 (copy the left side of the line equation: y for horizontal y=value, x for vertical x=value),
 value (number on the right side), name (copy given point's name exactly).
 Only use optional footName for a separately named foot. Compute no coordinates.""",
     "sequence": """time downward between two participants. args: actors [name,name],
 messages array of [sender index 0 or 1,short message] in time order.""",
-    "annotate": """annotate text with named parts. args has lines, spans, pointers and optional requirements.
+    "annotate": """label, bracket or connect words in a passage, including labels below words. args has lines, spans, pointers and optional requirements.
 Declare requested counts in requirements {spans, pointers}. Count the requested marks before writing them.
 lines: one or two {source,parts} objects. Select each complete source sentence from the user
 verbatim, without its surrounding instructions or external delimiters. Never change source.
+Keep a continuous quoted passage in one source even when it contains several sentences.
+When a reference requires the words naming a referent, include the full naming phrase in
+one part, including any determiner and modifiers. Use just a head word only when requested.
+For a written identification below the passage use notes:[{term,referent}]. Each is
+{line,exact,at}, with a one-based line and the complete literal copied from that source.
+For a unique match always give at:"" and never count its position. Only repeated text
+needs its first character ID cN, counting
+characters from 1 on that line including punctuation and spaces. Supply up to two notes.
+An explanation alone uses spans:[] and pointers:[]. Never add a mark for a note. Include each
+separately requested underline, arrow or other mark. Use notes only on original text.
+Keep sentence punctuation outside a marked phrase in a separate part.
 When marking a word inside a quoted sentence, source is the entire sentence. Stop at its
 own closing delimiter, even if later instructions quote the word a second time.
 Copy each passage out of the request before segmenting it. Keep any punctuation
@@ -160,19 +318,28 @@ Use a separate line per version. Every bracket lies on ONE line. For each pair a
 give one separate bracket per occurrence and one pointer, never a span across the two lines.
 Copy through the last character inside the supplied delimiters,
 including any final comma. Never normalize, replace or add punctuation.
-parts: ordered {id,text} objects that cover the source exactly once.
+parts: ordered {id,text} objects, each with 1 to 32 characters, covering the source exactly once.
+Walk the source left to right, regardless of the order of the instructions. Adjacent identical
+characters may belong to separate occurrences. Check that every character is consumed once.
+For corresponding marks across versions use the identical label for both occurrences and
+different labels for distinct functions. Keep labels outside the source and parts.
+Use text for every original word and every punctuation mark. Never use insert for original text.
+Isolate each pointer source and target first. Give each whole endpoint its own part.
+Split remaining text into short parts, with no leading or trailing spaces.
 Copy punctuation and internal spacing. Omit spaces between parts, the tool reads those from source.
 Use unique short IDs (lowercase letter then up to
 7 lowercase letters or digits) across both lines. Different occurrences need different IDs.
 Split only at required boundaries. Isolate each pointer endpoint, speaker or word being labeled.
 If the requested arrow connects words inside larger brackets, give each word its own ID,
 then use a range of IDs for the enclosing bracket. Keep adjacent punctuation outside word IDs.
-When the link joins two whole passages, keep each endpoint together as a unit. Add exactly
+A quoted multiword endpoint needs ONE part containing the full literal and ONE ID. Add exactly
 the requested brackets. Linking words within a bracket does not require a second bracket.
 Give each complete link endpoint a single ID. Reuse that ID on every arrow that refers to
 the same occurrence. Plan the requested brackets independently of the arrows. A box around
 a phrase covers all its parts, including determiners and modifiers. An endpoint inside
 that phrase has its own ID within the span. Leave unrequested endpoint brackets out.
+When marking separate members of a discontinuous unit, give each its own span and
+grammatical role. Exclude intervening words from both spans even when the members are linked.
 For a lexical verb isolate the verb alone, splitting off grammatical particles and complements
 even when written without spaces. Connect each speaker to the opening mark of their quotation.
 Speaker identity is an endpoint, not an additional bracket unless the user asks to mark the name.
@@ -192,6 +359,12 @@ to [] for an ellipsis. Always give both neighbors of the gap, using $ only after
 direction independently of copyFrom. When asked to link one occurrence to another, use the
 first as the tail and the second as the head. Keep supplied words out of source.
 spans: {start,label} or {start,end,label}. Select ONLY inclusive boundary IDs for original text.
+For a plain mark without a requested caption or classification set showLabel:false. Its
+internal label is the exact marked text if short, otherwise a brief description. Never use the
+name of the shape for that label. For marked roles, requested captions or classifications keep
+the label visible. Include style when the request specifies the mark. Choose box for a closed
+frame, circle for an encircled range, underline for a plain line, or bracket for a labeled
+range without a specified shape. A circled or boxed arrow endpoint needs its own span.
 Do not return exact or add bracket characters. The tool extracts the literal from the source.
 For a span containing an inserted part also give exact including [word] for the insertion.
 Separate the smallest requested units from surrounding particles and punctuation. For a quotation
@@ -199,19 +372,31 @@ include speaker (ID), exclude the introduction, include both quotation marks in 
 that speaker to the opening mark. Give each speaker name and each opening mark its own part.
 Put the reporting verb in a separate part, even when there is no space after the name.
 Use part IDs, only the requested ranges and short role labels (1–18 characters). Put inner spans first.
-Name each distinct function separately. Reuse the same caption only for the same function.
-pointers: array of {from,to} using exact part IDs. When asked to link one word to another,
+Preserve requested labels verbatim. Otherwise use the shortest standard name for the role
+of the marked text itself in its sentence. For grammar, prefer a single part of speech
+for a word and a syntactic function for a phrase. Never invent a compound term to indicate
+position in a larger unit. For comparisons reuse a label across versions for the same role.
+For quotations identify the actual speaker of each marked utterance in its caption.
+pointers: array of {from,to} using exact part IDs. A single arrow to a phrase has one
+pointer ending on the ID of the whole phrase. When asked to link one word to another,
 point from the first named word to the second, even for a grammatical dependency.
-Link corresponding parts directly across versions.
-Use [] for unused spans or pointers. At least one mark. No indices or newline tokens.""",
-    "sketch": """general spatial drawing. args: commands array of single strings on a 900x400 canvas,
+For each correspondence across versions use one pointer from the entire source phrase
+to the entire target phrase. Give each endpoint one ID even when it contains several
+characters or words. Never make separate arrows for its first and last characters.
+Use [] for unused spans or pointers. Include at least one mark or written reference.""",
+    "sketch": """spatial drawing with object captions or independent notes. args: commands array of single strings on a 900x400 canvas,
 y downward, integers. Draw real geometry and short labels. Allowed commands:
 line COLOR x y x y ... | arrow COLOR x y x y | box COLOR left top width height | circle COLOR cx cy radius
 text COLOR cx cy content | vector COLOR x y length bearing | icon NAME cx cy size id
 link COLOR fromID toID | label COLOR ownerID cx cy text. Icon IDs short lowercase. Colors ink, blue,
-green, orange, red, purple. Use explicit links for icons. Keep coordinates as flat integers without
+green, orange, red, purple. Use an ID on each icon, label with that ownerID for each of its
+captions, and link for attached arrows. Use text for independent notes. Keep coordinates as flat integers without
 parentheses. Copy literal labels including internal spaces and punctuation exactly. Give each
-requested subject a separate shape. No empty frames as substitutes for content.""",
+requested subject a separate shape. Use a catalog icon only for the exact object it depicts.
+Plan rows with the same center y and columns with the same center x. Directly above or
+below requires identical center x. For each box subtract half its width and height from
+the desired center before giving left and top. Center its caption at the planned center.
+Use colored geometric strokes for shapes absent from the catalog. No empty frames as substitutes for content.""",
     "image": "explicit request for a pictorial illustration or photo. args: {}.",
 }
 
@@ -264,6 +449,10 @@ OPERATIONS.update({
     for op, entry in LIBRARY.items()
 })
 
+MARK_OWNERS = ("Use annotate for marks on words within supplied text. Labels above or below words "
+               "are spans on those occurrences, even without arrows. Keep the whole original passage "
+               "including punctuation. Use sketch for captions on drawn objects or independent notes.")
+
 ENVELOPE = """Choose ONE operation from the user's goal. When tools are available, call exactly one
 matching tool with the following arguments and no other text. Otherwise emit only this JSON object
 for the local tool dispatcher:
@@ -271,31 +460,40 @@ for the local tool dispatcher:
 Fill args according to the selected operation. Use precisely the field names and JSON types given.
 Use the user's language. No markup. Respect negation, requested time and units. Use context only
 as reference. Use a typed calculation when one is available. In particular, use a geometric operation for
-measurements and a network for directed links. Use shadow for aligned cast shadows and eclipses.
+named triangles and polygons (polygon for labeled sides or right angles) and
+measurements (gauge for calibrated levels, trapezoid for parallel bases and inset for
+uniform borders), routes only for journeys with ordered stops, and network for
+connections between named places or objects with or without arrows. In a many-to-many
+association link each subject directly to each of its objects. Never chain the objects. Use shadow for aligned cast shadows and eclipses.
+For physical transport, count origins and destinations before choosing. Multiple origins or
+destinations need network with directed links. Reserve flow for paths sharing both terminals.
+For a starting quantity and signed events, use bars with initial and changes to show running totals.
 Light rays are physical lines, never graph nodes. Only use sketch when no other operation covers the task. Use sketch for composite
 drawings beyond one typed operation. Use compact single-line labels. Verify all values and endpoints. Never add example values.
 """
-RULES = ENVELOPE + """
+RULES = ENVELOPE + MARK_OWNERS + """
 For network only set legend:true when a key is requested. In that case label every edge by type.
 Otherwise leave plain links as two IDs. For decisions include choice in checks and supply a distinct
 condition in the user's language on every exit. Keep captions in the same language as the
 request, including short outcomes. Copy explicitly named outcomes exactly. Reuse the same
 pair for a repeated traversal.
 Blockage applies only to physical flow or circuits.
-For network or flow, supply split and merge IDs in args when showing junctions. A split is one
+For a directed network or flow, supply split and merge IDs in args when showing junctions. A split is one
 shared ID with multiple outgoing neighbors. A merge needs two DISTINCT incoming neighbors.
 Repeating the same approach after a retry does not create a merge.
 Reuse those IDs on every branch. If render_relationships is available, call it once with the operation
-object for these three operations. For shadow call render_shadow when available. For plane, attachments,
-series, piecewise, interval, displacement, shares, inset or projection call render_geometry when available.
-For chart, wave, square, rotary, vectors and secant call render_plot. For arithmetic call calculate.
+object for network, routes, logic, circuit or flow. For shadow call render_shadow when available. For plane, attachments,
+bars, pie, scatter, series, ranges, piecewise, interval, displacement, shares, inset, polygon, trapezoid, gauge or projection call render_geometry when available.
+For linear axis crossings call render_algebra with intercepts. For bars requiring per-category
+calculations call render_derived_chart with computed_bars. Always supply original operands.
+For chart, wave, square, rotary, vectors and secant call render_plot. For arithmetic alone call calculate.
 For a linear proof or theorem translation use formalize_linear. Never supply proof code.
 Use solve_science for amount, molarity, dilution, net_force, kinetic_energy, motion_1d, linear_equation
 and series_dc. Respect field units. Never supply an unstated physical constant.
 With native tools, for ONE specified ideal supply and only unnamed series resistors with known
 resistances, prefer series_dc with the resistances in physical order. A requested schematic can
-be drawn directly from these inputs. Without native tools or for any other circuit diagram use
-the circuit operation.
+be drawn directly from these inputs. For other single-source DC wiring use circuit. For digital
+logic and Boolean signal diagrams use logic.
 Every numerical result must come from a tool. Copy given inputs and delegate computations. For a
 requested diagram choose the corresponding rendering tool. Give it a topic title without measurements
 or answers. Do not put calculations in free text, cards, labels or sketch commands. Use compose_board
@@ -305,18 +503,27 @@ missing data, state what is needed without guessing a result.
     f"{op}: {rule}" for op, rule in OPERATIONS.items() if op != "circuit" and op not in LIBRARY) + """
 circuit: one ideal DC source. Supply exactly feed, branches, tail and optional volts in args.
 All three arrays are mandatory, including both terminal arrays. Encode all topology in
-these arrays alone. Never add parallel, connections, blocked or current direction fields.
+these arrays alone. Never add split, merge, parallel, connections, blocked or current direction
+fields to circuit args. Omit volts and ohms entirely when unspecified. A cell has no default rating.
 Declare each part ONCE as an object with id (unique short string), label (plain name) and role
 (positive, negative, wire, junction, lamp, resistor or switch). A switch must also have open
-(boolean, true for broken contact, false for conducting). Only loads may include ohms. Use given
-ratings only. Keep names free of readings and polarity signs. No separate maps or routes.
-feed is a nonempty array starting with the positive terminal. tail is a nonempty array ending
-with the negative terminal. Put any common wiring or switches in those arrays in current order.
-branches is an array of nonempty arrays of parts between feed and tail. Use one array for series,
-one per parallel branch from top to bottom, including open branches. Each needs its own lamp or
-resistor. Keep devices in positive-to-negative order. Never repeat terminals or junctions inside
-branches. For parallel wiring, end feed and begin tail with either the respective terminal or a
-junction. Do not invent switches or loads. The renderer connects the parts and computes current.
+(boolean, true for broken contact, false for conducting). Only loads may include ohms. Omit
+ohms and volts entirely unless the user supplies that particular rating. A symbol or an arrow
+needs no assumed value. Keep names free of readings and polarity signs. Preserve specified device names.
+For otherwise identical unnamed parts, distinguish them by the positions given in the request.
+No separate maps or routes.
+Partition the components before listing them. Keep positive-to-negative order throughout.
+feed starts with the positive terminal and contains ALL common parts before the split,
+including any shared switch, then the split contact. tail contains the merge contact and
+ALL common parts after it, ending with the negative terminal. A terminal itself may be the
+contact. Use distinct terminal IDs. Never copy any of these parts into a branch.
+branches contains one array for series or one per parallel branch from top to bottom,
+including open branches. Each array lists only its own parts and needs its own lamp or
+resistor. A conducting or interrupted path describes connectivity. Add a switch only for an
+actual switch specified by the user. The renderer connects the parts and computes current.
+When a contact is named, put a separate junction part there and copy its exact name including
+spaces into label. For an unnamed contact use a neutral J1, J2 in traversal order or its
+complete role phrase. Never use branch positions as contact labels.
 """ + "\n" + BOARD_EXAMPLE + "\n" + BOARD_COPY
 
 CARDS = """Draw mode. Use compose_cards for cards: summaries and lists. args: layout
@@ -379,7 +586,7 @@ def operation_detail(op, art):
 
 JSON_GRAMMAR = r'''object ::= "{" (field ("," field)*)? "}"
 field ::= string ":" value
-value ::= string | object | "[" (value ("," value)*)? "]" | number | "true" | "false"
+value ::= string | object | "[" (value ("," value)*)? "]" | number | "true" | "false" | "null"
 number ::= "-"? ("0" | [1-9] [0-9]*) ("." [0-9]+)? ([eE] [+-]? [0-9]+)?
 string ::= "\"" ([^\x00-\x1f\x22\x5c] | "\\" ["\\/bfnrt])* "\""
 '''

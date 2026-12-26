@@ -273,6 +273,37 @@ function tickedAxes(arrows,lines){
   };
 }
 
+// Padding for dragging can overlap even when the visible text fits. Try
+// fitting an aligned row in place before moving words across a frame.
+// The explicit font size uses the same sans face as draw() and a full
+// block line height. Keep the usual collision search below 16 board units.
+function fitFramedRows(labels,frames,overlaps,free){
+  const rows=new Map();
+  for(const o of labels){
+    if(o.labelFor||o.size)continue;
+    const y=o.y+o.h/2;
+    if(!rows.has(y))rows.set(y,[]);
+    rows.get(y).push(o);
+  }
+  const fits=row=>row.every((o,i)=>free(o)&&
+    !row.some((p,j)=>j<i&&overlaps(o,p,o.x,o.y)));
+  for(const [y,row] of rows){
+    if(row.length<2||fits(row)||!frames.some(b=>row.some(o=>
+      frameSide(b,o.x+o.w/2,y)==='inside')))continue;
+    for(let size=27;size>=16;size--){
+      measure.font='600 '+size+'px '+sans;
+      const h=Math.ceil(size*1.32);
+      const boxes=row.map(o=>{
+        const w=Math.max(1,Math.ceil(measure.measureText(o.text).width));
+        return {x:o.x+(o.w-w)/2,y:y-h/2,w,h,size};
+      });
+      if(boxes.some((b,i)=>b.w>row[i].w)||!fits(boxes))continue;
+      row.forEach((o,i)=>Object.assign(o,boxes[i]));
+      break;
+    }
+  }
+}
+
 // Only explicit owners persist. Older sketches use these hints for initial placement.
 function placeSketchLabels(items,width,height){
   const labels=items.filter(o=>o.type==='text');
@@ -329,6 +360,8 @@ function placeSketchLabels(items,width,height){
   const blocked=(o,x,y,lines)=>occupied.some(b=>overlaps(o,b,x,y))||
     frames.some(b=>frameSide(b,x+o.w/2,y+o.h/2,o.w/2+3,o.h/2+3)==='crossing')||
     lines.some(a=>crossesLabel(a,x,y,o.w,o.h));
+  const free=o=>o.x>=0&&o.y>=0&&o.x+o.w<=width&&o.y+o.h<=height&&!blocked(o,o.x,o.y,arrows);
+  if(!slide&&frames.length)fitFramedRows(labels,frames,overlaps,free);
   // Rows, columns, trees and sequences rely on reading order. Two labels stay
   // apart along the axis that separated them most. On the other axis, a moved
   // label keeps its center on the same side if the labels were apart there too.
@@ -383,7 +416,7 @@ function placeSketchLabels(items,width,height){
   // Reserve good positions before a displaced label can take one.
   for(const [i,o] of labels.entries()){
     if(grid.has(o))continue;
-    if(o.x>=0&&o.y>=0&&o.x+o.w<=width&&o.y+o.h<=height&&!blocked(o,o.x,o.y,arrows)){
+    if(free(o)){
       occupied.push(o);
       continue;
     }
@@ -753,10 +786,32 @@ function waypoints(edge,a,b){
   if(!edge.via?.length)return [];
   if(Math.abs(b.x-a.x-edge.dx)>.01||Math.abs(b.y-a.y-edge.dy)>.01){
     // Keep opposite directions in their own lanes when a node moves.
-    if(edge.via.length!==2)return [];
+    if(edge.via.length!==2&&edge.via.length!==4)return [];
     const x=a.x+a.w/2,y=a.y+a.h/2,dx=b.x+b.w/2-x,dy=b.y+b.h/2-y;
     const dist=Math.hypot(dx,dy);
     if(dist<1)return [];
+    // A collinear waypoint anchors a label on a straight edge. Preserve
+    // its fraction on drag only while it stays between the node borders.
+    const u=edge.via[0]-a.w/2,v=edge.via[1]-a.h/2;
+    const old=Math.hypot(edge.dx,edge.dy);
+    // A pair of bends defines a lane. Project both onto the moved
+    // segment, retaining the signed distance from the original line.
+    if(edge.via.length===4){
+      if(!old)return [];
+      const moved=[];
+      for(let i=0;i<4;i+=2){
+        const px=edge.via[i]-a.w/2,py=edge.via[i+1]-a.h/2;
+        const t=(px*edge.dx+py*edge.dy)/(old*old);
+        const side=(py*edge.dx-px*edge.dy)/(old*dist);
+        moved.push(x+t*dx-side*dy,y+t*dy+side*dx);
+      }
+      return moved;
+    }
+    if(old && Math.abs(u*edge.dy-v*edge.dx)<.01*old){
+      const t=(u*edge.dx+v*edge.dy)/(old*old);
+      const outside=(node,f)=>Math.abs(dx)*f>node.w/2+10||Math.abs(dy)*f>node.h/2+10;
+      return outside(a,t)&&outside(b,1-t)?[x+t*dx,y+t*dy]:[];
+    }
     const offset=edge.label?100:64;
     return [x+dx/2-offset*dy/dist,y+dy/2+offset*dx/dist];
   }
@@ -835,7 +890,7 @@ export function linkPath(edge,byId){
   const a=byId.get(edge.a), b=byId.get(edge.b);
   if(!a||!b)return '';
   if(edge.wire&&a.symbol&&b.symbol)return circuitWire(edge,a,b);
-  const stroke=d=>edge.arrow===false&&edge.via?
+  const stroke=d=>edge.arrow===false&&!edge.undirected&&edge.via?
     '<g stroke-dasharray="8 7">'+path(d,edge.color,3)+'</g>':path(d,edge.color,3);
   const via=waypoints(edge,a,b);
   if(via.length){
@@ -951,7 +1006,8 @@ export function draw(o,byId,live=false){
         o.parts.map(part=>'<g'+(live?' data-part-id="'+escape(part.id??'')+'"':'')+' transform="translate('+(part.x??0)+' '+(part.y??0)+')">'+render(part)+'</g>').join('')+'</svg>';
     }
     case 'node':return o.symbol?component(o):'<rect width="'+w+'" height="'+h+'" rx="16" stroke="'+color+'" stroke-width="3" fill="white"/>'+
-      block(text,w/2,h/2,w-24,h-12,23,color,sans,600);
+      (o.ring?'<ellipse cx="'+w/2+'" cy="'+h/2+'" rx="'+w*.455+'" ry="'+h*.415+'" fill="none" stroke="'+color+'" stroke-width="3"/>':'')+
+      block(text,w/2,h/2,(o.ring?w*.8:w)-24,h-(o.ring?32:12),23,color,sans,600);
     case 'bar':return '<rect width="'+w+'" height="'+h+'" fill="'+color+'"/>';
     case 'dot':return '<circle cx="'+w/2+'" cy="'+h/2+'" r="'+w/2+'" fill="'+color+'" stroke="white" stroke-width="2"/>';
     case 'followup':return handwriting(o);

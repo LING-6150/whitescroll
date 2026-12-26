@@ -16,7 +16,41 @@ export const STEP_VIEWS = Object.freeze(["figure", "change", "keep"]);
  * @param {readonly string[]} projected
  */
 export function confirmation(before, after, requested, witness, projected) {
-  return (before.length === after.length && before.every((x, i) => x === after[i]) && (new Set(requested).size === requested.length && ((new Set(witness).size === witness.length && (requested.every(id => witness.includes(id)) && witness.every(id => requested.includes(id)))) && (new Set(projected).size === projected.length && (requested.every(id => projected.includes(id)) && projected.every(id => requested.includes(id)))))));
+  return ((before.length === after.length && before.every((x, i) => x === after[i]) && (new Set(requested).size === requested.length && (new Set(witness).size === witness.length && (requested.every(id => witness.includes(id)) && witness.every(id => requested.includes(id)))))) && (new Set(projected).size === projected.length && (requested.every(id => projected.includes(id)) && projected.every(id => requested.includes(id)))));
+}
+
+/**
+ * @param {readonly string[]} candidates
+ * @param {readonly string[]} optional
+ * @param {readonly string[]} omitted
+ * @param {readonly string[]} requested
+ * @param {readonly string[]} witness
+ * @param {readonly string[]} kept
+ */
+export function confirmed_subset(candidates, optional, omitted, requested, witness, kept) {
+  return ((new Set(omitted.concat(kept)).size === omitted.concat(kept).length && (new Set(candidates).size === candidates.length && (omitted.concat(kept).every(id => candidates.includes(id)) && candidates.every(id => omitted.concat(kept).includes(id))))) && ((new Set(omitted).size === omitted.length && omitted.every(id => optional.includes(id))) && ((new Set(witness).size === witness.length && (new Set(requested).size === requested.length && (witness.every(id => requested.includes(id)) && requested.every(id => witness.includes(id))))) && (new Set(kept).size === kept.length && (requested.every(id => kept.includes(id)) && kept.every(id => requested.includes(id)))))));
+}
+
+/**
+ * @param {readonly string[]} before
+ * @param {readonly string[]} after
+ * @param {readonly string[]} requested
+ * @param {readonly string[]} witness
+ * @param {readonly string[]} verdicts
+ */
+export function reviewed(before, after, requested, witness, verdicts) {
+  return ((before.length === after.length && before.every((x, i) => x === after[i]) && (new Set(requested).size === requested.length && (new Set(witness).size === witness.length && (requested.every(id => witness.includes(id)) && witness.every(id => requested.includes(id)))))) && witness.length === verdicts.length && verdicts.every(v => v === "match"));
+}
+
+/**
+ * @param {readonly string[]} subjects
+ * @param {readonly string[]} classified
+ * @param {readonly string[]} repeated
+ * @param {readonly string[]} roles
+ * @param {readonly string[]} within_source
+ */
+export function caption_groups(subjects, classified, repeated, roles, within_source) {
+  return ((new Set(classified).size === classified.length && (new Set(subjects).size === subjects.length && (classified.every(id => subjects.includes(id)) && subjects.every(id => classified.includes(id))))) && ((new Set(repeated).size === repeated.length && repeated.every(id => roles.includes(id))) && (new Set(within_source).size === within_source.length && within_source.every(id => repeated.includes(id)))));
 }
 
 /**
@@ -64,6 +98,14 @@ export function selection(names, selected) {
 }
 
 /**
+ * @param {readonly string[]} kind
+ * @param {readonly string[]} mode
+ */
+export function mark_direction(kind, mode) {
+  return (kind.length === kind.length && kind.every(v => v === "none") || ((kind.length === kind.length && kind.every(v => v === "neighbors") && mode.length === mode.length && mode.every(v => v === "undirected")) || (!(kind.length === kind.length && kind.every(v => v === "neighbors")) && mode.length === mode.length && mode.every(v => v === "directed"))));
+}
+
+/**
  * @param {readonly string[]} names
  * @param {readonly string[]} order
  */
@@ -106,6 +148,42 @@ export function terminals(starts, ends) {
 /**
  * @param {readonly string[]} starts
  * @param {readonly string[]} ends
+ * @param {readonly string[]} upstream
+ * @param {readonly string[]} blocked
+ */
+export function distribution(starts, ends, upstream, blocked) {
+  return ((new Set(starts).size === 1 && new Set(ends).size >= 2) && (new Set(ends).size === ends.length && (ends.every(id => !upstream.includes(id)) && blocked.every(id => !blocked.includes(id)))));
+}
+
+/**
+ * @param {readonly string[]} starts
+ * @param {readonly string[]} ends
+ * @param {readonly string[]} tails
+ * @param {readonly string[]} heads
+ * @param {readonly string[]} blocked
+ * @param {readonly string[]} paths
+ * @param {readonly string[]} legs
+ * @param {readonly string[]} edges
+ */
+export function open_transport(starts, ends, tails, heads, blocked, paths, legs, edges) {
+  return ((new Set(starts).size >= 2 || ((new Set(starts).size === 1 && new Set(ends).size >= 2) && (new Set(ends).size === ends.length && (ends.every(id => !tails.includes(id)) && blocked.every(id => !blocked.includes(id)))))) && (starts.every(id => !heads.includes(id)) && (ends.every(id => !tails.includes(id)) && (blocked.every(id => !blocked.includes(id)) && (new Set(paths).size === paths.length && (new Set(edges).size === edges.length && (legs.every(id => edges.includes(id)) && edges.every(id => legs.includes(id)))))))));
+}
+
+/**
+ * @param {readonly string[]} plain
+ * @param {readonly string[]} quotes
+ * @param {readonly string[]} openings
+ * @param {readonly string[]} others
+ * @param {readonly string[]} ranges
+ * @param {readonly string[]} visible
+ */
+export function annotation_cover(plain, quotes, openings, others, ranges, visible) {
+  return (new Set(plain).size === plain.length && (new Set(openings).size === openings.length && (others.every(id => !ranges.includes(id)) && (new Set(visible).size === visible.length && (plain.concat(quotes).every(id => visible.includes(id)) && visible.every(id => plain.concat(quotes).includes(id)))))));
+}
+
+/**
+ * @param {readonly string[]} starts
+ * @param {readonly string[]} ends
  * @param {readonly string[]} positive
  * @param {readonly string[]} negative
  */
@@ -124,6 +202,18 @@ export function circuit_partition(declared, feed, branches, tail) {
 }
 
 /**
+ * @param {readonly string[]} nodes
+ * @param {readonly string[]} stops
+ * @param {readonly string[]} edges
+ * @param {readonly string[]} legs
+ * @param {readonly string[]} trips
+ * @param {readonly string[]} colors
+ */
+export function route_cover(nodes, stops, edges, legs, trips, colors) {
+  return ((new Set(nodes).size === nodes.length && (stops.every(id => nodes.includes(id)) && nodes.every(id => stops.includes(id)))) && ((new Set(edges).size === edges.length && (legs.every(id => edges.includes(id)) && edges.every(id => legs.includes(id)))) && (new Set(trips).size === trips.length && new Set(colors).size === colors.length)));
+}
+
+/**
  * @param {readonly string[]} branch
  * @param {readonly string[]} devices
  */
@@ -132,10 +222,19 @@ export function loaded_branch(branch, devices) {
 }
 
 /**
+ * @param {readonly string[]} forward
+ * @param {readonly string[]} reverse
+ * @param {readonly string[]} requirements
+ */
+export function simple_edges(forward, reverse, requirements) {
+  return (new Set(forward.concat(reverse)).size === forward.concat(reverse).length && requirements.every(id => !requirements.includes(id)));
+}
+
+/**
  * @param {readonly string[]} observed
  * @param {readonly string[]} expected
  */
-export function ordered_circuit(observed, expected) {
+export function ordered_rows(observed, expected) {
   return observed.length === expected.length && observed.every((x, i) => x === expected[i]);
 }
 
@@ -143,7 +242,7 @@ export function ordered_circuit(observed, expected) {
  * @param {readonly string[]} observed
  * @param {readonly string[]} expected
  */
-export function unordered_circuit(observed, expected) {
+export function same_rows(observed, expected) {
   return (new Set(expected).size === expected.length && (new Set(observed).size === observed.length && (expected.every(id => observed.includes(id)) && observed.every(id => expected.includes(id)))));
 }
 

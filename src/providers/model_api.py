@@ -210,7 +210,8 @@ class RemoteModel:
             pass
         raise ModelError(f"{spec.name} did not return an instruction model list.")
 
-    def request(self, messages, *, json_object=False, visual_tools=False, verification_tool=None):
+    def request(self, messages, *, json_object=False, visual_tools=False, verification_tool=None,
+                verification_component=None):
         spec = PROVIDERS[self.provider]
         endpoint = spec.endpoint.format(self.model)
         limit = MODEL_API["max_output_tokens"]
@@ -231,10 +232,13 @@ class RemoteModel:
             if self.provider == "deepseek":
                 body["thinking"] = {"type": "disabled"}
                 if verification_tool is not None:
-                    from ..mcp_tools import TOOLS, VERIFICATION_TOOLS
-                    if visual_tools or verification_tool not in VERIFICATION_TOOLS:
+                    from ..mcp_tools import verification_contract
+                    if visual_tools:
                         raise ModelError("The independent verifier requires exactly one permitted tool.")
-                    tool = TOOLS[verification_tool]
+                    try:
+                        tool = verification_contract(verification_tool, verification_component)
+                    except ValueError as exc:
+                        raise ModelError(str(exc)) from None
                     endpoint = spec.base_url + "/beta" + spec.generation_path
                     body["tools"] = [dict(type="function", function=dict(
                         name=verification_tool, description=tool.description, strict=True,
@@ -378,7 +382,7 @@ class RemoteModel:
             visual_tools = self.provider == "deepseek" and request.get("visual_tools", False)
             verifier = request.get("verification_tool") if self.provider == "deepseek" else None
             upstream = self.request(request["messages"], json_object=structured, visual_tools=visual_tools,
-                                    verification_tool=verifier)
+                                    verification_tool=verifier, verification_component=request.get("verification_component"))
             sent = monotonic()
             with self._open(upstream, tool_stream=bool(visual_tools or verifier)) as response:
                 started = False

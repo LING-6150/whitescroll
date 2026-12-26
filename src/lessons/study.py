@@ -51,7 +51,7 @@ def _paths(op, args, count):
         graph = network("network", "Workflow", dict(labels=args["labels"], links=links, checks=["ordered"]))["graph"]
     else:
         graph = network(op, "Flow", args)["graph"]
-    ranks = graphics._layers(graph["nodes"], graph["edges"])
+    ranks = graphics.layers(graph["nodes"], graph["edges"])
     labels = {o["id"]: o["label"] for o in graph["nodes"]}
     if "circuit" in graph:
         labels = circuits.for_graph(graph).labels

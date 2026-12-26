@@ -10,6 +10,11 @@ from ..subjects.geometry import InvalidFigure
 from .completeness import Missing, split_span_boundaries
 
 
+def marked_passage(args):
+    """Project the text of a validated annotation. Its illustration has a separate contract."""
+    return passage({k: v for k, v in args.items() if k != "example"} if "example" in args else args)
+
+
 FORMAT = """Independently solve this text annotation request. The unmarked lines contain
 [ID,original fragment] pairs in reading order. Supplied words have separate IDs without positions.
 Roles are an unordered vocabulary of possible bracket labels, never proof that a mark is correct.
@@ -127,7 +132,8 @@ not requested or not a label for a requested endpoint, or the occurrence is uncl
 SOURCES_ONLY = """Separate the material being annotated from the instructions about it.
 First give directive, the shortest verbatim action phrase telling what to mark.
 Never include the passage or a reference to it in directive. Then give lines, one per
-passage to display, in the original order.
+passage to display, in the original order. Keep consecutive sentences between the
+same two outer delimiters together as one literal. Do not split at sentence endings.
 For a passage supplied in quotes, use wrapped true and copy literal from its opening
 quote through its own closing quote, including both. Stop there even if another quoted
 word follows. Copy the whole passage, even when asked to mark only one word in it.
@@ -373,7 +379,7 @@ def trim_passages(args, entries, request):
         for key in ("start","end","speaker","from","to"):
             if key in row and (row[key] not in kept or kept[row[key]] != original[row[key]]):
                 return None
-    passage({k:v for k,v in candidate.items() if k!="example"})
+    marked_passage(candidate)
     return candidate
 
 
@@ -395,9 +401,26 @@ def _punctuation_edit(old, new):
 
 
 def align_sources(args, originals, request, delimiters=None):
-    """Repair punctuation only. Never move an existing word, mark or insertion."""
+    """Preserve words, marks and insertions across line and punctuation corrections."""
     from copy import deepcopy
 
+    if (isinstance(originals,list) and len(originals)==1 and len(args["lines"])==2
+            and isinstance(delimiters,list) and len(delimiters)==1
+            and isinstance(delimiters[0],str) and len(delimiters[0])==2
+            and "example" not in args):
+        # A model may use separate rows for parts of one quoted passage.
+        # The enclosing quote must be unique. Never join distinct excerpts.
+        whole, pair = originals[0], delimiters[0]
+        left, right = (row["source"] for row in args["lines"])
+        parts = [p for row in args["lines"] for p in row["parts"]]
+        if (not isinstance(whole,str)
+                or request.count(pair[0]+whole+pair[1]) != 1
+                or any("insert" in p for p in parts)
+                or not rules.reflow(left,whole[len(left):len(whole)-len(right)],right,whole)):
+            return None
+        result = dict(args, lines=[dict(source=whole,parts=deepcopy(parts))])
+        marked_passage(result)
+        return result
     if (not isinstance(originals, list) or len(originals) != len(args["lines"])
             or not all(isinstance(s, str) and s.strip() and s in request for s in originals)):
         return None
@@ -452,7 +475,7 @@ def align_sources(args, originals, request, delimiters=None):
             return None
         line["source"] = expected
     try:
-        passage({k: v for k, v in candidate.items() if k != "example"})
+        marked_passage(candidate)
     except InvalidFigure:
         return None
     return candidate
@@ -987,7 +1010,7 @@ class Marks:
 
     def check(self, args):
         try:
-            parsed = passage({k: v for k, v in args.items() if k != "example"})
+            parsed = marked_passage(args)
         except InvalidFigure as exc:
             raise GraphError(str(exc)) from None
         actual = _ranges(args)

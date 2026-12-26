@@ -6,6 +6,7 @@ Use these locations for all work in this project. Resolve paths from the project
 | --- | --- |
 | `src/` | Application Python scripts and modules, including the server, MCP adapter and model tools. Use relative imports within the package. |
 | `web/` | Browser JavaScript, stylesheets and HTML. |
+| `vendor/linglib/` | Pinned Git submodule for the public Linglib fork. Keep Whitescroll integration code in `src/lean/`. |
 | `tests/` | Unit tests, fixtures, browser smoke tests and benchmark scripts. |
 | `tmp/` | Scratch files, temporary scripts, test screenshots, downloads, benchmark output, logs and runtime tokens. Create the directory on demand. Leave the active server's stop token in place. |
 | `caches/kv/` | Local llama.cpp SSD snapshots and compatibility metadata. Save only synthetic Draw, slide and chat instruction prefixes with empty inputs during startup. Keep the bank read-only while serving. Never save live user slots, conversations or generated plans here. |
@@ -33,6 +34,8 @@ Keep machine paths, ports, inference budgets and SSD tuning in [machine.json](ma
 - Test unfamiliar paraphrases and counterexamples with similar wording but different intent.
 
 ## Guard ownership
+
+- Initialize the pinned vocabulary source with `git submodule update --init --depth 1 vendor/linglib` before running Lean generation or verification. Keep the Universal Dependencies vocabulary derived from Linglib. The model selects the relevant linguistic analysis. Compare typed readings by occurrence, preserving the original language and spelling.
 
 - Use a shared confirmation workflow for model-generated corrections. Bind an independent structured reading to the original input without showing proposed answers. Declare the protected context, the facts to compare and the allowed change. Preserve direction, ordering, units and exact occurrences in those facts. When a correction is needed, require a fresh reading to agree, apply only the confirmed change, then project and check the result again through Lean and the normal renderer. Keep uncertain, conflicting and out-of-scope results rejected. Never reinterpret an explicit MCP argument or a saved board through this workflow.
 - Formulate deterministic guards in Lean first. Define the invariant over typed operands in `src/lean/`, prove the relevant implication or equivalence and reuse the same rule across Draw, Chat, lessons, MCP and saved data. Keep interpretation of the user's words with the model.

@@ -1,0 +1,290 @@
+"""Editable data plots on the shared drawing surface."""
+from fractions import Fraction
+from math import ceil, cos, dist, sin, tau
+
+from ..lean import guards, runtime as rules
+from ..planner import verbatim
+from ..subjects.geometry import label_position
+from .figures import PALETTE, array, exact, fields, fmt, line, mark, number, rational_label, require, share
+from .graphics import chart_scale
+
+# Typed comparisons select the allowed sides of the exact data-space guide.
+SIDES = {"none": (False, False, False), "lt": (True, False, False),
+         "le": (True, True, False), "eq": (False, True, False),
+         "ge": (False, True, True), "gt": (False, False, True)}
+BAR_AXES = ("horizontal", "vertical")
+LINE_PATTERNS = ("solid", "dashed")
+
+
+def _named(rows, keys, minimum, limit):
+    names = []
+    for row in array(rows, minimum, limit):
+        fields(row, "name " + keys)
+        names.append(verbatim(row["name"], 16))
+    require(guards.distinct(names), "Give each data row its own name.")
+
+
+def _unit(args):
+    unit = verbatim(args["unit"], 12, optional=True)
+    require(not unit or unit.strip(), "Supply a measurement unit or an empty string.")
+    return unit
+
+
+def partition(args):
+    """Return exact amounts in declaration order. Never compute two unknowns."""
+    fields(args, "parts total unit")
+    _unit(args)
+    rows = args["parts"]
+    _named(rows, "value", 2, len(PALETTE))
+    amounts = [number(r["value"]) if r["value"] is not None else None for r in rows]
+    known = sum((x for x in amounts if x is not None), Fraction())
+    missing = amounts.count(None)
+    if args["total"] is None:
+        require(not missing, "A remainder needs a stated total.")
+        total = known
+    else:
+        total = number(args["total"])
+    require(rules.balanced(total, known, missing),
+            "Use a positive total and matching parts with at most one remainder.")
+    result = []
+    for row, amount in zip(rows, amounts):
+        if amount is None:
+            amount = rules.ARITHMETIC["subtract"](total, known)
+        ratio, percent = share(amount, total)
+        result.append((row["name"], exact(amount), ratio, percent))
+    return result
+
+
+def _label(x, y, width, value, color="ink", **extra):
+    return mark("text", color, x, y, text=value, cell=width, **extra)
+
+
+def bar_data(args):
+    key = "changes" if "changes" in args else "readings"
+    fields(args, f"{key} initial labels unit highlight", "orientation guide")
+    require(args.get("orientation", "horizontal") in BAR_AXES, "Choose the bar direction.")
+    guide = args.get("guide")
+    if guide is not None:
+        fields(guide, "value label pattern")
+        number(guide["value"])
+        verbatim(guide["label"], 16, optional=True)
+        require(guide["pattern"] in LINE_PATTERNS, "Choose the reference line pattern.")
+    _unit(args)
+    levels = key == "changes"
+    values = [number(v) for v in array(args[key], 1, rules.MAX_BARS - int(levels))]
+    count = len(values) + int(levels)
+    names = array(args["labels"], 0, count)
+    require(not names or len(names) == count and guards.distinct(
+        [verbatim(s, 16) for s in names]), "Give each reading a distinct name or omit all names.")
+    require(args["highlight"] in rules.BAR_CHOICES, "Choose min, max or none.")
+    start = args["initial"]
+    require(not levels or start is not None, "Give the initial level before applying changes.")
+    return None if start is None else number(start), values
+
+
+def bars(args):
+    initial, readings = bar_data(args)
+    if "changes" in args:
+        initial, readings = None, rules.levels(initial, readings)
+    return _bars(args, initial, readings)
+
+
+def computed_values(args):
+    fields(args, "rows unit orientation highlight")
+    _unit(args)
+    _named(args["rows"], "operation left right", 1, rules.MAX_BARS)
+    require(args["orientation"] in BAR_AXES, "Choose the bar direction.")
+    require(args["highlight"] in rules.BAR_CHOICES, "Choose min, max or none.")
+    return [rules.checked_bar(row["operation"], number(row["left"]), number(row["right"]))
+            for row in args["rows"]]
+
+
+def computed_bars(args):
+    values = computed_values(args)
+    data = dict(args, labels=[row["name"] for row in args["rows"]])
+    return _bars(data, None, values, rational_label)
+
+
+def _bars(args, initial, readings, format_value=exact):
+    rows = rules.comparison_bars(initial, readings, args["highlight"])
+    values = [value for value, _ in rows]
+    guide = args.get("guide")
+    if guide:
+        values.append(number(guide["value"]))
+    vertical = args.get("orientation") == "vertical"
+    # One data-space axis for both orientations, including zero, negative
+    # values and any reference outside the observed range.
+    low, high = min(0, *values), max(0, *values)
+    start, stop = (302, 26) if vertical else (192, 652)
+    scale = Fraction(stop-start, high-low) if high > low else Fraction()
+    origin = start - low*scale if scale else Fraction(start+stop, 2)
+    cross_start, cross_end = (48, 720) if vertical else ((56, 356) if guide else (32, 380))
+
+    def point(value, cross):
+        return (cross, value) if vertical else (value, cross)
+
+    drawing = [line("ink", *point(origin,cross_start), *point(origin,cross_end)),
+               _label(*point(origin, 23 if vertical else (382 if guide else 15)), 32, "0")]
+    pitch = (cross_end-cross_start) / len(rows)
+    facts = []
+    for i, (value, chosen) in enumerate(rows):
+        name = args["labels"][i] if args["labels"] else str(i+1)
+        label = format_value(value) + (" " + args["unit"] if args["unit"] else "")
+        color, key = "orange" if chosen else "blue", f"bar{i}"
+        center = cross_start + (i + .5)*pitch
+        end = rules.affine(origin, scale, value)
+        if end != origin:
+            size = abs(end-origin)
+            require(size >= 3, "A bar is too small to display on this scale.")
+            drawing.append(mark("box", color, *point(min(origin,end), center-11), *point(size,22), id=key))
+        else:
+            drawing.append(mark("line", color, *point(origin,center-11), *point(origin,center+11), id=key))
+        if vertical:
+            drawing.extend([_label(center, 337, pitch-6, name, color, owner=key),
+                            _label(center, 377, pitch-6, label, color, owner=key)])
+        else:
+            drawing.extend([_label(87, center, 164, name, color, owner=key),
+                            _label(766, center, 192, label, color, owner=key)])
+        if chosen:
+            star = (center+27, (origin+end)/2) if vertical else (880,center)
+            drawing.append(_label(*star, 28, "★", color, owner=key))
+        facts.append(f"{name} {label}" + (f" ({args['highlight']})" if chosen else ""))
+    if guide:
+        level = rules.affine(origin, scale, values[-1])
+        count = 16 if guide["pattern"] == "dashed" else 1
+        step = (cross_end-cross_start)/(2*count-1)
+        for i in range(count):
+            pos = cross_start + 2*i*step
+            drawing.append(line("purple", *point(level,pos), *point(level,pos+step)))
+        value = exact(values[-1]) + (" " + args["unit"] if args["unit"] else "")
+        caption = guide["label"]
+        if vertical:
+            y = min(276, max(25, level))
+            if caption:
+                drawing.append(_label(810, y, 164, caption, "purple"))
+            drawing.append(_label(810, y+36 if caption else level, 164, value, "purple"))
+        else:
+            drawing.append(_label(level, 25, 256, (caption+" "+value).strip(), "purple"))
+        facts.append((caption+" "+value).strip())
+    return drawing, ", ".join(facts)
+
+
+def pie(args):
+    rows = partition(args)
+    cx, cy, radius = 208, 200, 146
+
+    def radial(turn, r):
+        angle = tau * float(turn)
+        return cx + r*sin(angle), cy - r*cos(angle)
+
+    drawing, facts, labels = [], [], []
+    unit = args["unit"]
+    if unit:
+        drawing.append(_label(745, 26, 180, unit))
+    start = Fraction()
+    for i, (name, amount, ratio, percent) in enumerate(rows):
+        end = start + ratio
+        color, key = PALETTE[i], f"slice{i}"
+        binding = {}
+        if ratio:
+            require(ratio * tau * radius >= 5, "A sector is too narrow to display.")
+            middle = radial((start + end)/2, radius+29)
+            require(all(dist(middle, p) >= 38 for p in labels), "Sector labels are too close.")
+            labels.append(middle)
+            steps = max(2, ceil(90*ratio))
+            arc = [v for j in range(steps+1) for v in radial(start + ratio*j/steps, radius)]
+            outline = arc if ratio == 1 else [cx, cy, *arc, cx, cy]
+            drawing.append(mark("line", color, *outline, id=key))
+            binding = dict(owner=key)
+            drawing.append(_label(*middle, 36, str(i+1), color, **binding))
+        y = 200 + (i-(len(rows)-1)/2)*66
+        drawing.extend([_label(445, y, 40, str(i+1), color, **binding),
+                        _label(582, y, 228, name, color, **binding),
+                        _label(745, y, 94, amount, "ink", **binding),
+                        _label(845, y, 106, percent, color, **binding)])
+        quantity = f"{amount} {unit}" if unit else amount
+        facts.append(f"{name} {quantity} ({percent})")
+        start = end
+    return drawing, ", ".join(facts)
+
+
+def scatter_data(args):
+    fields(args, "samples xLabel yLabel guide")
+    rows = args["samples"]
+    _named(rows, "x y", 1, 8)
+    for key in ("xLabel", "yLabel"):
+        verbatim(args[key], 36, optional=True)
+    points = [(r["name"], number(r["x"]), number(r["y"])) for r in rows]
+    guide = args["guide"]
+    selected = set()
+    if guide is not None:
+        fields(guide, "axis value select")
+        axis, op = guide["axis"], guide["select"]
+        require(axis in ("x", "y") and isinstance(op, str) and op in SIDES,
+                "Supply one fixed axis and a supported comparison.")
+        value = number(guide["value"])
+        exact(value)
+        selected = {name for name,x,y in points
+                    if rules.selected(x if axis == "x" else y, value, *SIDES[op])}
+    return points, selected
+
+
+def scatter(args):
+    points, selected = scatter_data(args)
+    guide = args["guide"]
+
+    def scale(axis, lo, hi):
+        values = [r[axis] for r in args["samples"]]
+        if guide and guide["axis"] == axis:
+            values.append(guide["value"])
+        return chart_scale(values, lo, hi)
+
+    left, right, top, bottom = 98, 872, 51, 310
+    px, xticks = scale("x", left+22, right-24)
+    py, yticks = scale("y", bottom-22, top+22)
+    drawing = [line("ink", left, top, left, bottom, right, bottom)]
+    for ticks in (xticks, yticks):
+        require(guards.distinct([exact(t) for t in ticks]), "Use distinct, readable tick values.")
+    for tick in xticks:
+        x = px(tick)
+        drawing.extend([line("ink", x, bottom, x, bottom+6), _label(x, 337, 90, fmt(tick))])
+    for tick in yticks:
+        y = py(tick)
+        drawing.extend([line("ink", left-6, y, left, y), _label(45, y, 86, fmt(tick))])
+    for key,y in (("yLabel",23),("xLabel",377)):
+        if args[key]:
+            drawing.append(_label(480, y, 710, args[key]))
+    wires = []
+    if guide:
+        v = guide["value"]
+        ends = (((px(v),top),(px(v),bottom)) if guide["axis"] == "x" else
+                ((left,py(v)),(right,py(v))))
+        wires.append(ends)
+        drawing.append(mark("line", "purple", *ends[0], *ends[1], id="guide"))
+    occupied = [(450, 0, 450, 38), (450, 360, 450, 53), (45, 200, 55, 200)]
+    positions = [(px(r["x"]), py(r["y"])) for r in args["samples"]]
+    for i, (x,y) in enumerate(positions):
+        require(all(dist((x,y), p) >= 34 for p in positions[:i]),
+                "Separate coincident or crowded data points.")
+        occupied.append((x,y,15,15))
+    for i, ((name,_,_), (x,y)) in enumerate(zip(points, positions)):
+        key = f"sample{i}"
+        drawing.append(mark("line","blue", x-5,y, x+5,y, x,y, x,y-5, x,y+5, id=key))
+        if name in selected:
+            drawing.append(mark("circle","orange", x,y,14))
+        width = min(178, max(42, 18*len(name)+8))
+        shift = width/2+21
+        options = [(x+dx,y+dy) for dx,dy in ((0,-34),(0,34),(shift,0),(-shift,0),
+                                             (shift,-30),(-shift,-30),(shift,30),(-shift,30))]
+        u,v = label_position(options, width, wires, occupied)
+        drawing.append(_label(u,v,width,name,"blue",owner=key))
+    if guide:
+        # Label the fixed coordinate without covering a sample on the line.
+        axis, value = guide["axis"], guide["value"]
+        if axis == "x":
+            options = ((px(value)+dx, y) for y in range(58,294,36) for dx in (66,-66))
+        else:
+            options = ((x, py(value)+dy) for x in range(839,152,-76) for dy in (-22,22))
+        u,v = label_position(options, 116, wires, occupied)
+        drawing.append(_label(u,v,116,f"{axis}={fmt(value)}","purple",owner="guide"))
+    return drawing, ""

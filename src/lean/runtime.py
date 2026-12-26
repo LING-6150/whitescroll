@@ -12,7 +12,30 @@ import operator
 from ..settings import LEAN
 from .generated import geometry_rules, graph_rules, history_rules, intent_rules, science_rules, shadow_rules
 from .worker import LeanError, worker
-from .generated import library_rules, numerical_rules
+from .generated import gates_rules, library_rules, numerical_rules
+
+
+GATES = tuple(gates_rules.GATES)
+BAR_CHOICES = ("none", "min", "max")
+MAX_BARS = 8
+MAX_CATEGORIES = 12
+
+
+def check_arity(kind, count):
+    if kind not in GATES or not gates_rules.arity(kind, count):
+        raise ValueError("NOT needs one input. Other supported gates need at least two.")
+
+
+def signal(kind, values):
+    """Transport a validated vector of known or undetermined digital levels."""
+    check_arity(kind, len(values))
+    if any(x is not None and type(x) is not bool for x in values):
+        raise ValueError("Use Boolean or unknown signal levels.")
+    value = (gates_rules.signal(kind, values) if LEAN is None else
+             worker.call("logic", "signal", (kind, values)))
+    if value is not None and type(value) is not bool:
+        raise LeanError("Invalid signal level from Lean.")
+    return value
 
 
 def _fraction(pair):
@@ -20,6 +43,39 @@ def _fraction(pair):
             or pair[1] <= 0):
         raise LeanError("Invalid rational result from Lean.")
     return Fraction(*pair)
+
+
+def levels(initial, changes):
+    """Return the initial level followed by every signed update."""
+    if (not isinstance(initial, Fraction) or not isinstance(changes, list)
+            or not 1 <= len(changes) < MAX_BARS or not all(isinstance(x, Fraction) for x in changes)):
+        raise ValueError("Expected an exact origin and signed changes.")
+    if LEAN is None:
+        return geometry_rules.levels(initial, changes)
+    result = worker.call("geometry", "levels", (initial.as_integer_ratio(),
+                         [x.as_integer_ratio() for x in changes]))
+    if not isinstance(result, list) or len(result) != len(changes) + 1:
+        raise LeanError("Invalid cumulative series from Lean.")
+    return [_fraction(v) for v in result]
+
+
+def comparison_bars(initial, readings, highlight):
+    """Compute the entire ordered series in one worker call."""
+    if (highlight not in BAR_CHOICES or not isinstance(readings, list)
+            or not 1 <= len(readings) <= (MAX_CATEGORIES - 1 if initial is not None else MAX_BARS)
+            or initial is not None and not isinstance(initial, Fraction)
+            or not all(isinstance(x, Fraction) for x in readings)):
+        raise ValueError("Expected exact readings and a valid highlight.")
+    flags = highlight == "min", highlight == "max"
+    if LEAN is None:
+        return geometry_rules.comparison_bars(initial, readings, *flags)
+    result = worker.call("geometry", "comparison_bars", (
+        None if initial is None else initial.as_integer_ratio(),
+        [x.as_integer_ratio() for x in readings], *flags))
+    if (not isinstance(result, list) or len(result) != len(readings)
+            or any(not isinstance(p, list) or len(p) != 2 or type(p[1]) is not bool for p in result)):
+        raise LeanError("Invalid bar comparison from Lean.")
+    return [(_fraction(v), chosen) for v, chosen in result]
 
 
 def _worksheet(group, specs, portable, op, values):
@@ -137,10 +193,49 @@ direction = Rule("algebra", science_rules.direction, 2, 1)
 quadratic_line = Rule("algebra", history_rules.quadratic_line, 5, 2)
 toward = Rule("algebra", history_rules.toward, 2, 1)
 affine = Rule("geometry", geometry_rules.affine, 3, 1)
+sections = Rule("geometry", geometry_rules.sections, 4, 3)
+unit_normal = Rule("geometry", geometry_rules.unit_normal, 1, 3)
+aligned = Rule("geometry", geometry_rules.aligned, 4)
+axis_cut = Rule("geometry", geometry_rules.axis_cut, 4)
+same_line = Rule("geometry", geometry_rules.same_line, 6)
+BAR_OPERATIONS = tuple(geometry_rules.BAR_CHECKS)
+
+
+def same_bar_operands(operation, a, b, p, q):
+    if operation not in BAR_OPERATIONS:
+        raise ValueError("Choose a supported bar calculation.")
+    if LEAN is None:
+        return geometry_rules.BAR_OPERANDS[operation](a, b, p, q)
+    result = worker.call("bar_operands", operation, [x.as_integer_ratio() for x in (a, b, p, q)])
+    if type(result) is not bool:
+        raise LeanError("Invalid operand comparison from Lean.")
+    return result
+
+
+def checked_bar(operation, left, right):
+    """Compute the ordinate and check its defining equation on the selected backend."""
+    if operation not in BAR_OPERATIONS or (operation == "divide" and not right):
+        raise ValueError("Choose a supported bar calculation with a valid divisor.")
+    value = ARITHMETIC[operation](left, right)
+    if LEAN is None:
+        valid = geometry_rules.BAR_CHECKS[operation](left, right, value)
+    else:
+        valid = worker.call("chart", operation, [x.as_integer_ratio() for x in (left, right, value)])
+    if valid is not True:
+        raise LeanError("Bar value failed its operand check.")
+    return value
+
+
+suspended = Rule("geometry", geometry_rules.suspended, 9)
+UNITS = geometry_rules.UNITS
 inset = Rule("geometry", geometry_rules.inset, 3, 3)
+shared = Rule("geometry", geometry_rules.shared, 4, 3)
+balanced = Rule("geometry", geometry_rules.balanced, 3)
+selected = Rule("geometry", geometry_rules.selected, 5)
 radicand = Rule("geometry", geometry_rules.radicand, 2, 1)
 point = Rule("geometry", geometry_rules.point, 5, 2)
 project = Rule("geometry", geometry_rules.project, 4, 2)
+interior_turn = Rule("geometry", geometry_rules.interior_turn, 5)
 contains = Rule("geometry", geometry_rules.contains, 5)
 compatible = Rule("geometry", graph_rules.compatible, 3)
 offset = Rule("optics", shadow_rules.offset, 3, 1)
@@ -148,10 +243,16 @@ margin = Rule("optics", shadow_rules.margin, 4, 1)
 separated = Rule("optics", shadow_rules.separated, 5)
 anchored = Rule("language", intent_rules.anchored, 4)
 within_line = Rule("language", intent_rules.within_line, 4)
+separate = Rule("language", intent_rules.separate, 6)
+quoted_by = Rule("language", intent_rules.quoted_by, 6)
+same_occurrence = Rule("language", intent_rules.same_occurrence, 7)
 laminar = Rule("language", intent_rules.laminar, 4)
 unique_owner = Rule("language", intent_rules.unique_owner, 2)
 linked = Rule("relations", intent_rules.linked, 5)
 bracket = Rule("language", intent_rules.bracket, 3)
+reflow = Rule("language", intent_rules.reflow, 4)
+needs_evidence = Rule("language", intent_rules.needs_evidence, 2)
+bounded_series = Rule("language", intent_rules.bounded_series, 4)
 speaker_outside = Rule("language", intent_rules.speaker_outside, 4)
 attribution = Rule("language", intent_rules.attribution, 6)
 copied = Rule("language", intent_rules.copied, 4)
@@ -161,11 +262,36 @@ unique_pairs = Rule("graph", graph_rules.unique_pairs, 1)
 condition_labels = Rule("graph", graph_rules.condition_labels, 1)
 extends_path = Rule("graph", intent_rules.extends_path, 2)
 _closure = Rule("graph", graph_rules.closure, 3, "edges")
+shortest = Rule("graph", graph_rules.shortest, 4, "edges")
+via = Rule("graph", graph_rules.via, 3, "edges")
 appendable = Rule("lesson", history_rules.appendable, 7)
 
 
 def closure(nodes, edges, exclude=()):
     return _closure(list(nodes), list(edges), list(exclude))
+
+
+def _vertices(rule, nodes, edges, *params):
+    if rule is not graph_rules.adjacent and type(params[-1]) is not bool:
+        raise ValueError("Select incoming or outgoing incidence.")
+    args = list(nodes), list(edges), *params
+    values = rule(*args) if LEAN is None else worker.call("graph", rule.__name__, args)
+    if (not isinstance(values, list) or any(not isinstance(v, str) or v not in args[0] for v in values)
+            or len(values) != len(set(values))):
+        raise LeanError("Invalid vertex selection from Lean.")
+    return set(values)
+
+
+def boundary(nodes, edges, *, sources):
+    return _vertices(graph_rules.boundary, nodes, edges, sources)
+
+
+def neighbors(nodes, edges, pivot, *, outgoing):
+    return _vertices(graph_rules.neighbors, nodes, edges, pivot, outgoing)
+
+
+def adjacent(nodes, edges, pivot):
+    return _vertices(graph_rules.adjacent, nodes, edges, pivot)
 
 
 # Keep inner-loop predicates in-process. Graph validation can call these
