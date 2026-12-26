@@ -105,8 +105,12 @@ def factored(args):
     return isinstance(args, dict) and bool(args.keys() & {"feed", "branches", "tail"})
 
 
+class RepeatedComponent(InvalidFigure):
+    """Strict expansion found the same identifier at two tree locations."""
+
+
 def _repeated(key, first, second):
-    return InvalidFigure(f"Circuit branches must be independent after splitting. "
+    return RepeatedComponent(f"Circuit branches must be independent after splitting. "
                          f"ID {key!r} appears at {first} and {second}. Declare common leads once.")
 
 

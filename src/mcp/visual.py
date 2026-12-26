@@ -297,9 +297,9 @@ def geometry_schema():
     ratio = {"oneOf":[{"enum":list(constructions.POSITIONS)}, {"type":"number","minimum":0,"maximum":1}]}
     point, name, switch = sequence(n,2,2), text(8), {"type":"boolean"}
     units = sequence(text(guards.AXIS_LABEL_LIMIT),2,2)
-    line = {"oneOf": [obj(name=text(16),points=sequence(point,2,16)),
-                      obj(name=text(16),initial=n,speed={**n,"exclusiveMinimum":0},target=n),
-                      obj(name=text(16),initial=n,rate=n,target=n)]}
+    line = {"oneOf": [obj(name=text(guards.SERIES_NAME_LIMIT),points=sequence(point,2,16)),
+                      obj(name=text(guards.SERIES_NAME_LIMIT),initial=n,speed={**n,"exclusiveMinimum":0},target=n),
+                      obj(name=text(guards.SERIES_NAME_LIMIT),initial=n,rate=n,target=n)]}
     params = {"reflection":dict(line=MIRROR_LINE), "translation":dict(delta=point)}
     construct = {"oneOf": [obj(kind={"const":kind}, name=name, refs=sequence(name,size,size),
                               **params.get(kind, {}))

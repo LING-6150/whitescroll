@@ -2,7 +2,7 @@
 import json
 
 from ..lean.generated.geometry_rules import DOT_LIMIT, GRID_LIMIT, UNITS
-from ..lean.generated.guard_rules import AXIS_LABEL_LIMIT
+from ..lean.generated.guard_rules import AXIS_LABEL_LIMIT, SERIES_NAME_LIMIT
 from ..subjects.numerical import LIBRARY as EXACT, NUMERICAL, WORKSHEETS as LIBRARY
 
 # The grammar controls the envelope. Semantic bounds are enforced by the same
@@ -289,7 +289,8 @@ verbatim, including its exact capitalization. Preserve order of mention unless o
 Set overlap true only to show the span common to all bars and its length. Never calculate it.
 Use series for crossings of plotted lines.""",
     "series": """shared axes. args: lines as array of {name,points:[[x,y],...]}, one to three series
-with increasing x. For continuous movement with turns or stops give one points list including
+with increasing x. Give every trace a nonempty subject or quantity name of at most """ +
+              str(SERIES_NAME_LIMIT) + """ characters from the request. For continuous movement with turns or stops give one points list including
 each change in order. Keep a stop horizontal. For uniform motion with unsigned speed toward
 a specified position use {name,initial,speed,target}. The tool determines the sign from endpoints.
 Use {name,initial,rate,target} only for an explicitly signed rate. Start at time zero and
@@ -432,6 +433,8 @@ characters or words. Never make separate arrows for its first and last character
 Use [] for unused spans or pointers. Include at least one mark or written reference.""",
     "sketch": """spatial drawing with object captions or independent notes. args: commands array of single strings on a 900x400 canvas,
 y downward. The only argument is commands. Every x is an integer from 0 to 900, every y from 0 to 400.
+Keep entire shapes inside the canvas. Leave at least one radius to every edge for circles.
+For boxes keep left + width at most 900 and top + height at most 400.
 Use real geometry and captions of at most 48 characters. Allowed commands:
 line COLOR x y x y ... | arrow COLOR x y x y | box COLOR left top width height | circle COLOR cx cy radius
 text COLOR cx cy content | vector COLOR x y length bearing | icon NAME cx cy size id

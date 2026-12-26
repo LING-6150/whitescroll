@@ -168,8 +168,8 @@ OPERAND_READING = obj(reading={"anyOf":[
     obj(**CHART_READING, change=graphics.CHANGE, categorySpan=text(256,0)), obj(**CHART_READING),
     obj(**RANGES,evidence=text(1024)),
     obj(curve=CURVE,evidence=text(1024)),
-    obj(traces=sequence({"anyOf":[obj(name=text(16),initial=OPERAND,rate=OPERAND,target=OPERAND),
-                                  obj(name=text(16),samples=sequence(obj(x=OPERAND,y=OPERAND),2,16))]},1,3),
+    obj(traces=sequence({"anyOf":[obj(name=text(guards.SERIES_NAME_LIMIT),initial=OPERAND,rate=OPERAND,target=OPERAND),
+                                  obj(name=text(guards.SERIES_NAME_LIMIT),samples=sequence(obj(x=OPERAND,y=OPERAND),2,16))]},1,3),
         intersection={"type":"boolean"},evidence=text(1024)),
     # Strict tool schemas require all properties. Keep guide-only clients valid.
     obj(**PLANE_READING, paths=PLANE_PATHS, translations=TRANSLATIONS),

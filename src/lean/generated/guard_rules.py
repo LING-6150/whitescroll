@@ -2,6 +2,7 @@
 PATH_LABEL_LIMIT = 12
 STAGE_LABEL_LIMIT = 24
 AXIS_LABEL_LIMIT = 8
+SERIES_NAME_LIMIT = 16
 COMPONENTS = ("lamp", "resistor", "switch", "junction", "wire", "positive", "negative")
 DEVICES = ("lamp", "resistor")
 NON_SWITCH_ROLES = ("lamp", "resistor", "junction", "wire", "positive", "negative")
@@ -65,8 +66,24 @@ def stage_labels(labels):
     return all(0 < len(x) <= 24 for x in labels)
 
 
+def one_target(targets):
+    return (len(set(targets[:1])) == 1 and targets == targets[:1])
+
+
+def redundant_tag(keys, tag, payload):
+    return (len(keys) == 1 and keys[0] in ["type"] and ((len(set(payload[:1])) == 1 and payload == payload[:1]) and tag == payload))
+
+
+def shared_junction(roles, contacts, before, after):
+    return (len(set(before)) >= 2 and (len(before) == len(roles) and all(v == "junction" for v in roles) and (len(contacts) == len(roles) and all(v == "junction" for v in roles) and (len(set(contacts)) == 1 and before == after))))
+
+
 def uncertain_reading(fields, status):
     return (len(fields) == 1 and fields[0] in ["status"] and len(status) == 1 and status[0] in ["unclear"])
+
+
+def series_names(names):
+    return all(0 < len(x) <= 16 for x in names)
 
 
 def axis_labels(labels):

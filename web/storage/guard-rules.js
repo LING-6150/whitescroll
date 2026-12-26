@@ -3,6 +3,7 @@
 export const PATH_LABEL_LIMIT = 12;
 export const STAGE_LABEL_LIMIT = 24;
 export const AXIS_LABEL_LIMIT = 8;
+export const SERIES_NAME_LIMIT = 16;
 export const COMPONENTS = Object.freeze(["lamp", "resistor", "switch", "junction", "wire", "positive", "negative"]);
 export const DEVICES = Object.freeze(["lamp", "resistor"]);
 export const NON_SWITCH_ROLES = Object.freeze(["lamp", "resistor", "junction", "wire", "positive", "negative"]);
@@ -135,11 +136,44 @@ export function stage_labels(labels) {
 }
 
 /**
+ * @param {readonly string[]} targets
+ */
+export function one_target(targets) {
+  return (new Set(targets.slice(0, 1)).size === 1 && targets.length === targets.slice(0, 1).length && targets.every((x, i) => x === targets.slice(0, 1)[i]));
+}
+
+/**
+ * @param {readonly string[]} keys
+ * @param {readonly string[]} tag
+ * @param {readonly string[]} payload
+ */
+export function redundant_tag(keys, tag, payload) {
+  return (keys.length === 1 && ["type"].includes(keys[0]) && ((new Set(payload.slice(0, 1)).size === 1 && payload.length === payload.slice(0, 1).length && payload.every((x, i) => x === payload.slice(0, 1)[i])) && tag.length === payload.length && tag.every((x, i) => x === payload[i])));
+}
+
+/**
+ * @param {readonly string[]} roles
+ * @param {readonly string[]} contacts
+ * @param {readonly string[]} before
+ * @param {readonly string[]} after
+ */
+export function shared_junction(roles, contacts, before, after) {
+  return (new Set(before).size >= 2 && (before.length === roles.length && roles.every(v => v === "junction") && (contacts.length === roles.length && roles.every(v => v === "junction") && (new Set(contacts).size === 1 && before.length === after.length && before.every((x, i) => x === after[i])))));
+}
+
+/**
  * @param {readonly string[]} fields
  * @param {readonly string[]} status
  */
 export function uncertain_reading(fields, status) {
   return (fields.length === 1 && ["status"].includes(fields[0]) && status.length === 1 && ["unclear"].includes(status[0]));
+}
+
+/**
+ * @param {readonly string[]} names
+ */
+export function series_names(names) {
+  return names.every(x => x.length > 0 && Array.from(x).length <= 16);
 }
 
 /**

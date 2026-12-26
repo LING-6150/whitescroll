@@ -317,7 +317,8 @@ def verification_contract(name, component=None):
         return reading_tool(description + " or status unclear.", STATEMENT_READING,
                             contract=obj(reading={"anyOf":[*choices, UNCLEAR]}))
     elif name == OPERANDS_TOOL and component in (
-            "chartType", "readings", "quantities", "outputs", "switchState", "studyAction"):
+            "chartType", "readings", "quantities", "outputs", "switchState", "studyAction",
+            "traces", "segments"):
         schema = OPERAND_READING
     elif name == MARKS_TOOL and component in ("characters", "literals"):
         schema = MARK_READING

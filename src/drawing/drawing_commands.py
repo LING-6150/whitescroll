@@ -2,6 +2,7 @@
 import logging
 import re
 
+from ..lean import runtime as rules
 from ..planner import ART
 from .plots import MAX_LINE_POINTS
 from .vectors import measured_vector
@@ -129,18 +130,33 @@ def _parse_drawing(value, *, recover=False, references=False):
 SKETCH_REF = re.compile(r"[a-z][a-z0-9]{0,7}")
 
 
+def rejected_positions(stroke, width=900):
+    """Yield only invalid anchors of complete, fixed-size primitives."""
+    kind, points = stroke["type"], stroke.get("points")
+    if kind == "circle":
+        r = points[2]
+        bounds = ((r, width - r), (r, 400 - r))
+    elif kind == "box":
+        bounds = ((0, width - points[2]), (0, 400 - points[3]))
+    elif kind == "text":
+        bounds = ((0, width), (0, 400))
+    else:
+        return
+    for axis, (lo, hi) in enumerate(bounds):
+        if not rules.contains(lo, hi, True, True, points[axis]):
+            yield axis, lo, hi
+
+
 def sketch_stroke(line, *, width=900, references=False):
     """Accept only bounded primitives. Never send model markup to the renderer."""
     stroke = sketch_draft(line, width=width, references=references)
-    if stroke and stroke["type"] == "text":
-        x, y = stroke["points"]
-        if x > width or y > 400:
-            return None
+    if stroke and next(rejected_positions(stroke, width), None) is not None:
+        return None
     return stroke
 
 
 def sketch_draft(line, *, width=900, references=False):
-    """Parse a whole command for review. Caption positions still need bounds checks."""
+    """Parse one complete command. Check fixed-size anchors with rejected_positions."""
     if not isinstance(line, str) or len(line) > 12 + 8 * MAX_LINE_POINTS:
         return None
     # split() would silently turn control characters into coordinate separators.
@@ -172,7 +188,7 @@ def sketch_draft(line, *, width=900, references=False):
         return None
     points = list(map(int, values))
     x, y = points[:2]
-    if kind != "text" and (x > width or y > 400):
+    if kind == "icon" and (x > width or y > 400):
         return None
     if kind == "icon":
         if style not in ART or len(points) != 3 or not 16 <= points[2] <= min(width, 400):
@@ -194,10 +210,10 @@ def sketch_draft(line, *, width=900, references=False):
         if ref:
             stroke["owner"] = ref
     elif kind == "circle":
-        if len(points) != 3 or not 2 <= points[2] <= min(x, width - x, y, 400 - y):
+        if len(points) != 3 or not 2 <= points[2] <= min(width, 400) // 2:
             return None
     elif kind == "box":
-        if len(points) != 4 or not 1 <= points[2] <= width - x or not 1 <= points[3] <= 400 - y:
+        if len(points) != 4 or not 1 <= points[2] <= width or not 1 <= points[3] <= 400:
             return None
     elif kind in ("line", "arrow"):
         if len(points) % 2 or not 4 <= len(points) <= (4 if kind == "arrow" else 2 * MAX_LINE_POINTS):

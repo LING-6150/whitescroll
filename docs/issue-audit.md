@@ -1,8 +1,40 @@
 # Whitescroll issue review, 26 December 2026
 
-A check of [main 25799d9](https://github.com/LING-6150/whitescroll/tree/25799d9bc47f9cb1b4c5dffbdcb69ddeff25b18e) found six open issues and no open pull requests. The latest local work builds on that revision. Each open issue still needs evidence or implementation. The [Lean and Linglib audit](duplication-audit.md) covers the committed integration. [PR #62](https://github.com/LING-6150/whitescroll/pull/62) records earlier checks. Issues #2, #47, #49–#52 and #55 were already closed.
+## Independent checks on published main
 
-## Current local acceptance evidence
+The issue review used an isolated archive of [56a5249](https://github.com/LING-6150/whitescroll/commit/56a52495cdb34b54b95444b68a7dada793e1ef3f). Independent agent testing is sufficient for issue closure under the approved review criteria. Agents started without development history, recorded their first attempts and kept failures in the results. These checks do not measure human learning or adoption. The local plot, circuit, calculation and sketch changes were outside this archive. GitHub confirmed that #53 and #54 were closed as completed by LING-6150. Issues #1, #45, #46 and #48 remained open.
+
+[Reversible experiments (#53)](https://github.com/LING-6150/whitescroll/issues/53) passed independent acceptance and was closed. The reviewer recorded predictions for unfamiliar examples before reading the implementation or test fixtures. Six fresh Chrome scenarios passed with real Kokoro playback. The cases covered the original series circuit, reversed order, changed ratings, a switched branch, a quadratic sample and a motion graph. The reviewer checked comparison values, correct and incorrect predictions, skipping, cancellation, changes of selection, late responses, exports, undo, ink and resumption of the interrupted sentence. The measurement API rejected 55 invalid requests. A switch label in the comparison still uses an identifier where the display name would be clearer.
+
+The reviewer verified six earlier class recordings, including both providers. In a separate new DeepSeek recording, page three aborted and the test server returned HTTP 503 for speech before the interaction. That run supplied no end-to-end pass. A separate browser harness initially failed during Lean fixture setup before any model call. The five fresh comparison checks passed with DeepSeek using the server's existing native Lean build and with Sol using the generated rules. Both used the measurement tool and returned 1 A for the original circuit after closing the 0.75 A comparison.
+
+### First visits
+
+[First use (#54)](https://github.com/LING-6150/whitescroll/issues/54) passed the isolated trial and was closed. Five isolated agents independently followed the English or Chinese README on Windows with Chrome and Python already installed. The table gives elapsed seconds. Opening includes reading, setup and building. The last two columns start at the visible trial. Timings include automation and recovery from missed clicks. Several agents first looked for a text button where the UI uses an Examples menu.
+
+| Visitor | README | Build | README to open | Open to change | Open to return |
+| --- | --- | ---: | ---: | ---: | ---: |
+| A | English | 0.62 | 42.40 | 24.60 | 28.59 |
+| B | Chinese | 0.65 | 37.71 | 23.09 | 27.18 |
+| C | English | 0.62 | 25.56 | 26.17 | 26.39 |
+| D | Chinese | 0.73 | 24.93 | 24.51 | 28.09 |
+| E | English | 0.74 | 31.44 | 20.03 | 24.86 |
+
+All five explained that increasing total resistance from 12 to 16 Ω at 12 V lowers current from 1 to 0.75 A and produces two 6 V drops. Each gave a reason to try a different problem, such as testing a prediction with a different input. The README disclosed the answer. The independent reviewer also verified 16 offline alternatives, 16 rejections of foreign inputs, 28 bilingual responses and 80 local README links. The two packaged lessons matched normal class exports with their original prompt replaced by the first heading. The earlier export study produced three complete classes in twelve attempts. On the published archive, offline Chrome made zero HTTP requests. The local static site passed all six mouse and touch checks at widths of 320, 390 and 1280 pixels. These tests did not cover macOS, Linux or every provider and billing configuration.
+
+The same visitors also opened the static site in fresh Chrome profiles. They chose or drew the downhill direction in 16.80, 14.02, 7.21, 13.02 and 17.48 seconds respectively. All explained why friction opposed the uphill slide. One agent tested a deliberately wrong answer in another profile and distinguished the dashed prediction from the corrected arrow. The README trailer had already described this direction, so the result measures interaction only.
+
+### Remaining failures
+
+The [DeepSeek confirmation audit](deepseek-confirmation-audit.md) compares the original failures with a separate Lean and API experiment. The [local follow-up](deepseek-confirmation-audit.md#working-tree-follow-up) records subsequent browser and API trials separately. Both models completed three numerical classes on the second local build. The same working repeated on each page and two further DeepSeek numerical classes stopped before completion.
+
+- [Editable sketches (#1)](https://github.com/LING-6150/whitescroll/issues/1) passed all 12 relationship fixtures and all 24 fixed placements. The reviewer rated 96 Chrome views before comparing warnings. The audit detected 20 of 32 serious readability problems (62.5%, target at least 90%). It flagged 4 of 64 normal views (6.25%). It missed overprinted Chinese text and small English text. Marquee selection also missed visible arrowhead wings and highlighter edges.
+- [Draw Auto (#46)](https://github.com/LING-6150/whitescroll/issues/46) completed 15/16 DeepSeek and 16/16 Sol submissions across Draw and Chat, with 59 and 58 API calls. The masked parallel circuit and eclipse passed on both models. DeepSeek supplied the same junction on two independent branches in a switched circuit. In separate controls its private sketch failed before drawing. Sol drew and excluded the private content from the exported file. No privacy leak was observed.
+- [Correctness (#48)](https://github.com/LING-6150/whitescroll/issues/48) and [the roadmap (#45)](https://github.com/LING-6150/whitescroll/issues/45) still miss the shared acceptance criteria. Both providers answered three fresh numerical questions correctly in Chat. Sol completed all three corresponding ordinary classes. Each class repeated the same calculation answer on each page. DeepSeek stopped on pages six, six and three because of invalid calculation fields or disputed units. These targeted checks cannot replace the independent 30-question evaluation.
+
+Local reports, the five visitor sessions and fresh model traces are under `tmp/isolated75/`. Open `review.md` there for the evidence index. The [Lean and Linglib audit](duplication-audit.md) covers the committed integration. [PR #62](https://github.com/LING-6150/whitescroll/pull/62) records earlier checks.
+
+## Prior paired acceptance evidence
 
 The [paired board test](https://github.com/LING-6150/whitescroll/issues/55) on frozen build `dbb7d87a4f97c369` missed the release threshold on DeepSeek Flash. Each entry needs at least 27/30 and zero hard errors. The table counts the first submission in a fresh Chrome profile, including blank boards and rejected results. Each submission used the named model with the response cache cleared. A submission can make several API calls.
 
@@ -10,10 +42,27 @@ The [paired board test](https://github.com/LING-6150/whitescroll/issues/55) on f
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | DeepSeek Flash Draw | 8/8 | 8/8 | 7/8 | 4/6 | 27/30 | 0 | 119 |
 | DeepSeek Flash Chat | 8/8 | 7/8 | 6/8 | 4/6 | 25/30 | 0 | 113 |
+| GPT-6.2 Sol Draw | 8/8 | 8/8 | 7/8 | 4/6 | 27/30 | 0 | 114 |
+| GPT-6.2 Sol Chat | 8/8 | 8/8 | 8/8 | 4/6 | 28/30 | 0 | 114 |
 
 The development review scored each shuffled board with the explanations hidden before checking the full view. A separate AI reviewer wrote six new tasks, sealed the questions and grading criteria before the run and scored the masked independent boards before seeing the full images. No submission was rerun for credit. The baseline used Chrome 159.0.8154.112 and the candidate used 159.0.8154.113 at 1440 × 900. The local report, CSV, source snapshots and call records are under `tmp/confirmation/binding54release73A/`. The matched baseline is available for DeepSeek only.
 
-DeepSeek withheld four development boards. Chat rejected a long axis label before asking for clarification, received an invalid annotation response and could not confirm a split verb. Draw could not confirm links between sentence versions. On the independent tasks both entries stopped on a relation diagram and a quantitative display. The failures included a disputed connection, missing exit labels, an invalid tool call and a calculation whose supported formats could not express the requested display. No DeepSeek transport retries occurred.
+DeepSeek withheld four development boards. Chat rejected a long axis label before asking for clarification, received an invalid annotation response and could not confirm a split verb. Draw could not confirm links between sentence versions. On the independent tasks both entries stopped on a relation diagram and a quantitative display. The failures included a disputed connection, missing exit labels, an invalid tool call and a calculation whose supported formats could not express the requested display. Sol withheld one development annotation when a link could not be confirmed. Both models missed the same two independent tasks in each entry. They required a joint condition on signals and a dimensioned display of lengths and their overlap. DeepSeek ran native Lean and Sol used the generated rules. Neither provider needed a transport retry. The independent review was by an AI agent.
+
+### Format clarification checks
+
+The following tests used fresh API calls on later builds. They do not replace the paired review above. On build `0dd63cc0aa35e4da`, DeepSeek rendered 16 of 16 targeted boards in 61 calls. Sol rendered 13 in 54 calls, withholding one unnamed series and two uncertain annotations. Render counts measure completion only. One DeepSeek board showed a state in a different color than its caption. In separate ambiguity checks, nine of ten responses explicitly reported uncertainty. Each triggered one clarification and remained unresolved. One malformed response stopped at schema validation.
+
+On build `098606c6a6f6044d` each model rendered seven of eight chart requests. Both missed a series with a long legend. DeepSeek also failed three separate abbreviation checks when the supplied evidence was not a contiguous source excerpt.
+
+Build `ba9238107ec5caa7` checks rejected names and axis labels together. Each model passed all ten typed input checks, including incompatible scales, mandatory wording and four cases that must stop before any API request. Both also corrected a bad axis paired with a blank or long name without changing the samples. On two ambiguous requests per model, native Lean recognized the uncertain reading before one fresh API call. Each second reading stayed uncertain and the system withheld the chart.
+
+| Model | Typed input checks | Combined corrections | Ambiguity checks | Controlled model drafts | Chrome completions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DeepSeek Flash | 10/10 | 2/2 | 2/2 | 2/3 | 7/8 |
+| GPT-6.2 Sol | 10/10 | 2/2 | 2/2 | 3/3 | 8/8 |
+
+DeepSeek altered one prescribed draft and then supplied a legend absent from the source. The exact quote check rejected it. In a separate Draw submission an interval endpoint had two values. Two additional operand readings did not establish a valid repair. Neither model needed a transport retry. Native Lean, generated Python and Chrome agreed on 30 inputs for both label rules and 20 uncertainty cases. The local records are under `tmp/confirmation/binding54format74C/`.
 
 ## Previous paired acceptance evidence
 
@@ -24,7 +73,7 @@ The frozen local build `7EF29393BF3AFE52` met the [paired acceptance criteria](h
 | Draw | 8/8 | 8/8 | 8/8 | 6/6 | **30/30** | 0 |
 | Chat | 8/8 | 6/8 | 8/8 | 6/6 | **28/30** | 0 |
 
-One Chat plot failed argument validation and one timed out. The reviewer noted that the full screenshot for one Chat graph clipped most of the question above the graph. All required marks and labels were visible. One independent Chat submission recorded a provider transport retry. No submission was rerun for credit. The local evidence, including the archive and per-request records, is in `tmp/confirmation/candidate50/`. This was an independent AI review. Human review and the separate calculation study in #45 remain outstanding.
+One Chat plot failed argument validation and one timed out. The reviewer noted that the full screenshot for one Chat graph clipped most of the question above the graph. All required marks and labels were visible. One independent Chat submission recorded a provider transport retry. No submission was rerun for credit. The local evidence, including the archive and per-request records, is in `tmp/confirmation/candidate50/`. This was an independent AI review. The separate calculation study in #45 remained outstanding at that point.
 
 The [API clarification workflow](lean-runtime.md#guard-audit) asks for a separate structured reading of a disputed heading, attachment, text annotation or chart. The model interprets the request. Lean checks the matching evidence and calculations. The later coordinate-axis clarification and restricted tool selection have separate targeted checks and are outside the frozen score.
 
@@ -88,7 +137,7 @@ The earlier 11-request checks on build `54791C39168F8A99` completed 11/11 on GPT
 
 ## Ordinary calculation acceptance
 
-The [numerical release gate](https://github.com/LING-6150/whitescroll/issues/45) remains open. On 25 December 2026, the frozen application at [bcfe368](https://github.com/LING-6150/whitescroll/commit/bcfe3683a319863604667ac6c8866f8efd6e359f) ran the same 30 new bilingual science and maths questions in each entry on both providers. The answer table was prepared by AI and frozen before submission. These scores are provisional. Formal acceptance requires a human key frozen before a fresh run.
+The [numerical release gate](https://github.com/LING-6150/whitescroll/issues/45) remains open. On 25 December 2026, the frozen application at [bcfe368](https://github.com/LING-6150/whitescroll/commit/bcfe3683a319863604667ac6c8866f8efd6e359f) ran the same 30 new bilingual science and maths questions in each entry on both providers. The answer table was prepared by AI and frozen before submission. These scores predate the current release candidate. The incorrect calculations below prevent acceptance.
 
 | Provider and execution | Entry | Called | Delivered | Full pass | Tasks with incorrect published calculations |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -122,7 +171,7 @@ The working tree now requests an independent reading of named formula inputs bef
 
 Each reviewer rejected five deliberately flawed calls and accepted three valid ones. Both providers returned the correct calculation in Draw. All eight published class pages carried a passing review. Only one course finished. DeepSeek blocked an incorrect conversion and also rejected a valid input expressed in an equivalent form. Another class stopped after five good pages when the next response mixed prose and tool fields. Sol rejected a calculation that lacked the requested result labels.
 
-These targeted runs used different sample sizes and previously tested questions. They leave the 30-question scores above unchanged. Retain the intermediate runs in `tmp/confirmation/binding54a/` and `binding54b/`, including a false approval under each earlier review method. The final targeted report, traces, screenshots and input hashes are in `tmp/confirmation/binding54c/`. A fresh human-keyed run remains outstanding.
+These targeted runs used different sample sizes and previously tested questions. They leave the 30-question scores above unchanged. Retain the intermediate runs in `tmp/confirmation/binding54a/` and `binding54b/`, including a false approval under each earlier review method. The final targeted report, traces, screenshots and input hashes are in `tmp/confirmation/binding54c/`. A fresh independent run remains outstanding.
 
 ### Calculation and clarification audit, 26 December 2026
 
@@ -139,7 +188,7 @@ Fresh HTTP requests exercised plain and visual Chat, selected objects, automatic
 
 No rejected draft text, cards or strokes appeared in the event streams. Both models stopped when a requested presentation exceeded the calculator's output, including a result in words and a labeled drawing with a computed total. DeepSeek also returned invalid JSON for one older lesson. For an underdetermined request, DeepSeek asked for the missing information while Sol returned an incomplete-response error. The latter still needs a useful clarification.
 
-In 18 separate live API checks, both providers caught calculations in prose and captions, supplied a calculator call when a draft incorrectly claimed missing inputs, corrected a selected value and rejected swapped inputs. These checks used synthetic proposals and individual pages. The independent human-keyed class and chart requirements in [#45](https://github.com/LING-6150/whitescroll/issues/45) and [#48](https://github.com/LING-6150/whitescroll/issues/48) remain open.
+In 18 separate live API checks, both providers caught calculations in prose and captions, supplied a calculator call when a draft incorrectly claimed missing inputs, corrected a selected value and rejected swapped inputs. These checks used synthetic proposals and individual pages. The independent class and chart requirements in [#45](https://github.com/LING-6150/whitescroll/issues/45) and [#48](https://github.com/LING-6150/whitescroll/issues/48) remain open.
 
 The local report and file hashes are in `tmp/confirmation/binding54auditC/`. The first DeepSeek test client started before the server was ready and sent no model request. The 32 recorded submissions and 18 separate checks had zero transport retries. Earlier runs in `binding54audit/` and `binding54auditB/` retain the empty Draw error response and early cancellation regression found during development.
 
@@ -177,7 +226,7 @@ The next build `d9afe84663e020d5` supplies available results during tool selecti
 
 Both providers chose a worksheet accepting the supplied inputs directly. In four of each provider's 17 numerical successes, a calculator-only correction replaced an initial draft. The separate probes included rejections for changed input roles and unavailable outputs. The heading checks measure format and uniqueness. They do not rate teaching quality. The class on each provider delivered the two requested readings in the correct order on every page, including the worked example and quiz. DeepSeek used one heading correction. The calculations repeat across the pages. The fitted Chat view clipped the beginning of a question above a fully visible grid.
 
-These are targeted development checks on reused prompts. Keep the earlier failures in their original totals. The independent 30-task human answer key, complete paired courses and evidence after edits are still outstanding for [#45](https://github.com/LING-6150/whitescroll/issues/45) and [#48](https://github.com/LING-6150/whitescroll/issues/48). The source manifests, uncached request records, screenshots and per-case checks are under `tmp/confirmation/binding54outputsG/`.
+These are targeted development checks on reused prompts. Keep the earlier failures in their original totals. The independently frozen 30-task answer key, complete paired courses and evidence after edits are still outstanding for [#45](https://github.com/LING-6150/whitescroll/issues/45) and [#48](https://github.com/LING-6150/whitescroll/issues/48). The source manifests, uncached request records, screenshots and per-case checks are under `tmp/confirmation/binding54outputsG/`.
 
 ### Browser follow-up
 
@@ -227,7 +276,7 @@ The `fixed-editor-suite/` run under the same directory used the sketch parser an
 
 The first four fresh Chat attempts under `owners/` had two correct sets of explicit bindings. Both providers produced the repeated-icon chain with distinct owners, followed the middle icon and passed undo and redo. The initial test profile incorrectly reset the board on reload, so those runs give no persistence evidence. Both providers rejected the Chinese plant-parts sketch on one of the three name checks. The separate `icon-review-*/` tests used the existing Roots, Plant and Leaf catalog entries in the same positions. Both models accepted the whole plant, and both rejected Plant for a requested stem. These are controlled comparisons. The original Chat failures did not identify the mismatched item.
 
-A fresh four-request run under `ownersPersist/` initialized the isolated browser shelf only on first use. Sol completed the repeated-icon sketch, moved the icon with both links and its label, undid and redid the change and preserved the entire board through reload. DeepSeek returned an invalid drawing command for that sketch. Both again blocked the plant-parts sketch. None of the eight live requests used a cached response or transport retry. These checks do not establish the proposed human readability scores or the 24 selection-edit scripts.
+A fresh four-request run under `ownersPersist/` initialized the isolated browser shelf only on first use. Sol completed the repeated-icon sketch, moved the icon with both links and its label, undid and redid the change and preserved the entire board through reload. DeepSeek returned an invalid drawing command for that sketch. Both again blocked the plant-parts sketch. None of the eight live requests used a cached response or transport retry. These checks do not establish the proposed independent readability scores or the 24 selection-edit scripts.
 
 ### Illustration review and board placement
 
@@ -260,7 +309,7 @@ Each model made 45 fresh calls, including independent readings, with zero transp
 
 DeepSeek and Sol alternated on one isolated board for nine more edits, three each with `wb_place_relative`, `wb_move` and `wb_update_text`. All nine had the expected arguments and exact object changes, preserved links, were readable by the other client and rejected stale writes. Two separate bilingual boards exercised overlap feedback, link deletion, undo, replay, reload and export. An earlier preview exposed a hidden answer. Both providers subsequently passed checks with answers hidden and shown. Six delayed Chat replies tested clear, deletion and manual dragging. Clear and deletion kept the replies off the board. Dragging preserved the manual change and admitted the reply once.
 
-The local, blinded review file covers 12 synthetic boards, two viewport sizes and two font configurations. All 48 combinations include zoom, reload and export views. A desktop and phone check decoded 260 images offline and tested saving and reopening ratings. Those test ratings were discarded. Human ratings of readability, clipping, hit targets and answer visibility are still outstanding. The automated checks alone cannot estimate severe-problem recall or false positives.
+The local, blinded review file covers 12 synthetic boards, two viewport sizes and two font configurations. All 48 combinations include zoom, reload and export views. A desktop and phone check decoded 260 images offline and tested saving and reopening ratings. Those test ratings were discarded. The later independent ratings appear in the published main review above. The automated checks alone cannot estimate severe-problem recall or false positives.
 
 For pointing questions, both hosted models identified both endpoints in the correct order for 20/20 linked selections. The checks included repeated labels, reversed directions, English and Chinese. Five additional selections without links initially triggered a useful follow-up on Sol and an evidence error on DeepSeek. Both then passed all five after the reviewer received the validated student description and checked its evidence against the original question. Four linked controls also passed again on each provider. These are synthetic checks on known diagrams.
 
@@ -319,7 +368,7 @@ Another 19 first submissions per provider went through the ordinary HTTP endpoin
 * Neither delivered a requested array of individual marks. One rejected the proposed empty grid and the other exceeded the drawing limit. An empty grid cannot receive credit for an array of marks.
 * Sol's portable profile refused to assert a theorem. The same request on a separate native Lean profile passed both statement checking and native verification. This additional run is outside the first-submission count.
 
-The HTTP requests used 57 DeepSeek calls and 56 Sol calls. The separate Sol proof took two calls. No transport retries were recorded in the final run. The local record is `tmp/confirmation/binding54unit63F/audit.json`. Both MCP handshakes passed discovery, resource reads, three valid readings and six invalid readings. The unit suite ran 777 tests with three environment skips. All three passed in the additional 56-test native and HTTP run. Human review, full-course acceptance and publication remain pending.
+The HTTP requests used 57 DeepSeek calls and 56 Sol calls. The separate Sol proof took two calls. No transport retries were recorded in the final run. The local record is `tmp/confirmation/binding54unit63F/audit.json`. Both MCP handshakes passed discovery, resource reads, three valid readings and six invalid readings. The unit suite ran 777 tests with three environment skips. All three passed in the additional 56-test native and HTTP run. Full-course acceptance and publication remain pending.
 
 ### Dot arrays and percentage charts
 
@@ -329,7 +378,7 @@ The next local build addressed the two rendering gaps above. Each provider recei
 * Bar and line charts retained their original measurements when the baseline was zero. Both labeled the change undefined. A separate chart starting at zero without a comparison request showed no percentage. The two decreases showed −22.5% and −100%.
 * Chrome displayed the zero-baseline caption within the SVG on both providers. The initial array export test used the metadata of an unfinished class, which correctly blocked sharing. Fresh tests on a standalone board retained all 84 and 65 dot objects through export and import, with distinct identifiers and no overlaps. The private sketch check excluded all dependent marks. One Sol export check required a separate fresh request because another test was still logging calls.
 
-The full suite ran 780 tests with three environment skips. The additional 67-test run covered the native worker and HTTP paths, including those three tests. Both MCP handshakes passed schema, discovery and resource checks with seven successful and ten rejected calls each. These results cover specific parts of [#48](https://github.com/LING-6150/whitescroll/issues/48). They do not qualify as the unseen, human-keyed release study.
+The full suite ran 780 tests with three environment skips. The additional 67-test run covered the native worker and HTTP paths, including those three tests. Both MCP handshakes passed schema, discovery and resource checks with seven successful and ten rejected calls each. These results cover specific parts of [#48](https://github.com/LING-6150/whitescroll/issues/48). They do not qualify as the independent release study.
 
 ### Worksheet outputs and questions about missing inputs
 
@@ -349,7 +398,7 @@ The final suite ran 793 tests with three environment skips. The 90-test native a
 
 Both providers met all six separate format expectations on build F. These checks start with a deliberately supplied proposal and use the live API for clarification and independent review. They include a valid format with no correction, English and Chinese output choices, a mixed page declaration, a missing decision and an unsupported spreadsheet request. The spreadsheet remained blocked. The prose controls included supplied numbers, an ordinal list, a factual year, two missing-input questions and a calculation written in prose. These controls test the review boundary separately from end-to-end delivery.
 
-Chrome exported and reopened three pages for each of 28 worksheets, then rejected eight altered versions per worksheet, including an extra input and a valid symbol that disagreed with the displayed formula. Both stdio handshakes validated discovery, resource reads, ten successful calls and sixteen rejected calls each. These results do not satisfy the independent human review or complete-course requirements of [#45](https://github.com/LING-6150/whitescroll/issues/45).
+Chrome exported and reopened three pages for each of 28 worksheets, then rejected eight altered versions per worksheet, including an extra input and a valid symbol that disagreed with the displayed formula. Both stdio handshakes validated discovery, resource reads, ten successful calls and sixteen rejected calls each. These results do not satisfy the independent review or complete-course requirements of [#45](https://github.com/LING-6150/whitescroll/issues/45).
 
 ### Switch comparisons and calculator output
 
@@ -378,7 +427,7 @@ Each recording starts before class creation and retains the waiting time. The sc
 
 Both runs showed 12 Ω, 1 A, 8 V and 4 V. The selected 4 Ω device changed to 8 Ω only in the temporary comparison. The preview and the Chat call to `measure_study` agreed on the target, revision, 16 Ω, 0.75 A, two 6 V drops and a 12 V sum. The class explained how common current makes voltage proportional to resistance. The script checked cancellation, zero input, correct and incorrect predictions, skipping, rapid reselection, restoration of the original page with pen marks and resumption of the same spoken sentence. Undo removed only the pen mark and redo restored it.
 
-Earlier attempts stopped at the diagram or closing page after independent checks disputed order or presentation. A separate Draw test found current labels without requested voltage drops. A Chinese calculation page also used English narration. Both models subsequently showed 2 A, 14 V and 6 V in the new drawing and gave the lesson explanation in Chinese. Across 12 fresh English and Chinese reviews in run D, both providers accepted correct bindings and rejected reversed components and inconsistent preceding diagrams. Human testing on an unfamiliar task remains outstanding.
+Earlier attempts stopped at the diagram or closing page after independent checks disputed order or presentation. A separate Draw test found current labels without requested voltage drops. A Chinese calculation page also used English narration. Both models subsequently showed 2 A, 14 V and 6 V in the new drawing and gave the lesson explanation in Chinese. Across 12 fresh English and Chinese reviews in run D, both providers accepted correct bindings and rejected reversed components and inconsistent preceding diagrams. An agent later tested an unfamiliar task in the published main review.
 
 ### Presentation checks and reversed order
 
@@ -402,7 +451,7 @@ Separate API probes supplied a rejected format to the calculator directly. Both 
 
 ### Selected calculation evidence and format clarification
 
-The following synthetic checks used separate, uncached requests on DeepSeek Flash with native Lean and GPT-6.2 Sol with generated rules. The folders under `tmp/confirmation/` start with `binding54evidence67`. Each letter denotes a separate source snapshot. These checks do not replace the human answer key or the paired release study.
+The following synthetic checks used separate, uncached requests on DeepSeek Flash with native Lean and GPT-6.2 Sol with generated rules. The folders under `tmp/confirmation/` start with `binding54evidence67`. Each letter denotes a separate source snapshot. These checks do not replace an independent answer key or the paired release study.
 
 In run A, the DeepSeek reviewer twice copied a question and a serialized object into a single-line evidence field. Sol also returned one incomplete response. The invalid readings stopped delivery. Run B sent the selected object separately and limited excerpt clarification to source text confirmed by Lean. Both models passed four selected-note requests each. Both also corrected a multiline quote in English and Chinese with one additional API call per quote. These four diagnostic requests explicitly asked the first reader for a multiline excerpt.
 
@@ -495,7 +544,7 @@ Local `Qwen3.8-27B-Q4_K_M.gguf` ran on CPU. On the same 24 original tasks it mat
 
 A separate run with fixed MCP arguments passed all 24 execution cases. In nine further edits the hosted models alternated on one shared board. Both MCP handshakes discovered the tools and scene schema. Three calls each to `wb_place_relative`, `wb_move` and `wb_update_text` preserved unrelated objects and links. The other client read the new revision and the browser rejected stale writes. The local report is `placement-report.json`.
 
-Native Lean, generated Python and Chrome agreed on 225 ordered type pairs, including 14 accepted pairs. Chrome also passed 600 placement comparisons and 36 scope checks. The full unit suite ran 825 tests with three environment skips covered by a separate 133-test native and live run. The 17 MCP tests passed under the application interpreter. These counts overlap. Human annotations of bindings and readability remain outstanding.
+Native Lean, generated Python and Chrome agreed on 225 ordered type pairs, including 14 accepted pairs. Chrome also passed 600 placement comparisons and 36 scope checks. The full unit suite ran 825 tests with three environment skips covered by a separate 133-test native and live run. The 17 MCP tests passed under the application interpreter. These counts overlap. The later independent review found missed readability problems.
 
 ### Order of format checks
 
@@ -513,9 +562,9 @@ Twelve of the sixteen checks used live inference, with ten calls per provider an
 
 ### Offline sketch and diagram review
 
-The same run contains a new bilingual `sketch-review.html`. It presents twelve synthetic sketches in shuffled order, with 48 labels and 32 arrows. A reviewer can record label ownership, each endpoint and the location of each arrowhead, or mark an item unclear. The screenshot order and the endpoint numbering are independent of the answer file. The two coordinate-only boards test what a reader perceives. Visual proximity alone does not establish a stored relationship. Keep human observations separate from the private fixture key and inspect disagreements before drawing conclusions.
+The same run contains a new bilingual `sketch-review.html`. It presents twelve synthetic sketches in shuffled order, with 48 labels and 32 arrows. A reviewer can record label ownership, each endpoint and the location of each arrowhead, or mark an item unclear. The screenshot order and the endpoint numbering are independent of the answer file. The two coordinate-only boards test what a reader perceives. Visual proximity alone does not establish a stored relationship. Keep independent observations separate from the private fixture key and inspect disagreements before drawing conclusions.
 
-Chrome checked all 80 items at 1440 and 390 pixels with networking disabled. The first pass found eight marker collisions. After adjusting the overlays, both widths passed the clipping and overlap checks. Saving, reopening and rejecting a mismatched draft also passed. No completed human review has been collected. On the underlying editor fixtures ten of twelve immediate post-drag checks passed. Two read the old state despite visible motion. A separate run waited two animation frames after each release and passed 23 checks on each of the twelve boards. The first results remain in `fixed-editor-human` and the second in `fixed-editor-frames`.
+Chrome checked all 80 items at 1440 and 390 pixels with networking disabled. The first pass found eight marker collisions. After adjusting the overlays, both widths passed the clipping and overlap checks. Saving, reopening and rejecting a mismatched draft also passed. This run covered the review tool itself. On the underlying editor fixtures ten of twelve immediate post-drag checks passed. Two read the old state despite visible motion. A separate run waited two animation frames after each release and passed 23 checks on each of the twelve boards. The first results remain in `fixed-editor-human` and the second in `fixed-editor-frames`.
 
 The local `diagram-comparison.html` and `diagram-comparison.csv` bring together the historical DeepSeek development cases from the earlier baseline and `candidate50`. All 48 prompt pairs matched by text, model, entry and viewport. Chrome decoded all 190 available masked and full screenshots offline. One earlier timeout had no capture. The earlier logs do not report model call counts.
 
@@ -551,16 +600,16 @@ The full suite ran 825 tests, with 822 passes and three skips. All three skipped
 
 The local `draw-review.html` and `draw-review.csv` in run B include 12 exact matches to earlier requests by prompt, model, entry and viewport. The earliest comparison used an older server with later browser assets. Archived provider call counts are unavailable and one timeout has no screenshot. Chrome decoded all 146 image instances offline across 38 comparisons. The viewer reuses images across comparison groups. These focused tests do not refresh the frozen 30-case release scores.
 
-## Manual acceptance checklist
+## Issue status
 
-| Issue | Evidence reviewed | What would support closure |
+| Issue | Evidence reviewed | Decision or remaining work |
 | --- | --- | --- |
-| [#46 Draw Auto](https://github.com/LING-6150/whitescroll/issues/46) | [Draw and editing checks](#draw-editing-and-sketch-clarification) cover both models, paired images, switches, non-electrical controls, import, privacy, cancellation and late responses. | Include reviewed paired evidence with the change. Verify the remaining private sketch failures against the release build and run the shared release test. |
-| [#48 Correctness](https://github.com/LING-6150/whitescroll/issues/48) | The paired run reached 30/30 Draw and 28/30 Chat with zero hard errors. Later checks covered axes, percentages, [event loops](#draw-editing-and-sketch-clarification), guided lessons and [selected calculation evidence](#selected-calculation-evidence-and-format-clarification) after edits on both providers. | Verify inputs and all requested outputs against the independent human key. Check full classes, label anchors after fitting and reloading, the numerical counterexamples and evidence across other saved lesson types. |
-| [#53 Reversible experiments](https://github.com/LING-6150/whitescroll/issues/53) | [Class recordings](#new-class-recordings-and-circuit-labels) cover circuit changes, playback, pen and undo. [Motion comparisons](#motion-comparisons-and-selected-input-checks) add time limits and gap predictions to the quadratic and [switch checks](#switch-comparisons-and-calculator-output). | Observe an unfamiliar learner task and record the prediction and reasoning. Report unaided completion and learning separately. |
-| [#54 First use](https://github.com/LING-6150/whitescroll/issues/54) | [Windows trial and hosted checks](#offline-examples-and-first-visit) include two exported lessons, precomputed comparisons and the original ramp and algebra. The [offline review materials](#offline-review-materials) include a tested observer sheet. | Record five first-time participants' unaided times, understanding and willingness to continue. Separate setup from task time. Verify outstanding platforms and provider configurations. |
-| [#1 Editable sketches](https://github.com/LING-6150/whitescroll/issues/1) | The [editor checks](#editable-sketch-checks) cover 12 fixed cases. [Placement checks](#placement-roles-and-model-clarification) separate model intent, execution and completion. The [offline review](#offline-sketch-and-diagram-review) includes endpoint, tip and label questions. | Collect human binding judgments and readability ratings. Compare the latter with the [layout audit](layout-audit.md). Retain first attempts, including the extra DeepSeek refusal failure. |
-| [#45 Roadmap](https://github.com/LING-6150/whitescroll/issues/45) | Both hosted models identified the correct directed link for 20/20 selections. Four linked work items above remain open. | Review the paired generation and classroom evidence, including interruptions and recovery. Verify the first-use journey with new participants. |
+| [#46 Draw Auto](https://github.com/LING-6150/whitescroll/issues/46) | [Draw and editing checks](#draw-editing-and-sketch-clarification) cover both models, paired images, switches, non-electrical controls, import, privacy, cancellation and late responses. | Resolve the switched branch and private sketch failures, then repeat the shared acceptance test on a frozen candidate. |
+| [#48 Correctness](https://github.com/LING-6150/whitescroll/issues/48) | The earlier 30/30 Draw and 28/30 Chat scores fell to 27/30 and 25/30 on the later DeepSeek run. Later checks covered axes, percentages, [event loops](#draw-editing-and-sketch-clarification), guided lessons and [selected calculation evidence](#selected-calculation-evidence-and-format-clarification) after edits on both providers. | Verify inputs and all requested outputs against an independently frozen key. Check full classes, label anchors after fitting and reloading, the numerical counterexamples and evidence across other saved lesson types. |
+| [#53 Reversible experiments](https://github.com/LING-6150/whitescroll/issues/53) | [Class recordings](#new-class-recordings-and-circuit-labels) cover circuit changes, playback, pen and undo. [Motion comparisons](#motion-comparisons-and-selected-input-checks) add time limits and gap predictions to the quadratic and [switch checks](#switch-comparisons-and-calculator-output). | Closed after an isolated agent recorded two predictions and verified six scenarios with narration. |
+| [#54 First use](https://github.com/LING-6150/whitescroll/issues/54) | [Windows trial and hosted checks](#offline-examples-and-first-visit) include two exported lessons, precomputed comparisons and the original ramp and algebra. The [offline review materials](#offline-review-materials) include a tested observer sheet. | Closed after all five agents completed both first-use activities. Windows was the tested platform. |
+| [#1 Editable sketches](https://github.com/LING-6150/whitescroll/issues/1) | The [editor checks](#editable-sketch-checks) cover 12 fixed cases. [Placement checks](#placement-roles-and-model-clarification) separate model intent, execution and completion. The [offline review](#offline-sketch-and-diagram-review) includes endpoint, tip and label questions. | Improve detection of serious readability failures and marquee selection of painted arrowheads and highlighter edges. |
+| [#45 Roadmap](https://github.com/LING-6150/whitescroll/issues/45) | Both hosted models identified the correct directed link for 20/20 selections. Generation and correctness remain open. | Review the paired generation and classroom evidence, including interruptions and recovery. Repeat the complete numerical gate after correcting the identified failures. |
 
 ## How to interpret the results
 

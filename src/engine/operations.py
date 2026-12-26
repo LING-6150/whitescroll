@@ -466,7 +466,7 @@ def _prepare(proposal, *, hosted, chat, ramp, trace, selection):
     return execute(proposal, chat=chat, ramp=ramp, trace=trace, selection=selection)
 
 
-def calculation_proposal(request, complete, source, trace, *, mode="calculation"):
+def calculation_proposal(request, complete, source, trace, *, mode="calculation", multiple=False):
     """One calculator-only API call. Never include the discarded draft or its answer."""
     from .operation_spec import CALL_FORMAT, calculation_menu, calculation_operations
 
@@ -482,6 +482,10 @@ def calculation_proposal(request, complete, source, trace, *, mode="calculation"
               "alone is insufficient if the converted quantity is a given. Normalize each given "
               "to the chosen input unit. No prose, invented values or answer in the title. " + output +
               "\n" + calculation_menu(mode=mode))
+    if multiple:
+        prompt += ("\nMultiple independent results are required. Select a worksheet that supplies "
+                   "each quantity with its own label and unit. Do not use a single arithmetic result.")
+        names = [name for name in names if name != "calculate"]
     if trace is not None:
         trace["calculationRequested"] = True
     return _fresh_proposal(request, complete, source, trace, mode, names, prompt)
@@ -513,6 +517,10 @@ def _fresh_proposal(request, complete, source, trace, mode, names, prompt):
     return proposal
 
 
+class _NeedsWorksheet(Exception):
+    """A validated scalar call cannot cover the independently requested outputs."""
+
+
 def confirmed_calculation(proposal, source, request, complete, trace, chat, selection):
     from .completeness import clarify_format, clarify_worksheet
     from .intent_verification import review_statement, schematic_requested
@@ -539,17 +547,35 @@ def confirmed_calculation(proposal, source, request, complete, trace, chat, sele
         source = selection["question"]
     reference = dict(request, messages=[dict(role="user", content=source)]) if selection else request
     schematic = False
+    targets = []
 
     def confirm(result):
-        nonlocal schematic
+        from .completeness import bind_targets, scalar_targets
+        nonlocal schematic, targets
+        if selection is None and proposal["op"] == "calculate" and request.get("json_object"):
+            targets = scalar_targets(proposal["args"], source, request, complete, trace)
+            if targets:
+                raise _NeedsWorksheet
         if selection is None and proposal["op"] == "series_dc" and "change" not in proposal["args"]:
             from .intent_verification import review_client
             schematic = schematic_requested(source, review_client(request, complete), trace)
-        return review_statement(proposal, source, reference, complete, trace, result=result,
-                                unit_source=selection.get("question", "") if selection else None,
-                                formats=formats, on_board=not chat, schematic=schematic, selected=selected)
+        checked = review_statement(proposal, source, reference, complete, trace, result=result,
+                                   unit_source=selection.get("question", "") if selection else None,
+                                   formats=formats, on_board=not chat, schematic=schematic, selected=selected)
+        bind_targets(targets, proposal, checked, source, request, complete, trace)
+        return checked
 
-    result = execute(proposal, chat=chat, trace=trace, selection=selection, confirm=confirm)
+    try:
+        result = execute(proposal, chat=chat, trace=trace, selection=selection, confirm=confirm)
+    except _NeedsWorksheet:
+        replacement = calculation_proposal(request, complete, source, trace, multiple=True)
+        formats = ()
+        original = proposal
+        proposal = replacement
+        result = execute(replacement, chat=chat, trace=trace, confirm=confirm)
+        original.update(replacement)
+        if trace is not None:
+            trace.setdefault("repaired", []).append("calculation")
     if schematic:
         from ..subjects.science import series_schematic
         if trace is not None:
@@ -732,7 +758,7 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
 
 def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
     """Allow one correction, bound to the original sources and required operation."""
-    from ..drawing.figures import AxisLabelFormat
+    from ..drawing.figures import PlotLabelFormat
     from .completeness import Missing, arguments, local_defaults, check_repair, generated_requirements
     from ..mcp_tools import CALCULATION_TOOLS, planner_tools, OPERATION_TOOLS, RequiredOperation
     from ..providers.model_api import ToolCallShapeError
@@ -855,7 +881,19 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                             target=selection["selection"]["target"],
                             study=selection["lessonState"]["currentStudy"]))
                 if proposal.get("op") == "circuit" and circuits.factored(proposal.get("args")):
-                    proposal = dict(proposal, args=circuits.expand(proposal["args"]))
+                    try:
+                        expanded = circuits.expand(proposal["args"])
+                    except circuits.RepeatedComponent:
+                        if not hosted or attempt:
+                            raise
+                        from .completeness import clarify_contact
+                        fields(proposal, "op title args")
+                        verbatim(proposal["title"], 110)
+                        attempt = 1
+                        expanded = clarify_contact(proposal["args"], source, request, complete, trace)
+                        if trace is not None:
+                            trace.setdefault("repaired", []).append("args.branches")
+                    proposal = dict(proposal, args=expanded)
                     if trace is not None:
                         trace["representation"] = "factored"
                 local_defaults(proposal.get("op"), proposal.get("args"))
@@ -928,15 +966,15 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 return result, attempt + 1, fixed
             if attempt or (hosted and isinstance(proposal, dict) and proposal.get("op") == "sketch"):
                 raise graphics.GraphError(reason) from None
-            if hosted and isinstance(exc, AxisLabelFormat):
-                from .intent_verification import clarify_axis_units
+            if hosted and isinstance(exc, PlotLabelFormat):
+                from .intent_verification import clarify_plot_labels
                 verbatim(proposal["title"], 110)
-                corrected = clarify_axis_units(proposal["args"], exc.indices, source, request, complete, trace)
-                fixed = dict(proposal, args=corrected)
+                args, fields_fixed = clarify_plot_labels(proposal["args"], exc, source, request, complete, trace)
+                fixed = dict(proposal, args=args)
                 result = dispatch(fixed)
                 if trace is not None:
                     trace.update(transport="native" if native else "structured",
-                                 repaired=[f"args.units.{i}" for i in exc.indices])
+                                 repaired=["args." + field for field in fields_fixed])
                 return result, 1, fixed
             messages = request["messages"]
             op = proposal.get("op") if isinstance(proposal, dict) else None
@@ -969,6 +1007,15 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                             trace.update(transport="native" if native else "structured",repaired=["args.pointers"])
                         return result,1,fixed
                 if complete_args and op == "circuit":
+                    if any(key in args and args[key] is None for key in ("volts", "ohms")):
+                        from .completeness import clarify_ratings
+                        confirmed = clarify_ratings(args, source, request, complete, trace)
+                        fixed = dict(proposal, args=confirmed)
+                        result = dispatch(fixed)
+                        if trace is not None:
+                            trace.update(transport="native" if native else "structured")
+                            trace.setdefault("repaired", []).extend("args." + k for k in args if k not in confirmed)
+                        return result, 1, fixed
                     from .intent_verification import confirm_supply_caption
                     confirmed = confirm_supply_caption(args, source, complete)
                     if confirmed is not None:

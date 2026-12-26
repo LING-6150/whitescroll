@@ -222,28 +222,31 @@ def series_points(row):
     return [(0,start),(duration,rules.affine(start,rate,duration))]
 
 
-class AxisLabelFormat(InvalidFigure):
-    """Only the rejected display slots can be offered for clarification."""
+class PlotLabelFormat(InvalidFigure):
+    """Keep the set of writable slots separate from all measured quantities."""
 
-    def __init__(self, indices):
-        self.indices = indices
-        super().__init__(f"Use axis units of at most {guards.AXIS_LABEL_LIMIT} characters.")
+    def __init__(self, axes, names):
+        self.axes, self.names = axes, names
+        super().__init__(f"Use axis units of up to {guards.AXIS_LABEL_LIMIT} characters "
+                         f"and series names of 1–{guards.SERIES_NAME_LIMIT} characters.")
 
 
-def axis_units(units):
-    labels = [verbatim(s, 80) for s in array(units, 2, 2)]
-    rejected = [i for i, label in enumerate(labels) if not guards.axis_labels([label])]
-    if rejected:
-        raise AxisLabelFormat(rejected)
-    return [clean(s, guards.AXIS_LABEL_LIMIT) for s in labels]
+def plot_labels(args):
+    units = [verbatim(s, 80) for s in array(args["units"], 2, 2)] if "units" in args else []
+    names = [verbatim(row["name"], 80, True) for row in args.get("lines", [])]
+    axes = [i for i, s in enumerate(units) if not guards.axis_labels([s])]
+    rejected = [i for i, s in enumerate(names) if not guards.series_names([s if s.strip() else ""])]
+    if axes or rejected:
+        raise PlotLabelFormat(axes, rejected)
+    return ([clean(s, guards.AXIS_LABEL_LIMIT) for s in units],
+            [clean(s, guards.SERIES_NAME_LIMIT) for s in names])
 
 
 def series(args):
     fields(args, "lines", "intersection units")
-    data = []
-    for row in array(args["lines"], 1, 3):
-        pairs = series_points(row)
-        data.append((clean(row["name"], 16), pairs))
+    points = [series_points(row) for row in array(args["lines"], 1, 3)]
+    units, names = plot_labels(args)
+    data = list(zip(names, points, strict=True))
     xs, ys = zip(*(p for _, pairs in data for p in pairs))
     xmin, xmax, ymin, ymax = min(xs), max(xs), min(ys), max(ys)
     if ymin == ymax:
@@ -257,7 +260,7 @@ def series(args):
            text(99, 368, fmt(xmin)), text(780, 368, fmt(xmax)), text(43, 103, fmt(ymax)),
            text(43, 314, fmt(ymin))]
     if "units" in args:
-        ux, uy = axis_units(args["units"])
+        ux, uy = units
         out += [text(845, 368, ux), text(45, 50, uy)]
     wires = [((100,327),(826,327)),((100,327),(100,72))]
     wires += [(xy(a),xy(b)) for _,pairs in data for a,b in zip(pairs,pairs[1:])]
@@ -914,7 +917,8 @@ def piecewise(args):
         require((number(low), number(high), flag(left), flag(right)) == (lo, hi, rows[0][3], rows[-1][4]),
                 "Endpoint membership must agree with the supplied domain.")
     minimum, maximum = min(0, *(v for _, _, v, _, _ in rows)), max(0, *(v for _, _, v, _, _ in rows))
-    x_unit, caption = axis_units(args["units"]) if "units" in args else ("x", "y")
+    units, _ = plot_labels(args)
+    x_unit, caption = units or ("x", "y")
     # Reserve the arrowhead and a full-width glyph per character at the
     # board's 27 px text size. The top band is clear of all step markers.
     width = 27 * len(caption) + 16

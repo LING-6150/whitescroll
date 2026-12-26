@@ -107,6 +107,18 @@ def series_result(volts, resistors, names, change=None, *, track_current=False):
     return result
 
 
+def output_slots(proposal, result):
+    """Project only named displayed results. Keep values hidden from the reader."""
+    if proposal["op"] == "series_dc" and "before" not in result:
+        resistors = proposal["args"]["ohms"]
+        entries = [("total resistance", "Ω"), ("circuit current", "A")]
+        entries.extend((f"voltage drop R{i+1} ({r} Ω)", "V") for i,r in enumerate(resistors))
+        require(len(entries) == len(result["steps"]), "Incomplete series readings.")
+    else:
+        entries = [(r["symbol"], r["unit"]) for r in result.get("readings", [])]
+    return {f"out{i+1}": dict(name=name, unit=unit) for i,(name,unit) in enumerate(entries)}
+
+
 def series_schematic(proposal):
     """Project already validated ordered series inputs onto the normal circuit tool."""
     args = proposal["args"]

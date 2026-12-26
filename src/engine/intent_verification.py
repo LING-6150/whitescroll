@@ -2436,8 +2436,10 @@ def _verify_steps(args, source, complete, evidence):
     from ..mcp_tools import OPERANDS_TOOL
 
     def read():
-        data = _read("piecewise", _STEP_READING, dict(request=source), complete,
-                     verification_tool=OPERANDS_TOOL, evidence=evidence)
+        data = clarified_read("piecewise", _STEP_READING, dict(request=source), complete,
+            verification_tool=OPERANDS_TOOL, component="segments", evidence=evidence,
+            clarification="Recheck the interval endpoints, equality conditions and constant levels. "
+                          "Do not interpolate or invent an unstated level.")
         if "segments" not in data or not guards.quoted(source, data["evidence"]):
             raise GraphError(_HINT["piecewise"])
         rows = step_segments(data)
@@ -2482,7 +2484,7 @@ def _verify_series(args, source, complete, evidence):
         raise GraphError("Give each plotted series a distinct name.")
 
     def read():
-        result = _read("operands",
+        result = clarified_read("operands",
             "Read the original series request. Return traces, intersection and verbatim evidence "
             "containing the measurements. Use each supplied series name once. For a constant rate "
             "from time zero toward a specified endpoint give initial, signed rate and target in "
@@ -2493,7 +2495,10 @@ def _verify_series(args, source, complete, evidence):
             "For explicit samples, turns or stops use samples "
             "as ordered {x,y} values at all endpoints and changes. Set intersection only for a "
             "requested crossing. If the data are ambiguous return status unclear.",
-            dict(request=source,names=names),complete,verification_tool=OPERANDS_TOOL,evidence=evidence)
+            dict(request=source, names=names), complete, verification_tool=OPERANDS_TOOL,
+            component="traces", evidence=evidence,
+            clarification="For explicit observations bind the ordered samples to each supplied name. "
+                          "Copy the measured points verbatim. Do not infer a rate for sample data.")
         if ("traces" not in result or not guards.quoted(source,result["evidence"])
                 or sorted(r["name"] for r in result["traces"])!=names):
             raise GraphError("Cannot establish the measurements for every named series.")
@@ -2604,42 +2609,77 @@ Use status unclear for an implicit or ambiguous requirement. """ + extra,
     return first["include"]
 
 
-def clarify_axis_units(args, rejected, source, request, complete, trace):
-    """Change only rejected captions, then independently check unit equivalence."""
-    from ..drawing.figures import axis_units
+def clarify_plot_labels(args, rejected, source, request, complete, trace):
+    """Read only rejected display slots. Keep all points, rates and intervals fixed."""
+    from ..drawing.figures import plot_labels
     from ..mcp_tools import STATEMENT_TOOL
     from .completeness import Missing
 
-    units = args["units"]
-    if not all(s.isprintable() for s in units):
-        raise GraphError("Use printable axis labels.")
-    gaps = Missing(instruction="Return only concise unit labels for the rejected axes. "
-                   "Keep the original axis order, physical dimensions and scale. Never convert values. "
-                   "If exact wording was required or the unit is ambiguous, return null.")
-    for i in rejected:
-        gaps.add(("units", i), dict(type="string", minLength=1, maxLength=guards.AXIS_LABEL_LIMIT,
-                                    description=("Horizontal" if i == 0 else "Vertical") + " axis unit"))
+    context = dict(request=source)
+    instructions = []
+    gaps = Missing()
+    if rejected.names:
+        context["lines"] = args["lines"]
+        instructions.append("For a missing or long series name copy a short, distinct subject or quantity "
+                            "verbatim from the original request. Preserve the identity of each trace.")
+        for i in rejected.names:
+            gaps.add(("lines", i, "name"), dict(type="string", minLength=1, maxLength=guards.SERIES_NAME_LIMIT))
+    if rejected.axes:
+        units = context["units"] = args["units"]
+        instructions.append("For axes return concise unit labels. Keep axis order, dimensions, denominators "
+                            "and scale. Never convert values.")
+        for i in rejected.axes:
+            gaps.add(("units", i), dict(type="string", minLength=1, maxLength=guards.AXIS_LABEL_LIMIT,
+                                        description=("Horizontal" if i == 0 else "Vertical") + " axis unit"))
+    gaps.instruction = " ".join(instructions) + " If required wording cannot fit or a label is ambiguous, return null."
+    if any(not s.isprintable() for s in context.get("units", [])) or any(
+            not row["name"].isprintable() for row in context.get("lines", [])):
+        raise GraphError("Use printable plot labels.")
     if trace is not None:
         trace.setdefault("formatClarifications", []).append(list(gaps.fields))
-    fixed = gaps.fill(args, request, complete, dict(request=source, units=units))
-    shown = axis_units(fixed["units"])
+    fixed = gaps.fill(args, request, complete, context)
+    shown, names = plot_labels(fixed)
+    for i in rejected.names:
+        if names[i] != fixed["lines"][i]["name"] or not guards.quoted(source, names[i]):
+            raise GraphError("Identify each series with an exact name from the request.")
+    if not rejected.axes:
+        return fixed, list(gaps.fields)
     if not all(s.isprintable() for s in fixed["units"]):
         raise GraphError("Use printable axis labels.")
-    reading = _read("statement",
-        "Check the proposed axis labels against the original request and the draft. Pairs are "
-        "[horizontal, vertical]. Return goal, givens, conditions and units (each match, mismatch "
-        "or unclear) plus evidence copied verbatim from the original request. Check only the labels. "
-        "They must preserve the requested quantities, order, unit scales and any required literal "
-        "wording. A conventional abbreviation is allowed. Reject any conversion, lost denominator, "
-        "invented unit or changed axis. Inapplicable criteria match. Do not calculate.",
-        dict(request=source, draft=units, proposed=shown), complete,
-        verification_tool=STATEMENT_TOOL, component="verdict", evidence=trace)
-    accepted, checks = _statement_checks(reading)
-    if trace is not None:
-        trace["axisLabelChecks"] = checks
-    if not accepted or not guards.quoted(source, reading.get("evidence")):
-        raise GraphError("Could not confirm the shortened axis labels against the request.")
-    return fixed
+
+    # The requested scale can disagree with the draft. A reader seeing both
+    # could silently prefer the request even though no data were converted.
+    def confirm(reference, field):
+        reading = clarified_read("statement",
+            "Compare both proposed axis units [horizontal, vertical] against request. "
+            "Return goal, givens, conditions and units (each match, mismatch or unclear) plus "
+            "evidence copied verbatim from request. Check only the labels. A unit symbol is fine "
+            "only for the identical unit and scale on the same axis. No values will be converted. "
+            "Mark units mismatch for any conversion, changed denominator, or invented unit. "
+            "Honor required literal wording. Inapplicable criteria match. Do not calculate. "
+            "For evidence copy one continuous, exact excerpt of request, such as one unit or "
+            "axis phrase. Never quote proposed, join excerpts or add punctuation.",
+            dict(request=reference, proposed=shown), complete,
+            clarification="Recheck the scale and required wording on each axis independently.",
+            verification_tool=STATEMENT_TOOL, component="verdict", evidence=trace)
+        accepted, checks = _statement_checks(reading)
+        if trace is not None:
+            trace[field] = checks
+        if not accepted:
+            raise GraphError("Could not confirm the shortened axis labels.")
+        if not guards.quoted(reference, reading.get("evidence")):
+            proof = Missing(instruction="Copy one continuous excerpt stating an axis unit from the "
+                            "reference exactly. Do not join excerpts or change wording.")
+            proof.add(("evidence",), dict(type="string", minLength=1, maxLength=600))
+            if trace is not None:
+                trace.setdefault("formatClarifications", []).append(["evidence"])
+            quote = proof.fill({}, request, complete, dict(reference=reference))["evidence"]
+            if not isinstance(quote, str) or len(quote) > 600 or not guards.quoted(reference, quote):
+                raise GraphError("Could not verify the axis evidence.")
+
+    confirm(f"Horizontal axis {units[0]}. Vertical axis {units[1]}.", "axisScaleChecks")
+    confirm(source, "axisLabelChecks")
+    return fixed, list(gaps.fields)
 
 
 def clarify_percent_unit(args, source, complete, trace):

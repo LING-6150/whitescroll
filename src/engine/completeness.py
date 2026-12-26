@@ -154,10 +154,86 @@ def clarify_format(document, domains, source, request, complete, trace=None, *, 
     return fixed
 
 
+def clarify_contact(args, source, request, complete, trace):
+    """Factor exactly one repeated end contact, preserving every full path."""
+    from ..drawing.figures import array, fields
+    from ..drawing.graphics import MAX_NODES
+
+    fields(args, "feed branches tail", "volts")
+    array(args["feed"], 1, MAX_NODES)
+    branches = array(args["branches"], 2, MAX_NODES)
+    for row in branches:
+        for item in array(row, 2, MAX_NODES):
+            fields(item, "id role label", "open ohms")
+    tail = array(args["tail"], 1, MAX_NODES)
+
+    def record(item):
+        return json.dumps(item, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":"))
+
+    def paths(tree):
+        return [record(tree["feed"] + branch + tree["tail"]) for branch in tree["branches"]]
+
+    before = paths(args)
+    choices = {}
+    for side, index in (("feed", 0), ("tail", -1)):
+        contacts = [row[index] for row in branches]
+        roles = [item["role"] for item in contacts]
+        require(all(isinstance(role, str) for role in roles), "Invalid component role.")
+        if side == "feed":
+            fixed = dict(args, feed=args["feed"] + [contacts[0]], branches=[row[1:] for row in branches])
+        else:
+            fixed = dict(args, tail=[contacts[0]] + tail, branches=[row[:-1] for row in branches])
+        if guards.shared_junction(roles, list(map(record, contacts)), before, paths(fixed)):
+            choices[side] = fixed
+    require(guards.one_target(list(choices)), "Declare each common junction once on a single lead.")
+    side, fixed = next(iter(choices.items()))
+    # Validate the entire partition before spending a clarification request.
+    # A second collision, invalid device or missing load remains an error.
+    expanded = circuits.expand(fixed)
+    gaps = Missing(instruction="Determine where the repeated junction occurs in traversal order "
+                   "from positive to negative. If every branch STARTS with the junction at the "
+                   "common split return feed. If every branch ENDS with it at the common merge "
+                   "return tail. Check the order in each branch, not the position of the source. "
+                   "If the original request conflicts with this interpretation or it is ambiguous, "
+                   "return null. Do not change any circuit device or switch.")
+    gaps.add(("side",), dict(type="string", enum=["feed", "tail"]))
+    if trace is not None:
+        trace.setdefault("formatClarifications", []).append(["junction"])
+    reply = gaps.fill({}, request, complete, dict(request=source, tree=args))
+    require(isinstance(reply["side"], str) and guards.ordered_rows([side], [reply["side"]]),
+            "Could not confirm the shared contact.")
+    # The caller still verifies the source against the independent device paths.
+    return expanded
+
+
+def clarify_ratings(args, source, request, complete, trace):
+    """Only a null optional rating can be omitted. Read the source without the draft."""
+    ratings = ["volts", "ohms"]
+    omitted = [key for key, value in args.items() if value is None]
+    required = ["labels", "components", "routes", "blocked"]
+    require(omitted and guards.selection(ratings, omitted) and guards.selection(list(args), required),
+            "Supply complete circuit paths and valid optional ratings.")
+    supplied = [key for key in ratings if key in args]
+    kept = [key for key in supplied if key not in omitted]
+    gaps = Missing(instruction="Which electrical ratings are given in the request? Include volts "
+                   "for a stated supply voltage and ohms for any stated load resistance. "
+                   "Return an empty list when neither is specified. Never assume a default rating. "
+                   "Return null if ambiguous.")
+    gaps.add(("ratings",), dict(type="array", items=dict(type="string", enum=ratings), maxItems=2))
+    if trace is not None:
+        trace.setdefault("formatClarifications", []).append(omitted)
+    seen = gaps.fill({}, request, complete, dict(request=source))["ratings"]
+    require(isinstance(seen, list) and len(seen) <= len(ratings) and
+            all(isinstance(k, str) and k in ratings for k in seen) and
+            guards.confirmed_subset(supplied, ratings, omitted, kept, seen, kept),
+            "Circuit ratings disagree with the original request.")
+    return {k:v for k,v in args.items() if k not in omitted}
+
+
 def clarify_sketch(args, source, request, complete, trace):
-    """Expose only unbound IDs and rejected caption coordinates in a complete draft."""
+    """Expose only unbound IDs and rejected anchor coordinates in a complete draft."""
     import re
-    from ..drawing.drawing_commands import sketch_draft
+    from ..drawing.drawing_commands import rejected_positions, sketch_draft
     from ..drawing.figures import array
     from .operations import MAX_MARKS
 
@@ -169,20 +245,22 @@ def clarify_sketch(args, source, request, complete, trace):
         return args  # No recovery of malformed or truncated command strings.
     declared = [m["id"] for m in marks if "id" in m]
     require(guards.distinct(declared), "Duplicate drawing ID.")
-    gaps = Missing(instruction="Use only the declared IDs. For an ambiguous owner or endpoint "
-                   "return null. Only an out-of-bounds caption coordinate can be repositioned. "
-                   "Use its subject's position and the original request.")
+    gaps = Missing(instruction="Use only the declared IDs. Reposition only the listed out-of-bounds "
+                   "coordinates. Use centres for circles and text, top-left corners for boxes. "
+                   "Preserve all requested positions, alignments and connections. Return null for "
+                   "an ambiguous owner, endpoint or position, or if the request cannot be satisfied.")
     slots = {}
-    limits = {"x": 900, "y": 400}
+    limits = {}
     for i, mark in enumerate(marks):
+        offset = 3 if "owner" in mark else 2
         if mark["type"] == "text":
-            offset = 3 if "owner" in mark else 2
             literal = commands[i].split(None, offset + 2)[-1].rstrip()
             require(len(literal) <= 48 and literal.isprintable(), "Use one printable sketch caption.")
-            for j, (axis, limit) in enumerate(limits.items()):
-                if not rules.contains(0, limit, True, True, mark["points"][j]):
-                    gaps.add(("commands", i, axis), dict(type="integer", minimum=0, maximum=limit))
-                    slots[i, axis] = offset + j
+        for j, lo, hi in rejected_positions(mark):
+            axis = ("x", "y")[j]
+            gaps.add(("commands", i, axis), dict(type="integer", minimum=lo, maximum=hi))
+            slots[i, axis] = offset + j
+            limits[i, axis] = lo, hi
         for key, index in (("owner", 2), ("from", 2), ("to", 3)):
             if key in mark and not guards.selection(declared, [mark[key]]):
                 require(declared, "A sketch reference needs a declared object.")
@@ -211,16 +289,61 @@ def clarify_sketch(args, source, request, complete, trace):
         spans = [m.span() for m in re.finditer(r"\S+", commands[i])]
         for key in sorted(changes, key=lambda k: slots[i, k], reverse=True):
             value = changes[key]
-            if key in limits:
+            if (i, key) in limits:
+                lo, hi = limits[i, key]
                 require(type(value) is int and value.bit_length() <= 10 and
-                        rules.contains(0, limits[key], True, True, value),
-                        "Invalid clarified caption coordinate.")
+                        rules.contains(lo, hi, True, True, value),
+                        "Invalid clarified sketch coordinate.")
             else:
                 require(isinstance(value, str) and len(value) <= 8 and guards.selection(declared, [value]),
                         "Invalid clarified sketch reference.")
             start, end = spans[slots[i, key]]
             fixed[i] = fixed[i][:start] + str(value) + fixed[i][end:]
     return dict(commands=fixed)
+
+
+def scalar_targets(args, source, request, complete, trace):
+    """Read goals without showing any operands, steps or proposed result."""
+    if not args.get("unit") or not guards.branching([str(i) for i in range(len(args["steps"]))]):
+        return []
+    gaps = Missing(instruction="Identify the final quantities requested in the original task. "
+                   "Give one distinct name per requested quantity or object, including its unit "
+                   "if specified. Expand requests for each object separately. A single quantity "
+                   "with a compound unit is one target. Exclude intermediate steps and givens. "
+                   "Do not solve the problem. If ambiguous return null.")
+    gaps.add(("targets",), dict(type="array", minItems=1, maxItems=16,
+                               items=dict(type="string", minLength=1, maxLength=80)))
+    gaps.add(("evidence",), "Copy one continuous, verbatim excerpt stating the goal.")
+    reading = gaps.fill({}, request, complete, dict(request=source))
+    names = reading["targets"]
+    require(isinstance(names, list) and 1 <= len(names) <= 16 and
+            all(isinstance(k, str) and k.strip() and len(k) <= 80 and k.isprintable() for k in names)
+            and guards.distinct(names) and guards.quoted(source, reading["evidence"]),
+            "Could not establish the requested quantities.")
+    if trace is not None:
+        trace["targetCount"] = len(names)
+    return [] if guards.one_target(names) else names
+
+
+def bind_targets(targets, proposal, result, source, request, complete, trace):
+    """Each requested quantity needs its own checked worksheet output."""
+    if not targets:
+        return
+    from ..subjects.science import output_slots
+    slots = output_slots(proposal, result)
+    require(len(slots) >= len(targets), "The worksheet does not supply every requested result.")
+    gaps = Missing(instruction="Map each requested quantity to its output ID, checking the "
+                   "object, quantity and unit. Return null if any output is missing or ambiguous. "
+                   "Never use a given or an intermediate operation as the requested result.")
+    for i in range(len(targets)):
+        gaps.add((str(i),), dict(type="string", enum=list(slots)))
+    context = dict(request=source, targets={str(i):k for i,k in enumerate(targets)}, outputs=slots)
+    labels = gaps.fill({}, request, complete, context)
+    ids = [labels[str(i)] for i in range(len(targets))]
+    require(all(isinstance(k, str) and len(k) <= 32 for k in ids) and guards.selection(list(slots), ids),
+            "Use a distinct worksheet output for each requested quantity.")
+    if trace is not None:
+        trace["targetBindings"] = ids
 
 
 def clarify_worksheet(op, args, source, request, complete, trace):

@@ -333,6 +333,13 @@ theorem endpoints (lo hi : Int) (left right : Bool) (h : lo < hi) :
     contains intOrder lo hi left right hi = right := by
   simp [contains, intOrder, h]
 
+-- Signed offsets from the anchor describe a point, a centre or a corner.
+-- The closed anchor interval keeps the entire span inside the canvas.
+theorem anchor_bounds (limit low high x : Int) :
+    contains intOrder (-low) (limit - high) true true x = true ↔
+      0 ≤ x + low ∧ x + high ≤ limit := by
+  simp [contains, intOrder] <;> omega
+
 -- Keep the raw bounds even for an empty intersection so a fold over
 -- additional ranges can never turn an empty span into a positive one.
 def shared {A} (larger smaller sub : A → A → A) (zero a b c d : A) :=

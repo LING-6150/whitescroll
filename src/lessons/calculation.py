@@ -22,6 +22,7 @@ page. Use it again on each page that works with the quantities, including the re
 Never calculate in prose, supply computed operands or put an answer in a heading.
 For a calculation keep the same opening fields through layout and imageCue if needed,
 then end the JSON object with "calculation":{"op":"operation","args":{},"language":"code"}.
+Use exactly the assigned header keys. Omit any top-level type or other metadata.
 Set the code to zh for Chinese or en for English. Follow the requested teaching language,
 otherwise use the language of the question. Provide only the original named inputs and their
 units as required below. Preserve variable case and meaning across the class. Convert
@@ -36,7 +37,11 @@ end the header with "calculation":{"missing":"short question about the missing f
 Ask for just those inputs without numbers. End the page there, omitting all lesson
 prose and quiz fields. Do not substitute a result that can be calculated from a subset.
 Never invent a value or change a divisor to make an operation possible.
-For calculate, use the supplied numeric literals and earlier result IDs only.
+Keep the complete worksheet on later pages. A different teaching focus does not change
+the inputs or outputs. Never replace a worksheet with arithmetic on earlier page results.
+For calculate, operands are JSON numbers from the topic (never quoted) or earlier result
+IDs within the same call. A scalar answer has one unit. Use a named worksheet for
+several requested quantities.
 """ + calculation_menu(mode="calculation_cards")
 
 
@@ -163,7 +168,14 @@ def clarify_page(raw, data, request, complete, trace):
                 domains[("calculation","args","format")] = TEXT_FORMATS
         keep = [key for key in raw if key in HEADER or key == "calculation"]
         if not guards.selection(keep + prose, list(raw)):
-            raise SlideError("Unexpected fields on a calculation page.")
+            # Confirm the retained field names below. Do not silently drop an
+            # unknown declaration or reinterpret a request for missing inputs.
+            extras = [k for k in raw if k not in keep and k not in prose]
+            tag = raw.get("type")
+            if (not uses_call(data) or call.get("op") not in operations("calculation_cards")
+                    or not isinstance(tag, str) or len(tag) > 64
+                    or not guards.redundant_tag(extras, [tag], ["calculation"])):
+                raise SlideError("Unexpected fields on a calculation page.")
         language = ("calculation", "language")
         if (language in domains and isinstance(call["language"], str)
                 and guards.selection(list(domains[language]), [call["language"]])):
@@ -420,7 +432,7 @@ def track_reading(study, title, language, trace):
 
 def checked_call(call, data, title, request, complete, trace, *, fixed_layout=False, measured=False):
     """Use the same registered tool and independent readings for cards and measured worksheets."""
-    from ..engine.completeness import clarify_format, clarify_worksheet
+    from ..engine.completeness import bind_targets, clarify_format, clarify_worksheet, scalar_targets
     from ..engine.intent_verification import review_statement
     from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS, TOOLS
     op, args = call["op"], call["args"]
@@ -452,6 +464,20 @@ def checked_call(call, data, title, request, complete, trace, *, fixed_layout=Fa
                 formats = TEXT_FORMATS
         proposal = dict(op=op, title=title, args=args)
         result = TOOLS[tool].call(proposal)
+        targets = []
+        if op == "calculate" and not measured and not prior and request.get("json_object"):
+            targets = scalar_targets(args, data["topic"], request, complete, trace)
+            if targets:
+                from ..engine.operations import calculation_proposal
+                candidate = calculation_proposal(request, complete, data["topic"], trace,
+                                                 mode="calculation_cards", multiple=True)
+                op, args = candidate["op"], candidate["args"]
+                tool = OPERATION_TOOLS[op]
+                if tool not in CALCULATION_TOOLS:
+                    raise SlideError("A registered worksheet is required.")
+                proposal = dict(op=op, title=title, args=args)
+                formats = ()
+                result = TOOLS[tool].call(proposal)
 
         def presentation(checked):
             cards = _cards(checked, data["layout"], call["language"] == "zh", op=op)
@@ -469,6 +495,11 @@ def checked_call(call, data, title, request, complete, trace, *, fixed_layout=Fa
                                   result=result, formats=formats, teaching_language=call["language"],
                                   cards=presentation if fixed_layout or prior or op == "series_dc" else None)
         args = proposal["args"]
+        if targets:
+            bind_targets(targets, proposal, result, data["topic"], request, complete, trace)
+            call.update(op=op, args=args)
+            if trace is not None:
+                trace.setdefault("repaired", []).append("calculation")
         if prior:
             confirm_review(prior, op, args)
             if "outputs" in prior and not guards.ordered_rows(
