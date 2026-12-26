@@ -1,0 +1,3 @@
+[submodule "vendor/linglib"]
+	path = vendor/linglib
+	url = https://github.com/LING-6150/linglib.git
