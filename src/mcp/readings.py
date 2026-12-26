@@ -4,7 +4,7 @@ from ..engine import occurrences, spatial, text_verification
 from ..engine.operations import MAX_MARKS
 from ..lean import guards, linear
 from ..planner import encode, obj
-from ..subjects import logic
+from ..subjects import logic, optics
 from .core import Tool, sequence, text
 from .visual import (
     BARS, BAR_DISPLAY, COMPUTED_BARS, COPY_ENDPOINT, COPY_FIELDS, CURVE, DIMENSION_READINGS,
@@ -124,11 +124,13 @@ RELATION_READING = obj(reading={"anyOf":[
     obj(blocked=sequence(text(128,0),0,graphics.MAX_NODES),
         placements=sequence(sequence(text(128,0),3,3),0,graphics.MAX_EDGES),
         branches=sequence(sequence(text(128),0,graphics.MAX_NODES),1,graphics.MAX_EDGES)), UNCLEAR]})
-RESPONSE_READING = obj(reading={"anyOf":[obj(
+RESPONSE_FIELDS = dict(
     language=text(48),
     edits=sequence(obj(field=text(4), replacement=text(2500)), 0, 40),
     loops=sequence(obj(id=text(4), support={"type":"string","enum":["explicit","absent"]},
-                       evidence=text(256,0)), 0, graphics.MAX_NODES)), UNCLEAR]})
+                       evidence=text(256,0)), 0, graphics.MAX_NODES))
+RESPONSE_READING = obj(reading={"anyOf":[obj(**RESPONSE_FIELDS),
+    obj(**RESPONSE_FIELDS, calculation={"type":"string","enum":["required","qualitative","missing"]}), UNCLEAR]})
 PLANE_READING = dict(guides=GUIDES, reflections=sequence(obj(original=text(8),image=text(8),line=MIRROR_LINE),0,8),
                      evidence=text(1024))
 TRANSLATIONS = sequence(obj(original=text(8),image=text(8),start=sequence(OPERAND,2,2),
@@ -169,6 +171,11 @@ CATEGORY_ROW = {"anyOf":[obj(id=CATEGORY_ID,category=text(36)),
     *(obj(id=CATEGORY_ID, **{field:{"type":"string","enum":list(labels)}})
       for field, labels in guards.VOCABULARIES.items())]}
 COMPONENT_READING = obj(reading={"anyOf":[obj(at=text(4)),
+    obj(requestedMark=obj(include={"type":"boolean"}, evidence=text(256))),
+    obj(shadowScene=obj(lightOrder=sequence(text(optics.LABEL_LIMIT), 3, 3),
+                        surface={"type":"string", "enum":list(optics.SURFACES)},
+                        receiverSize={"type":"string", "enum":list(optics.RECEIVER_SIZES)},
+                        partial={"type":"boolean"})),
     obj(coordinateAxis=obj(axis=text(48), ticks=sequence(obj(label=text(32), value=graphics.NUMBER,
         gap=text(12,0), axisFirst={"type":"boolean"}), 1, graphics.MAX_CATEGORIES))),
     obj(heading=obj(verdict={"type":"string","enum":["supported","relation","style","quantity"]},

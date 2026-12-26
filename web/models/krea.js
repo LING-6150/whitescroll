@@ -17,6 +17,11 @@ export function imageSelection(select){
 export function resetImageSelection(select){
   if(select.dataset.default===undefined)return;
   select.value=select.dataset.default;
+  // A signed-in teacher may have no selected image provider. Start with
+  // illustrations off until they opt in and choose an available engine.
+  if(select.id==='classImageEngine'&&(!select.value||select.selectedOptions[0]?.disabled)){
+    document.getElementById('autoArt').checked=false;
+  }
   select.onchange();
 }
 

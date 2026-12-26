@@ -247,6 +247,8 @@ def planner_tools(mode):
         return (name,)
     if mode == "study":
         return ("measure_study", "compose_reply")
+    if mode == "calculation":
+        return CALCULATION_TOOLS
     if mode == "object":
         return (*CALCULATION_TOOLS, "compose_reply")
     return (*SHARED_TOOLS, "compose_reply" if mode == "chat" else "compose_cards")
@@ -278,6 +280,10 @@ def verification_contract(name, component=None):
         raise ValueError("Select a named reading.")
     if name == COMPONENT_TOOL:
         schema = COMPONENT_READING
+    elif name == RESPONSE_TOOL and component == "calculation":
+        schema = RESPONSE_READING
+    elif name == OPERANDS_TOOL and component in ("chartType", "readings"):
+        schema = OPERAND_READING
     elif name == MARKS_TOOL and component in ("characters", "literals"):
         schema = MARK_READING
     elif name == RELATIONS_TOOL and component in ("pairs", "services", "gates"):
@@ -294,6 +300,9 @@ def verification_contract(name, component=None):
         selected = [row for row in choices if row is not UNCLEAR and component in row["properties"]]
     if name == COMPONENT_TOOL:
         selected = [row for row in selected if len(row["properties"]) == 1]
+    elif name == OPERANDS_TOOL:
+        required = "change" if component == "chartType" else "orientation"
+        selected = [row for row in selected if required in row["properties"]]
     elif component == "pairs":
         selected = [row for row in selected if row["properties"].keys() == {"pairs", "directed"}]
     if len(selected) != 1:
@@ -309,7 +318,7 @@ _relations = reading_tool(
     "including switch states and supplied ratings. Preserve multiplicity and direction.", RELATION_READING)
 
 TOOLS = {
-    RESPONSE_TOOL: reading_tool("Validate a language review and explicit self-loop verdicts. "
+    RESPONSE_TOOL: reading_tool("Validate a language review, calculation requirement and explicit self-loop verdicts. "
                                  "Use only supplied field and loop IDs. Give verbatim evidence for "
                                  "each explicit stay and empty evidence for absent stays.", RESPONSE_READING),
     SOURCES_TOOL: reading_tool("Validate a directive and separate complete passages with original punctuation. Set "
@@ -340,7 +349,7 @@ TOOLS = {
     OPERANDS_TOOL: reading_tool("Check an independent reading of a named polygon boundary, right angles, labeled sides, bar values and changes, pie sectors, scatter samples and guides, chart form, motion, part/total pairs, interval bars, "
                                  "steps, curves, line coefficients and intercept names, per-category arithmetic, "
                                  "guides, reflections, translations, scale readings or region dimensions. Include a verbatim excerpt.", OPERAND_READING),
-    COMPONENT_TOOL: reading_tool("Validate a proposed clarification, heading, coordinate axis, evidence component, link direction, assessments of visible subjects, categories by occurrence ID, a pair of junction names and roles, or an insertion. "
+    COMPONENT_TOOL: reading_tool("Validate a proposed clarification, heading, shadow geometry, coordinate axis, evidence component, link direction, assessments of visible subjects, categories by occurrence ID, a pair of junction names and roles, or an insertion. "
                                   "Return unclear when indeterminate.", COMPONENT_READING),
     "render_algebra": Tool("Mark where a line crosses either coordinate axis, including vertical x=c (a=1,b=0) "
                            "or horizontal y=c (a=0,b=1). Use intercepts with a*x+b*y=c. "
@@ -379,7 +388,8 @@ TOOLS = {
     SHADOW_TOOL: Tool("Draw an aligned eclipse or cast shadow in side view. Supply short labels for the "
                       "extended light source, opaque blocker, receiver and umbra. Use sphere for a round "
                       "receiver or screen for a flat one. The local renderer computes two tangent light rays "
-                      "and marks the shadow on the receiver. Omit geometry unless all dimensions are given.",
+                      "and marks the shadow. For a schematic sphere give receiverSize relative to the blocker "
+                      "(smaller, larger or unspecified). Use geometry only for complete measurements.",
                       shadow_schema(), obj(title=text(110), drawing=SKETCH), render_shadow),
     RELATIONSHIP_TOOL: Tool("Render relationships locally. Use network for dependencies, arbitrary pairings, "
                             "multiple inlets or outlets, labeled links or cycles. For transport with distinct endpoints "
@@ -391,6 +401,8 @@ TOOLS = {
                             "circuit for one DC supply. For circuits prefer "
                             "feed, branches and tail. Declare each part once with id, label and role. "
                             "Specify open on each switch. Branches are ordered arrays of parts. "
+                            "In a single loop put only the positive terminal in feed and the negative "
+                            "terminal in tail. Put all loads and switches together in the one branch. "
                             "Alternatively supply complete positive-to-negative routes with labels, "
                             "components and blocked open switch IDs. "
                             "Omit ohms and volts for unrated parts. No inference or board changes.",
@@ -400,7 +412,8 @@ TOOLS = {
                         "Line charts join samples. For jumps between constant levels with endpoint "
                         "membership use render_geometry with piecewise. Use chart with "
                         "change to compare adjacent increases or decreases. For a chart plus percentage change "
-                        "use chart with change:{kind:'percent',unit:''} and the original data in one call. Use square for "
+                        "use chart with change:{kind:'percent',unit:''} and the original data in one call. "
+                        "Put physical units on yLabel. Leave change.unit empty, even for percentages. Use square for "
                         "the graph of y = x². Use secant only for requested secants, tangents or slopes. "
                         "Copy the inputs. The tool computes the coordinates.",
                         plot_schema(), {"type":"object", "oneOf":[MEASURED,obj(graphic=graphics.OUTPUT)]},

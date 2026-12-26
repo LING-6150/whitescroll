@@ -10,6 +10,7 @@ from ..planner import verbatim
 DIMENSIONS = ("sourceRadius", "blockerRadius", "receiverRadius", "sourceDistance", "receiverDistance")
 SURFACES = ("sphere", "screen")
 LABEL_LIMIT = 16
+RECEIVER_SIZES = ("smaller", "larger", "unspecified")
 
 
 def _layout(args, round_surface):
@@ -17,8 +18,13 @@ def _layout(args, round_surface):
     if "geometry" in args:
         fields(args["geometry"], " ".join(DIMENSIONS))
         sizes = [number(args["geometry"][k]) for k in DIMENSIONS]
+    elif round_surface and args.get("receiverSize") != "larger":
+        # With no size information use equal symbols. Adding partial rays
+        # must never change the apparent size order of the objects.
+        radius = 28 if args.get("receiverSize") == "smaller" else 48
+        sizes = (104, 48, radius, 430, 210)
     else:
-        sizes = (76, 34, 110, 408, 244) if "penumbra" in args else (104, 54, 81, 370, 282)
+        sizes = (76, 34, 110, 408, 244)
     s, b, r, d, gap = sizes
     require(min(sizes) > 0, "Radii and center distances must be positive.")
     depth = r if round_surface else 0
@@ -31,13 +37,16 @@ def _layout(args, round_surface):
     return tuple(float(k*scale) for k in sizes)
 
 
-def _boundary(s, b, r, d, x, round_surface):
+def _boundary(s, b, r, d, x, round_surface, *, clipped=False):
     """One tangent and its first contact. Negative b selects a crossing tangent."""
     p = (s-b)/d
     q = sqrt(radicand(1, p))
     start = point(0, s, p, q, 0)
     h = rules.offset(s, p, x)
-    if round_surface:
+    if clipped:
+        # Limit a clear ray to the plane through the receiving center.
+        end = (x, h/q)
+    elif round_surface:
         require(abs(h) < r, "Both shadow boundaries must intersect the receiving sphere.")
         end = circle_contact((x, 0), r, (p, q), s)
         require(end[0] < x, "The boundary must reach the source-facing side of the sphere.")
@@ -61,7 +70,11 @@ def _check_rays(drawing):
             "The centers must be aligned in light order.")
     # Marks round to .001 board units. Allow for rounding both endpoints and the center.
     tolerance = .005
-    for prefix, radius in (("ray", b), ("outer", -b)):
+    clipped = "extent0" in marks
+    require(clipped == ("extent1" in marks) and ("outer0" in marks) == ("outer1" in marks)
+            and (not clipped or sphere and "outer0" not in marks),
+            "Only paired partial rays can pass outside a sphere.")
+    for prefix, radius in (("ray", b), ("extent" if clipped else "outer", -b)):
         if prefix == "outer" and "outer0" not in marks:
             continue
         for i, sign in enumerate((1, -1)):
@@ -74,6 +87,13 @@ def _check_rays(drawing):
             require(abs(start) <= tolerance and abs(source_side-sign*s) <= tolerance and
                     0 < along < length and abs(blocker_side-sign*radius) <= tolerance,
                     "The rendered ray must graze both the source and the blocker.")
+            if prefix == "extent":
+                # A miss has no footprint. Independently verify the rounded
+                # line clears the entire sphere before accepting its endpoint.
+                _, side = project(dx, dy, rx-x, axis-y)
+                require(u == rx and abs(side) > target[2]+tolerance,
+                        "A clipped ray must pass clear of the receiver.")
+                continue
             if sphere:
                 remaining, _ = project(dx, dy, rx-u, axis-v)
                 hit = remaining > 0 and abs(hypot(rx-u, axis-v)-target[2]) <= tolerance
@@ -83,9 +103,13 @@ def _check_rays(drawing):
 
 
 def shadow(args):
-    fields(args, "source blocker receiver surface umbra", "penumbra geometry")
+    fields(args, "source blocker receiver surface umbra", "penumbra geometry receiverSize")
     require(args["surface"] in SURFACES, "Choose a sphere or a screen for the receiving surface.")
     sphere = args["surface"] == "sphere"
+    schematic = "geometry" not in args
+    if "receiverSize" in args:
+        require(schematic and sphere and args["receiverSize"] in RECEIVER_SIZES,
+                "Relative size applies only to an unmeasured spherical receiver.")
     s, b, r, d, gap = _layout(args, sphere)
     x = d+gap
     left, axis = 450-x/2, 180
@@ -103,8 +127,11 @@ def shadow(args):
             drawing.append(mark("circle", color, left+cx, axis, radius, id=name))
         caption(name, color, cx, 360, min(d, gap, 224)-12, owner=name)
 
+    if schematic:
+        drawing.append(mark("text", "ink", 185, 27, text="Schematic · 非按比例", cell=310))
+
     def rays(radius, color, prefix):
-        (a, u), (z, v) = _boundary(s, radius, r, d, x, sphere)
+        (a, u), (z, v) = _boundary(s, radius, r, d, x, sphere, clipped=prefix == "extent")
         for i, sign in enumerate((-1, 1)):
             drawing.append(mark("line", color, left+a, axis+sign*u, left+z, axis+sign*v, id=prefix+str(i)))
         return abs(v)
@@ -129,13 +156,21 @@ def shadow(args):
         caption("umbra", "purple", front-65, 316, 140, owner="umbra")
         drawing.append(mark("arrow", "purple", left+front-65, 294, left+front, axis))
     if "penumbra" in args:
-        outer = rays(-b, "green", "outer")
+        clipped = schematic and sphere and rules.misses(s, -b, r, d, x)
+        outer = rays(-b, "green", "extent" if clipped else "outer")
         require(outer-inner >= 6, "The partial shadow must extend beyond the full shadow.")
-        band(-outer, -inner, "green", "upper")
-        band(inner, outer, "green", "lower")
-        y = (inner+outer)/2
-        edge = x-sqrt(radicand(r, y)) if sphere else x
-        caption("penumbra", "green", x-110, 28, 195, owner="upper")
+        if clipped:
+            # Point into the partial-shadow region between the two rays.
+            edge = d + (front-d)/2
+            y = (b+inner)/2 + (outer-inner)*(edge-d)/(2*gap)
+            owner = "extent1"
+        else:
+            band(-outer, -inner, "green", "upper")
+            band(inner, outer, "green", "lower")
+            y = (inner+outer)/2
+            edge = x-sqrt(radicand(r, y)) if sphere else x
+            owner = "upper"
+        caption("penumbra", "green", x-110, 28, 195, owner=owner)
         drawing.append(mark("arrow", "green", left+x-110, 50, left+edge-3, axis-y))
     _check_rays(drawing)
     return drawing

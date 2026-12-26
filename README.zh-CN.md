@@ -66,7 +66,7 @@ python -B -m src.server check --no-model
 python -B -m src.server --no-model
 ```
 
-在 Windows PowerShell 里也可依次运行 `.\run.cmd check --no-model` 和 `.\run.cmd --no-model`。打开终端显示的地址，默认是[本机白板](http://127.0.0.1:8787/)。按 Ctrl+C 停止服务。
+在 Windows PowerShell 里也可依次运行 `.\run.cmd check --no-model` 和 `.\run.cmd --no-model`。打开终端显示的地址，默认是[本机白板](http://127.0.0.1:8787/)。按 Ctrl+C 停止服务。 使用 `check --no-model` 时会跳过本地模型和图像生成硬件检查。如果没有可用的图像服务，新建课程时会默认关闭自动配图。
 
 - **云端模型**　点 **Chat** 旁的模型名，进入 **Model settings → Instruction model**，选择可用的服务，填写 API 密钥或使用已登录的 Codex CLI，点 **Apply**。服务商会收到问题和相关课堂上下文，可能产生费用。详见[模型设置](docs/guide.md#model-settings)和[密钥管理](docs/guide.md#save-api-keys-with-a-master-password)。
 - **本地 Qwen**　仓库不含模型权重或 llama.cpp。先停服，再按[机器配置](docs/guide.md#machine-settings)填写本机路径。在 Windows PowerShell 运行 `.\run.cmd check`，检查通过后运行 `.\run.cmd`。默认优先使用已转换的 27B Q4，缺少时回退到 Q8。详见[本地运行环境](docs/guide.md#local-runtime)。
@@ -82,6 +82,10 @@ python -B -m src.server --no-model
 ## Lean 运行时
 
 [Lean 运行时](docs/lean-runtime.md) 负责各学科的结构化计算及校验。默认从 PATH 查找 Lean，也可以在 `paths.lean` 或 `WHITESCROLL_LEAN` 中指定 Lean 4.22.0 可执行文件。通过 `run.cmd check` 查看当前后端。未安装 Lean 时，自动模式使用随项目提供的本地规则。
+
+普通引导课无需开启 SVG 或配图也可以调用计算工具。调用 `generate_lesson` 时，设置 `guided: true` 和 `sceneVersion: 1`。模型只提交计算操作和已知量，程序用同一次工具调用的结果生成计算步骤、例题和测验答案。纯概念页可以引用题目中的数字。工具失败时停止生成该页。
+
+调用 `render_shadow` 时，按光线传播方向给出光源、遮挡物和接收面的名称。球形接收面的示意图可用 `receiverSize` 表示它相对遮挡物更小（`smaller`）、更大（`larger`）或大小未知（`unspecified`）。未给尺寸时，图中会注明“非按比例”。要按比例绘制，请在 `geometry` 中给出全部五个尺寸，省略 `receiverSize`。详见[投影示意图](docs/guide.md#shadow-diagrams)。
 
 ## 许可证
 

@@ -76,6 +76,10 @@ def _loops(args):
             if len(edge) == 3 and edge[0] == edge[1]}
 
 
+class CalculationRequired(GraphError):
+    """The independent reader requests a tool in place of model prose."""
+
+
 def _reading(source, proposal, fields, loops, complete, *, language=None):
     from ..mcp_tools import RESPONSE_TOOL
     data = dict(request=source,
@@ -89,7 +93,19 @@ def _reading(source, proposal, fields, loops, complete, *, language=None):
         data["requestedLanguage"] = language
         instructions += ("\nUse requestedLanguage from the separate source reading as the output language. "
                          "Do not choose the language of a draft field. Keep literal labels unchanged.")
-    reply = _read("response", instructions, data, complete, verification_tool=RESPONSE_TOOL)
+    component = None
+    if proposal["op"] in ("answer", "cards"):
+        component = "calculation"
+        instructions += """
+Also give calculation. Return required if the request asks for a computed result
+or the draft provides one, even if the result appears correct, is written in words
+or is only an intermediate result. Return missing only for a request for necessary
+missing inputs without any calculated assertion. Return qualitative for a purely
+conceptual explanation, verbatim data or reference facts. If uncertain return status unclear."""
+    reply = _read("response", instructions, data, complete, verification_tool=RESPONSE_TOOL,
+                  component=component)
+    if reply.get("calculation") == "required":
+        raise CalculationRequired("A calculation requires a tool call with the original operands.")
     if reply == {"status": "unclear"}:
         raise GraphError("Could not confirm the requested language or unchanged-state event.")
     if language and reply["language"] != language:

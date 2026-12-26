@@ -52,7 +52,9 @@ Copy lengths exactly. The tool calculates endpoints. Colors ink, blue, green, or
     "shadow": """side view of a full shadow or eclipse from an extended light source. Three aligned
 bodies in light order. args: source, blocker, receiver, umbra (short display labels up to 16 characters
 each in the user's language), surface ("sphere" for a round receiver, "screen" for a flat one).
-For the two bounding rays supply just these five fields. Add penumbra (label) only to show partial
+For an unmeasured sphere include receiverSize relative to the blocker. Use smaller or larger
+for an established size order and unspecified for unknown or equal sizes. Omit receiverSize for
+a screen or explicit dimensions. Add penumbra (label) only to show partial
 shadow as well. The renderer computes tangents and shadow footprints. Use a schematic by default.
 Only for explicit dimensions give geometry with all five positive values in one unit: sourceRadius,
 blockerRadius, receiverRadius (screen half-height), sourceDistance and receiverDistance (both center

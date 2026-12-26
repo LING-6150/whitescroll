@@ -45,7 +45,7 @@ python -B -m src.server check --no-model
 python -B -m src.server --no-model
 ```
 
-Open the address printed in the terminal and choose a provider in **Model settings**. For local inference, follow the [local setup guide](docs/guide.md#local-runtime).
+Open the address printed in the terminal and choose a provider in **Model settings**. For local inference, follow the [local setup guide](docs/guide.md#local-runtime). The teaching-only check with `--no-model` skips local model and image hardware checks. When no image provider is available, **New class** starts with illustrations off.
 
 Choose **New class**, enter a topic and pick a level. Leave **Slides** on **Auto** or select a length from 3 to 12 to plan a specific sequence. For a lesson like the one in the video, try *Why does an 8 Ω resistor get twice the voltage of a 4 Ω resistor in a 12 V series circuit?*
 
@@ -201,6 +201,7 @@ A quotation carries a role, a range including delimiters and a speaker location.
 | `validate_network` | `whitescroll://schema/network` | `{"reading":{"edges":[{"source":"u","target":"v","caption":""}],"decision":"none","legend":false,"requiredJunctions":[]}}` |
 | `validate_component` | `whitescroll://schema/component` | `{"reading":{"at":"c7"}}` |
 | `validate_response` | `whitescroll://schema/response` | `{"reading":{"language":"English","edits":[],"loops":[{"id":"s1","support":"explicit","evidence":"Wait keeps the queue idle."}]}}` |
+| `validate_response` | `whitescroll://schema/response` | `{"reading":{"language":"en","edits":[],"loops":[],"calculation":"required"}}` |
 | `validate_operands` | `whitescroll://schema/operands` | `{"reading":{"name":"Cart","initial":9,"target":0,"speed":3,"evidence":"Cart moves from 9 to 0 at speed 3."}}` |
 
 For plain, directed associations use `validate_relations` with `{"reading":{"pairs":[["a","b"]]}}`. Use triples for labels, conditions and events. To check a single interval use `validate_component` with `{"reading":{"bounds":[{"line":1,"first":"c7","last":"c10"}]}}`. For two disputed roles, `{"reading":{"selections":["r2","r3"]}}` chooses the second option in the first row and the first option in the second row. Each row has two distinct IDs in order. The application binds these IDs to the options for this call and verifies the chosen ranges.
@@ -302,6 +303,8 @@ To draw a single copied word with one arrow, call `compose_board` with the compa
 Use the original sentence, including punctuation and internal spaces. Copy the text preceding the insertion into `beforeGap`. If the word occurs more than once, supply `beforePrinted` with the prefix up to the intended original occurrence. Choose distinct `from` and `to` roles. For additional marks use the full `lines`, `spans` and `pointers` form.
 
 For automatic visual selection, call `plan_diagram` with `{"prompt":"Map the dependencies in a publishing workflow","visuals":true}`. The model can return a card plan, an editable `title` and `drawing`, a validated `graphic` or an `image` suggestion. A suggestion does not submit an image job. Optional `art` and `icons` fields on automatic cards reference the illustration library. Omit `visuals` for the original card-only result. In board chat, `ask_tutor` accepts `"board":true,"visuals":true` to enable the same graph and image proposals.
+
+For an ordinary guided lesson, call `generate_lesson` with `{"topic":"Calculate the amount of substance for 24 g with molar mass 12 g/mol.","level":"Intermediate","index":0,"outline":[],"slide_count":3,"images":"none","guided":true,"sceneVersion":1}`. A numerical page uses a registered calculator for its working, example and quiz. The server validates and executes the operation locally. A qualitative page can quote quantities supplied in the topic. Neither mode requires an image provider.
 
 For a guided SVG lesson, call `generate_lesson` with `{"topic":"Reading a quadratic graph","level":"Intermediate","index":0,"outline":[],"slide_count":"auto","svg":true,"images":"none","guided":true,"sceneVersion":1}`. On the next page, increment `index`, append the returned heading to `outline` and reuse `slide_count`. If the result has a `study`, pass it unchanged as `priorStudy`. To include all earlier guided steps, send `stepHistory` in page order. Each entry contains `steps` with the original `stepId`, cumulative `strokes` and a short public `cue` of up to 36 characters, plus that page’s `study` if present. The server checks the order and recalculates supported marks. Use the same arguments with either MCP handshake. See the [protocol and drawing examples](docs/guide.md#reuse-from-an-mcp-client).
 
@@ -557,7 +560,7 @@ For measured diagrams, call `render_geometry` with the data in the original unit
 
 See [geometry operations](docs/guide.md#measured-diagrams) for paths, intersections, ordered attachments, intervals, motion and area.
 
-For an aligned shadow diagram, call `render_shadow` with the labels in light order. It returns an editable `title` and `drawing` offline. The two rays graze the source and blocker and end on the receiving surface. Choose `sphere` or `screen`. Add a `penumbra` label for the outer pair of rays. Omit `geometry` for a schematic. See the [geometry options and limits](docs/guide.md#shadow-diagrams).
+For an aligned shadow diagram, call `render_shadow` with the labels in light order. It returns an editable `title` and `drawing` offline. Choose `sphere` or `screen`. For a spherical schematic, `receiverSize` can be `smaller`, `larger` or `unspecified` relative to the blocker. Add a `penumbra` label to show the outer rays. Provide all five dimensions in `geometry` for a measured diagram. See the [geometry options and limits](docs/guide.md#shadow-diagrams).
 
 ```json
 {"op":"shadow","title":"Light and shade","args":{"source":"Lamp","blocker":"Ball","receiver":"Wall","surface":"screen","umbra":"Full shadow","penumbra":"Partial shadow"}}

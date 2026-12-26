@@ -327,6 +327,9 @@ def shadow_schema():
                                "center. For a screen, receiverRadius is its half-height.")
     args = optional(obj(source=label, blocker=label, receiver=label, umbra=label,
                         surface={"type": "string", "enum": list(optics.SURFACES)}),
+                    receiverSize={"type":"string", "enum":list(optics.RECEIVER_SIZES),
+                                  "description":"Schematic sphere radius compared to the blocker. "
+                                                "Omit for a screen or measured geometry."},
                     penumbra={**label, "description": "Label only when adding two partial-shadow rays."},
                     geometry=geometry)
     return obj(op={"type": "string", "enum": ["shadow"]}, title=text(110), args=args)

@@ -524,10 +524,21 @@ def lesson_grammar(layout, detailed=False, *, new_title=False, early_image=False
             extra = ""
     else:
         fields.append(("narrative", "narrative"))
+    # The operation is selected in the slide itself. The arithmetic branch
+    # ends at the typed call and has no model-authored solution fields.
+    suffix = ""
+    if scene and not svg:
+        from .calculation import operations
+        pos = next(i for i, (name, _) in enumerate(fields) if name == "steps")
+        choices = " | ".join(json.dumps(json.dumps(op)) for op in operations())
+        call = r'"{\"op\":" (' + choices + r') ",\"args\":" object ",\"language\":" ("\"en\"" | "\"zh\"") "}"'
+        missing = r'"{\"missing\":" sentence "}"'
+        fields.insert(pos, ("calculation", "(" + call + " | " + missing + r' | "null"'))
+        suffix = ")"
     prefix = " ".join(json.dumps((',' if i else '{') + json.dumps(name) + ':') + ' ' + rule
                       for i, (name, rule) in enumerate(fields))
     return ('root ::= ' + prefix +
-            r' ",\"question\":" sentence ",\"answer\":" sentence' + extra + ' "}"\n' + item + r'''
+            r' ",\"question\":" sentence ",\"answer\":" sentence' + extra + suffix + ' "}"\n' + item + r'''
 notes ::= "\"" char{12,220} "\""
 cue ::= "\"" char{6,178} "\""
 detail ::= "\"" char{4,130} "\""
@@ -536,7 +547,7 @@ narrative ::= "\"" char{40,540} "\""
 example ::= "\"" char{24,420} "\""
 scene ::= "\"" char{10,360} "\""
 ''' + TEXT + (_study_grammar(base) if scene and svg else '')
-            + (operation_spec.JSON_GRAMMAR if scene and (svg or early_image) else ''))
+            + (operation_spec.JSON_GRAMMAR if scene else ''))
 
 
 def as_text(value):
@@ -728,7 +739,9 @@ between edited prose and computed values. Distinguish proposed changes from save
     if data.get("sequential"):
         svg = data.get("svg", False)
         guided = data.get("guided", False)
-        instructions = slide_instructions(detailed)
+        from . import calculation
+        instructions = (calculation.instructions() if calculation.uses_call(data)
+                        else slide_instructions(detailed))
         if data.get("pastSteps"):
             instructions += """
 pastSteps is an ordered list of prior pages, each listing that page's steps in playback order.
@@ -956,6 +969,23 @@ readings in your spoken steps, cards or quiz."""
                 shape["imageCue"] = dict(first=0, containsAnswer=False)
                 rules += (' Include "imageCue":{"first":0,"containsAnswer":false} as a top-level field. '
                           'Use the zero-based step that first discusses the image and mark answers true.')
+        from . import calculation
+        if calculation.uses_call(data):
+            prose = {k:shape.pop(k) for k in ("steps","notes","example","question","answer") if k in shape}
+            header = as_text(shape)
+            call = as_text(dict(shape, calculation=dict(op="operation", args={}, language="en")))
+            return ("\nProduce ONE page in the topic's language. Follow the assigned layout. "
+                    "Select the format from the task and whether all inputs are available. "
+                    "Header fields in order: " + header +
+                    "\nFor a purely qualitative topic add calculation set to null followed by these fields: "
+                    + as_text(prose) + ". Use icon \"-\". " + rules +
+                    " Never introduce numerical results on a qualitative page. "
+                    "Use a distinct heading up to 90 characters and keep notes between 12 and 220 characters."
+                    '\nIf essential quantities are missing, append only "calculation":{"missing":"ask for the '
+                    'missing quantities in one short question, without numbers"}.'
+                    "\nFor a numerical task with supplied givens use only this complete format on each page, "
+                    "including introduction and recall. Fill in op and args from the catalogue. "
+                    "Use zh for Chinese and en for English. Stop immediately after the call.\n" + call)
         formats = as_text(shape)
         if compact_measured and data.get("sceneVersion") and data.get("svg") and not data.get("ramp"):
             measured = {k:v for k,v in shape.items() if k not in ("notes","example","question","answer")}

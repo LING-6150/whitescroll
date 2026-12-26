@@ -96,6 +96,7 @@ _DATA_PLOTS = {
     "chart": ("points", ("change",)),
 }
 _HINT = {
+    "shadow": "Identify the light source, blocker, receiver and shadow regions.",
     "intercepts": "Give the line equation and the requested axis crossings.",
     "projection": "Give the original point and line for the perpendicular.",
     "computed_bars": "Give the named categories, operands and units for each calculation.",
@@ -128,6 +129,8 @@ _HINT = {
 
 def scope(op, args):
     """Select a data schema from validated operation arguments only."""
+    if op == "shadow" and "geometry" not in args:
+        return op
     if op in measurements.READERS or op in _DATA_PLOTS or op in (
             "sketch", "attachments", "plane", "polygon", "series", "piecewise", "logic", "routes",
             "computed_bars", "intercepts", "projection"):
@@ -2024,6 +2027,87 @@ def _verify_dimensions(kind, args, source, complete, evidence):
     return (None if fixed is draft else fixed), (kind, len(draft))
 
 
+def _confirm_mark(kind, description, source, complete, evidence):
+    """Require two source-bound readings before resolving a disputed visible mark."""
+    def read(extra):
+        mark = _read(kind, """Decide only if the request asks to DISPLAY the specified mark.
+Return requestedMark with include (a Boolean) and evidence (the exact instruction copied
+from the original request). Mere mention in a prohibition does not request a mark.
+Use status unclear for an implicit or ambiguous requirement. """ + extra,
+            dict(request=source, mark=description), complete, component="requestedMark",
+            evidence=evidence)["requestedMark"]
+        if not guards.quoted(source, mark["evidence"]):
+            raise GraphError("The mark needs a literal instruction from the source.")
+        return mark
+
+    first = read("Check the list of requested labels and features.")
+    second = read("Check the scope of each instruction, including exclusions.")
+    if not rules.concern(source, str(first["include"]), str(second["include"]),
+                         first["evidence"], second["evidence"]):
+        raise GraphError("The independent readings disagree on a requested mark.")
+    evidence.setdefault("confirmedMarks", []).append(description)
+    return first["include"]
+
+
+def clarify_percent_unit(args, source, complete, trace):
+    """Remove only redundant notation in generated comparisons. Keep every sample and axis."""
+    query = args.get("change")
+    if (not isinstance(query, dict) or query.keys() != {"kind", "unit"}
+            or query["kind"] != "percent" or not isinstance(query["unit"], str)):
+        return
+    unit = query["unit"]
+    if not (guards.selection(["%", "％"], [unit])
+            or (unit == args.get("yLabel") and guards.quoted(source, unit))):
+        return
+    evidence = {}
+    if not _confirm_mark("chart", "Percentage change between the first and last totals",
+                         source, complete, evidence):
+        raise GraphError("The percentage comparison was not confirmed.")
+    if trace is not None:
+        trace.update(evidence)
+    return dict(args, change=dict(query, unit=""))
+
+
+def _verify_shadow(args, source, complete, evidence):
+    """Bind physical roles independently of proposed order, relative size and layout."""
+    roles = ("source", "blocker", "receiver")
+    names = [args[key] for key in roles]
+    if len(set(names)) != len(roles):
+        raise GraphError("Each optical role requires a distinct display name.")
+
+    def read():
+        scene = _read("shadow", """Read the original request as an aligned, unmeasured shadow.
+Return shadowScene with lightOrder (the supplied names in order from light source through
+opaque blocker to receiver), surface (sphere or screen), partial (true when the penumbra, outer
+shadow boundaries or partial-shadow region must be shown, even for a total eclipse),
+and receiverSize. Compare the physical radius of the RECEIVER
+with the BLOCKER, ignoring distance. Use smaller or larger for a stated relationship or
+established physical size order. Use unspecified for a screen or an unknown or equal size.
+Do not invent dimensions. For supplied measurements, incompatible names, unknown roles
+or unsupported configurations use status unclear.""",
+            dict(request=source, names=sorted(names)), complete, component="shadowScene",
+            evidence=evidence)["shadowScene"]
+        if scene["surface"] == "screen" and scene["receiverSize"] != "unspecified":
+            raise GraphError("A screen has no spherical size order.")
+        if scene["partial"] != ("penumbra" in args):
+            # Resolve only the disputed rendering flag. Never replace a label,
+            # reverse the physical roles or convert the receiving surface.
+            scene["partial"] = _confirm_mark(kind="shadow", source=source, complete=complete,
+                description="Penumbra (the region of partial shadow) or its outer boundaries",
+                evidence=evidence)
+        return scene
+
+    draft = dict(lightOrder=names, surface=args["surface"], partial="penumbra" in args,
+                 receiverSize=args.get("receiverSize", "unspecified"))
+    checked = confirm_display("shadow", draft, read(), reread=read, evidence=evidence,
+        protected=lambda d: [d["lightOrder"], d["surface"], d["partial"]],
+        choices=lambda d: [d["receiverSize"]],
+        revise=lambda d, size: dict(d, receiverSize=size[0]))
+    evidence["receiverSize"] = checked["receiverSize"]
+    fixed = None if checked is draft else dict(args, receiverSize=checked["receiverSize"])
+    return fixed, ("shadow", len(roles))
+
+
 def _clarify_axis(args, data, source, complete, evidence):
     """Check two encodings of the same ordered axis without disclosing the disputed coordinates."""
     from fractions import Fraction
@@ -2061,6 +2145,55 @@ For multiple axes, implicit labels, omitted values or ambiguity use status uncle
     data["points"] = [[x, y] for x, (_, y) in zip(draft, data["points"], strict=True)]
     if evidence is not None:
         evidence["axisClarification"] = len(ticks)
+
+
+def _clarify_percentage_chart(args, reading, source, complete, evidence):
+    """Disambiguate a comparison of readings from one derived percentage bar."""
+    from fractions import Fraction
+    from ..mcp_tools import OPERANDS_TOOL
+    if (args["type"] != "bar" or args.get("change", {}).get("kind") != "percent"
+            or len(reading["rows"]) != 1 or reading["orientation"] != "vertical"
+            or reading["highlight"] != "none"):
+        return reading
+    row, = reading["rows"]
+    points = args["points"]
+    if (row["operation"] != "percent" or len(points) < 2
+            or row["name"] not in (points[0][0], points[-1][0])
+            or not guards.quoted(source, row["name"])):
+        return reading
+
+    def exact(pair):
+        return [str(Fraction(str(v))) for v in pair]
+
+    if not guards.ordered_rows(exact((row["left"], row["right"])), exact((points[0][1], points[-1][1]))):
+        raise GraphError("The ordered operands for percentage change differ.")
+    unit = reading["unit"]
+    if unit and not (guards.quoted(source, unit) and guards.quoted(args.get("yLabel", ""), unit)):
+        raise GraphError("The chart must retain the original unit on its value axis.")
+
+    def read(extra):
+        result = _read("chart", """Distinguish a chart of original amounts from a chart
+of calculated amounts. Return status unclear for a derived bar (including one amount
+as a percentage of another), a reference line, horizontal bars or uncertain intent.
+Only for a vertical bar chart displaying the ORIGINAL amounts with a separate percentage
+change, give chartType, points in order, change, categorySpan and verbatim evidence.
+Use one point per category, an empty categorySpan for individual names and change
+{kind:"percent",unit:""}. Never supply an answer. """ + extra,
+            dict(request=source), complete, verification_tool=OPERANDS_TOOL,
+            component="chartType", evidence=evidence)
+        if (result.get("chartType") != "bar" or result["change"] != args["change"]
+                or not guards.quoted(source, result["evidence"])):
+            raise GraphError("The source does not confirm the percentage chart.")
+        return result
+
+    first = read("Check which quantities set the bar heights.")
+    second = read("Check whether the user expects original data and a separate comparison.")
+    fields = ("chartType", "points", "change", "categorySpan")
+    if not agree([[first[k] for k in fields]], [[second[k] for k in fields]], [], [], []):
+        raise GraphError("The independent percentage chart readings disagree.")
+    if evidence is not None:
+        evidence["comparisonReadings"] = 2
+    return first
 
 
 def _plain_bar_form(kind, data):
@@ -2241,8 +2374,11 @@ def _verify_data_plot(kind, args, source, complete, evidence):
     instructions = """Identify the requested visual form without seeing the proposed diagram.
 Return one reading. Include evidence copied verbatim from the request. Copy data names
 exactly in requested order or order of mention. Preserve all units. Do not calculate results.
-For independent calculations per category return rows of {name,operation,left,right}, unit,
-orientation and highlight with the source operands. Never substitute computed readings or points.
+When comparing two or more original totals, keep one point per total, even if a single
+percentage change is also requested. Use chartType, points, change and categorySpan for that.
+A percentage CHANGE between totals is not the percent operation on a derived bar.
+Only for a separate calculation INSIDE each category return rows of {name,operation,left,right},
+unit, orientation and highlight with the source operands. Never substitute computed readings or points.
 For a pie chart use parts, total and unit. For an interval bar comparison use bars, unit and overlap.
 For bars with an orientation, measurement unit, reference line, consecutive changes or highlighted
 extrema use readings, initial, labels, unit, highlight, orientation and guide. For running levels
@@ -2307,7 +2443,39 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
             raise GraphError(_HINT[kind])
         if not guards.quoted(source, data.get("evidence")):
             raise GraphError("The source excerpt must be copied verbatim.")
+        if kind == "chart" and "rows" in data:
+            data = _clarify_percentage_chart(args, data, source, complete, evidence)
+        # A chart can display the same unit once on its value axis. Only
+        # reconcile direct bars and keep all the existing guide and order checks.
+        if (kind == "chart" and args["type"] == "bar" and "readings" in data
+                and data["unit"] and args.get("yLabel")):
+            unit = data["unit"]
+            if not guards.quoted(source, unit):
+                raise GraphError("The measurement unit needs an exact source reference.")
+            if args["yLabel"] != unit:
+                _confirm_unit_name(kind, source, args["yLabel"], unit, complete, evidence)
+            data = dict(data, unit="")
+            if evidence is not None:
+                evidence["unitOnAxis"] = unit
+        plain_chart = data.get("chartType") == "bar"
         data = _plain_bar_form(kind, data)
+        # The plain chart schema has no measurement field. Its absence is
+        # inconclusive. Ask for the original readings without showing the draft.
+        if (kind == "bars" and plain_chart and "readings" in data and key == "readings"
+                and args["unit"] and args["initial"] is None):
+            measured = _read(kind, """Read the original named bar heights and their common
+measurement unit. Use readings, labels, initial null, unit, orientation, highlight, guide
+and verbatim evidence. Copy the unit exactly. If none is supplied use an empty unit.
+For a derived quantity, extra comparison, or uncertain form return status unclear.""",
+                dict(request=source), complete, verification_tool=OPERANDS_TOOL,
+                component="readings", evidence=evidence)
+            if ("readings" not in measured or measured["initial"] is not None
+                    or measured["unit"] != args["unit"] or not guards.quoted(source, measured["evidence"])
+                    or not guards.ordered_rows(data["labels"], measured["labels"])
+                    or not guards.ordered_rows(inputs(data)[1:], inputs(measured)[1:])):
+                raise GraphError("The named bars, values and measurement unit must agree.")
+            data = measured
+            evidence["confirmedUnit"] = measured["unit"]
         if key not in data:
             raise GraphError("The proposed chart does not match the requested form and marks.")
         span = ""
@@ -2937,7 +3105,9 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
 
     original = args
     try:
-        if kind in ("sketch","attachments"):
+        if kind == "shadow":
+            fixed, comparison = _verify_shadow(args, source, complete, evidence)
+        elif kind in ("sketch","attachments"):
             from ..mcp_tools import SKETCH_TOOL
             if kind == "sketch":
                 if drawing is None:

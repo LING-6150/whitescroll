@@ -674,6 +674,8 @@ For classical mechanics, Einstein relativity, quantum mechanics, mathematics, ch
 
 For a numerical example, ask “What is the small-angle period of a 1 m pendulum if gravity is 9.81 m/s²?” The [Python subject library](../README.md#python-subject-library) uses ≈ for estimates. In a guided lesson, select the length and choose **Try value** to compare periods. Enter angles in the stated unit and supply physical constants when required.
 
+In **New class**, ordinary guided slides can use the same calculators as Chat. Choose a numerical topic and supply the measurements and units. SVG and illustrations are optional. The tool supplies the worked steps and quiz answer. A request for missing measurements stops the slide so you can supply the missing details. For a conceptual topic the model can still teach without a calculation. A successful call checks the calculation for its submitted inputs. Check that the selected inputs and requested quantities match the question.
+
 Pass `op`, `title` and `args` to `solve_science`. Supply all listed quantities as numbers in the named units. The tool uses exact rational arithmetic and returns worked `steps` and an `answer`.
 
 | Operation | Arguments in input order | Calculation |
@@ -731,15 +733,17 @@ In a plane, use `construct` to define up to four additional points. A midpoint t
 
 ### Shadow diagrams
 
-Use `render_shadow` with `op: "shadow"`, a short `title` and an `args` object. Give the four labels `source`, `blocker`, `receiver` and `umbra` in the intended language, each up to 16 characters. Choose `surface: "sphere"` for a round receiver or `"screen"` for a flat screen perpendicular to the light axis. A purple segment marks the full shadow. Supplying a `penumbra` label adds the two crossing tangents and marks the surrounding partial shadow in green.
+Use `render_shadow` with `op: "shadow"`, a short `title` and an `args` object. Give the four labels `source`, `blocker`, `receiver` and `umbra` in the intended language, each up to 16 characters. Choose `surface: "sphere"` for a round receiver or `"screen"` for a flat screen perpendicular to the light axis. A purple segment marks the full shadow. Supplying a `penumbra` label adds the two crossing tangents and marks any partial shadow on the surface in green.
 
-Without dimensions the drawing is schematic. To preserve proportions, supply all five positive measurements in `args.geometry` in one unit. Both distances are measured from the center of the blocker. Use the half-height of a screen as its receiver radius.
+Without dimensions the drawing is marked as schematic. For a sphere, set `receiverSize` relative to the blocker to `smaller`, `larger` or `unspecified`. The last option uses equal symbols without asserting their real sizes. Omit this option for a screen or a measured drawing. Changing which rays are visible preserves the size relation. When outer rays pass outside the sphere, the diagram shows their extent at the plane through the receiver's center. It draws no false point of contact.
+
+To preserve proportions, supply all five positive measurements in `args.geometry` in one unit. Both distances are measured from the center of the blocker. Use the half-height of a screen as its receiver radius.
 
 ```json
 {"op":"shadow","title":"Shadow on a curved surface","args":{"source":"Emitter","blocker":"Disk","receiver":"Sphere","surface":"sphere","umbra":"Umbra","geometry":{"sourceRadius":7,"blockerRadius":4,"receiverRadius":11,"sourceDistance":42,"receiverDistance":24}}}
 ```
 
-The operation covers a side view with all centers on one axis and a shadow that reaches the receiver. It reports an error for overlapping bodies, missing measurements in a supplied geometry, boundaries that miss the receiver, or features too small to draw. It does not model off-axis or annular eclipses.
+The operation covers a side view with all centers on one axis and a shadow that reaches the receiver. It reports an error for overlapping bodies, missing measurements in a supplied geometry, boundaries that miss the receiver in measured diagrams, or features too small to draw. It does not model off-axis or annular eclipses.
 
 [Shadow.lean](../src/lean/Shadow.lean) adds the common tangent, axial shadow margin, flat screen and separation rules to the shared geometry. It generates [the shadow-specific arithmetic](../src/lean/generated/shadow_rules.py). The model chooses the roles. Python selects the roots, scales the scene and checks tangency and first contact again on the rounded coordinates to within 0.005 board units. The proofs assume the specified unit normal and roots.
 

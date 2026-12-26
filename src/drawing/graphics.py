@@ -526,8 +526,12 @@ def _change_labels(graph):
             raise GraphError(str(exc)) from None
         shown = Decimal(value.numerator) / value.denominator
         sign = "+" if value > 0 else ""
-        approx = "" if Fraction(shown) == value else "≈ "
-        yield _label(f"{_format(xs[0])} → {_format(xs[-1])}    {approx}{sign}{_format(shown)}%", 110)
+        first, last = _format(ys[0]), _format(ys[-1])
+        if readings[-1] < 0:
+            last = f"({last})"
+        yield _label(f"{_format(xs[0])} → {_format(xs[-1])}", 110)
+        relation = "=" if Fraction(shown) == value else "≈"
+        yield _label(f"({last} − {first}) / {first} {relation} {sign}{_format(shown)}%", 110)
         return
     rows = rules.comparison_bars(readings[0], readings[1:], "max" if rise else "min")
     # The selected intervals all have the same signed extremum.

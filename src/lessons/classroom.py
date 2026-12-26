@@ -189,8 +189,10 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                 raise SlideError(f"Invalid slide JSON at line {exc.lineno}, column {exc.colno}.") from None
             except ValueError:
                 raise SlideError("The slide JSON was incomplete or malformed.") from None
-            require_example = detailed
-            if remote:
+            from . import calculation
+            computed = calculation.uses_call(data) and calculation.bind(raw, data, title, trace)
+            require_example = detailed or computed
+            if remote and not computed:
                 raw, require_example = remote.slide_fields(raw, data)
             if isinstance(raw, list):
                 raise SlideError(f"Expected one slide object. Received an array of length {len(raw)}.")
@@ -210,8 +212,22 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                 try:
                     if contract and presentation is None:
                         contract = lesson_reader.compare_page(contract,raw.get("study"),data,complete,trace)
-                    raw, title, measured_count = prepare(raw, data, title, need_title, require_example,
-                                                         request, complete, trace, contract=contract)
+                    if computed and need_title:
+                        # Reuse the heading correction without giving it access to the
+                        # calculator, its operands, the finished steps or quiz.
+                        from ..engine.completeness import Missing
+                        gaps = Missing()
+                        gaps.add(("title",), "Distinct descriptive heading, up to 90 characters")
+                        header = gaps.fill({}, request, complete, dict(topic=data["topic"],
+                                           layout=data["layout"], previous=previous))
+                        title = titles([*previous, header["title"]], len(previous)+1)[-1]
+                        if title.casefold() in used:
+                            raise SlideError("The calculated page repeated an earlier heading.")
+                        if trace is not None:
+                            trace["titleCorrection"] = True
+                    elif not computed:
+                        raw, title, measured_count = prepare(raw, data, title, need_title, require_example,
+                                                             request, complete, trace, contract=contract)
                 except (ValueError, TypeError, RecursionError) as exc:
                     raise SlideError(str(exc) if isinstance(exc, ValueError) else "Invalid slide components.") from None
                 if need_title:
@@ -341,6 +357,8 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                        and (c[2] == "-" or c[2] in ART) for c in cards):
                 raise SlideError("Invalid slide graphics. Check the card format.")
             raw["items"] = [c[:2] for c in cards]
+            if calculation.uses_call(data) and not computed:
+                calculation.check_prose(dict(raw, title=title), data["topic"])
             page = parse_page(raw, title, require_example, image=data["illustrate"],
                               review_steps=steps if data.get("sceneVersion") else None)
             if study:

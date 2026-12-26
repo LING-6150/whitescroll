@@ -5,6 +5,10 @@ def separated(s, b, depth, d, gap):
     return (((s + b) < d) and ((b + depth) < gap))
 
 
+def misses(s, b, r, d, x):
+    return (((r * d) * (r * d)) < (((b * x) - (s * (x - d))) * ((b * x) - (s * (x - d)))))
+
+
 def offset(s, p, x):
     return (s - (p * x))
 

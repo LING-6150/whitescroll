@@ -70,13 +70,14 @@ def selected_route(free):
     return text_route(MODEL, free, os.getenv("WHITESCROLL_GPU_LAYERS"))
 
 
-def check_settings(no_model, use_ssd):
+def check_settings(no_model, use_ssd, *, check_images=True):
     """Show effective settings and check active runtime files without loading weights."""
     files = [] if no_model else [EXE, MODEL]
-    if KREA["enabled"]:
+    local_images = check_images and KREA["enabled"]
+    if local_images:
         files.extend(illustrations.FILES)
     missing = [str(path) for path in files if not path.is_file()]
-    if KREA["enabled"] and not illustrations.CUDA.is_dir():
+    if local_images and not illustrations.CUDA.is_dir():
         missing.append(str(illustrations.CUDA))
     free = None if no_model else free_vram()
     report = {"config": str(CONFIG_FILE), "lean": lean_runtime.check(), "python": sys.executable, "board": URL,
@@ -89,7 +90,7 @@ def check_settings(no_model, use_ssd):
               "free_vram_mib": free, "estimated_route": None if no_model else vars(selected_route(free)),
               "qwen": None if no_model else {k: v for k, v in QWEN.items()
                                              if k not in ("model", "gpu_layers") and not isinstance(v, dict)},
-              "ssd_kv": use_ssd, "krea2": KREA if KREA["enabled"] else False,
+              "ssd_kv": use_ssd, "krea2": KREA if local_images else False,
               "kokoro": kokoro.installed(), "missing": missing}
     remote = CREDENTIALS.select(DEFAULT_PROVIDER)
     if remote:
@@ -623,7 +624,7 @@ def main():
         raise SystemExit(f"Check {API_TOKENS_FILE}: {exc}") from None
     try:
         if options.action == "check":
-            return check_settings(skip_local, use_ssd)
+            return check_settings(skip_local, use_ssd, check_images=not options.no_model)
         lean_runtime.check()
     except LeanError as exc:
         raise SystemExit(str(exc)) from None

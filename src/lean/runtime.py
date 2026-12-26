@@ -74,7 +74,7 @@ def percent_change(start, finish):
                            (start.as_integer_ratio(), finish.as_integer_ratio()))
         value = None if pair is None else _fraction(pair)
     if value is None:
-        raise ValueError("A percentage change needs a positive starting value.")
+        raise ValueError("Percentage change is undefined from zero. This comparison needs a positive starting value.")
     if not isinstance(value, Fraction):
         raise LeanError("Invalid relative change from Lean.")
     return value
@@ -273,6 +273,7 @@ compatible = Rule("geometry", graph_rules.compatible, 3)
 step_join = Rule("geometry", graph_rules.step_join, 4)
 offset = Rule("optics", shadow_rules.offset, 3, 1)
 margin = Rule("optics", shadow_rules.margin, 4, 1)
+misses = Rule("optics", shadow_rules.misses, 5)
 separated = Rule("optics", shadow_rules.separated, 5)
 concern = Rule("language", intent_rules.concern, 5)
 anchored = Rule("language", intent_rules.anchored, 4)

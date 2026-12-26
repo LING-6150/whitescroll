@@ -101,6 +101,8 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
   | "geometry", "project", [a, b, x, y] => return pair (Geometry.project plane a b x y)
   | "optics", "offset", [s, p, x] => return number (Shadow.offset shadow s p x)
   | "optics", "margin", [s, b, d, x] => return number (Shadow.margin shadow s b d x)
+  | "optics", "misses", [s, b, r, d, x] =>
+    return toJson (Shadow.misses shadow Rat.lt s b r d x)
   | "optics", "separated", [s, b, depth, d, gap] =>
     return toJson (Shadow.separated ⟨(· + ·), Rat.lt, (· && ·)⟩ s b depth d gap)
   | _, _, _ => throw "Unsupported numeric rule or arity"

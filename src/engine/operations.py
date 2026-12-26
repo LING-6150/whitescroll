@@ -437,8 +437,23 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
         if trace is not None:
             trace["verification"] = dict(kind="selected_input", corrected=checked is not None)
     if request.get("json_object") and source:
-        from .response_review import review
-        reviewed = review(proposal, source, complete, trace)
+        from .response_review import CalculationRequired, review
+        try:
+            reviewed = review(proposal, source, complete, trace)
+        except CalculationRequired:
+            # Discard the prose. A correction can select only a registered
+            # calculator, and must pass the ordinary input and intent checks.
+            if corrections or (selection and "target" in selection["selection"]):
+                raise
+            system, *rest = request["messages"]
+            reminder = ("\nThe request needs a calculation. Submit exactly one calculation tool call "
+                        "using original givens. Do not return a text reply, cards or a precomputed answer.")
+            correction = dict(request, messages=[dict(system, content=system["content"] + reminder), *rest])
+            result, _, proposal = _plan(correction, complete, chat=chat, ramp=ramp, tick=tick,
+                trace=trace, selection=selection, source=source, calculation_only=True)
+            corrections, reviewed = 1, None
+            if trace is not None:
+                trace["calculationRequested"] = True
         if reviewed is not None:
             from .completeness import generated_requirements
             generated_requirements(reviewed["op"], reviewed["args"], source)
@@ -481,7 +496,7 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
     return result, corrections
 
 
-def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
+def _plan(request, complete, *, chat, ramp, tick, trace, selection, source, calculation_only=False):
     """Allow one correction, bound to the original sources and required operation."""
     from .completeness import Missing, arguments, local_defaults, check_repair, generated_requirements
     from ..mcp_tools import CALCULATION_TOOLS, planner_tools, OPERATION_TOOLS, RequiredOperation
@@ -490,6 +505,8 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
     mode = "chat" if chat else "draw"
     if selection is not None:
         mode = "study" if "target" in selection["selection"] else "object"
+    if calculation_only:
+        mode = "calculation"
     if request.get("json_object"):
         # Only automatic Draw and board Chat can request these local renderers.
         request = dict(request, visual_tools=mode)
@@ -525,7 +542,7 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 return execute(schematic, chat=chat, trace=trace)
         return result
 
-    for attempt in range(2):
+    for attempt in range(1 if calculation_only else 2):
         pieces = []
         native = False
         try:
@@ -547,7 +564,7 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
         except ToolCallShapeError:
             # No action has been decoded or executed. Consume the existing
             # correction allowance without forwarding partial calls.
-            if attempt or pieces or not request.get("visual_tools"):
+            if calculation_only or attempt or pieces or not request.get("visual_tools"):
                 raise
             messages = request["messages"]
             reminder = "\nSubmit exactly one function call for the whole request. Do not combine tools."
@@ -560,6 +577,10 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
         proposal = None
         try:
             proposal = generated_json(raw)
+            if calculation_only:
+                op = proposal.get("op") if isinstance(proposal, dict) else None
+                require(isinstance(op, str) and OPERATION_TOOLS.get(op) in CALCULATION_TOOLS,
+                        "A calculation tool call is required.")
             if required_op:
                 require(isinstance(proposal, dict) and proposal.get("op") == required_op,
                         "Use the independently established representation.")
@@ -646,6 +667,8 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 trace["transport"] = "native" if native else "structured"
             return result, attempt, proposal
         except (ValueError, TypeError, RecursionError, ArithmeticError) as exc:
+            if calculation_only:
+                raise
             if isinstance(exc, (graphics.GraphError, InvalidFigure)):
                 reason = str(exc)
             elif isinstance(exc, json.JSONDecodeError):
@@ -674,6 +697,16 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                     gaps.add(("title",), "Brief topic title without calculations")
                 args = proposal.get("args")
                 complete_args = hosted and isinstance(args, dict) and not gaps
+                if complete_args and op == "chart":
+                    from .intent_verification import clarify_percent_unit
+                    confirmed = clarify_percent_unit(args, source, complete, trace)
+                    if confirmed is not None:
+                        fixed = dict(proposal, args=confirmed)
+                        result = dispatch(fixed)
+                        if trace is not None:
+                            trace.update(transport="native" if native else "structured",
+                                         repaired=["args.change.unit"])
+                        return result, 1, fixed
                 if complete_args and op == "annotate":
                     from .intent_verification import confirm_colliding_pointers
                     confirmed = confirm_colliding_pointers(args,source,complete,trace)
