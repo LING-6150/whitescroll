@@ -54,6 +54,16 @@ export function caption_groups(subjects, classified, repeated, roles, within_sou
 }
 
 /**
+ * @param {readonly string[]} subjects
+ * @param {readonly string[]} styled
+ * @param {readonly string[]} visible
+ * @param {readonly string[]} assessed
+ */
+export function mark_display(subjects, styled, visible, assessed) {
+  return ((new Set(subjects).size === subjects.length && (new Set(styled).size === styled.length && (subjects.every(id => styled.includes(id)) && styled.every(id => subjects.includes(id))))) && ((new Set(visible).size === visible.length && visible.every(id => subjects.includes(id))) && (new Set(visible).size === visible.length && (new Set(assessed).size === assessed.length && (visible.every(id => assessed.includes(id)) && assessed.every(id => visible.includes(id)))))));
+}
+
+/**
  * @param {readonly string[]} ids
  */
 export function distinct_ids(ids) {

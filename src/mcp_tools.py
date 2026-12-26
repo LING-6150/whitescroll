@@ -252,18 +252,37 @@ def planner_parameters(mode, name):
 
 
 def verification_contract(name, component=None):
-    """Limit a single-field review to the registered variant or explicit uncertainty."""
+    """Restrict a typed subtask to one registered reading or explicit uncertainty."""
     if name not in VERIFICATION_TOOLS:
         raise ValueError("Unknown verification tool.")
     if component is None:
         return TOOLS[name]
-    if name != COMPONENT_TOOL or not isinstance(component, str):
-        raise ValueError("Only a component reading can select a field.")
-    choices = COMPONENT_READING["properties"]["reading"]["anyOf"]
-    selected = [row for row in choices if row is not UNCLEAR and row["properties"].keys() == {component}]
+    if not isinstance(component, str):
+        raise ValueError("Select a named reading.")
+    if name == COMPONENT_TOOL:
+        schema = COMPONENT_READING
+    elif name == MARKS_TOOL and component in ("characters", "literals"):
+        schema = MARK_READING
+    elif name == RELATIONS_TOOL and component in ("pairs", "services", "gates"):
+        schema = RELATION_READING
+    else:
+        raise ValueError("This tool does not support a restricted reading.")
+    choices = schema["properties"]["reading"]["anyOf"]
+    if name == MARKS_TOOL:
+        # Generated readings include notes. Direct MCP clients retain both
+        # legacy forms. Literal locations require the complete original text.
+        selected = [row for row in choices if row is not UNCLEAR and "notes" in row["properties"]
+                    and ("sources" in row["properties"]) == (component == "literals")]
+    else:
+        selected = [row for row in choices if row is not UNCLEAR and component in row["properties"]]
+    if name == COMPONENT_TOOL:
+        selected = [row for row in selected if len(row["properties"]) == 1]
+    elif component == "pairs":
+        selected = [row for row in selected if row["properties"].keys() == {"pairs", "directed"}]
     if len(selected) != 1:
-        raise ValueError("Expected a unique single-field reading.")
-    return reading_tool(f"Report only {component} or status unclear.", COMPONENT_READING,
+        raise ValueError("Expected a unique reading variant.")
+    fields = selected[0]["properties"]
+    return reading_tool(f"Report {', '.join(sorted(fields))} or status unclear.", schema,
                          contract=obj(reading={"anyOf": [selected[0], UNCLEAR]}))
 
 
@@ -311,7 +330,8 @@ TOOLS = {
                            "For y=m*x+k set a=-m, b=1, c=k. Give xName and yName, empty for omitted axes. "
                            "Set drawLine true only if requested. The tool solves for and verifies each point.",
                            operation_schema(dict(intercepts=obj(**INTERCEPTS))), CHECKED, render_algebra),
-    "render_derived_chart": Tool("Draw bars when each category requires arithmetic, including rate times quantity. "
+    "render_derived_chart": Tool("Draw bars from a separate pair of source operands for each category. "
+                                 "Independent starting values belong in separate rows, even for identical operations. "
                                  "Use computed_bars with rows in source order. Each row has name, operation, "
                                  "left and right operands. Copy just the category name without quantities or units. "
                                  "Put rate first for multiply. Give the result unit or "
@@ -321,14 +341,18 @@ TOOLS = {
     GEOMETRY_TOOL: Tool("For axis intercepts use render_algebra. For per-category arithmetic use render_derived_chart. "
                         "Use bars for direct readings, reference lines, consecutive changes or extrema. Pass "
                         "original readings and the initial value for differences, null for direct values. "
-                        "For running totals use initial and signed changes instead of readings. Include the initial label. "
+                        "Use initial and signed changes only for one running total where each result becomes the "
+                        "next starting value. Include the initial label. "
                         "Use labels [] for numbered items and copy the unit verbatim. "
                         "Draw a pie chart with pie, or labeled scatter points and a threshold with scatter. "
                         "Use polygon for named triangles and other convex polygons with right angles or side labels. "
                         "Use attachments for hanging objects, pivots "
                         "and chains on a beam. Use plane for quadratic curves, Cartesian paths and named constructions, projection "
                         "only for distance from a specified point to a line, series for measured lines and "
-                        "crossings, piecewise for constant levels on intervals with open or closed endpoints, "
+                        "crossings. Keep full destinations unless a stopping condition is given. "
+                        "Use piecewise for constant levels. Each segment is "
+                        "[low,high,value,includeLow,includeHigh] with Boolean flags. "
+                        "For a full domain use [low,high,includeLow,includeHigh]. Use "
                         "ranges for interval bars and overlaps, inset for uniform borders, "
                         "trapezoid for perpendicular partitions and region areas, gauge for a calibrated "
                         "vessel or level on one or two vertical metric scales. "

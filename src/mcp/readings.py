@@ -15,8 +15,10 @@ from .visual import (
 UNCLEAR = obj(status={"type": "string", "enum": ["unclear"]})
 SOURCE_READING = obj(reading={"anyOf":[
     obj(directive={**text(256),"description":"Exact marking instruction, separate from the passage."},
-        lines=sequence(obj(literal={**text(258),"description":"Complete passage with enclosing quotes."},
-                           wrapped={"type":"boolean"}),1,2)),
+        lines=sequence(obj(literal={**text(258),"description":"Complete passage, including any outer delimiters."},
+                           wrapped={"type":"boolean", "description":"True only if the very first and last "
+                                    "characters are a pair enclosing the entire passage. Internal speech "
+                                    "or a quoted ending alone leaves this false."}),1,2)),
     obj(status={"type":"string", "enum":["graphic","suspension","invented","unclear"]})]})
 COEFFICIENTS = sequence({"type":"integer", "minimum":-linear.LIMIT, "maximum":linear.LIMIT},
                         2, linear.MAX_VARIABLES+1)

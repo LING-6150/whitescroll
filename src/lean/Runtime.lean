@@ -36,6 +36,12 @@ def order : Geometry.Order Rat Bool := ⟨Rat.lt, (· == ·), (· || ·), (· &&
 def history : LessonHistory.Arithmetic Rat := ⟨(· + ·), (· - ·), (· * ·)⟩
 def shadow : Shadow.Ops Rat := ⟨(· + ·), (· - ·), (· * ·)⟩
 
+def power (a b : Rat) : Rat :=
+  let base := if b.num < 0 then a.inv else a
+  (List.range b.num.natAbs).foldl (fun v _ => v * base) (mkRat 1 1)
+
+def calculator := Science.kernels arithmetic (· / ·) power (mkRat 100 1)
+
 def calculate (subject op : String) (inputs : List Json) : Result := do
   let qs ← inputs.mapM rational
   match subject, op, qs with
@@ -50,18 +56,13 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
     match law.run values with
     | none => return toJson (law.checks.findIdx fun g => !g.holds values)
     | some readings => return Json.arr (readings.map pair).toArray
-  | "arithmetic", "add", [a, b] => return number (arithmetic.add a b)
-  | "arithmetic", "subtract", [a, b] => return number (arithmetic.sub a b)
-  | "arithmetic", "multiply", [a, b] => return number (arithmetic.mul a b)
-  | "arithmetic", "divide", [a, b] =>
-    if b.num == 0 then throw "Zero divisor"
-    return number (a / b)
-  | "arithmetic", "percent", [a, b] => return number (a * b / (mkRat 100 1))
-  | "arithmetic", "power", [a, b] =>
-    if b.den != 1 || b.num.natAbs > 12 || (a.num == 0 && b.num ≤ 0) then
+  | "arithmetic", name, [a, b] =>
+    let some kernel := calculator.lookup name | throw "Unknown arithmetic operation"
+    if name == "divide" && b.num == 0 then throw "Zero divisor"
+    if name == "power" && (b.den != 1 || b.num.natAbs > Science.exponentLimit ||
+        (a.num == 0 && b.num ≤ 0)) then
       throw "Invalid exponent"
-    let base := if b.num < 0 then a.inv else a
-    return number ((List.range b.num.natAbs).foldl (fun v _ => v * base) (mkRat 1 1))
+    return number (kernel a b)
   | "chemistry", "ratio", [q, inv] => return number (Science.Chemistry.ratio arithmetic q inv)
   | "chemistry", "dilute", [c, v, inv] => return number (Science.Chemistry.dilute arithmetic c v inv)
   | "physics", "product", [a, b] => return number (Science.Physics.product arithmetic a b)
@@ -125,6 +126,9 @@ def dispatch (subject op : String) (args : List Json) : Result := do
   | "geometry", "contains", [a, b, l, r, x] =>
     return toJson (Geometry.contains order
       (← rational a) (← rational b) (← l.getBool?) (← r.getBool?) (← rational x))
+  | "geometry", "motion_prefix", [start, rate, finish, cut, y] =>
+    return toJson (Geometry.motionPrefix plane order 0
+      (← rational start) (← rational rate) (← rational finish) (← rational cut) (← rational y))
   | "geometry", "interior_turn", [a, b, x, y, plain] =>
     return toJson (Geometry.interiorTurn plane order 0
       (← rational a) (← rational b) (← rational x) (← rational y) (← plain.getBool?))
@@ -142,6 +146,9 @@ def dispatch (subject op : String) (args : List Json) : Result := do
       (← a.getBool?) (← b.getBool?) (← c.getBool?))
   | "geometry", "compatible", [a, b, c] =>
     return toJson (Directed.compatible Directed.truth (← a.getBool?) (← b.getBool?) (← c.getBool?))
+  | "geometry", "step_join", [full, touch, left, right] =>
+    return toJson (Directed.stepJoin Directed.truth
+      (← full.getBool?) (← touch.getBool?) (← left.getBool?) (← right.getBool?))
   | "language", "anchored", [l, r, a, b] =>
     return toJson (Intent.anchored Intent.truth (← l.getStr?) (← r.getStr?) (← a.getStr?) (← b.getStr?))
   | "language", "within_line", [a, b, c, d] =>
@@ -228,7 +235,7 @@ def dispatch (subject op : String) (args : List Json) : Result := do
       (← start.getStr?) (← target.getStr?))
   | "graph", "closure", [nodes, edges, exclude] =>
     let ns : List String ← fromJson? nodes
-    if ns.length > 12 then throw "Too many vertices"
+    unless Directed.withinLimit ns do throw "Too many vertices"
     return toJson (closure ns (← fromJson? edges) (← fromJson? exclude))
   | "relations", "relation", [a, b, c, d, w, x, y, z] =>
     -- Fields are exact strings or ordered paths. Preserve their JSON types.

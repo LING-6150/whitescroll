@@ -179,6 +179,17 @@ def intOrder : Order Int Bool :=
 def aligned {A B} (o : Order A B) (a b p q : A) :=
   o.both (o.eq a p) (o.eq b q)
 
+-- A cut is eligible for extension only strictly inside a uniform journey.
+-- The host binds the cut to the shared endpoint of the plotted traces.
+def motionPrefix {A B} (o : Ops A) (ord : Order A B) (zero start rate finish cut y : A) :=
+  ord.both (ord.both (ord.lt zero cut) (ord.lt cut finish))
+    (ord.eq (affine o start rate cut) y)
+
+theorem motion_prefix_spec (start rate finish cut y : Int) :
+    motionPrefix ⟨(· + ·), (· - ·), (· * ·)⟩ intOrder 0 start rate finish cut y = true ↔
+      0 < cut ∧ cut < finish ∧ start + rate * cut = y := by
+  simp [motionPrefix, affine, intOrder, and_assoc]
+
 -- A source reading must preserve both operands. Addition and multiplication
 -- permit a different order. Keep the per-hundred rate in its declared role.
 def barOperands {A B} (ord : Order A B) (op : String) (a b p q : A) :=
@@ -397,6 +408,8 @@ def python : String :=
   "def axis_cut(k, c, t, other):\n    return " ++ axisCut o ord "0" "k" "c" "t" "other" ++
   "\n\n\ndef same_line(a, b, c, d, e, f):\n    return " ++
     sameLine o ord "0" "a" "b" "c" "d" "e" "f" ++ "\n\n\n" ++
+  "def motion_prefix(start, rate, finish, cut, y):\n    return " ++
+    motionPrefix o ord "0" "start" "rate" "finish" "cut" "y" ++ "\n\n\n" ++
   "def affine(x, v, t):\n    return " ++ affine o "x" "v" "t" ++
   "\n\n\ndef sections(narrow, wide, left, half_height):\n    return " ++ left ++ ", " ++ mid ++ ", " ++ right ++
   "\n\n\ndef aligned(a, b, p, q):\n    return " ++ aligned ord "a" "b" "p" "q" ++

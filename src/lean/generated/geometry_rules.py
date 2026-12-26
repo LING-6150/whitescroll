@@ -42,6 +42,10 @@ def same_line(a, b, c, d, e, f):
     return ((((0 < a) or (a < 0)) or ((0 < b) or (b < 0))) and ((((0 < d) or (d < 0)) or ((0 < e) or (e < 0))) and (((a * e) == (d * b)) and (((a * f) == (d * c)) and ((b * f) == (e * c))))))
 
 
+def motion_prefix(start, rate, finish, cut, y):
+    return (((0 < cut) and (cut < finish)) and ((start + (rate * cut)) == y))
+
+
 def affine(x, v, t):
     return (x + (v * t))
 

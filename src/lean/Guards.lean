@@ -78,6 +78,12 @@ def captionGroups (o : Ops L B) (subjects classified repeated roles withinSource
   o.both (sameRows o subjects classified)
     (o.both (selection o roles repeated) (selection o repeated withinSource))
 
+-- Every occurrence has exactly one display decision. Only the visible
+-- subset may carry captions and each of those needs its own assessment.
+def markDisplay (o : Ops L B) (subjects styled visible assessed : L) : B :=
+  o.both (sameRows o styled subjects)
+    (o.both (selection o subjects visible) (sameRows o assessed visible))
+
 def terminals (o : Ops L B) (starts ends : L) : B :=
   o.both (o.both (o.single starts) (o.single ends)) (o.apart starts ends)
 
@@ -250,6 +256,14 @@ theorem caption_groups_spec (subjects classified repeated roles withinSource : I
   simp only [captionGroups, show native.both = Bool.and from rfl, Bool.and_eq_true,
     same_rows_spec, authorized_selection]
 
+theorem mark_display_spec (subjects styled visible assessed : Ids) :
+    markDisplay native subjects styled visible assessed = true ↔
+      (subjects.Nodup ∧ styled.Nodup ∧ subjects ⊆ styled ∧ styled ⊆ subjects) ∧
+      (visible.Nodup ∧ visible ⊆ subjects) ∧
+      (visible.Nodup ∧ assessed.Nodup ∧ visible ⊆ assessed ∧ assessed ⊆ visible) := by
+  simp only [markDisplay, show native.both = Bool.and from rfl, Bool.and_eq_true,
+    same_rows_spec, authorized_selection]
+
 theorem circuit_partition_spec (declared feed branches tail : Ids) :
     circuitPartition native declared feed branches tail = true ↔
       let parts := feed ++ (branches ++ tail)
@@ -346,6 +360,8 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
     fun | [a,b,r,w,v] => some (reviewed o a b r w v) | _ => none⟩,
   ⟨"caption_groups", ["subjects", "classified", "repeated", "roles", "within_source"],
     fun | [s,c,r,g,w] => some (captionGroups o s c r g w) | _ => none⟩,
+  ⟨"mark_display", ["subjects", "styled", "visible", "assessed"],
+    fun | [s,d,v,a] => some (markDisplay o s d v a) | _ => none⟩,
   ⟨"distinct_ids", ["ids"], fun | [xs] => some (o.distinct xs) | _ => none⟩,
   ⟨"path_labels", ["labels"], fun | [xs] => some (o.bounded pathLabelLimit xs) | _ => none⟩,
   ⟨"stage_labels", ["labels"], fun | [xs] => some (o.bounded stageLabelLimit xs) | _ => none⟩,

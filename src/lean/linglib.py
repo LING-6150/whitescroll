@@ -1,6 +1,29 @@
 """Project Linglib's finite UD vocabularies into the standalone Lean toolchain."""
+import subprocess
+
 from ..planner import ROOT
 from .worker import LeanError, SOURCE
+
+
+def check_pin(root=ROOT):
+    """Check a release checkout, independently of the projected tag content."""
+    def git(cwd, *args):
+        try:
+            return subprocess.run(
+                ["git", "--no-optional-locks", *args], cwd=cwd, timeout=20,
+                capture_output=True, encoding="utf-8", errors="replace", check=True,
+            ).stdout.strip()
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise LeanError("Cannot verify the Linglib pin. Check Git and the submodule checkout.") from exc
+
+    vendor = root / "vendor" / "linglib"
+    entry = git(root, "ls-tree", "HEAD", "--", "vendor/linglib").split()
+    if len(entry) != 4 or entry[:2] != ["160000", "commit"]:
+        raise LeanError("HEAD must record vendor/linglib as a submodule.")
+    if not (vendor / ".git").exists() or git(vendor, "rev-parse", "HEAD") != entry[2]:
+        raise LeanError("Initialize vendor/linglib at the commit recorded by HEAD.")
+    if git(vendor, "status", "--porcelain", "--untracked-files=normal"):
+        raise LeanError("The Linglib checkout has local changes. Review them before verification.")
 
 
 def _constructors(name):

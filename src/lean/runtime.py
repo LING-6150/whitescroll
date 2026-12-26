@@ -7,7 +7,6 @@ Python arithmetic and the predicates emitted by the Lean specifications.
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Callable
-import operator
 
 from ..settings import LEAN
 from .generated import geometry_rules, graph_rules, history_rules, intent_rules, science_rules, shadow_rules
@@ -19,6 +18,7 @@ GATES = tuple(gates_rules.GATES)
 BAR_CHOICES = ("none", "min", "max")
 MAX_BARS = 8
 MAX_CATEGORIES = 12
+MAX_NODES = graph_rules.MAX_NODES
 
 
 def check_arity(kind, count):
@@ -129,6 +129,10 @@ class Rule:
     def __call__(self, *args):
         if len(args) != self.arity:
             raise ValueError(f"{self.subject}.{self.name} expects {self.arity} operands.")
+        if self.subject == "arithmetic":
+            _check_arithmetic(self.name, *args)
+        elif self.outputs == "edges":
+            graph_rules.check_nodes(args[0])
         if LEAN is None:
             return self.emitted(*args)
         if isinstance(self.outputs, int) or self.subject in ("geometry", "optics"):
@@ -157,30 +161,22 @@ class Rule:
         return tuple(convert(_fraction(v)) for v in result)
 
 
-# The calculator validates precision, nonzero divisors and integer exponent
-# bounds before it sends operands to either backend.
-def subtract(a, b):
-    return a - b
-
-
-def multiply(a, b):
-    return a * b
-
-
-def divide(a, b):
-    return a / b
-
-
-def power(a, b):
-    return a ** int(b)
-
-
-def percent(a, b):
-    return a * b / 100
+def _check_arithmetic(operation, a, b):
+    """Accept only exact scalar operands. UI decimals are normalized at ingestion."""
+    if type(a) not in (int, Fraction) or type(b) not in (int, Fraction):
+        raise ValueError("Use integers or exact fractions.")
+    if operation == "divide" and not b:
+        raise ValueError("Division by zero is undefined.")
+    if operation == "power":
+        limit = science_rules.EXPONENT_LIMIT
+        if b.denominator != 1 or abs(b) > limit:
+            raise ValueError(f"Use an integer exponent from −{limit} to {limit}.")
+        if not a and b <= 0:
+            raise ValueError("Zero needs a positive exponent.")
 
 
 ARITHMETIC = {fn.__name__: Rule("arithmetic", fn, 2, 1)
-              for fn in (operator.add, subtract, multiply, divide, power, percent)}
+              for fn in science_rules.ARITHMETIC}
 
 
 ratio = Rule("chemistry", science_rules.ratio, 2, 1)
@@ -193,6 +189,7 @@ direction = Rule("algebra", science_rules.direction, 2, 1)
 quadratic_line = Rule("algebra", history_rules.quadratic_line, 5, 2)
 toward = Rule("algebra", history_rules.toward, 2, 1)
 affine = Rule("geometry", geometry_rules.affine, 3, 1)
+motion_prefix = Rule("geometry", geometry_rules.motion_prefix, 5)
 sections = Rule("geometry", geometry_rules.sections, 4, 3)
 unit_normal = Rule("geometry", geometry_rules.unit_normal, 1, 3)
 aligned = Rule("geometry", geometry_rules.aligned, 4)
@@ -214,8 +211,8 @@ def same_bar_operands(operation, a, b, p, q):
 
 def checked_bar(operation, left, right):
     """Compute the ordinate and check its defining equation on the selected backend."""
-    if operation not in BAR_OPERATIONS or (operation == "divide" and not right):
-        raise ValueError("Choose a supported bar calculation with a valid divisor.")
+    if operation not in BAR_OPERATIONS:
+        raise ValueError("Choose a supported bar calculation.")
     value = ARITHMETIC[operation](left, right)
     if LEAN is None:
         valid = geometry_rules.BAR_CHECKS[operation](left, right, value)
@@ -238,6 +235,7 @@ project = Rule("geometry", geometry_rules.project, 4, 2)
 interior_turn = Rule("geometry", geometry_rules.interior_turn, 5)
 contains = Rule("geometry", geometry_rules.contains, 5)
 compatible = Rule("geometry", graph_rules.compatible, 3)
+step_join = Rule("geometry", graph_rules.step_join, 4)
 offset = Rule("optics", shadow_rules.offset, 3, 1)
 margin = Rule("optics", shadow_rules.margin, 4, 1)
 separated = Rule("optics", shadow_rules.separated, 5)
@@ -275,6 +273,7 @@ def _vertices(rule, nodes, edges, *params):
     if rule is not graph_rules.adjacent and type(params[-1]) is not bool:
         raise ValueError("Select incoming or outgoing incidence.")
     args = list(nodes), list(edges), *params
+    graph_rules.check_nodes(args[0])
     values = rule(*args) if LEAN is None else worker.call("graph", rule.__name__, args)
     if (not isinstance(values, list) or any(not isinstance(v, str) or v not in args[0] for v in values)
             or len(values) != len(set(values))):

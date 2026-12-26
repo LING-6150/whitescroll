@@ -63,7 +63,7 @@ def mathematics := [
   contract "normal_cdf" [val "value" "x", val "mean" "μ", pos "stdDev" "σ"]
     [.le (b-37*c) a],
   contract "triangle_angle" [pos "sideA" "a", pos "sideB" "b", pos "opposite" "c"]
-    [.lt a (b+c), .lt b (a+c), .lt c (a+b)],
+    (triangleChecks a b c),
   contract "regular_polygon" [⟨"sides", "n", "", .index⟩, pos "side" "a"] [.le 3 a],
   contract "circular_sector" [pos "radius" "r", angle] [.le b 360]]
 

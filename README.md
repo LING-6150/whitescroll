@@ -80,6 +80,8 @@ The [Lean runtime](docs/lean-runtime.md) handles structured calculations and che
 
 Whitescroll pins [the Linglib fork](https://github.com/LING-6150/linglib) in `vendor/linglib`. Before regenerating or verifying Lean rules, run `git submodule update --init --depth 1 vendor/linglib`. The [vocabulary bridge](docs/lean-runtime.md#linglib-vocabularies) lets normal startup use the checked-in Lean and Python modules offline.
 
+For a release checkout, run `python -B -m src.lean check --check-pin`. This checks the clean submodule against the revision in the parent commit and verifies the generated rules.
+
 ## Reuse from an MCP client
 
 Start the stdio adapter with `python -B -m src.mcp_stdio` or `.\run.cmd mcp`. Read `whitescroll://layout/flow` and call `validate_diagram` to try a model-free round trip. To edit a shared board, first call `wb_get_scene` for the current object IDs and revision.
@@ -166,11 +168,15 @@ For a repeated-label review, `validate_component` accepts one vocabulary per set
 
 Use up to two notes, one per referring occurrence. Each end must identify a nonempty, separate range in the original text. Use the same `notes` field with `validate_text_marks` alongside `spans`, `links` and `quotations`. A targeted `validate_component` reading may contain only `notes`. The hosted planner checks both locations in the original passage and needs two matching readings to add a missing note or refine the boundary of a uniquely nested referent. The referring word must stay in place. Direct MCP calls must supply valid references themselves.
 
+For `render_geometry` with `op` set to `series`, use ordered samples or give a start, signed rate and destination for each constant-rate trace. Set `intersection` to mark a crossing. Keep the intended endpoints in the input. For `piecewise`, each segment is `[low, high, value, includeLow, includeHigh]`. A full `domain` requires exactly one adjacent segment to own each shared endpoint. Omit the domain when the graph contains gaps.
+
 For `render_geometry` with `op` set to `bars`, give `orientation` as `horizontal` (default) or `vertical`. The optional `guide` uses the same units and scale as the bars. For example, `{"value":4.5,"label":"Limit","pattern":"dashed"}` draws a dashed line at 4.5. Use `solid` for an unbroken line. The guide has its own value and never counts as a reading. Include both fields in `validate_operands` when either is requested, with `guide` set to `null` for a chart without a reference.
 
 ```json
 {"reading":{"directive":"标出最后一个字","lines":[{"literal":"「出发  吧？！」","wrapped":true}]}}
 ```
+
+Use `wrapped: true` only when the first and last characters enclose the whole passage. A speaker introduction followed by quoted speech stays on one line with `wrapped: false` when the introduction lies outside the quotes.
 
 Use `validate_text_marks` with `whitescroll://schema/text-marks` to check a reading against one or two original lines. Each location specifies a line, exact text and the first character ID. Lines and Unicode code points are numbered from one. Count spaces and punctuation. Use an empty `at` only for a unique occurrence on its line. In this example the second word begins after two spaces.
 
@@ -191,6 +197,7 @@ A quotation carries a role, a range including delimiters and a speaker location.
 | Tool | Resource | Example arguments |
 | --- | --- | --- |
 | `validate_relations` | `whitescroll://schema/relations` | `{"reading":{"links":[["a","b","supplies"]]}}` |
+| `validate_relations` | `whitescroll://schema/relations` | `{"reading":{"pairs":[["pier","gate"],["gate","pier"]],"directed":true}}` |
 | `validate_network` | `whitescroll://schema/network` | `{"reading":{"edges":[{"source":"u","target":"v","caption":""}],"decision":"none","legend":false,"requiredJunctions":[]}}` |
 | `validate_component` | `whitescroll://schema/component` | `{"reading":{"at":"c7"}}` |
 | `validate_response` | `whitescroll://schema/response` | `{"reading":{"language":"English","edits":[],"loops":[{"id":"s1","support":"explicit","evidence":"Wait keeps the queue idle."}]}}` |
@@ -598,4 +605,4 @@ For an event that keeps the current state, use the same node ID for both endpoin
 
 ## License
 
-Whitescroll’s original code, icons, vector illustrations and lesson templates use the [MIT License](LICENSE). See [license scope and third-party materials](THIRD_PARTY.md) for recordings, model outputs and external tools.
+Whitescroll’s original code, icons, vector illustrations and lesson templates use the [MIT + No Capture License (MITNC-1.1)](LICENSE). This source-available license permits commercial use subject to the exclusions in Section 2. See [license scope and third-party materials](THIRD_PARTY.md) for recordings, model outputs and external tools.

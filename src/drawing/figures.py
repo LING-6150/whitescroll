@@ -889,20 +889,25 @@ def piecewise(args):
         a, b, value = map(number, (a, b, value))
         require(a < b and (not rows or rows[-1][1] <= a), "Order intervals without overlapping.")
         if rows:
-            require(rules.compatible(rows[-1][1] == a, rows[-1][-1], flag(start)),
-                    "A boundary cannot have two values. Check inclusions against the requested inequalities.")
+            require(rules.step_join("domain" in args, rows[-1][1] == a, rows[-1][-1], flag(start)),
+                    "A boundary cannot have two values. Cover each internal boundary of a full domain exactly once.")
         rows.append((a, b, value, flag(start), flag(end)))
     lo, hi = rows[0][0], rows[-1][1]
     if "domain" in args:
         low, high, left, right = array(args["domain"], 4, 4)
         require((number(low), number(high), flag(left), flag(right)) == (lo, hi, rows[0][3], rows[-1][4]),
                 "Endpoint membership must agree with the supplied domain.")
-        require(all(a[1] == b[0] and a[4] != b[3] for a,b in zip(rows, rows[1:])),
-                "Intervals must cover each internal boundary exactly once.")
     minimum, maximum = min(0, *(v for _, _, v, _, _ in rows)), max(0, *(v for _, _, v, _, _ in rows))
     units = array(args.get("units", ["x", "y"]), 2, 2)
+    # Reserve the arrowhead and a full-width glyph per character at the
+    # board's 27 px text size. The top band is clear of all step markers.
+    caption = clean(units[1], 8)
+    width = 27 * len(caption) + 16
+    axis = ((100, 342), (100, 30))
+    x, y = geometry.label_position([(55, 30), (118 + width/2, 30)], width, [axis],
+                                   [(100, 30, 14, 14)])
     out = [mark("arrow", "ink", 100, 342, 825, 342), mark("arrow", "ink", 100, 342, 100, 30),
-           text(825, 378, clean(units[0], 8)), text(55, 30, clean(units[1], 8))]
+           text(825, 378, clean(units[0], 8)), text(x, y, caption)]
     labels, heights = set(), set()
     for a, b, v, start, end in rows:
         left, right = (rules.affine(130,600,(k-lo)/(hi-lo)) for k in (a,b))

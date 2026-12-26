@@ -606,8 +606,13 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                     bind_spans(proposal["args"])
                     complete_literal(proposal["args"])
                     split_span_boundaries(proposal["args"],verified=True)
-                    if separate_versions(proposal["args"]) and trace is not None:
+                    def confirm_versions(candidate):
+                        from .intent_verification import confirm_version_links
+                        confirm_version_links(candidate, source, complete, trace)
+                    if separate_versions(proposal["args"], confirm=confirm_versions) and trace is not None:
                         trace["repaired"] = ["args.spans"]
+                        if trace.get("versionLinks"):
+                            trace["repaired"].append("args.pointers")
                     if speaker_arrows(proposal["args"]) and trace is not None:
                         trace["repaired"] = ["args.pointers"]
                     prepared = prepare_copy(proposal["args"])

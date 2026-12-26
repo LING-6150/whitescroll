@@ -260,7 +260,7 @@ def laws : List Law :=
     law "triangle_area" "Heron area from three sides of a nondegenerate triangle"
       [pos "sideA" "a",pos "sideB" "b",pos "sideC" "c"]
       [radical "A" "" 1 ((a+b+c)*(b+c-a)*(a+c-b)*(a+b-c)) 16]
-      [.lt a (b+c),.lt b (a+c),.lt c (a+b)],
+      (triangleChecks a b c),
     law "complex_product" "Complex multiplication of a+bi by c+di"
       matrix [out "Re" "" (a*c-b*d),out "Im" "" (a*d+b*c)],
     law "arithmetic_series" "Nth term and partial sum of an arithmetic progression"

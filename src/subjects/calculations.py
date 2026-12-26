@@ -2,7 +2,7 @@
 from fractions import Fraction
 
 from ..lean.runtime import ARITHMETIC
-from ..drawing.figures import array, fields, require
+from ..drawing.figures import InvalidFigure, array, fields, require
 from ..planner import verbatim
 
 
@@ -47,12 +47,10 @@ def calculate(value):
         kind = step["kind"]
         require(isinstance(kind, str) and kind in SYMBOLS, "Unknown arithmetic operation.")
         a, b = (operand(step[k], results) for k in ("left", "right"))
-        if kind == "divide":
-            require(b, "Division by zero is undefined.")
-        elif kind == "power":
-            require(b.denominator == 1 and -12 <= b <= 12, "Use an integer exponent from −12 to 12.")
-            require(a or b > 0, "Zero needs a positive exponent.")
-        result = ARITHMETIC[kind](a, b)
+        try:
+            result = ARITHMETIC[kind](a, b)
+        except ValueError as exc:
+            raise InvalidFigure(str(exc)) from exc
         require(max(result.numerator.bit_length(), result.denominator.bit_length()) <= 192,
                 "Arithmetic result exceeds the supported precision.")
         results[REFERENCES[i]] = result

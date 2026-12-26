@@ -13,6 +13,7 @@ from urllib.request import Request, build_opener, ProxyHandler
 
 from .settings import ROOT, CONFIG
 from .engine import operation_spec
+from .lean.generated.graph_rules import MAX_NODES
 
 TMP = ROOT / "tmp"
 CACHES = ROOT / "caches"
@@ -291,7 +292,7 @@ choice = distinct labels on alternative exits. retry = a labeled choice where on
 ordered = every leg has a unique number from 1 and the sequence is continuous.
 blockage = at least one component is unavailable in this snapshot. Include exactly when blocked is nonempty.
 Ignore past or hypothetical obstructions outside the requested snapshot.
-Use 1-12 nodes with unique short ids. Use each directed pair of existing ids at most once.
+Use 1-MAX_NODES nodes with unique short ids. Use each directed pair of existing ids at most once.
 When an event keeps the same state, use that id for source and target and label the edge
 with the event. Only add requested states. Physical routes require at least two distinct nodes.
 Reuse the same id at a merge or return. Represent each branch by its own route between the split and merge.
@@ -304,7 +305,8 @@ one inlet and one outlet. The renderer computes active paths. Avoid claims about
 If the user specifies an exact walk, optionally include paths as arrays of consecutive node IDs after blocked.
 Use the requested language for titles and labels. Do not invent measurements unless sample data is requested.
 Optional fields after the data: color (blue, green, orange, red or purple), then showValues (boolean,
-charts only) or layout (horizontal, vertical or circular, networks only). No markup or screen positions."""
+charts only) or layout (horizontal, vertical or circular, networks only). No markup or screen positions.""".replace(
+    "MAX_NODES", str(MAX_NODES))
 GRAPHIC_GRAMMAR = r'''root ::= "{\"title\":" gtitle "," (gchart | gnetwork) (",\"color\":" gcolor)? (",\"showValues\":" gbool | ",\"layout\":" glayout)? "}"
 gcolor ::= "\"" ("blue" | "green" | "orange" | "red" | "purple") "\""
 gbool ::= "true" | "false"
@@ -312,8 +314,8 @@ glayout ::= "\"" ("horizontal" | "vertical" | "circular") "\""
 gchart ::= "\"type\":" ("\"bar\"" | "\"line\"" | "\"scatter\"") (",\"xLabel\":" glabel)? (",\"yLabel\":" glabel)? ",\"points\":[" gpoint ("," gpoint){0,95} "]"
 gpoint ::= "[" (gnumber | gid) "," gnumber "]"
 gnumber ::= "-"? ("0" | [1-9] [0-9]{0,11}) ("." [0-9]{1,12})? ([eE] [+-]? [0-9]{1,2})?
-gnetwork ::= "\"checks\":[" (gcheck ("," gcheck){0,7})? "],\"nodes\":[" gnode ("," gnode){0,11} "]," (gedges "," gblocked ("," gpaths)? | gpaths "," gblocked)
-gblocked ::= "\"blocked\":[" (gid ("," gid){0,11})? "]"
+gnetwork ::= "\"checks\":[" (gcheck ("," gcheck){0,7})? "],\"nodes\":[" gnode ("," gnode){0,MAX_EXTRA_NODES} "]," (gedges "," gblocked ("," gpaths)? | gpaths "," gblocked)
+gblocked ::= "\"blocked\":[" (gid ("," gid){0,MAX_EXTRA_NODES})? "]"
 gedges ::= "\"edges\":[" gedge ("," gedge){0,23} "]"
 gpaths ::= "\"paths\":[" gwalk ("," gwalk){0,23} "]"
 gcheck ::= "\"" ("split" | "merge" | "parallel" | "return" | "choice" | "retry" | "blockage" | "ordered") "\""
@@ -325,7 +327,7 @@ gtitle ::= "\"" gchar{1,110} "\""
 glabel ::= "\"" gchar{1,48} "\""
 gid ::= "\"" gchar{1,32} "\""
 gchar ::= [^\x00-\x1f\x22\x5c]
-'''
+'''.replace("MAX_EXTRA_NODES", str(MAX_NODES - 1))
 
 
 VISUAL_SYSTEM = operation_spec.system(ART)

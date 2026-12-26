@@ -7,6 +7,6 @@ VOCABULARIES = {
 
 
 def classified(scheme, rows):
-    terms = VOCABULARIES.get(scheme)
-    return bool(rows) and all(key == scheme and (label in terms if terms is not None
-                             else scheme == 'category' and label != '') for key, label in rows)
+    return (bool(rows) and all(
+        (key == scheme and (label in VOCABULARIES.get(scheme, ()) or (scheme == 'category' and label != '')))
+        for key, label in rows))

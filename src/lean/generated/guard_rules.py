@@ -24,6 +24,10 @@ def caption_groups(subjects, classified, repeated, roles, within_source):
     return ((len(set(classified)) == len(classified) and (len(set(subjects)) == len(subjects) and (set(classified) <= set(subjects) and set(subjects) <= set(classified)))) and ((len(set(repeated)) == len(repeated) and set(repeated) <= set(roles)) and (len(set(within_source)) == len(within_source) and set(within_source) <= set(repeated))))
 
 
+def mark_display(subjects, styled, visible, assessed):
+    return ((len(set(subjects)) == len(subjects) and (len(set(styled)) == len(styled) and (set(subjects) <= set(styled) and set(styled) <= set(subjects)))) and ((len(set(visible)) == len(visible) and set(visible) <= set(subjects)) and (len(set(visible)) == len(visible) and (len(set(assessed)) == len(assessed) and (set(visible) <= set(assessed) and set(assessed) <= set(visible))))))
+
+
 def distinct_ids(ids):
     return len(set(ids)) == len(ids)
 

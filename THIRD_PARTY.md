@@ -1,6 +1,8 @@
 # License scope and third-party materials
 
-The [MIT License](LICENSE) covers the original Whitescroll code, including `src/`, `web/`, `run.cmd` and the icons in `web/icons.js`. It also covers the original documentation text, vector illustrations, layouts and lesson templates in the four JSON files under `caches/resources/`. Keep the copyright and permission notice with copies or substantial portions of the software. All three demo builders embed the notice in the generated HTML.
+The [MIT + No Capture License (MITNC-1.1)](LICENSE) covers the original Whitescroll code, including `src/`, `web/`, `run.cmd` and the icons in `web/icons.js`. It also covers the original documentation text, vector illustrations, layouts and lesson templates in the four JSON files under `caches/resources/`.
+
+Keep the full license, copyright notice, SPDX identifier and any linked attribution or rights-management identifiers with every copy or substantial portion of the work. Section 2 defines the exclusions. All three demo builders embed the full license in the generated HTML.
 
 ## Materials outside this grant
 

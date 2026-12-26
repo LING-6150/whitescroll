@@ -169,7 +169,7 @@ use a=-m,b=1,c=k. Give the requested labels verbatim. Use X or Y for a
 requested but unnamed crossing and "" for an omitted crossing. Set drawLine true only if drawing
 the line itself is requested. Never calculate coordinates.""",
     "bars": """vertical or horizontal bars with units, highlights and optional reference lines.
-Use computed_bars for individual category calculations such as a rate times a quantity.
+Use computed_bars whenever each category has its own operands, including separate starting values.
 For running totals starting with an original amount use initial and changes IN PLACE OF
 readings. Supply 1–7 signed changes in event order. A loss is negative, a gain positive.
 Do not compute levels. Include the initial stage and every following stage in labels,
@@ -250,13 +250,15 @@ each change in order. Keep a stop horizontal. For uniform motion with unsigned s
 a specified position use {name,initial,speed,target}. The tool determines the sign from endpoints.
 Use {name,initial,rate,target} only for an explicitly signed rate. Start at time zero and
 use the same reference point for all positions. Keep each rate bound to its own series.
-For uniform motion leave durations and crossing coordinates to the renderer.
+Keep each full journey to its own destination unless the request explicitly limits its domain.
+A crossing to mark does not end either trace. Leave durations and crossing coordinates to the renderer.
 Optional units [xUnit,yUnit], intersection true to calculate and mark where two series meet.""",
     "piecewise": """A value held constant over each interval, with possible jumps between levels.
 Use separate horizontal steps when equality at a boundary matters. A continuous polyline
 cannot show an excluded endpoint. For sloped segments use series with points instead.
 args: segments array of [low,high,yValue,includeLow,includeHigh]
-with boolean endpoint flags in increasing order. Verify to which interval each exact boundary belongs.
+in increasing order. Each row has three numbers then two JSON booleans.
+At every junction in a full domain exactly one adjoining interval must include the boundary.
 includeLow means equality at the LEFT endpoint. includeHigh means equality at the RIGHT endpoint.
 If a continuous domain is specified, first copy it as domain [low,high,includeLow,includeHigh]. Optional units [xUnit,yUnit].""",
     "displacement": """vertical scale. args: signed start relative to zero, moves (ordered array of

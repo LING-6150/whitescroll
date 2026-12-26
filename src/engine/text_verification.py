@@ -134,8 +134,10 @@ First give directive, the shortest verbatim action phrase telling what to mark.
 Never include the passage or a reference to it in directive. Then give lines, one per
 passage to display, in the original order. Keep consecutive sentences between the
 same two outer delimiters together as one literal. Do not split at sentence endings.
-For a passage supplied in quotes, use wrapped true and copy literal from its opening
-quote through its own closing quote, including both. Stop there even if another quoted
+First copy the entire literal. Inspect its two ends. Set wrapped true only if the FIRST and LAST
+characters are enclosing punctuation for the entire literal. Text before a quotation, including
+a speaker introduction, makes wrapped false unless the introduction itself is inside an outer pair.
+For an outer pair copy both delimiters. Stop there even if another quoted
 word follows. Copy the whole passage, even when asked to mark only one word in it.
 Keep all punctuation and repeated spaces. Exclude introductory instructions, background,
 and target words quoted separately in the instructions. For an unquoted passage use

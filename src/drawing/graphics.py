@@ -19,7 +19,7 @@ COLORS = {"blue": "#246cba", "green": "#087563", "orange": "#c46214",
           "red": "#bd443a", "purple": "#8051b3"}
 CHARTS = ("bar", "line", "scatter")
 LAYOUTS = ("horizontal", "vertical", "circular")
-MAX_POINTS, MAX_CATEGORIES, MAX_NODES, MAX_EDGES = 96, rules.MAX_CATEGORIES, 12, 24
+MAX_POINTS, MAX_CATEGORIES, MAX_NODES, MAX_EDGES = 96, rules.MAX_CATEGORIES, rules.MAX_NODES, 24
 LIMIT = 10**12
 NUMBER = {"type": "number", "minimum": -LIMIT, "maximum": LIMIT}
 

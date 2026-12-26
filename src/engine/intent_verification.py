@@ -1253,7 +1253,8 @@ def recover_repeated(args, gaps, request, complete):
         context.update(roles=[span["label"]],runs=original.runs())
         decision = _read("annotation",occurrences.INSTRUCTIONS +
                          "\nSelect only the one disputed bracket for the supplied role. "
-                         "Omit other marks and connections.",context,complete,verification_tool=MARKS_TOOL)
+                         "Omit other marks and connections.",context,complete,
+                         verification_tool=MARKS_TOOL,component="characters")
         selected = occurrences.Reading.parse(decision,original)
         if ("sources" in decision or selected.links or selected.owners
                 or selected.spans != ((span["label"],target),)):
@@ -1328,7 +1329,7 @@ def confirm_colliding_pointers(args, source, complete, trace=None):
             "A quotation includes the speaker link. Never duplicate it in links.",
             dict(request=source,sources=original.lines,characters=original.characters(),runs=original.runs(),
                  roles=sorted({role for role,_ in brackets})),
-            complete,verification_tool=MARKS_TOOL,evidence=evidence)
+            complete,verification_tool=MARKS_TOOL,component="characters",evidence=evidence)
         result = occurrences.Reading.parse(data,original)
         if (result.source!=original or len(result.spans)!=len(result.owners)
                 or len(result.links)+len(result.owners)!=len(pairs)
@@ -1360,6 +1361,43 @@ def confirm_colliding_pointers(args, source, complete, trace=None):
     return fixed
 
 
+def confirm_version_links(candidate, source, complete, trace):
+    """Only permit a missing correspondence when both readers identify all marks and links."""
+    from ..mcp_tools import MARKS_TOOL
+
+    original = occurrences.Source(tuple(line["source"] for line in candidate["lines"]))
+    if "example" in candidate or any(not guards.quoted(source, line) for line in original.lines):
+        raise GraphError("A comparison needs two original passages.")
+    cells = original.cells(candidate)
+    spans = list(occurrences._brackets(candidate, cells))
+    links = [(cells[p["from"]], cells[p["to"]]) for p in candidate["pointers"]]
+    context = dict(request=source, sources=original.lines, characters=original.characters(),
+                   runs=original.runs(), roles=sorted({label for label,_ in spans}))
+
+    def pos(r):
+        return (r.line, r.start, r.stop, original.text(r))
+
+    def facts(marks, pairs):
+        return ([("span", label, pos(r)) for label,r in marks] +
+                [("link", pos(a), pos(b)) for a,b in pairs])
+
+    def read():
+        data = _read("annotation", occurrences.INSTRUCTIONS, context, complete,
+                     verification_tool=MARKS_TOOL, component="characters")
+        result = occurrences.Reading.parse(data, original)
+        if "sources" in data or result.owners or result.notes:
+            raise GraphError("The comparison includes unsupported extra annotations.")
+        pairs = [(b,a) if mode == "either" and (b,a) in links else (a,b)
+                 for a,b,mode in result.links]
+        return facts(result.spans, pairs)
+
+    if not agree(original.lines, tuple(line["source"] for line in candidate["lines"]),
+                 read(), read(), facts(spans, links)):
+        raise GraphError("Independent readings disagree on the compared occurrences or links.")
+    if trace is not None:
+        trace["versionLinks"] = dict(readings=2, links=len(links), spans=len(spans))
+
+
 def _verify_ranges(kind, args, source, complete, evidence):
     from ..mcp_tools import MARKS_TOOL
 
@@ -1369,7 +1407,7 @@ def _verify_ranges(kind, args, source, complete, evidence):
     instructions = occurrences.INSTRUCTIONS + (text.SCOPE if "example" in args else "")
     def read(extra=""):
         data = _read(kind, instructions + extra, context, complete,
-                     verification_tool=MARKS_TOOL, evidence=evidence)
+                     verification_tool=MARKS_TOOL, component="characters", evidence=evidence)
         if "sources" in data:
             raise GraphError("Select character IDs without rewriting any original line.")
         return occurrences.Reading.parse(data, original)
@@ -1428,7 +1466,7 @@ def _verify_ranges(kind, args, source, complete, evidence):
         if witness:
             task += "\nAudit each requested bracket separately from every arrow. Check both ends and every delimiter."
         data = _read(kind, task, context, complete,
-                     verification_tool=MARKS_TOOL, evidence=evidence)
+                     verification_tool=MARKS_TOOL, component="literals", evidence=evidence)
         if data.get("sources") != list(original.lines):
             raise GraphError("The independent reading must preserve every original line.")
         return occurrences.Reading.parse(data)
@@ -1781,8 +1819,10 @@ def verify_operand(op, args, source, complete, evidence):
             return
         endpoints = [ordered[0][3],ordered[-1][4]]
         disputed = domain is not None and endpoints != domain[2:]
-        if not disputed and not any(a[1] > b[0] or a[1] == b[0] and
-                (a[4] and b[3] or domain is not None and a[4] == b[3]) for a,b in zip(rows,rows[1:])):
+        def conflict(a, b):
+            return a[1] > b[0] or not rules.step_join(domain is not None, a[1] == b[0], a[4], b[3])
+
+        if not disputed and not any(conflict(a,b) for a,b in zip(rows,rows[1:])):
             return
         checked = _verify_steps(dict(args, segments=ordered), source, complete, evidence)
         new = checked["segments"]
@@ -1795,8 +1835,7 @@ def verify_operand(op, args, source, complete, evidence):
                 if j < 0 or j == len(ordered)-1:
                     if not disputed or r[side] != domain[2 if j < 0 else 3]:
                         return
-                elif not (ordered[j][1]==ordered[j+1][0] and ordered[j][4]==ordered[j+1][3]
-                          and (domain is not None or ordered[j][4])):
+                elif not (ordered[j][1] == ordered[j+1][0] and conflict(ordered[j], ordered[j+1])):
                     return
         if checked != args:
             return checked, "args.domain" if checked.get("domain") != domain else "args.segments"
@@ -1813,7 +1852,7 @@ endpoints, missing quantities or inconsistent rules."""
 
 def _verify_steps(args, source, complete, evidence):
     """Bind the whole ordered numeric table. Only independently confirmed flags may change."""
-    from ..drawing.figures import number, step_segments
+    from ..drawing.figures import number, piecewise, step_segments
     from ..mcp_tools import OPERANDS_TOOL
 
     def read():
@@ -1847,15 +1886,17 @@ def _verify_steps(args, source, complete, evidence):
                 data["segments"][i][3:] = [left, right]
         return data
 
-    return confirm_display("interval endpoints", args, read(), protected=inputs, choices=choices,
-                           reread=read, revise=revise, evidence=evidence)
+    fixed = confirm_display("interval endpoints", args, read(), protected=inputs, choices=choices,
+                            reread=read, revise=revise, evidence=evidence)
+    piecewise(fixed)
+    return fixed
 
 
 
 def _verify_series(args, source, complete, evidence):
     """Bind each named line to independently read samples or a signed rate."""
     from ..mcp_tools import OPERANDS_TOOL
-    from ..drawing.figures import measurements, series_points
+    from ..drawing.figures import measurements, number, series_points
     names = sorted(row["name"] for row in args["lines"])
     if not guards.distinct(names):
         raise GraphError("Give each plotted series a distinct name.")
@@ -1867,7 +1908,9 @@ def _verify_series(args, source, complete, evidence):
             "from time zero toward a specified endpoint give initial, signed rate and target in "
             "the same reference frame for every trace. Bind each stated speed to its own name. "
             "A decreasing coordinate has negative rate. Do not compute a meeting, synchronize "
-            "arrival times or estimate durations. For explicit samples, turns or stops use samples "
+            "arrival times or estimate durations. Distinguish a crossing to mark from a stopping "
+            "condition. Preserve each stated destination. Never extend an explicitly limited trip. "
+            "For explicit samples, turns or stops use samples "
             "as ordered {x,y} values at all endpoints and changes. Set intersection only for a "
             "requested crossing. If the data are ambiguous return status unclear.",
             dict(request=source,names=names),complete,verification_tool=OPERANDS_TOOL,evidence=evidence)
@@ -1886,23 +1929,43 @@ def _verify_series(args, source, complete, evidence):
                 [row["name"] for row in data["lines"]]]
 
     requested = read()
+    def witness():
+        second = read()
+        # Numerically equal samples do not authorize extending a journey.
+        def forms(data):
+            return [(r["name"], "rate" in r) for r in data["lines"]]
+        if not same_facts(forms(requested), forms(second)):
+            raise GraphError("The readings disagree on measured samples versus uniform motion.")
+        return facts(second)
+
     def revise(data):
         lines = {row["name"]:row for row in requested["lines"]}
-        for i,row in enumerate(data["lines"]):
+        traces = [(row, series_points(row), series_points(lines[row["name"]]))
+                  for row in data["lines"]]
+        extend = any(before[-1][1] != after[-1][1] for _,before,after in traces)
+        if extend:
+            # A generated polyline can terminate at the requested crossing.
+            # Never override a declared target, turn, stop or arbitrary sample.
+            if not (data.get("intersection") and requested["intersection"]
+                    and len(traces) == 2 and traces[0][1][-1] == traces[1][1][-1]):
+                raise GraphError("The plotted samples or endpoints disagree with the request.")
+        for i,(row,before,after) in enumerate(traces):
             known = lines[row["name"]]
-            before,after = series_points(row),series_points(known)
+            if extend and ("points" not in row or "rate" not in known or len(before) != 2):
+                raise GraphError("Only uniform traces ending at a shared crossing may be extended.")
             if before == after:
                 continue
-            # Only a constant rate or an equivalent time span can change.
-            # Never edit supplied samples, initial positions or destinations.
             if ("rate" not in known or len(before)!=2 or before[0]!=after[0]
-                    or before[-1][1]!=after[-1][1]):
+                    or extend and not rules.motion_prefix(after[0][1], number(known["rate"]),
+                                                          after[-1][0], *before[-1])):
                 raise GraphError("The plotted samples or endpoints disagree with the request.")
             data["lines"][i] = known
+        if extend and evidence is not None:
+            evidence["extendedAtCrossing"] = True
         data["intersection"] = requested["intersection"]
         return data
     fixed = confirm_facts("series measurements",args,facts(requested),project=facts,
-        protected=protected,reread=lambda:facts(read()),revise=revise,evidence=evidence)
+        protected=protected,reread=witness,revise=revise,evidence=evidence)
     return (None if fixed is args else fixed), ("series",len(names))
 
 
@@ -1981,28 +2044,47 @@ def _projection_source(args, source, complete, evidence):
     from ..drawing.figures import number
     from ..mcp_tools import OPERANDS_TOOL
     from .operation_spec import OPERATIONS
-    reading = _read("projection", """Read only the original geometry. Return the argument fields
+    instructions = """Read only the original geometry. Return the argument fields
 directly under reading with verbatim evidence. For a perpendicular from an explicitly supplied
 point use point, axis, value, name and footName. Use "" for unnamed points. For an axis crossing
 use the line equation and requested axis names. Never supply a computed point or assume a starting
 point. For ambiguous or unrelated forms return status unclear.
-""" + OPERATIONS["projection"] + "\n" + OPERATIONS["intercepts"], dict(request=source), complete,
-                    verification_tool=OPERANDS_TOOL, evidence=evidence)
-    if not guards.quoted(source, reading.pop("evidence", None)):
-        raise GraphError(_HINT["projection"])
+""" + OPERATIONS["projection"] + "\n" + OPERATIONS["intercepts"]
+
+    def read():
+        data = _read("projection", instructions, dict(request=source), complete,
+                     verification_tool=OPERANDS_TOOL, evidence=evidence)
+        if not guards.quoted(source, data.pop("evidence", None)):
+            raise GraphError(_HINT["projection"])
+        return data
+
+    reading = read()
     if "xName" in reading:
         a, b = (1, 0) if args["axis"] == "x" else (0, 1)
         if not rules.same_line(a, b, number(args["value"]), *(number(reading[k]) for k in "abc")):
             raise GraphError("The requested and proposed lines disagree.")
-        return reading
+        return reading, None
+
+    # Only a surplus display label may be removed. Both independent readers
+    # must leave it unnamed and preserve every ordered geometric operand.
+    preserve_label = bool(reading.get("footName")) or guards.quoted(source, args.get("footName", ""))
 
     def inputs(data):
+        if "point" not in data:
+            raise GraphError(_HINT["projection"])
         return [data["axis"], str(number(data["value"])), *(str(number(x)) for x in data["point"]),
-                data.get("name") or "P", data.get("footName", "")]
+                data.get("name") or "P", data.get("footName", "") if preserve_label else None]
 
-    if "point" not in reading or not guards.ordered_rows(inputs(args), inputs(reading)):
-        raise GraphError(_HINT["projection"])
-    return None
+    def omit_label(data, wanted):
+        if wanted != [""]:
+            raise GraphError(_HINT["projection"])
+        data.pop("footName")
+        return data
+
+    fixed = confirm_display("projection label", args, reading, protected=inputs,
+                            choices=lambda data: [data.get("footName", "")], reread=read,
+                            revise=omit_label, evidence=evidence)
+    return None, None if fixed is args else fixed
 
 
 def _verify_calculated(kind, args, source, complete, evidence):
@@ -2436,7 +2518,8 @@ def _verify_legs(services, source, complete, evidence):
         'For an association pair each subject directly with each of its objects individually. '
         'Use directed false for undirected associations. Never return services or links. '
         'Use status unclear for ambiguous endpoints or directions.',
-        dict(request=source, names=labels), complete, verification_tool=RELATIONS_TOOL, evidence=evidence)
+        dict(request=source, names=labels), complete, verification_tool=RELATIONS_TOOL,
+        component="pairs", evidence=evidence)
     if (reading.get("directed") is not True or "pairs" not in reading
             or reading.get("nodeMark","none") != "none"):
         raise GraphError("A journey needs directed legs. Use a network for independent connections.")
@@ -2464,7 +2547,7 @@ def _verify_layout(kind, args, source, complete, evidence):
         instructions = ("Independently trace every requested path. Return the argument fields "
                         "directly in reading. Use status unclear if ambiguous. " + OPERATIONS[kind])
         reading = _read(kind, instructions, dict(request=source), complete,
-                        verification_tool=RELATIONS_TOOL, evidence=evidence)
+                        verification_tool=RELATIONS_TOOL, component=key, evidence=evidence)
         if key not in reading:
             raise GraphError(_HINT[kind])
         return reading
@@ -2626,12 +2709,10 @@ Use circle for encircling, box for a closed frame, underline for a plain line.
 Use bracket for a bracket, a generic instruction to mark or compare, or no specified shape.
 Quotation delimiters in the source and the presence of an arrow imply no special shape."""
 
-_BRACKET_ROLE = """Return assessments for every subject ID. Decide first whether a caption is
-required. For a plain mark without a requested caption use exactly {id,style,showLabel:false}.
-Any separateNotes are already shown below. Ignore those requirements when assessing captions. Do not use
-a name just because it repeats the marked words. For an explicit caption, classification,
-role or comparison use {id,style,meaning,shown,verdict} and check the name as follows.
-""" + _MARK_STYLE + "\n" + _SUBJECTS + """
+_BRACKET_ROLE = """The supplied occurrences require captions. Assess only the meanings
+and assigned names. Return one assessment per subject without style or showLabel.
+Ignore separateNotes, which are already displayed below the passage.
+""" + _SUBJECTS + """
 First and last are one-based inclusive character positions on the indicated line.
 Use the subject id for id. Copy shown CHARACTER FOR CHARACTER from names on a match.
 Evaluate the name at the level requested. An accurate description of a phrase's
@@ -2685,34 +2766,27 @@ def _brackets(args):
 
 
 def _verify_span_styles(args, assess, classify, read_styles, evidence):
-    """Check meanings once. A second reading may resolve only the style of each mark."""
+    """Read decorations without the proposed labels. Assess only visible captions."""
     subjects, lines = _brackets(args)
     if not subjects:
         return args
 
-    def display(i, row):
-        return i, row.get("style","bracket"), row.get("showLabel",True)
-
     def project(data):
-        return [display(i, s) for i,s in enumerate(data["spans"],1)]
+        return [(i, s.get("style", "bracket"), s.get("showLabel", True))
+                for i, s in enumerate(data["spans"], 1)]
 
-    def mark_context(context):
-        # These explanations are already confirmed and drawn below the text.
-        # Keep their content separate from any proposed caption vocabulary.
+    def context(data):
         notes = args.get("notes")
-        return dict(context, separateNotes=notes) if notes else context
-
-    def with_names():
-        def inspect(context, shared):
-            return assess(mark_context(context), shared)
-        rows = confirm_subjects(subjects, inspect, evidence, lines=lines, classify=classify)
-        return sorted(display(row["id"], row) for row in rows)
+        return dict(data, separateNotes=notes) if notes else data
 
     def shapes():
         items = [dict(id=i, line=s["line"], first=s["first"], last=s["last"], marked=s["marked"])
-                 for i,s in enumerate(subjects, 1)]
-        reply = read_styles(mark_context(dict(lines=lines, subjects=items)))
-        return [display(row["id"], row) for row in reply.get("styles", [])]
+                 for i, s in enumerate(subjects, 1)]
+        rows = read_styles(context(dict(lines=lines, subjects=items))).get("styles", [])
+        if (any("showLabel" not in r for r in rows)
+                or not same_facts(range(1, len(items)+1), (r["id"] for r in rows))):
+            raise GraphError("Decide the shape and caption visibility for every occurrence.")
+        return sorted((r["id"], r["style"], r["showLabel"]) for r in rows)
 
     def protected(data):
         spans = [{k:v for k,v in row.items() if k not in ("style","showLabel")} for row in data["spans"]]
@@ -2726,21 +2800,26 @@ def _verify_span_styles(args, assess, classify, read_styles, evidence):
                 span["showLabel"] = show
         return data
 
-    # With no displayed names the reader only needs original positions. If
-    # it requests a caption after all, the witness must validate that name.
-    named = any(show for _,_,show in project(args))
-    # If a separate explanation is already present, establish whether the
-    # marked text also needs an attached caption before showing any names.
-    if named and not args.get("notes"):
-        requested, witness = with_names(), shapes
-    else:
-        requested = sorted(shapes())
-        visible = any(show for _,_,show in requested)
-        witness = with_names if visible else shapes
-        if visible and requested == project(args) and with_names() != requested:
-            raise GraphError("Independent readings disagree on the displayed captions.")
-    return confirm_facts("mark styles", args, requested, project=project,
-        protected=protected, reread=witness, revise=revise, evidence=evidence)
+    requested = shapes()
+    fixed = confirm_facts("mark styles", args, requested, project=project,
+        protected=protected, reread=shapes, revise=revise, evidence=evidence)
+    displayed = project(fixed)
+    visible = [i for i, _, show in displayed if show]
+    assessed = []
+    if visible:
+        def inspect(data, shared):
+            return assess(context(data), shared)
+        # The caption reader sees only the selected subjects, numbered locally.
+        reviews = confirm_subjects([subjects[i-1] for i in visible], inspect, evidence,
+                                   lines=lines, classify=classify)
+        assessed = [visible[r["id"]-1] for r in reviews if r.get("showLabel", True)]
+    if not guards.mark_display([str(i) for i in range(1, len(subjects)+1)],
+                               [str(i) for i, _, _ in requested],
+                               list(map(str, visible)), list(map(str, assessed))):
+        raise GraphError("Every visible caption requires its own confirmed meaning.")
+    if evidence is not None:
+        evidence["visibleCaptions"] = len(visible)
+    return fixed
 
 
 def _icons(shapes, reading):
@@ -2767,10 +2846,7 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
     def assess(context, shared):
         instructions = _BRACKET_ROLE if "lines" in context else _SUBJECTS + _ICON_ROLE
         if shared:
-            instructions += ("\nWhen the user requests a label or word class for multiple marks, "
-                             "include a full assessment with the style for EACH occurrence. "
-                             "The same name can be correct more than once. Reserve showLabel false "
-                             "for marks without a requested label.")
+            instructions += "\nAssess every occurrence. The same name may fit multiple subjects."
         return _read(kind, instructions, dict(request=source, **context),
                      complete, component="assessments", evidence=evidence)
 
@@ -2780,11 +2856,12 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
 
     def read_styles(context):
         return _read(kind, 'Return {"styles":[{"id":1,"style":"...","showLabel":true}]} for all subject IDs. '
-                     'Use showLabel false for a plain mark without a requested caption. For a role, '
-                     'classification, name or comparison use true. The text below the passage in '
-                     'separateNotes is already complete. For a mark on that same term, set '
-                     'showLabel false unless the user explicitly requests a second label '
-                     'attached to the marked words themselves. '
+                     'Always provide the Boolean showLabel explicitly. Use true for a requested '
+                     'written name, classification or label, including named comparison categories. '
+                     'Apply this decision separately to each occurrence. A role used only to specify '
+                     'what to mark, box, connect or underline needs no printed label. Use false for '
+                     'these marks even when other marks require captions. Separate notes are '
+                     'already displayed. Require an additional caption only if requested. '
                      + _MARK_STYLE, dict(request=source, **context), complete, component="styles", evidence=evidence)
 
     def direction(data, value=None):
@@ -2840,7 +2917,7 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
             fixed = None if checked is args else checked
             comparison = kind, len(args["segments"])
         elif kind == "projection":
-            cuts = _projection_source(args, source, complete, evidence)
+            cuts, fixed = _projection_source(args, source, complete, evidence)
             if cuts is not None:
                 # Only change the construction after another independent reading
                 # confirms the line and the requested cuts. Re-execute via MCP.

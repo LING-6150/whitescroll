@@ -48,6 +48,18 @@ def Check.holds (xs : List Rat) : Check → Bool
   | .ne x y => x.eval xs != y.eval xs
   | .whole x => (x.eval xs).den == 1
 
+-- The same strict inequalities apply to every nondegenerate triangle,
+-- irrespective of which side is opposite a requested angle.
+def triangleChecks (a b c : Poly) : List Check :=
+  [.lt a (b+c), .lt b (a+c), .lt c (a+b)]
+
+theorem triangle_checks_spec (xs : List Rat) (a b c : Poly) :
+    (triangleChecks a b c).all (Check.holds xs) = true ↔
+      Rat.lt (a.eval xs) (b.eval xs + c.eval xs) = true ∧
+      Rat.lt (b.eval xs) (a.eval xs + c.eval xs) = true ∧
+      Rat.lt (c.eval xs) (a.eval xs + b.eval xs) = true := by
+  simp [triangleChecks, Check.holds, HAdd.hAdd, Add.add, Poly.eval, and_assoc]
+
 inductive Domain where
   | signed | positive | nonnegative | count | index | probability | beta
   deriving Repr

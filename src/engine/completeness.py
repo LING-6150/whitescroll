@@ -425,7 +425,7 @@ def complete_literal(args):
             return
 
 
-def separate_versions(args):
+def separate_versions(args, *, confirm=None):
     """A generated cross-line bracket needs two local ranges and an explicit correspondence."""
     from ..drawing.figures import passage
 
@@ -444,26 +444,42 @@ def separate_versions(args):
         return
     split, = parsed.breaks
     values = dict(zip(parsed.ids,parsed.tokens))
-    rows = []
+    rows, pending = [], []
     for s in spans:
-        if not isinstance(s,dict) or not s.keys() <= {"start","end","exact","label"}:
+        if not isinstance(s,dict) or not s.keys() <= {"start","end","exact","label","style","showLabel"}:
             return
         a,b = s.get("start"),s.get("end")
         if a not in parsed.ids[:split] or b not in parsed.ids[split:]:
             rows.append(s)
             continue
         if not any(p["from"]==a and p["to"]==b for p in pointers):
-            return
+            if confirm is None or len(pointers) + len(pending) >= 4:
+                return
+            pending.append({"from":a, "to":b})
         x,y = values[a].strip(),values[b].strip()
         literal = s.get("exact")
         if "exact" in s and (not isinstance(literal,str) or not literal.startswith(x) or not literal.endswith(y)):
             return
         rows.extend((dict(s,start=a,end=a,exact=x),dict(s,start=b,end=b,exact=y)))
     if len(spans)<len(rows)<=10:
-        args["spans"] = rows
-        bind_spans(args)
-        if "spans" in counts:
-            counts["spans"] = len(rows)
+        if pending:
+            # A cross-line range is never a pointer by itself. Ask for
+            # independent coverage of both occurrences and the whole link set.
+            from copy import deepcopy
+            candidate = deepcopy(dict(args, spans=rows, pointers=pointers+pending))
+            for field in ("pointers", "spans"):
+                if field in counts:
+                    if type(counts[field]) is not int or counts[field] != len(args[field]):
+                        return
+                    candidate["requirements"][field] = len(candidate[field])
+            bind_spans(candidate)
+            confirm(candidate)
+            args.update(candidate)
+        else:
+            args["spans"] = rows
+            bind_spans(args)
+            if "spans" in counts:
+                counts["spans"] = len(rows)
         return True
 
 
