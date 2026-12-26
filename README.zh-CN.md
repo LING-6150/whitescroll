@@ -2,11 +2,11 @@
 
 **一堂随时可以打断的 AI 白板课。** AI 边画电路图，边讲两个电阻如何分压。点一下图上的 **4 Ω**，问「为什么这里是 4 V？」看完回答，点 **Resume**，从刚才打断的那句话重新听。
 
-[看 30 秒课堂实录](docs/ai-lesson.mp4) · [离线试玩](#离线试玩) · [接入模型](#接入模型自由追问) · [完整指南](docs/guide.md) · [English](README.md)
+[看 30 秒宣传片](docs/whitescroll-trailer.mp4) · [离线试玩](#离线试玩) · [接入模型](#接入模型自由追问) · [完整指南](docs/guide.md) · [English](README.md)
 
-[![电路图随讲解逐步画出。学生点选 4 Ω 标签，问清电压降的来由，继续听 8 Ω 电阻的讲解。](docs/ai-lesson.gif)](docs/ai-lesson.mp4)
+[![木块沿斜面上滑。学生画出摩擦力箭头，点击检查，看到正确的下坡方向。点击观看完整宣传片。](docs/whitescroll-trailer.gif)](docs/whitescroll-trailer.mp4)
 
-*视频录自完整版，课程和 AI 回答均已提前生成，剪辑时缩短了等待时间。上方动图为加速预览。* [中英对照文字版](docs/demo.md)
+*斜面和抛物线是内置课，电路问答使用预生成的 AI 回复。片中的 Calculated 验算标识来自预览版。* [中英对照文字版](docs/demo.md#whitescroll-trailer)
 
 ## 离线试玩
 
