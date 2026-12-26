@@ -1,21 +1,62 @@
 # Whitescroll issue review, 25 December 2026
 
-All six open issues still need evidence or implementation. A GitHub recheck at [main 1f38849](https://github.com/LING-6150/whitescroll/tree/1f388494c191300b151aa33a4349285b4c19bb22) found the same issues and discussion as the [earlier review](https://github.com/LING-6150/whitescroll/tree/6ff7a30431e8949009db6cfd39a27d3fe4bd93a0). The [Lean and Linglib audit](duplication-audit.md) covers the committed integration. [PR #62](https://github.com/LING-6150/whitescroll/pull/62) records earlier checks. Issues #2, #47, #49–#52 and #55 were already closed.
+A fresh check of [main 613e7dc](https://github.com/LING-6150/whitescroll/tree/613e7dc0d3d17613af770235346253d856ef0d2e) found six open issues and no open pull requests. Each open issue still needs evidence or implementation. The [Lean and Linglib audit](duplication-audit.md) covers the committed integration. [PR #62](https://github.com/LING-6150/whitescroll/pull/62) records earlier checks. Issues #2, #47, #49–#52 and #55 were already closed.
 
 ## Current local acceptance evidence
 
-Two fresh DeepSeek Flash runs used the same 24 exposed prompts in both entry points. The table identifies the frozen source archives by the first 16 characters of their SHA-256 manifest digests. Both builds started from the commit above. Each board was scored from a shuffled masked screenshot, then checked against the full board. Rejections remained first-attempt failures.
+The frozen local build `7EF29393BF3AFE52` met the [paired acceptance criteria](https://github.com/LING-6150/whitescroll/issues/55) on DeepSeek Flash. Each entry used 24 exposed tasks and six new tasks from a separate agent. The reviewer recorded observations from the masked images before checking the full images for contradictions. The table counts first submissions, including failures. The API can make several calls during a submission.
+
+| Entry | Connections | Plots | Annotations | Independent | Combined | Hard errors |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Draw | 8/8 | 8/8 | 8/8 | 6/6 | **30/30** | 0 |
+| Chat | 8/8 | 6/8 | 8/8 | 6/6 | **28/30** | 0 |
+
+One Chat plot failed argument validation and one timed out. The reviewer noted that the full screenshot for one Chat graph clipped most of the question above the graph. All required marks and labels were visible. One independent Chat submission recorded a provider transport retry. No submission was rerun for credit. The local evidence, including the archive and per-request records, is in `tmp/confirmation/candidate50/`. This was an independent AI review. Human review and the separate calculation study in #45 remain outstanding.
+
+The [API clarification workflow](lean-runtime.md#guard-audit) asks for a separate structured reading of a disputed heading, attachment, text annotation or chart. The model interprets the request. Lean checks the matching evidence and calculations. The later coordinate-axis clarification and restricted tool selection have separate targeted checks and are outside the frozen score.
+
+### Follow-up checks
+
+The axis build `D300E3A46E67F45E` passed the weekly percentage check described below. Two additional DeepSeek requests failed. A nested quotation contained an invalid fragment and a sketch correction selected the wrong operation. On the later tool selection build `C0F4CAEE772FA76C`, DeepSeek rendered the suspended chain in both entries and Sol rendered it in Draw. The new nested quotation still failed in DeepSeek Chat when a proposed correction changed the word order. Sol preserved both speakers and both quotation ranges. In a separate API probe, Sol returned unclear when asked to verify a support without an explicit pivot. The check stopped publication.
+
+The local records are under `tmp/confirmation/select50*`. They separate browser submissions from direct API probes. A DeepSeek browser connection failed before the service was ready. Its subsequent run is in `select50c2`. The two failed development plots completed on later submissions and remain failures in the paired score.
+
+## Prior display regression
+
+The earlier local build `E7E00C527FC0277B` used the same 24 exposed tasks per entry on DeepSeek Flash. All 48 requests were fresh. I checked each shuffled board with its title and explanation hidden, then reviewed the full image. Six requests failed before publication. One published board contradicted its title. These are development scores, with no human or independent sign-off.
+
+| Area | Draw | Chat | What failed |
+| --- | ---: | ---: | --- |
+| Connections | 7/8 | 6/8 | Both entries rejected a hanging assembly. A Chat title described dotted reporting and mentoring links to a person who was only a mentee on that edge. The drawing used solid lines and both reporting arrows went to the manager. The full review counted this as a hard error. |
+| Coordinates and measurements | 7/8 | 8/8 | Draw rejected an invalid motion-plot tool call. |
+| Text annotations | 6/8 | 7/8 | Draw rejected disputed text marks and a disputed split verb annotation. Chat rejected a disputed nested quotation link. |
+| **Total** | **20/24** | **21/24** | **One hard error in Chat** |
+
+Under the [paired acceptance protocol](https://github.com/LING-6150/whitescroll/issues/55), Draw fell one pass short and Chat failed the zero-hard-error requirement. The independent cases stayed sealed for that build. Local screenshots, frozen sources and observations are in `tmp/confirmation/candidate49/`.
+
+### Display tokens and additional issue checks
+
+Both entries rendered the original step graph with correct values and endpoints on DeepSeek Flash and GPT-6.2 Sol. The DeepSeek title displayed the actual less-than sign. Separate live proposals contained encoded comparisons. Both backends converted generated references and preserved an explicitly requested literal spelling. The [Lean rule](lean-runtime.md#guard-audit) only changes approved text in a completed result. It cannot resolve contradictions between prose and marks.
+
+- [Shadow diagrams in #46](https://github.com/LING-6150/whitescroll/issues/46#issuecomment-8081410061) still use default receiver-to-blocker radii of 1.50 without a penumbra and about 3.24 with one. Direct spherical tests reproduced both ratios after renaming the bodies. The Sol lunar diagram without a penumbra showed the Moon larger than Earth. A successful tangent check does not establish the intended size order.
+- [Output completeness in #48](https://github.com/LING-6150/whitescroll/issues/48#issuecomment-8081396107) was incomplete on the earlier build. Both Sol entries plotted the two outputs but omitted the requested percentage increase. Both DeepSeek entries rejected the combined request. The targeted follow-up plotted 40 kg and 50 kg and displayed +25% in both entries on both models. Both also rendered an English decline and a Chinese increase and rejected a zero baseline. Both declined to convert batch identifiers to numbers and confirmed an explicitly numeric elapsed-time axis. A percentage chart survived Chrome export, import and reload. Known-variable identity, individual output selection, ordinary course coverage and evidence after edits still need verification.
+- [The separate calculation test in #45](https://github.com/LING-6150/whitescroll/issues/45#issuecomment-8081420528) requires the same 30 new science tasks in ordinary Chat and ordinary New class. Each entry needs at least 20 fully correct, traceable results and no erroneous endorsements. A successful Chat calculation and a first-slide diagnostic cannot establish coverage through the last page.
+- [First-use criteria in #54](https://github.com/LING-6150/whitescroll/issues/54#issuecomment-8081410395) also cover the hosted subpath, teaching and image provider states, and bilingual links and claims. The earlier offline trial covers only part of that checklist.
+
+## Earlier local acceptance evidence
+
+Two fresh DeepSeek Flash runs used the same 24 exposed prompts in both entry points. The table identifies the frozen source archives by the first 16 characters of their SHA-256 manifest digests. Both builds started from [main 1f38849](https://github.com/LING-6150/whitescroll/tree/1f388494c191300b151aa33a4349285b4c19bb22). Each board was scored from a shuffled masked screenshot, then checked against the full board. Rejections remained first-attempt failures.
 
 | Source | Draw | Chat | Hard errors | New independent cases |
 | --- | ---: | ---: | ---: | --- |
 | Shared Lean rules `993F35DF2EA170C8` | 21/24 | 19/24 | 0 | Sealed |
 | Revised verification `54791C39168F8A99` | 19/24 | 23/24 | 0 | Sealed |
 
-[The acceptance protocol](https://github.com/LING-6150/whitescroll/issues/55) requires at least 21/24 and zero hard errors **on both entries of one build** before opening six new cases per entry. The latest Draw result permits at most 25/30. The independent agent prepared and sealed the prompts and criteria. No new independent or human score is available.
+[The acceptance protocol](https://github.com/LING-6150/whitescroll/issues/55) requires at least 21/24 and zero hard errors **on both entries of one build** before opening six new cases per entry. The second Draw result permitted at most 25/30. The independent agent prepared and sealed the prompts and criteria. No new independent or human score is available.
 
 All 16 relationship boards passed in the revised run. Both entry points recovered the perpendicular construction and nested speech. Two independent readings agreed to remove an unsupported geometry label on each perpendicular board. The six remaining failures were rejected before publication.
 
-| Area | Latest Draw | Latest Chat | Failure evidence |
+| Area | Revised Draw | Revised Chat | Failure evidence |
 | --- | ---: | ---: | --- |
 | Connections | 8/8 | 8/8 | All directions and required connections were visible. |
 | Coordinates and measurements | 6/8 | 8/8 | One draft ended both trajectories at their meeting point while the source readers specified full trips. Another submission had invalid step-plot arguments. |
@@ -23,9 +64,9 @@ All 16 relationship boards passed in the revised run. Both entry points recovere
 
 ### Plot and annotation follow-up
 
-The [runtime audit](lean-runtime.md#guard-audit) describes the new motion, interval and caption checks. The final local source manifest `99f8001aac2f790a` passed 14 targeted first submissions on DeepSeek Flash (9 Draw, 5 Chat) and 8 on GPT-6.2 Sol (4 Draw, 4 Chat). Five DeepSeek submissions used a confirmed correction. The checks covered the plotted values, requested ranges, styles and links. All six earlier rejections were included in the DeepSeek set. One generated title on a step graph still displayed the literal entity `&lt;`. Its interval values and endpoint markers were correct.
+The [runtime audit](lean-runtime.md#guard-audit) describes the new motion, interval and caption checks. The earlier local source manifest `99f8001aac2f790a` passed 14 targeted first submissions on DeepSeek Flash (9 Draw, 5 Chat) and 8 on GPT-6.2 Sol (4 Draw, 4 Chat). Five DeepSeek submissions used a confirmed correction. The checks covered the plotted values, requested ranges, styles and links. All six earlier rejections were included in the DeepSeek set. One generated title on a step graph still displayed the literal entity `&lt;`. Its interval values and endpoint markers were correct.
 
-The targeted sets differed by provider and revision. The local report and all 77 attempts across the three revisions are under `tmp/confirmation/select48c/`. The release scores above remain unchanged. Repeat the complete paired development run on one frozen build before opening any independent cases.
+The targeted sets differed by provider and revision. The local report and all 77 attempts across the three revisions are under `tmp/confirmation/select48c/`. The newer paired run above supersedes those targeted checks for release decisions.
 
 The earlier 11-request checks on build `54791C39168F8A99` completed 11/11 on GPT-6.2 Sol and 9/11 on DeepSeek Flash. DeepSeek rejected one nested quotation with conflicting captions for the same range. It selected the derived-chart tool for the other request, but the independent reader returned unclear for its operands. These are completion counts only. They do not change the acceptance scores.
 
@@ -34,7 +75,7 @@ The earlier 11-request checks on build `54791C39168F8A99` completed 11/11 on GPT
 | Issue | Evidence reviewed | What would support closure |
 | --- | --- | --- |
 | [#46 Draw Auto](https://github.com/LING-6150/whitescroll/issues/46) | Earlier live parallel circuit and eclipse checks passed. Both hosted models generated a membership network and a circuit with a switch in the current smoke run. | Attach paired, masked baseline and candidate screenshots with timing and failures. Verify unfamiliar topologies and non-electrical controls, editing, export and import, privacy, cancellation and late replies. Apply the shared release test. |
-| [#48 Correctness](https://github.com/LING-6150/whitescroll/issues/48) | The earlier full run reached 26/30 Draw and 25/30 Chat with zero hard errors. Both newer local runs stopped at the development threshold shown above. | Freeze one revision and score 30 first submissions per entry, including six unseen cases each. Reach at least 27/30 in both with zero hard errors. Verify label anchors after fitting, saving and reloading, plus event self-loops and the numerical counterexamples. |
+| [#48 Correctness](https://github.com/LING-6150/whitescroll/issues/48) | The paired run reached 30/30 Draw and 28/30 Chat with zero hard errors. The later axis check has targeted coverage. | Verify input identities, requested outputs and ordinary lessons. Check label anchors after fitting, saving and reloading, event self-loops, the numerical counterexamples and stale evidence after edits. |
 | [#53 Reversible experiments](https://github.com/LING-6150/whitescroll/issues/53) | Local Chrome checks on synthetic lessons verified the 16 Ω, 0.75 A, two 6 V result and a function comparison with derivative 4. The original lessons were restored. A cold Lean startup timed out on the first run. The circuit passed on the second run, and the function passed in a fresh session after a browser timeout. | Show prediction, correction and skip paths, an open branch and a changed sample. Check invalid and repeated requests, interruption, selection changes, late results, annotations, undo and playback position. Record an unfamiliar learner task and the requested continuous walkthrough. |
 | [#54 First use](https://github.com/LING-6150/whitescroll/issues/54) | A fresh archive of main built the offline trial. Offline Chrome opened it, exercised the ramp and algebra, saved and reloaded it with zero network requests. The lead circuit interaction is absent. | Package the circuit and a second normally generated lesson through the shared path, align both READMEs, then record five first-time participants' completion times, understanding and willingness to continue. |
 | [#1 Editable sketches](https://github.com/LING-6150/whitescroll/issues/1) | Two earlier linked sketches survived editing and reload. The [layout audit](layout-audit.md) can report risky overlaps. | Complete all 12 binding fixtures, 24 editing and conflict cases, and the 12-board human-labeled readability and export comparison. Separate model intent, execution, and end-to-end success. |
@@ -42,7 +83,7 @@ The earlier 11-request checks on build `54791C39168F8A99` completed 11/11 on GPT
 
 ## How to interpret the results
 
-The earlier 30-case run used 24 development and six independently scored tasks per entry. Its independent reviewer was an AI agent. The reviewed inputs are now known and cannot serve as another unseen set. A correct repeat leaves the original first-attempt score intact.
+Each 30-case run used 24 development and six independently scored tasks per entry. A separate AI agent reviewed the six new tasks. The reviewed inputs are now known and cannot serve as another unseen set. A correct repeat leaves the original first-attempt score intact.
 
 The earlier seven submissions per model exercised the reorganized MCP calls. DeepSeek Flash produced six boards and GPT-6.2 Sol produced seven. The DeepSeek balance request supplied final readings where the independent reader found separate arithmetic operands. Validation stopped publication. These counts measure completed requests only. They do not establish that a blinded reviewer accepted the diagrams.
 

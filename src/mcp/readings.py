@@ -169,6 +169,10 @@ CATEGORY_ROW = {"anyOf":[obj(id=CATEGORY_ID,category=text(36)),
     *(obj(id=CATEGORY_ID, **{field:{"type":"string","enum":list(labels)}})
       for field, labels in guards.VOCABULARIES.items())]}
 COMPONENT_READING = obj(reading={"anyOf":[obj(at=text(4)),
+    obj(coordinateAxis=obj(axis=text(48), ticks=sequence(obj(label=text(32), value=graphics.NUMBER,
+        gap=text(12,0), axisFirst={"type":"boolean"}), 1, graphics.MAX_CATEGORIES))),
+    obj(heading=obj(verdict={"type":"string","enum":["supported","relation","style","quantity"]},
+                    evidence=text(110,0))),
     obj(notes=REFERENCE_NOTES),
     obj(categorySpan=text(256),orderedLabels=sequence(text(32),2,graphics.MAX_CATEGORIES)),
     obj(nodeMark=graphics.NODE_MARK),
@@ -259,6 +263,11 @@ def reading_tool(description, schema, *, contract=None, relations=None):
                 if (not row["evidence"].strip() if row["support"] == "explicit" else row["evidence"] != ""):
                     raise ValueError("Only confirmed self-loops require a verbatim excerpt.")
         elif schema is COMPONENT_READING:
+            if "heading" in data:
+                item = data["heading"]
+                if (item["verdict"] == "supported" and item["evidence"] != "" or
+                        item["verdict"] != "supported" and not item["evidence"].strip()):
+                    raise ValueError("Quote only disputed heading text.")
             if "categories" in data or "styles" in data:
                 ids = [str(row["id"]) for row in data.get("categories", data.get("styles"))]
                 if not guards.permutation([str(i+1) for i in range(len(ids))], ids):

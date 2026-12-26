@@ -34,6 +34,10 @@ BAR_CHECKS = {
 }
 
 
+def percent_change(start, finish):
+    return ((100 * (finish - start)) / start if (0 < start) else None)
+
+
 def axis_cut(k, c, t, other):
     return (((0 < k) or (k < 0)) and ((other == 0) and ((k * t) == c)))
 

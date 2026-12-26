@@ -384,6 +384,17 @@ def comparisonBars {A} (o : Ops A) (ord : Order A Bool) (initial : Option A)
   let values := initial.elim readings (fun x => changes o x readings)
   values.map fun v => (v, extreme ord values low high v)
 
+-- The numerator and reference value stay exact until the display step.
+def percentNumerator {A} (o : Ops A) (hundred start finish : A) :=
+  o.mul hundred (o.sub finish start)
+
+theorem percent_spec (start finish p : R) :
+    p * start = percentNumerator ops 100 start finish ↔
+    (100 + p) * start = 100 * finish := by
+  unfold percentNumerator ops
+  simp only
+  constructor <;> intro h <;> grind
+
 def python : String :=
   let o := Ops.mk (bin "+") (bin "-") (bin "*")
   let ord := Order.mk (bin "<") (bin "==") (bin "or") (bin "and")
@@ -405,6 +416,8 @@ def python : String :=
   "UNITS = {\n" ++ String.intercalate "\n" factors ++ "\n}\n\n\n" ++
   "BAR_OPERANDS = {\n" ++ String.intercalate "\n" pairs ++ "\n}\n\n\n" ++
   "BAR_CHECKS = {\n" ++ String.intercalate "\n" checks ++ "\n}\n\n\n" ++
+  "def percent_change(start, finish):\n    return (" ++
+    percentNumerator o "100" "start" "finish" ++ " / start if " ++ ord.lt "0" "start" ++ " else None)\n\n\n" ++
   "def axis_cut(k, c, t, other):\n    return " ++ axisCut o ord "0" "k" "c" "t" "other" ++
   "\n\n\ndef same_line(a, b, c, d, e, f):\n    return " ++
     sameLine o ord "0" "a" "b" "c" "d" "e" "f" ++ "\n\n\n" ++

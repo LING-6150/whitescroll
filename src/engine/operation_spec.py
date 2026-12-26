@@ -190,7 +190,9 @@ quantity (including shortest duration), max for largest, none if no highlight is
 reference lines on bar charts, changes or highlighted
 extrema in bar charts. Use pie for pie charts and scatter
 for named points or guides. args: type bar/line/scatter, points as [x,y] pairs, optional xLabel, yLabel, color,
-showValues. Copy measurements exactly. For a requested largest increase or decrease between
+showValues. Copy measurements exactly. To also show the percent change from first to last,
+use change:{kind:"percent",unit:""} on the same chart. Never compute the result yourself.
+For a requested largest increase or decrease between
 consecutive readings keep the original points and add change:{kind:"rise" or "fall",unit}.
 Copy the unit from the request or use "". Do not compute or name the winning interval.
 For a consecutive range of categories expand the labels in order only when unambiguous.""",
@@ -469,6 +471,8 @@ connections between named places or objects with or without arrows. In a many-to
 association link each subject directly to each of its objects. Never chain the objects. Use shadow for aligned cast shadows and eclipses.
 For physical transport, count origins and destinations before choosing. Multiple origins or
 destinations need network with directed links. Reserve flow for paths sharing both terminals.
+For a chart with a percentage change from the first to last reading, make one render_plot call
+with op chart, original points and change:{kind:"percent",unit:""}. Never omit the comparison.
 For a starting quantity and signed events, use bars with initial and changes to show running totals.
 Light rays are physical lines, never graph nodes. Only use sketch when no other operation covers the task. Use sketch for composite
 drawings beyond one typed operation. Use compact single-line labels. Verify all values and endpoints. Never add example values.

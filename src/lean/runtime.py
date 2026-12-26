@@ -38,11 +38,46 @@ def signal(kind, values):
     return value
 
 
+def display_text(source, draft):
+    """Apply only the complete, source-free spellings selected by Lean."""
+    if not isinstance(source, str) or not isinstance(draft, str):
+        raise ValueError("Expected the request and a validated display string.")
+    if "&" not in draft or not source:
+        return draft
+    tokens = (intent_rules.display_tokens(source, draft) if LEAN is None else
+              worker.call("language", "display_tokens", (source, draft)))
+    symbols = intent_rules.DISPLAY_SYMBOLS
+    if (not isinstance(tokens, list) or len(tokens) > len(symbols)
+            or any(type(t) is not str or t not in symbols or t not in draft for t in tokens)
+            or tokens != [t for t in symbols if t in tokens]):
+        raise LeanError("Invalid display tokens from Lean.")
+    for token in tokens:
+        draft = draft.replace(token, symbols[token])
+    return draft
+
+
 def _fraction(pair):
     if (not isinstance(pair, list) or len(pair) != 2 or any(type(n) is not int for n in pair)
             or pair[1] <= 0):
         raise LeanError("Invalid rational result from Lean.")
     return Fraction(*pair)
+
+
+def percent_change(start, finish):
+    """Signed change relative to the first reading, in percent."""
+    if not all(isinstance(v, Fraction) for v in (start, finish)):
+        raise ValueError("Supply two exact chart readings.")
+    if LEAN is None:
+        value = geometry_rules.percent_change(start, finish)
+    else:
+        pair = worker.call("geometry", "percent_change",
+                           (start.as_integer_ratio(), finish.as_integer_ratio()))
+        value = None if pair is None else _fraction(pair)
+    if value is None:
+        raise ValueError("A percentage change needs a positive starting value.")
+    if not isinstance(value, Fraction):
+        raise LeanError("Invalid relative change from Lean.")
+    return value
 
 
 def levels(initial, changes):
@@ -239,6 +274,7 @@ step_join = Rule("geometry", graph_rules.step_join, 4)
 offset = Rule("optics", shadow_rules.offset, 3, 1)
 margin = Rule("optics", shadow_rules.margin, 4, 1)
 separated = Rule("optics", shadow_rules.separated, 5)
+concern = Rule("language", intent_rules.concern, 5)
 anchored = Rule("language", intent_rules.anchored, 4)
 within_line = Rule("language", intent_rules.within_line, 4)
 separate = Rule("language", intent_rules.separate, 6)

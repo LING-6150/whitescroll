@@ -78,6 +78,41 @@ def stayRepair (l : Logic A B) (oldTarget oldEvent source target event : A) (was
 def quoted (source excerpt : String) : Bool :=
   !excerpt.isEmpty && (source.splitOn excerpt).length > 1
 
+-- Two independent readings must identify the same concern in the same
+-- part of the source. Either excerpt may contain additional context.
+def concern (source a b x y : String) : Bool :=
+  a == b && quoted source x && quoted source y && (quoted x y || quoted y x)
+
+theorem concern_spec (s a b x y : String) :
+    concern s a b x y = true ↔ a = b ∧ quoted s x = true ∧ quoted s y = true ∧
+      (quoted x y = true ∨ quoted y x = true) := by
+  simp [concern, and_assoc]
+
+-- Only complete mathematical references in model-owned plain text. The
+-- replacements cannot introduce another reference. No HTML is parsed.
+def displaySymbols : List (String × String) :=
+  [("&lt;", "<"), ("&gt;", ">"), ("&le;", "≤"), ("&ge;", "≥"), ("&ne;", "≠"),
+   ("&times;", "×"), ("&divide;", "÷"), ("&minus;", "−"), ("&plusmn;", "±"),
+   ("&#60;", "<"), ("&#62;", ">"), ("&#x3c;", "<"), ("&#x3e;", ">"),
+   ("&#x3C;", "<"), ("&#x3E;", ">")]
+
+-- Escaped references share the same source protection. Emit the longer
+-- spelling first so a single pass can consume the optional escape.
+def displaySpellings (token : String) : List String := ["\\" ++ token, token]
+
+def displayTokens (source draft : String) : List String :=
+  if quoted draft "`" || quoted draft "\\\\" then [] else
+    (displaySymbols.map Prod.fst).flatMap fun t =>
+      if quoted source t then [] else (displaySpellings t).filter (quoted draft)
+
+theorem display_token_iff (source draft t : String) :
+    t ∈ displayTokens source draft ↔
+      quoted draft "`" = false ∧ quoted draft "\\\\" = false ∧
+      ∃ base ∈ displaySymbols.map Prod.fst, quoted source base = false ∧
+        t ∈ displaySpellings base ∧ quoted draft t = true := by
+  unfold displayTokens
+  cases quoted draft "`" <;> cases quoted draft "\\\\" <;> simp
+
 -- A visual line break can only occupy an exact gap in a single passage.
 def reflow (left gap right whole : String) : Bool :=
   (left ++ gap ++ right == whole) && gap.toList.all (fun c => c == ' ' || c == '\t')
@@ -343,6 +378,15 @@ def python : String :=
   "def stay_repair(a, b, old_event, x, y, event):\n    return " ++
     stayRepair py "b" "old_event" "x" "y" "event" "a != b" ++ "\n\n\n" ++
   "def quoted(source, excerpt):\n    return bool(excerpt) and excerpt in source\n\n\n" ++
+  "def concern(source, a, b, x, y):\n" ++
+  "    return a == b and quoted(source, x) and quoted(source, y) and (quoted(x, y) or quoted(y, x))\n\n\n" ++
+  "DISPLAY_REFERENCES = " ++ (Lean.toJson (displaySymbols.map fun (k,v) =>
+    [k, v] ++ displaySpellings k)).compress ++ "\n" ++
+  "DISPLAY_SYMBOLS = {t: symbol for _, symbol, *forms in DISPLAY_REFERENCES for t in forms}\n\n\n" ++
+  "def display_tokens(source, draft):\n" ++
+  "    if quoted(draft, '`') or quoted(draft, '\\\\\\\\'):\n        return []\n" ++
+  "    return [t for base, _, *forms in DISPLAY_REFERENCES if not quoted(source, base)\n" ++
+  "            for t in forms if quoted(draft, t)]\n\n\n" ++
   "def reflow(left, gap, right, whole):\n" ++
   "    return left + gap + right == whole and all(c in ' \\t' for c in gap)\n\n\n" ++
   "def needs_evidence(source, names):\n" ++

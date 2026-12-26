@@ -517,6 +517,8 @@ class Planner:
                         plan = validate(dict(layout=plan["layout"], title=fixed["title"],
                                              items=[dict(label=a, detail=b) for a,b in fixed["args"]["items"]]),
                                         data["layout"])
+                from .lean.runtime import display_text
+                plan["title"] = display_text(data["prompt"], plan["title"])
             with self.lock:
                 self.cache[identity] = plan
                 if len(self.cache) > 64:

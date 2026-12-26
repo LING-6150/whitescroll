@@ -40,8 +40,9 @@ def _graph(required, **fields):
 POINT = {"type": "array", "minItems": 2, "maxItems": 2,
          "prefixItems": [{"oneOf": [NUMBER, _text(32)]}, NUMBER]}
 NO_CHANGE = {"kind":"none", "unit":""}
-CHANGE = {**obj(kind={"type":"string","enum":["none","rise","fall"]},unit={**_text(12),"minLength":0}),
-          "description":"Largest positive rise or largest drop between neighboring readings only. "
+CHANGE = {**obj(kind={"type":"string","enum":["none","rise","fall","percent"]},unit={**_text(12),"minLength":0}),
+          "description":"Use percent for percent change from the first to last reading with unit empty. "
+                        "Use rise or fall for the largest adjacent increase or decrease. "
                         "Copy a requested unit literally or use an empty string. No answer or computed value."}
 CHART = _graph(["points"], type={"type": "string", "enum": list(CHARTS)},
                points=_array(POINT, 1, MAX_POINTS), xLabel=_text(48), yLabel=_text(48),
@@ -146,12 +147,14 @@ def _chart(graph, draft):
         query = graph["change"]
         if (not isinstance(query,dict) or query.keys() != NO_CHANGE.keys()
                 or query["kind"] not in CHANGE["properties"]["kind"]["enum"]):
-            raise GraphError("Specify a rise or fall and its unit.")
+            raise GraphError("Specify the chart comparison and its unit.")
         if query != NO_CHANGE:
             if (query["kind"] == "none" or kind == "scatter" or len(pairs) > MAX_CATEGORIES
                     or not draft and len(pairs) < 2):
                 raise GraphError("Compare 2–12 ordered readings on a bar or line chart.")
             unit = query["unit"]
+            if query["kind"] == "percent" and unit != "":
+                raise GraphError("Use an empty unit for the percentage change.")
             labels["change"] = dict(kind=query["kind"], unit="" if unit == "" else _label(unit,12))
     return dict(type=kind, points=pairs, showValues=show, **labels)
 
@@ -516,6 +519,16 @@ def _change_labels(graph):
     rise = query["kind"] == "rise"
     xs, ys = zip(*graph["points"])
     readings = [Fraction(str(v)) for v in ys]
+    if query["kind"] == "percent":
+        try:
+            value = rules.percent_change(readings[0], readings[-1])
+        except ValueError as exc:
+            raise GraphError(str(exc)) from None
+        shown = Decimal(value.numerator) / value.denominator
+        sign = "+" if value > 0 else ""
+        approx = "" if Fraction(shown) == value else "≈ "
+        yield _label(f"{_format(xs[0])} → {_format(xs[-1])}    {approx}{sign}{_format(shown)}%", 110)
+        return
     rows = rules.comparison_bars(readings[0], readings[1:], "max" if rise else "min")
     # The selected intervals all have the same signed extremum.
     value = next((v for v, selected in rows if selected), None)

@@ -712,9 +712,10 @@ class Classroom:
                 trace = {}
                 def checked_answer(answer):
                     from ..engine.response_review import review
+                    from ..lean.runtime import display_text
                     proposal = dict(op="answer", args=dict(answer=answer))
                     checked = review(proposal, data["question"], complete, trace)
-                    return checked["args"]["answer"] if checked else answer
+                    return display_text(data["question"], checked["args"]["answer"] if checked else answer)
 
                 with closing(complete(request)) as stream:
                     text_only = object_question(data)

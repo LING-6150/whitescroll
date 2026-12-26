@@ -61,6 +61,21 @@ def quoted(source, excerpt):
     return bool(excerpt) and excerpt in source
 
 
+def concern(source, a, b, x, y):
+    return a == b and quoted(source, x) and quoted(source, y) and (quoted(x, y) or quoted(y, x))
+
+
+DISPLAY_REFERENCES = [["&lt;","<","\\&lt;","&lt;"],["&gt;",">","\\&gt;","&gt;"],["&le;","≤","\\&le;","&le;"],["&ge;","≥","\\&ge;","&ge;"],["&ne;","≠","\\&ne;","&ne;"],["&times;","×","\\&times;","&times;"],["&divide;","÷","\\&divide;","&divide;"],["&minus;","−","\\&minus;","&minus;"],["&plusmn;","±","\\&plusmn;","&plusmn;"],["&#60;","<","\\&#60;","&#60;"],["&#62;",">","\\&#62;","&#62;"],["&#x3c;","<","\\&#x3c;","&#x3c;"],["&#x3e;",">","\\&#x3e;","&#x3e;"],["&#x3C;","<","\\&#x3C;","&#x3C;"],["&#x3E;",">","\\&#x3E;","&#x3E;"]]
+DISPLAY_SYMBOLS = {t: symbol for _, symbol, *forms in DISPLAY_REFERENCES for t in forms}
+
+
+def display_tokens(source, draft):
+    if quoted(draft, '`') or quoted(draft, '\\\\'):
+        return []
+    return [t for base, _, *forms in DISPLAY_REFERENCES if not quoted(source, base)
+            for t in forms if quoted(draft, t)]
+
+
 def reflow(left, gap, right, whole):
     return left + gap + right == whole and all(c in ' \t' for c in gap)
 

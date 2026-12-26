@@ -470,7 +470,8 @@ function graphData(source,title){
     if(source.change!==undefined){
       const query=record(source.change);
       check(graph.type!=='scatter'&&points.length>=2&&points.length<=12&&Object.keys(query).length===2);
-      graph.change={kind:choice(query.kind,['rise','fall']),unit:query.unit===''?'':text(query.unit,12)};
+      check(query.kind!=='percent'||query.unit==='');
+      graph.change={kind:choice(query.kind,['rise','fall','percent']),unit:query.unit===''?'':text(query.unit,12)};
     }
   }else{
     graph.layout=choice(source.layout,['horizontal','vertical','circular']);

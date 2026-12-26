@@ -335,6 +335,41 @@ class Reading:
     def with_links(self, links):
         return Reading(self.source,self.spans,tuple(sorted(links)),self.owners,self.notes)
 
+    def clarify_roles(self, args, reread, evidence):
+        """Disambiguate shared internal keys without authorizing a visible rename."""
+        if self.owners or "example" in args or not self.links:
+            return args
+        before = list(_brackets(args, self.source.cells(args)))
+        roles = {r:role for role,r in self.spans}
+        if (len(roles) != len(self.spans) or len(before) != len(roles)
+                or {r for _,r in before} != roles.keys()):
+            return args
+        groups = {}
+        for name, r in before:
+            groups.setdefault(name, set()).add(roles[r])
+        if all(len(labels) == 1 for labels in groups.values()):
+            return args
+
+        # A second reader locates the marks by literal and occurrence instead
+        # of character numbers. It sees neither the first verdict nor the draft.
+        other = reread()
+        def facts(rows):
+            return [(role, r.line, r.start, r.stop) for role,r in rows]
+        revised = [dict(item, label=roles[r]) for item, (_,r) in zip(args["spans"], before, strict=True)]
+        fixed = dict(args, spans=revised)
+        if (other.owners or other.notes != self.notes or len(other.links) != len(self.links)
+                or not confirmation.agree(self.source.lines, other.source.lines,
+                    facts(self.spans), facts(other.spans),
+                    facts(_brackets(fixed, self.source.cells(fixed))))):
+            raise GraphError("The independent readers did not confirm each occurrence and its role.")
+        # Both readings must permit the actual direction. A compatible
+        # undirected link cannot reverse a directed one.
+        for reading in (self, other):
+            reading.reconcile(fixed, lambda *_: False)
+        if evidence is not None:
+            evidence["roleClarification"] = True
+        return fixed
+
     def confirm_vocabulary(self, args, reread, evidence):
         """Require two matching locations and the draft's exact captions when a reader
         uses its own terminology. No bracket, endpoint or displayed text can change.
@@ -666,6 +701,7 @@ class Reading:
 
         # Resolve every arrow against its own original endpoints before making any cuts.
         remaining = list(args["pointers"])
+        redundant = []
         targets, owned, redirects = {}, {}, {}
         def match(a, b, mode, quote=False):
             hits = []
@@ -675,6 +711,18 @@ class Reading:
                     if left.contains(a) and (right.contains(b) if not quote else
                             right.line == b.line and (right.start == b.start or head == openings.get(b))):
                         hits.append((p, tail, head))
+            if quote and len(hits) == 2 and b in openings:
+                # A draft can attach the same speaker both to the opening
+                # delimiter and to the enclosed text. Keep the verified opening
+                # only when expanding the declared span over punctuation.
+                inner = [row for row in hits if row[2] == openings[b]]
+                outer = [row for row in hits if cells[row[2]].start == b.start]
+                if (len(inner) == len(outer) == 1 and inner[0][1] == outer[0][1]
+                        and cells[inner[0][2]].start > b.start and cells[outer[0][2]].stop <= cells[inner[0][2]].start
+                        and b.contains(cells[inner[0][2]])):
+                    remaining.remove(inner[0][0])
+                    redundant.append(inner[0][0])
+                    hits = outer
             if len(hits) != 1:
                 raise GraphError("A link has disputed endpoints, direction or attribution.")
             pointer, tail, head = hits[0]
@@ -729,6 +777,13 @@ class Reading:
                 raise GraphError("The declared speaker differs from the requested owner.")
             spans.append((item, r))
         spans.extend(added)
+        if redundant:
+            # Expanding the quotation above always requires a second reading.
+            args = dict(args, pointers=[p for p in args["pointers"] if p not in redundant])
+            if "pointers" in args.get("requirements", {}):
+                args["requirements"] = dict(args["requirements"], pointers=len(args["pointers"]))
+            if evidence is not None:
+                evidence["duplicateQuoteLinks"] = len(redundant)
         result = self._project(args, cells, spans, targets, owned, redirects)
         if (removable or added) and "spans" in args.get("requirements", {}):
             # Only generated drafts reach this point. Both independent readings

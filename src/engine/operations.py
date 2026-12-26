@@ -455,9 +455,24 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
             proposal = fixed
         if fixed is not None or result is None:
             result = execute(proposal, chat=chat, ramp=ramp, trace=trace)
-    if chat and request.get("json_object") and source and "graphic" in result:
-        # Use the verified title instead of an English-only review instruction.
-        result["answer"] = proposal["title"]
+    if hosted and "graphic" in result:
+        from .response_review import confirm_heading
+        revised = confirm_heading(result["graphic"], source, complete, trace)
+        corrections += int(revised is not result["graphic"])
+        result["graphic"] = revised
+    # Only final display fields belong to the model. Never rewrite a tool
+    # call, a quoted passage, a calculation, or a partially decoded response.
+    if source:
+        if "graphic" in result:
+            from .response_review import display_graph
+            result["graphic"] = display_graph(result["graphic"], source)
+            if chat and request.get("json_object"):
+                result["answer"] = result["graphic"]["graph"]["title"]
+        elif "title" in result:
+            result["title"] = rules.display_text(source, result["title"])
+        elif chat and (proposal["op"] == "answer" or
+                       "drawing" in result and result["answer"] == proposal["title"]):
+            result["answer"] = rules.display_text(source, result["answer"])
     if trace is not None and proposal["op"] == "network":
         from ..drawing.relationships import draft_review
         monitor = draft_review(proposal["args"], measure=True)
@@ -469,7 +484,7 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
 def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
     """Allow one correction, bound to the original sources and required operation."""
     from .completeness import Missing, arguments, local_defaults, check_repair, generated_requirements
-    from ..mcp_tools import CALCULATION_TOOLS, planner_tools, OPERATION_TOOLS
+    from ..mcp_tools import CALCULATION_TOOLS, planner_tools, OPERATION_TOOLS, RequiredOperation
     from ..providers.model_api import ToolCallShapeError
 
     mode = "chat" if chat else "draw"
@@ -562,7 +577,10 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                                 if operation == "annotate" else
                                 "Use op attachments. Give every chain in top-to-bottom order from its "
                                 "own anchor. Keep any pivot separate. Do not use sketch.")
-                    request = dict(request, messages=[dict(system,content=system["content"]+"\n"+reminder), *rest])
+                    # Bind native tool discovery to the same operation required
+                    # by the structured prompt and the post-decode check.
+                    request = dict(request, visual_tools=RequiredOperation(operation),
+                                   messages=[dict(system, content=system["content"] + "\n" + reminder), *rest])
                     if trace is not None:
                         trace["representation"] = operation
                     continue
@@ -634,6 +652,15 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 reason = "Malformed JSON. Return exactly one object without tags or Markdown."
             else:
                 reason = "Invalid operation arguments. Check types, lengths and references."
+            if (hosted and isinstance(exc, constructions.StationConflict)
+                    and proposal["op"] == "attachments"):
+                from .intent_verification import clarify_stations
+                corrected = clarify_stations(proposal["args"], source, complete, trace)
+                fixed = dict(proposal, args=corrected)
+                result = dispatch(fixed)
+                if trace is not None:
+                    trace.update(transport="native" if native else "structured", repaired=["args.anchors"])
+                return result, attempt + 1, fixed
             if attempt or (hosted and isinstance(proposal, dict) and proposal.get("op") == "sketch"):
                 raise graphics.GraphError(reason) from None
             messages = request["messages"]

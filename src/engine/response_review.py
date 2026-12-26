@@ -5,7 +5,7 @@ from unicodedata import category
 from ..drawing.drawing_commands import sketch_stroke
 from ..drawing.graphics import GraphError, render
 from ..drawing.relationships import draft_review
-from ..lean import guards
+from ..lean import guards, runtime
 from .intent_verification import _read
 
 
@@ -292,6 +292,59 @@ def review(proposal, source, complete, trace=None):
         if changed:
             trace.setdefault("repaired", []).extend(changed)
     return fixed if fixed != proposal else None
+
+
+def confirm_heading(result, source, complete, trace=None):
+    """Check claims in a relationship heading against the final rendered edges."""
+    graph = result["graph"]
+    captions = list(dict.fromkeys(e["label"] for e in graph.get("edges", []) if e.get("label")))
+    if len(captions) < 2 or graph.get("services") or graph.get("circuit"):
+        return result
+    title = graph["title"]
+    links = [dict(arrow=m.get("arrow", True), color=m["color"],
+                  dashed=not (m.get("arrow", True) or m.get("undirected"))) for m in result["marks"]
+             if m["type"] == "link"]
+    data = dict(request=source, heading=title, nodes=graph["nodes"], edges=graph["edges"],
+                directed=graph.get("directed", True), strokes=links)
+    review = {}
+    if trace is not None:
+        trace["headingReview"] = review
+
+    def read(extra):
+        return _read("response", """Check the heading against the supplied diagram and request.
+Return heading with verdict and evidence. A neutral topic or a supported summary is
+supported with empty evidence. A heading need not list every edge. For a false assertion
+use relation for wrong actors, roles or direction, style for wrong stroke or color, or
+quantity for an incorrect count. Check each assertion separately. Copy the offending
+phrase exactly from heading into evidence. Never invent a replacement. When there are
+multiple errors, prefer relation over style over quantity. Use status unclear if uncertain.
+""" + extra, data, complete, component="heading", evidence=review)["heading"]
+
+    first = read("Check that the heading does not attribute one edge type to another edge.")
+    review["verdict"] = first["verdict"]
+    if first["verdict"] == "supported":
+        return result
+    second = read("Read each source, target and edge label before evaluating the heading.")
+    if not runtime.concern(title, first["verdict"], second["verdict"],
+                           first["evidence"], second["evidence"]):
+        raise GraphError("The independent checks disagree on a relationship heading.")
+    # Use only the already validated relationship names. Neither API call
+    # can supply prose, change a link or overwrite an explicitly supplied title.
+    neutral = " · ".join(captions)
+    if guards.quoted(source, title) or len(neutral) > 110 or neutral == title:
+        raise GraphError("The relationship heading contradicts the diagram.")
+    revised = render(dict(graph, title=neutral))
+    if trace is not None:
+        trace.setdefault("repaired", []).append("title")
+    review["confirmed"] = True
+    return revised
+
+
+def display_graph(result, source):
+    """Rebuild title marks and escaped SVG together from the validated graph."""
+    graph = result["graph"]
+    title = runtime.display_text(source, graph["title"])
+    return result if title == graph["title"] else render(dict(graph, title=title))
 
 
 def review_graph(result, source, complete, trace):

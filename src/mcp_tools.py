@@ -1,5 +1,6 @@
 """One registry for Whitescroll MCP discovery, planning and execution."""
 from contextvars import ContextVar
+from typing import NamedTuple
 from http.client import HTTPConnection, HTTPException
 import json
 
@@ -233,7 +234,17 @@ SHARED_TOOLS = (RELATIONSHIP_TOOL, SHADOW_TOOL, GEOMETRY_TOOL, "render_plot",
 VISUAL_TOOLS = (*SHARED_TOOLS, "compose_cards", "compose_reply", "measure_study")
 
 
+class RequiredOperation(NamedTuple):
+    """The independent reader has bound a correction to one registered operation."""
+    op: str
+
+
 def planner_tools(mode):
+    if isinstance(mode, RequiredOperation):
+        name = OPERATION_TOOLS.get(mode.op)
+        if name not in SHARED_TOOLS:
+            raise ValueError("A correction requires a shared renderer.")
+        return (name,)
     if mode == "study":
         return ("measure_study", "compose_reply")
     if mode == "object":
@@ -242,8 +253,14 @@ def planner_tools(mode):
 
 
 def planner_parameters(mode, name):
-    """Expose only unbound arguments when a verified UI selection owns the study."""
+    """Narrow the registered schema to the already confirmed scope."""
     schema = TOOLS[name].input_schema
+    if isinstance(mode, RequiredOperation):
+        if name not in planner_tools(mode):
+            raise ValueError("The tool does not own the confirmed operation.")
+        branch, = (row["properties"] for row in schema["oneOf"]
+                   if row["properties"]["op"]["const"] == mode.op)
+        return operation_schema({mode.op: branch["args"]})
     if mode != "study" or name != "measure_study":
         return schema
     args = schema["oneOf"][0]["properties"]["args"]
@@ -323,7 +340,7 @@ TOOLS = {
     OPERANDS_TOOL: reading_tool("Check an independent reading of a named polygon boundary, right angles, labeled sides, bar values and changes, pie sectors, scatter samples and guides, chart form, motion, part/total pairs, interval bars, "
                                  "steps, curves, line coefficients and intercept names, per-category arithmetic, "
                                  "guides, reflections, translations, scale readings or region dimensions. Include a verbatim excerpt.", OPERAND_READING),
-    COMPONENT_TOOL: reading_tool("Validate one evidence component, link direction, assessments of visible subjects, categories by occurrence ID, a pair of junction names and roles, or an insertion. "
+    COMPONENT_TOOL: reading_tool("Validate a proposed clarification, heading, coordinate axis, evidence component, link direction, assessments of visible subjects, categories by occurrence ID, a pair of junction names and roles, or an insertion. "
                                   "Return unclear when indeterminate.", COMPONENT_READING),
     "render_algebra": Tool("Mark where a line crosses either coordinate axis, including vertical x=c (a=1,b=0) "
                            "or horizontal y=c (a=0,b=1). Use intercepts with a*x+b*y=c. "
@@ -382,7 +399,8 @@ TOOLS = {
                         "For per-category arithmetic use render_derived_chart. For linear intercepts use render_algebra. "
                         "Line charts join samples. For jumps between constant levels with endpoint "
                         "membership use render_geometry with piecewise. Use chart with "
-                        "change to compare adjacent increases or decreases. Use square for "
+                        "change to compare adjacent increases or decreases. For a chart plus percentage change "
+                        "use chart with change:{kind:'percent',unit:''} and the original data in one call. Use square for "
                         "the graph of y = x². Use secant only for requested secants, tangents or slopes. "
                         "Copy the inputs. The tool computes the coordinates.",
                         plot_schema(), {"type":"object", "oneOf":[MEASURED,obj(graphic=graphics.OUTPUT)]},

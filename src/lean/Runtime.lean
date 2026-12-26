@@ -132,6 +132,11 @@ def dispatch (subject op : String) (args : List Json) : Result := do
   | "geometry", "interior_turn", [a, b, x, y, plain] =>
     return toJson (Geometry.interiorTurn plane order 0
       (← rational a) (← rational b) (← rational x) (← rational y) (← plain.getBool?))
+  | "geometry", "percent_change", [first, last] =>
+    let start ← rational first
+    let finish ← rational last
+    if !order.lt 0 start then return Json.null
+    return number (Geometry.percentNumerator plane 100 start finish / start)
   | "geometry", "levels", [start, changes] =>
     let origin ← rational start
     let ds ← (← changes.getArr?).toList.mapM rational
@@ -192,6 +197,10 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     let old ← b.getStr?
     return toJson (Intent.stayRepair Intent.truth old (← e.getStr?) (← x.getStr?) (← y.getStr?)
       (← f.getStr?) ((← a.getStr?) != old))
+  | "language", "concern", [s, a, b, x, y] =>
+    return toJson (Intent.concern (← s.getStr?) (← a.getStr?) (← b.getStr?) (← x.getStr?) (← y.getStr?))
+  | "language", "display_tokens", [source, draft] =>
+    return toJson (Intent.displayTokens (← source.getStr?) (← draft.getStr?))
   | "language", "quoted", [source, excerpt] =>
     return toJson (Intent.quoted (← source.getStr?) (← excerpt.getStr?))
   | "language", "reflow", [left, gap, right, whole] =>

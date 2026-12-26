@@ -1464,7 +1464,10 @@ def _verify_ranges(kind, args, source, complete, evidence):
         # particular, a word in the character table need not be an entire phrase.
         task = occurrences.LITERAL_MARKS
         if witness:
-            task += "\nAudit each requested bracket separately from every arrow. Check both ends and every delimiter."
+            task += ("\nAudit each requested bracket separately from every arrow. Check both ends "
+                     "and every delimiter. A link alone does not request a visible mark on either "
+                     "endpoint. Include endpoint spans only where separately requested. "
+                     "Distinguish internal grammatical roles even for the two ends of one link.")
         data = _read(kind, task, context, complete,
                      verification_tool=MARKS_TOOL, component="literals", evidence=evidence)
         if data.get("sources") != list(original.lines):
@@ -1496,6 +1499,7 @@ def _verify_ranges(kind, args, source, complete, evidence):
         if evidence is not None and (checked != readback or connected != args):
             evidence["connections"] = "confirmed"
         readback,args = checked,connected
+        args = readback.clarify_roles(args, references, evidence)
         readback = readback.confirm_vocabulary(args,references,evidence)
         args = readback.confirm_references(args,references,evidence)
     if missing := readback.missing_link(args):
@@ -1551,6 +1555,24 @@ def _bound_passages(kind, reading, source, complete, evidence):
         if evidence is not None:
             evidence["source_rechecked"] = True
         return excerpts
+
+
+def clarify_stations(args, source, complete, trace):
+    """Resolve colliding chains without supplying any proposed grouping to the reader."""
+    from ..mcp_tools import SKETCH_TOOL
+    from .completeness import check_repair
+    evidence = {}
+    data = _read("attachments", spatial.STATIONS,
+                 dict(request=source, labels=spatial.station_labels(args)), complete,
+                 verification_tool=SKETCH_TOOL, evidence=evidence)
+    if "stations" not in data:
+        raise GraphError("The attachment stations could not be independently established.")
+    revised = dict(args, anchors=data["stations"])
+    check_repair("attachments", args, revised, {"args.anchors"})
+    spatial.check_stations(revised, data)
+    if trace is not None:
+        trace["stationReview"] = evidence
+    return revised
 
 
 def sketch_requirements(source, complete, trace):
@@ -2002,6 +2024,45 @@ def _verify_dimensions(kind, args, source, complete, evidence):
     return (None if fixed is draft else fixed), (kind, len(draft))
 
 
+def _clarify_axis(args, data, source, complete, evidence):
+    """Check two encodings of the same ordered axis without disclosing the disputed coordinates."""
+    from fractions import Fraction
+    draft = [p[0] for p in args["points"]]
+    read = [p[0] for p in data["points"]]
+    if (not draft or len(draft) != len(read) or
+            isinstance(draft[0], str) == isinstance(read[0], str)):
+        return
+    categorical = isinstance(draft[0], str)
+    labels, numbers = (draft, read) if categorical else (read, draft)
+    if (not all(isinstance(x, str) for x in labels) or any(isinstance(x, str) for x in numbers)
+            or (not categorical and not args.get("xLabel"))):
+        raise GraphError("A numeric axis needs a matching name for each category.")
+    prompt = """Clarify only the horizontal axis. Use coordinateAxis when every category
+consists of the same explicit axis name and a numeric coordinate. Return axis and
+ordered ticks. For each tick copy label verbatim, give value as a number, gap as
+the exact intervening whitespace or empty string, and axisFirst as a Boolean.
+Keep original order. Do not convert arbitrary names, IDs or dates to numbers.
+For multiple axes, implicit labels, omitted values or ambiguity use status unclear."""
+    found = _read("chart", prompt, dict(request=source), complete, component="coordinateAxis",
+                  evidence=evidence)["coordinateAxis"]
+    axis, ticks = found["axis"], found["ticks"]
+    if (not guards.quoted(source, axis) or args.get("xLabel", axis) != axis
+            or not guards.ordered_rows(labels, [t["label"] for t in ticks])
+            or not guards.ordered_rows([str(Fraction(str(n))) for n in numbers],
+                                       [str(Fraction(str(t["value"]))) for t in ticks])):
+        raise GraphError("The chart axis readings disagree on labels or coordinates.")
+    for t in ticks:
+        n = str(t["value"])
+        a, b = (axis, n) if t["axisFirst"] else (n, axis)
+        if not guards.quoted(source, t["label"]) or not rules.reflow(a, t["gap"], b, t["label"]):
+            raise GraphError("Each axis label must bind the exact name and coordinate.")
+    # Preserve every independently read ordinate. The numeric coordinates and
+    # literal categories have now been checked in both directions.
+    data["points"] = [[x, y] for x, (_, y) in zip(draft, data["points"], strict=True)]
+    if evidence is not None:
+        evidence["axisClarification"] = len(ticks)
+
+
 def _plain_bar_form(kind, data):
     """Unify the two encodings only for named, unadorned direct bars."""
     if data.get("categorySpan") or data.get("change",{}).get("kind","none") != "none":
@@ -2012,7 +2073,7 @@ def _plain_bar_form(kind, data):
         if all(isinstance(p["x"], str) for p in points):
             return dict(plain, labels=[p["x"] for p in points], readings=[p["y"] for p in points])
     if (kind == "chart" and "readings" in data and data["labels"]
-            and "orientation" not in data and not data.get("guide")):
+            and data.get("orientation","vertical") == "vertical" and data.get("guide") is None):
         if agree([plain], [{k:data[k] for k in plain}], [], [], []):
             return dict(chartType="bar", points=[dict(x=x,y=y) for x,y in
                         zip(data["labels"], data["readings"], strict=True)])
@@ -2195,7 +2256,10 @@ For line charts or plain charts return chartType (bar, line, scatter or unspecif
 points, change, categorySpan and evidence. Each point is {x,y} with x the exact category
 string or numeric coordinate and y the original ordinate. For the largest increase or
 decrease between adjacent samples give change as {kind:"rise" or "fall",unit} with the
-literal unit or "". Otherwise use {kind:"none",unit:""}. Never supply computed changes.
+literal unit or "". For a percentage increase, decrease or change from first to last
+return {kind:"percent",unit:""} with the original points. For any other requested
+comparison that cannot be expressed return status unclear. Only use {kind:"none",unit:""}
+when no comparison is required. Never supply computed changes.
 If only the bounds of a consecutive category sequence are given, copy the exact interval
 from first label through last into categorySpan and expand the unambiguous labels in points.
 For individually supplied labels and numeric axes use categorySpan "". Never interpolate values.
@@ -2257,6 +2321,8 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
             if change["unit"] and not guards.quoted(source,change["unit"]):
                 raise GraphError("Copy the original change unit.")
             data = dict(points=chart_points(data),change=change)
+            if not span:
+                _clarify_axis(args, data, source, complete, evidence)
         before, after = names(args), names(data)
         if kind == "chart" and (span or (after and rules.needs_evidence(source, after))):
             check_range(span, before, after)
@@ -2943,6 +3009,9 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
         elif proposal["op"] == "annotate":
             fixed, comparison, rechecked = _verify_text(kind, args, source, complete, evidence)
             styled = _verify_span_styles(fixed or args, assess, classify, read_styles, evidence)
+            if evidence.get("roleClarification") and any(
+                    s.get("showLabel", True) for s in styled["spans"]):
+                raise GraphError("A clarified internal role cannot substitute for a visible caption.")
             if styled is not args:
                 fixed = styled
         elif kind == "links" and (network := unresolved_decision(args,source,complete,trace,direction=direction)):

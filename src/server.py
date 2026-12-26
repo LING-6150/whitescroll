@@ -377,10 +377,12 @@ class Handler(BaseHTTPRequestHandler):
                 result = graphics.render(graph, preview=preview if stream else None)
             else:
                 graph = PLANNER.plan_graphic(data["instruction"], remote, preview=show_draft if stream and not remote else None)
+                from .engine.response_review import confirm_heading, display_graph, review_graph
                 result = graphics.model_graph(graph)
                 if remote:
-                    from .engine.response_review import review_graph
                     result = review_graph(result, data["instruction"], remote.complete, trace)
+                    result = confirm_heading(result, data["instruction"], remote.complete, trace)
+                result = display_graph(result, data["instruction"])
             if stream:
                 return send_event(event="done", result=result, **trace)
             return self.send(result)
