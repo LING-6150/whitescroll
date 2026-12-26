@@ -1,12 +1,34 @@
 # Whitescroll
 
-**An AI whiteboard you can interrupt.** [Try the circuit offline](#try-it-offline). Choose **Examples → Series circuit**, tap **4 Ω**, select **8** and press **Compare**. What changes when the two resistors are equal? Close the comparison to return to the original lesson. [Connect a teaching model](#set-up-the-full-app) to ask your own questions.
+**An interactive AI whiteboard with Lean 4 verification.** Interrupt a lesson, ask about a word or change a measurement. A large language model (LLM) interprets your question. Whitescroll uses Lean rules to check details such as which word the model marked, which values it used and which result it displayed.
 
-[Watch the 30-second trailer](docs/whitescroll-trailer.mp4) · [Try it offline](#try-it-offline) · [Set up the full app](#set-up-the-full-app) · [Full guide](docs/guide.md) · [简体中文](README.zh-CN.md)
+[Natural-language annotation](#natural-language-annotation) · [Physics calculations](#physics-calculations) · [Try it offline](#try-it-offline) · [Set up the full app](#set-up-the-full-app) · [Full guide](docs/guide.md) · [简体中文](README.zh-CN.md)
 
 [![The block slides uphill. A student draws a friction arrow, checks it and sees the correct downhill direction. Watch the full trailer.](docs/whitescroll-trailer.gif)](docs/whitescroll-trailer.mp4)
 
-*The ramp and parabola are built-in lessons. The circuit uses a pre-generated AI reply. The Calculated mark is a preview feature.* [Bilingual walkthrough](docs/demo.md#whitescroll-trailer)
+*The ramp and parabola are built-in lessons. The circuit uses a pre-generated AI reply. The Calculated mark is a preview feature.* [Watch the 30-second trailer](docs/whitescroll-trailer.mp4) · [Bilingual walkthrough](docs/demo.md#whitescroll-trailer)
+
+## How Lean checks LLM inputs and outputs
+
+In the [full app](#set-up-the-full-app), the model proposes a tool call. For supported tasks, a separate call asks the model to read the original request without seeing the proposed answer. Whitescroll uses [rules defined in Lean](src/lean/Guards.lean) to compare specific details from both readings. If they disagree, Whitescroll requires fresh confirmation before applying a correction, then checks the result again. Unresolved disagreements block the result.
+
+### Natural-language annotation
+
+> Label both uses of “fish” by part of speech in the sentence “We fish for fish.”
+
+The first **fish** is a verb and the second is a noun. Whitescroll tracks each occurrence by its character positions in the original sentence, counting spaces. The marks must cover **4–7** and **13–16**, and each label must match the independent review of that occurrence.
+
+Suppose the draft labels both words “verb” but an independent reading assigns `VERB` and `NOUN`. Whitescroll rejects the shared label. [Lean checks](src/lean/Annotation.lean) that the tags belong to the [Linglib vocabulary](docs/lean-runtime.md#linglib-vocabularies). The model still makes the grammatical judgment.
+
+### Physics calculations
+
+> A cart has an initial velocity of 7 m/s and a constant acceleration of −2 m/s². Find only its displacement after 5 s.
+
+1. An independent reading extracts the **initial velocity, acceleration and duration** without seeing the proposed values. A proposal using +2 m/s² fails the comparison with −2 m/s².
+2. The `motion_1d` operation computes both final velocity and displacement. Both reviews must select **displacement alone**. A correct velocity of −3 m/s would answer a different question.
+3. The board shows `Δx = u t + a t² / 2` and the tool’s result, **Δx = 10 m**. [Lean proves](src/lean/Science.lean) that this formula agrees with the tool’s average-velocity calculation for constant acceleration.
+
+These checks establish consistency between structured readings. Two model calls can still share a misreading. [See what else gets checked](#what-gets-checked).
 
 ## Try it offline
 
@@ -48,17 +70,22 @@ Choose **Replay** for silent playback or **Listen** for [Kokoro narration](docs/
 
 Classes stay in your browser. [Export a copy](docs/guide.md#share-an-editable-class) before clearing site data. Hosted tutors receive your questions and relevant lesson content. Cloud image services receive scene descriptions. Charges may apply.
 
+For a local session, use local Qwen and disable cloud images or use local Krea2. Choosing a cloud image service sends the scene description even with a local teaching model.
+
 ## What gets checked
 
-| Output | What to expect |
+| Task | What the rules check |
 | --- | --- |
-| Chat and class text | A model can misread the question. For calculations, inspect the tool inputs, units and result. Ordinary prose has no mathematical proof. |
-| Diagrams | A measured study connects the displayed quantities to a calculation. A chart plots supplied data. A repeated directed edge is rejected. Missing branches are checked only when the corresponding checks are enabled. |
-| Practice | The built-in lessons can check a friction direction or a vertex choice. The saved examples offer a fixed list of changes. |
+| [Text annotations](docs/mcp.md#text-annotations) | Brackets stay on one line and can nest. A speaker arrow must start at the declared speaker and point to the opening of the quotation. |
+| [Calculations and lessons](docs/lean-runtime.md#guard-audit) | The reviewer must confirm the goal, givens, conditions and units. A guided calculation uses the same tool result for the worked example and quiz answer. |
+| [Circuit comparisons](docs/mcp.md#switch-comparisons) | Changing one switch must leave every other switch in its original state. |
+| [Directed graphs](docs/mcp.md#networks-and-routes) | Duplicate directed edges are rejected. Missing branches are checked when the corresponding checks are enabled. |
+| [Charts](docs/lean-runtime.md#checked-charts-and-axis-crossings) | A percentage change from zero must appear as undefined. |
+| [Linear proofs](docs/lean-runtime.md#linear-theorems) | Both readings must agree on the domain, variables, assumptions and conclusion. Native Lean must prove the formal implication before Draw or Chat presents it as verified. |
 
-The [subject library](docs/mcp.md#python-subject-library) has 83 exact and 36 floating-point operations. Lean verifies specific rules and constraints. It does not prove every answer or floating-point result. [Try one accepted and one rejected input](docs/mcp.md#check-an-input-boundary).
+The [subject library](docs/mcp.md#python-subject-library) has 83 exact and 36 floating-point operations. Both use input constraints defined in Lean. **Ordinary prose and floating-point estimates have no formal proof.** [Try one accepted and one rejected input](docs/mcp.md#check-an-input-boundary).
 
-For a local session, use local Qwen and disable cloud images or use local Krea2. Choosing a cloud image service sends the scene description even with a local teaching model.
+The startup check reports `"lean": "lean"` for native Lean or `"lean": "generated"` for portable execution with generated rules. Only native Lean can verify a new proof. [Choose a backend](docs/lean-runtime.md#choose-a-backend).
 
 ## Machine settings
 
@@ -68,7 +95,9 @@ See [model settings](docs/guide.md#model-settings) for hosted providers or [loca
 
 In the full app, Shift-click an independent note and a reference card, choose **Edit** and specify where the note should go. Review the outline and [apply the move](docs/guide.md#draw-and-edit) to keep the card fixed and the text intact. This uses the same `wb_place_relative` command as MCP clients.
 
-MCP clients can draw diagrams, run calculations and edit a section you share through **Allow MCP edits**.
+MCP clients can draw diagrams, run calculations and edit a section you share through **Allow MCP edits**. Direct tool calls use the same domain checks. They take your arguments as supplied and skip the model’s natural-language review.
+
+For [text annotations](docs/mcp.md#annotation-spans-and-references), use `compose_board` with `op` set to `annotate`. Give each occurrence its own ID, even when two words have identical spelling. [`validate_text_marks`](docs/mcp.md#text-marks-and-quotations) accepts character positions for an independent reading.
 
 For a labeled array, call `calculate` with `{"op":"calculate","title":"Array","args":{"format":"grid_en","steps":[{"kind":"multiply","left":4,"right":6}]}}`. The first factor counts rows. The second counts columns. The response includes an editable drawing and the same exact result used in the working. For [other arithmetic formats](docs/mcp.md#arithmetic-and-plots), use `words_en`, `words_zh`, `value` or `quantity`.
 

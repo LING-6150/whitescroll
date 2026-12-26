@@ -111,19 +111,6 @@ def check_prose(raw, topic):
         raise SlideError("A qualitative page added quantities. Use a calculation tool with the original inputs.")
 
 
-def _check_operands(args, topic):
-    """Arithmetic literal magnitudes must come from the original topic. The
-    calculator checks operation names, references, signs and arithmetic limits."""
-    steps = args.get("steps")
-    if not isinstance(steps, list) or not all(isinstance(step, dict) for step in steps):
-        raise SlideError("Supply ordered arithmetic steps.")
-    supplied = {str(Fraction(value)) for value in decimal_literals(topic)}
-    used = {str(abs(Fraction(str(value)))) for step in steps for value in
-            (step.get("left"), step.get("right")) if type(value) in (int, float)}
-    if not guards.selection(sorted(supplied), sorted(used)):
-        raise SlideError("Use only the original numbers and references to earlier results.")
-
-
 class MissingInputs(SlideError):
     """A model's request for more data still needs independent confirmation."""
 
@@ -455,7 +442,6 @@ def checked_call(call, data, title, request, complete, trace, *, fixed_layout=Fa
             op, args = clarify_worksheet(op, args, data["topic"], request, complete, trace)
         formats = ()
         if op == "calculate":
-            _check_operands(args, data["topic"])
             # Fixed-layout and older clients can reach the binder without a page envelope.
             from ..subjects.calculations import TEXT_FORMATS
             original = args
@@ -493,6 +479,7 @@ def checked_call(call, data, title, request, complete, trace, *, fixed_layout=Fa
 
         result = review_statement(proposal, data["topic"], request, complete, trace, lesson=True,
                                   result=result, formats=formats, teaching_language=call["language"],
+                                  bound_inputs=bool(measured or prior),
                                   cards=presentation if fixed_layout or prior or op == "series_dc" else None)
         args = proposal["args"]
         if targets:
@@ -505,6 +492,8 @@ def checked_call(call, data, title, request, complete, trace, *, fixed_layout=Fa
             if "outputs" in prior and not guards.ordered_rows(
                     prior["outputs"], [row["symbol"] for row in result.get("readings", [])]):
                 raise SlideError("The review changed the requested worksheet outputs.")
+        if op == call["op"] and args is not call["args"]:
+            call["args"] = args
     except (ValueError, ArithmeticError) as exc:
         raise SlideError(str(exc)) from None
     if trace is not None:

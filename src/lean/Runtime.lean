@@ -130,6 +130,9 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     return toJson (← Gates.run (← name.getStr?) (← fromJson? values))
   | "guard", name, rows =>
     return toJson (← Guards.check name (← rows.mapM (fromJson? (α := Guards.Ids))))
+  | "geometry", "unit_scale", [x, p, y, q] =>
+    return toJson (Geometry.unitScale plane order 0
+      (← rational x) (← rational p) (← rational y) (← rational q))
   | "geometry", "contains", [a, b, l, r, x] =>
     return toJson (Geometry.contains order
       (← rational a) (← rational b) (← l.getBool?) (← r.getBool?) (← rational x))

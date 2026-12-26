@@ -35,8 +35,6 @@ const recoveryErrors={
 };
 const layouts=['flow','map','cycle','compare','spotlight','table','timeline','recall'];
 const circuitSymbols=[...guards.NON_SWITCH_ROLES,'open','closed'];
-const primitives=['art','text','box','circle','arrow','pen','link'];
-const types=[...primitives,'marker','note','bar','dot','node','curve','title','label','equation','hub','vector','card','picture'];
 // The only authored path strings are the fixed arrows on the plant diagram.
 const curves=new Set(starter().filter(o=>o.type==='curve').map(o=>o.d));
 
@@ -189,7 +187,7 @@ function shape(o,context,nested){
   check(o.svg===undefined&&o.html===undefined&&o.src===undefined&&o.href===undefined&&o.url===undefined,
     'Class files cannot contain image URLs or markup.');
   const type=o.type;
-  check((nested?primitives:types).includes(type),'Unsupported board object in this class.');
+  check(guards.object_kind([nested?'nested':'saved'],[type]),'Unsupported board object in this class.');
   const item={id:context.id(o.id),type};
   if(o.entityId!==undefined){
     const entity=key(o.entityId),ids=context.budget.entities;

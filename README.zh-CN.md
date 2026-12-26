@@ -1,12 +1,34 @@
 # Whitescroll
 
-**一堂随时可以打断的 AI 白板课。** [离线试试电路课](#离线试玩)。选 **Examples → Series circuit**，点图上的 **4 Ω**，选 **8**，再点 **Compare**。两个电阻相等时，电流和分压有什么变化？关闭对比就能回到原题。[接入教学模型](#接入模型自由追问)后还可以自由追问。
+**一款用 Lean 4 做验证的交互式 AI 白板。** 你可以随时打断讲解，追问一个词的用法，或改动图上的测量值。大语言模型（LLM）负责读题，Whitescroll 用 Lean 定义的规则核对模型标注了哪个词、计算时用了哪些数值、白板上显示了哪个结果。
 
-[看 30 秒宣传片](docs/whitescroll-trailer.mp4) · [离线试玩](#离线试玩) · [接入模型](#接入模型自由追问) · [完整指南](docs/guide.md) · [English](README.md)
+[自然语言标注](#自然语言标注) · [物理计算](#物理计算) · [离线试玩](#离线试玩) · [接入模型](#接入模型自由追问) · [完整指南](docs/guide.md) · [English](README.md)
 
 [![木块沿斜面上滑。学生画出摩擦力箭头，点击检查，看到正确的下坡方向。点击观看完整宣传片。](docs/whitescroll-trailer.gif)](docs/whitescroll-trailer.mp4)
 
-*斜面和抛物线是内置课，电路问答使用预生成的 AI 回复。片中的 Calculated 验算标识来自预览版。* [中英对照文字版](docs/demo.md#whitescroll-trailer)
+*斜面和抛物线是内置课，电路问答使用预生成的 AI 回复。片中的 Calculated 验算标识来自预览版。* [看 30 秒宣传片](docs/whitescroll-trailer.mp4) · [中英对照文字版](docs/demo.md#whitescroll-trailer)
+
+## Lean 如何核验模型的输入和输出
+
+在[完整版](#接入模型自由追问)中，模型先提出工具调用方案。对于支持独立复核的任务，Whitescroll 会另行调用模型，让它在看不到候选答案的情况下重读原文，再用 [Lean 规则](src/lean/Guards.lean)比较两次解读。需要纠正时，系统会再次独立确认并复核改动。分歧仍未解决时，白板不会展示该结果。
+
+### 自然语言标注
+
+> 请在“她画了一幅画。”中分别标出两个“画”的词性。
+
+第一个“画”是动词，第二个“画”是名词。Whitescroll 按原文中的位置区分这两个字。标记要分别落在**第 2 个字**和**第 6 个字**上，每个标签都要与该位置的独立复核结果一致。
+
+如果模型把两处都标成“动词”，独立分类时却分别给出 `VERB` 和 `NOUN`，系统就会拒绝共用这个标签。[Lean 核对](src/lean/Annotation.lean)词性代码是否属于 [Linglib 词表](docs/lean-runtime.md#linglib-vocabularies)，并检查标签分组是否与分类一致。具体词性仍由模型根据上下文判断。
+
+### 物理计算
+
+> 一辆小车的初速度为 7 m/s，以 −2 m/s² 的恒定加速度行驶 5 s。只求这段时间内的位移。
+
+1. 模型在看不到候选数值的情况下，独立提取**初速度、加速度和时间**。如果工具参数把 −2 m/s² 写成了 +2 m/s²，就无法通过比对。
+2. `motion_1d` 同时算出末速度和位移。两次复核都必须**只选位移**。即使末速度 −3 m/s 算对了，也没有回答位移是多少。
+3. 白板显示公式 `Δx = u t + a t² / 2` 和工具算出的结果 **Δx = 10 m**。[Lean 已证明](src/lean/Science.lean)，在加速度恒定的条件下，这个公式与工具按平均速度计算位移的公式等价。
+
+这些检查能确认两次解读给出的结构化信息一致。模型仍可能两次都读错题意。[了解其他核验项目](#白板能核对什么)。
 
 ## 离线试玩
 
@@ -86,19 +108,26 @@ python -B -m src.server --no-model
 
 更多操作见英文文档中的[白板编辑与快捷键](docs/guide.md#draw-and-edit)、[课程分享](docs/guide.md#share-an-editable-class)、[白板布局检查](docs/layout-audit.md)、[MCP 客户端示例](docs/mcp.md)、[开发检查](docs/guide.md#development-and-checks)和[设计与实测](RESEARCH.md)。
 
-## 白板能核对什么
-
-| 输出 | 核对范围 |
-| --- | --- |
-| Chat 和课程文字 | 模型可能读错题。计算时请核对工具的输入、单位和结果。普通讲解没有数学证明。 |
-| 图形 | 带测量数据的教学图把图上的量与计算关联起来。普通图表按给定数据绘制。重复的有向边会被拒绝。缺失的分支只在启用相应检查时核对。 |
-| 练习 | 内置课可以核对摩擦力方向、顶点选择等指定动作。已保存的示例只提供列出的改动。 |
-
-[学科库](docs/mcp.md#python-subject-library)包含 83 个精确运算和 36 个浮点运算。Lean 验证特定规则和约束，不能证明每次回答和每个浮点结果都正确。[试试一个正常输入和一个被拒绝的输入](docs/mcp.md#check-an-input-boundary)。
-
 要全程留在本机，请使用本地 Qwen，关闭云端配图或使用本地 Krea2。即使教学模型在本机，选择云端配图也会发送场景描述。
 
+## 白板能核对什么
+
+| 任务 | 核验规则 |
+| --- | --- |
+| [文本标注](docs/mcp.md#text-annotations) | 括号可以嵌套，但不能跨行。说话人的箭头必须从指定的说话人指向引文开头。 |
+| [计算与课程](docs/lean-runtime.md#guard-audit) | 复核时要确认目标、已知量、条件和单位。引导课中的计算例题和测验答案采用同一次工具调用的结果。 |
+| [电路对比](docs/mcp.md#switch-comparisons) | 改动一个开关时，其他开关必须保持原来的状态。 |
+| [有向图](docs/mcp.md#networks-and-routes) | 重复的有向边会被拒绝。只有启用相应检查时，系统才会核对是否缺少分支。 |
+| [图表](docs/lean-runtime.md#checked-charts-and-axis-crossings) | 初始值为零时，图中须注明百分比变化无定义。 |
+| [线性命题证明](docs/lean-runtime.md#linear-theorems) | 两次解读中的数域、变量、假设和结论须一致。只有原生 Lean 证明了形式化命题，Draw 或 Chat 才会将其标为已验证。 |
+
+[学科库](docs/mcp.md#python-subject-library)包含 83 个精确运算和 36 个浮点运算。两类运算都按 Lean 定义的规则检查输入约束。**普通讲解和浮点近似值没有形式化证明。** [试试一个正常输入和一个被拒绝的输入](docs/mcp.md#check-an-input-boundary)。
+
 ## Lean 运行时
+
+[Lean 运行时](docs/lean-runtime.md#choose-a-backend)默认从 PATH 查找 Lean，也可以在 `paths.lean` 或 `WHITESCROLL_LEAN` 中指定 Lean 4.22.0 可执行文件。启动检查显示 `"lean": "lean"` 时使用原生 Lean，显示 `"lean": "generated"` 时使用由 Lean 生成的本地规则。只有原生 Lean 能核验新的证明。
+
+直接调用 MCP 工具时，系统按相同的规则检查传入的参数，跳过模型读题环节。做[文本标注](docs/mcp.md#annotation-spans-and-references)时，调用 `compose_board`，将 `op` 设为 `annotate`。同一个词每出现一次都要分配独立的 ID。用 [`validate_text_marks`](docs/mcp.md#text-marks-and-quotations) 提交独立解读时，可以用字符位置指定每一处。
 
 用 MCP 调用 `calculate` 时，可以把 `args.format` 设为 `grid_zh`，用一次乘法画出带标注的方格图。第一个因数为行数，第二个为列数。工具返回运算步骤、结果和可编辑的图形。要用中文数字显示结果，选 `words_zh`。只需要数值时选 `value`，需要保留单位时选 `quantity`。
 
@@ -123,8 +152,6 @@ python -B -m src.server --no-model
 匀加速直线运动可用 `solve_science`，传入 `{"op":"motion_1d","title":"运动","args":{"initialMps":7,"accelerationMps2":-2,"seconds":5}}`。工具同时返回末速度和位移。若只求末速度，两次解读都应选择 `"outputs":["v"]`。测量课页会把这个选择保存在 `study` 中。将完整的 `study` 传给 `measure_study`，即可在修改初始条件后继续比较同一物理量。
 
 缺少必要条件时，模型可以通过 `validate_response` 提交追问和题目原文片段。程序核对引文后才显示追问。模型仍可能读错题意，请对照题目复查已知量和所求量。
-
-[Lean 运行时](docs/lean-runtime.md) 负责各学科的结构化计算及校验。默认从 PATH 查找 Lean，也可以在 `paths.lean` 或 `WHITESCROLL_LEAN` 中指定 Lean 4.22.0 可执行文件。通过 `run.cmd check` 查看当前后端。未安装 Lean 时，自动模式使用随项目提供的本地规则。
 
 普通引导课无需开启 SVG 或配图也可以调用计算工具。调用 `generate_lesson` 时，设置 `guided: true` 和 `sceneVersion: 1`。模型只提交计算操作和已知量，程序用同一次工具调用的结果生成计算步骤、例题和测验答案。纯概念页可以引用题目中的数字。工具失败时停止生成该页。
 

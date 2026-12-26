@@ -477,19 +477,21 @@ arrows between statements unless asked. Use a one-word role label, at most 10
 characters. Copy punctuation inside the supplied sentences exactly, even when only one has a
 final punctuation mark. The renderer computes a witness and draws the objects."""
 
-# Keep the selection prompt small. The independent reader gets the full
-# description and the precise units of just the proposed operation.
+# Preserve the argument signature. Show units separately so the model can
+# normalize the givens before its first call without renaming any fields.
 def _signatures(entries):
     def signature(op, entry):
         inputs = ",".join(p[0] for p in entry["inputs"])
         outputs = entry["outputs"]
         suffix = " → " + ",".join(p[0] for p in outputs) if len(outputs) > 1 else ""
-        return f"{op}({inputs}){suffix}"
+        units = ", ".join(f"{key} in {unit}" for key, _, unit, _ in entry["inputs"] if unit)
+        return f"{op}({inputs}){suffix}" + (" | " + units if units else "")
 
     return "\n".join(signature(op, entry) for op, entry in entries.items())
 
 
 _EXACT = """Parentheses list the exact args keys. Arrows list available results for multi-output formulas.
+After | are input units, outside the keys. Convert all givens to these units including denominator scales.
 Choose the formula whose inputs match the supplied givens directly, even if only one of its results
 is requested. Never introduce auxiliary inputs to use an equivalent formula.
 All beta values are signed speeds divided by c, with magnitude below 1. Use the supplied constants

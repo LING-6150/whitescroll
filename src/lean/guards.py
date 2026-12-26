@@ -5,6 +5,13 @@ from .runtime import Rule
 COMPONENTS, DEVICES = ids.COMPONENTS, ids.DEVICES
 STEP_VIEWS, FIRST_VIEWS = ids.STEP_VIEWS, ids.FIRST_VIEWS
 
+SELECTABLE_KINDS = ids.SELECTABLE_KINDS
+object_kind = Rule("guard", ids.object_kind, 2)
+recognized_marks = Rule("guard", ids.recognized_marks, 6)
+more_givens = Rule("guard", ids.more_givens, 2)
+incomplete_goal = Rule("guard", ids.incomplete_goal, 6)
+continued_steps = Rule("guard", ids.continued_steps, 5)
+
 distinct = Rule("guard", ids.distinct_ids, 1)
 one_target = Rule("guard", ids.one_target, 1)
 redundant_tag = Rule("guard", ids.redundant_tag, 3)

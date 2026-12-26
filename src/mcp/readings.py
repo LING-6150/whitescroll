@@ -34,10 +34,13 @@ REVIEW_AXIS = {"type":"string", "enum":["match", "mismatch", "unclear"]}
 MARK_NUMBER = {"type":"integer", "minimum":1, "maximum":MAX_MARKS}
 OPTIONAL_MARK = dict(MARK_NUMBER, minimum=0)
 STATION_POSITION = {"type":"number", "minimum":0, "maximum":1}
+SKETCH_OBJECT = dict(mark={**MARK_NUMBER,"description":"Representative shape number only."},
+                     label={**OPTIONAL_MARK,"description":"Caption number or zero when absent."},
+                     literal=text(48,0), evidence=text(600))
+SKETCH_PARTS = {**sequence(MARK_NUMBER,0,MAX_MARKS),
+                "description":"Additional shape IDs for this subject. Exclude the representative and text."}
 SKETCH_SCENE = dict(
-    objects=sequence(obj(mark={**MARK_NUMBER,"description":"Shape number only. Exclude all captions and connectors."},
-                         label={**OPTIONAL_MARK,"description":"Caption number for this shape or zero when absent."},
-                         literal=text(48,0), evidence=text(600)),1,MAX_MARKS),
+    objects=sequence({"anyOf":[obj(**SKETCH_OBJECT,parts=SKETCH_PARTS),obj(**SKETCH_OBJECT)]},1,MAX_MARKS),
     relations=sequence(obj(first=MARK_NUMBER, second=MARK_NUMBER, via=OPTIONAL_MARK,
                            kind={"type":"string","enum":list(spatial.RELATIONS)},
                            evidence=text(600)),0,MAX_MARKS),

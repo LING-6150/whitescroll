@@ -302,6 +302,67 @@ def clarify_sketch(args, source, request, complete, trace):
     return dict(commands=fixed)
 
 
+def _magnitudes(steps):
+    from fractions import Fraction
+    return sorted({str(abs(Fraction(str(step[k])))) for step in steps for k in ("left", "right")
+                   if type(step[k]) in (int, float)})
+
+
+def _available(source):
+    from fractions import Fraction
+    from .confirmation import decimal_literals
+    return sorted({str(Fraction(n)) for n in decimal_literals(source)})
+
+
+def unfinished_calculation(args, source, reading):
+    """Only determinate, quoted disagreements qualify. Unused givens can explain a mismatch."""
+    from ..subjects.calculations import MAX_STEPS
+    axes = [[reading.get(k, "")] for k in ("goal", "givens", "conditions", "units")]
+    return len(args["steps"]) < MAX_STEPS and guards.incomplete_goal(
+        *axes, _available(source), _magnitudes(args["steps"]))
+
+
+def continue_calculation(args, source, request, complete):
+    """Ask only for omitted steps, without disclosing a computed value or prior verdict."""
+    from ..mcp.visual import calculation_schema
+    from ..subjects.calculations import MAX_STEPS
+    steps = args["steps"]
+    fields = calculation_schema()["properties"]["args"]["properties"]
+    gaps = Missing(instruction=(
+        "Determine from the original task whether the supplied steps form a correct but unfinished "
+        "derivation of ONE requested answer. If any step is wrong, the givens are insufficient, "
+        "multiple answers are needed or the calculation is already complete, return null. "
+        "Otherwise supply ONLY the additional calculate steps needed to reach that answer. "
+        "Numbering continues from the existing steps. Use r1 for the first result, r2 for the "
+        "second and so on. Use every previous result in reaching the answer. Use only givens or "
+        "references, never a computed value. Supply the final answer unit, not an intermediate unit."))
+    gaps.add(("steps",), dict(fields["steps"], maxItems=MAX_STEPS-len(steps)))
+    gaps.add(("unit",), fields["unit"])
+    gaps.add(("goal",), "One exact excerpt from the original task requesting the final result.")
+    reply = gaps.fill({}, request, complete, dict(request=source, steps=steps, lastResult=f"r{len(steps)}"))
+    extra = reply["steps"]
+    require(isinstance(extra, list) and 0 < len(extra) <= MAX_STEPS-len(steps) and
+            isinstance(reply["unit"], str) and guards.quoted(source, reply["goal"]),
+            "Could not establish a complete calculation from the request.")
+    return dict(args, steps=steps + extra, unit=reply["unit"])
+
+
+def check_continuation(original, revised, source, missing):
+    """Project the actual tool-validated call. All references already point backwards."""
+    from ..subjects.calculations import REFERENCES
+    def rows(steps):
+        return [json.dumps(s, sort_keys=True, allow_nan=False) for s in steps]
+    seen, steps = rows(original["steps"]), revised["steps"]
+    if missing:
+        known, included = _magnitudes(original["steps"]), _magnitudes(steps)
+        require(guards.more_givens(included, known) and guards.selection(_available(source), included),
+                "The continuation must use an omitted given and preserve the original inputs.")
+    used = [step[k] for step in steps for k in ("left", "right") if isinstance(step[k], str)]
+    require(guards.continued_steps(seen, rows(steps[:len(seen)]), rows(steps[len(seen):]),
+                                   list(REFERENCES[:len(steps)-1]), used),
+            "A continuation must preserve and use every step in the final calculation.")
+
+
 def scalar_targets(args, source, request, complete, trace):
     """Read goals without showing any operands, steps or proposed result."""
     if not args.get("unit") or not guards.branching([str(i) for i in range(len(args["steps"]))]):

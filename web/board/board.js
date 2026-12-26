@@ -1,4 +1,5 @@
 import {apiFetch} from '../shared/runtime.js';
+import {object_kind} from '../storage/guard-rules.js';
 // The browser owns object identity, history and the actual SVG text metrics.
 import {draw, linkPath, resizeFollowUp, uid} from './scene.js';
 import {isEditText, placementPair, placeRelative, repair} from './repair.js';
@@ -99,6 +100,7 @@ function grow(o,size,area){
 export function scene(page,revision,world,selected){
   const nodes=new Map([...world.children].map(n=>[n.dataset.id,n]));
   return {page:page.id,name:page.name,revision,canvas,objects:page.objects.map(o=>{
+    if(!object_kind(['selection'],[o.type]))fail('Unknown board object type.');
     const item=Object.fromEntries(keys.filter(k=>o[k]!=null).map(k=>[k,o[k]]));
     if(selected.has(o.id))item.selected=true;
     const node=nodes.get(o.id);

@@ -5,9 +5,30 @@ AXIS_LABEL_LIMIT = 8
 SERIES_NAME_LIMIT = 16
 COMPONENTS = ("lamp", "resistor", "switch", "junction", "wire", "positive", "negative")
 DEVICES = ("lamp", "resistor")
+SELECTABLE_KINDS = ("art", "text", "box", "circle", "arrow", "pen", "link", "marker", "note", "bar", "dot", "node", "curve", "title", "label", "equation", "hub", "vector", "card", "picture", "followup")
 NON_SWITCH_ROLES = ("lamp", "resistor", "junction", "wire", "positive", "negative")
 FIRST_VIEWS = ("figure", "change")
 STEP_VIEWS = ("figure", "change", "keep")
+
+
+def object_kind(scope, tag):
+    return ((len(scope) == 1 and scope[0] in ["nested"] and len(tag) == 1 and tag[0] in ["art","text","box","circle","arrow","pen","link"]) or ((len(scope) == 1 and scope[0] in ["saved"] and len(tag) == 1 and tag[0] in ["art","text","box","circle","arrow","pen","link","marker","note","bar","dot","node","curve","title","label","equation","hub","vector","card","picture"]) or (len(scope) == 1 and scope[0] in ["selection"] and len(tag) == 1 and tag[0] in ["art","text","box","circle","arrow","pen","link","marker","note","bar","dot","node","curve","title","label","equation","hub","vector","card","picture","followup"])))
+
+
+def recognized_marks(shapes, texts, edges, bodies, captions, connectors):
+    return (len(set((shapes + (texts + edges)))) == len((shapes + (texts + edges))) and ((len(set(bodies)) == len(bodies) and (len(set(shapes)) == len(shapes) and (set(bodies) <= set(shapes) and set(shapes) <= set(bodies)))) and ((len(set(captions)) == len(captions) and (len(set(texts)) == len(texts) and (set(captions) <= set(texts) and set(texts) <= set(captions)))) and (len(set(connectors)) == len(connectors) and (len(set(edges)) == len(edges) and (set(connectors) <= set(edges) and set(edges) <= set(connectors)))))))
+
+
+def more_givens(available, used):
+    return (set(used) <= set(available) and not (set(available) <= set(used)))
+
+
+def incomplete_goal(goal, givens, conditions, units, available, used):
+    return (len(goal) == 1 and goal[0] in ["mismatch"] and ((len(givens) == 1 and givens[0] in ["match"] or (len(givens) == 1 and givens[0] in ["mismatch"] and (set(used) <= set(available) and not (set(available) <= set(used))))) and (len(conditions) == 1 and conditions[0] in ["match","mismatch"] and len(units) == 1 and units[0] in ["match","mismatch"])))
+
+
+def continued_steps(original, retained, extra, prior, used):
+    return (original == retained and (not (set(extra).isdisjoint(extra)) and (set(prior) <= set(used) and set(used) <= set(prior))))
 
 
 def bound_references(declared, refs):

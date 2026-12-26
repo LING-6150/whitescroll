@@ -26,6 +26,8 @@ The same visitors also opened the static site in fresh Chrome profiles. They cho
 
 ### Remaining failures
 
+The [matched follow-up](deepseek-confirmation-audit.md#follow-up-on-the-sketch-regression-and-unit-errors) isolates a reviewer error in #46. DeepSeek sometimes counted individual strokes as subjects and confused caption pointers with arrows between objects. For #48, exact scale checks now cover supported conversions, including units in denominators. DeepSeek still stopped a heat class after giving an intermediate result. Both issues remain open.
+
 The [DeepSeek confirmation audit](deepseek-confirmation-audit.md) compares the original failures with a separate Lean and API experiment. The [local follow-up](deepseek-confirmation-audit.md#working-tree-follow-up) records subsequent browser and API trials separately. Both models completed three numerical classes on the second local build. The same working repeated on each page and two further DeepSeek numerical classes stopped before completion.
 
 - [Editable sketches (#1)](https://github.com/LING-6150/whitescroll/issues/1) passed all 12 relationship fixtures and all 24 fixed placements. The reviewer rated 96 Chrome views before comparing warnings. The audit detected 20 of 32 serious readability problems (62.5%, target at least 90%). It flagged 4 of 64 normal views (6.25%). It missed overprinted Chinese text and small English text. Marquee selection also missed visible arrowhead wings and highlighter edges.

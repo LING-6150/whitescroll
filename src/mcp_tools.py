@@ -367,7 +367,7 @@ TOOLS = {
                                 "for objects hanging from supports or one another. Use status graphic "
                                 "for a drawing with object captions or independent notes.",
                                 SOURCE_READING),
-    SKETCH_TOOL: reading_tool("Validate numbered sketch objects, labels, independent notes, directed connections and spatial "
+    SKETCH_TOOL: reading_tool("Validate sketch objects and their parts, labels, caption pointers, independent notes, arrows and spatial "
                                "relations, or an independent reading of hanging chains and supports. "
                                "Use one-based mark numbers and zero for an absent label or connector.",
                                SKETCH_READING),
@@ -592,7 +592,8 @@ CONSTRAINTS = optional(obj(), preserveContent=GUARD, avoidOverlap=GUARD, stayIns
 NUM = {"type": "number"}
 RECT = obj(x=NUM, y=NUM, w=NUM, h=NUM)
 METRICS = obj(bounds=RECT, minFontSize=NUM, overflow=BOOL)
-OBJECT = optional(obj(id=STRING, type=STRING), **RECT["properties"], text=STRING, detail=STRING,
+OBJECT = optional(obj(id=STRING, type={**STRING, "enum":list(guards.SELECTABLE_KINDS)}),
+                  **RECT["properties"], text=STRING, detail=STRING,
                   name=STRING, icon=STRING, layout=STRING, a=STRING, b=STRING, arrow=BOOL, label=text(24),
                   ax=NUM, ay=NUM, bx=NUM, by=NUM, diagramId=STRING, sketch=STRING, vectorSource=STRING, labelFor=STRING,
                   locked=BOOL, render=METRICS, selected=BOOL,

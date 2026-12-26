@@ -119,3 +119,95 @@ Keep the alternate reviewer instructions experimental. The next test should ask 
 ### Verification record
 
 The third build is recorded under `tmp/confirmation/binding54production77C`. Each build has its own `freeze.json` and `summary77.json`. The last snapshot matched all 170 application and resource files after testing. The final suite ran 840 tests with 837 passes and three environment skips. The two native Lean checks and the HTTP relationship check passed separately. Lean regeneration, the dependency pin check and the MCP suites passed. The sketch experiments used the live APIs and no cached responses. Only the ordinary reviewer is in the application.
+
+## Follow-up on the sketch regression and unit errors
+
+### Paired sketch review
+
+The earlier [review experiment](#remaining-review-problem) regenerated drawings as well as readings. In the withheld Sol run, the three object IDs, their three caption IDs and the separate note were all present. The independent reviewer marked labels unclear. That supplies no evidence of a lost label in the renderer.
+
+To isolate the reviewer, we authored eight new fixed command lists before testing. Both instruction sets received the same commands for each question. Each reading came from a fresh API call, with the order of the two instructions reversed across successive pairs and across models. The test used the production parser, native Lean, the spatial reviewer and the normal icon checks. Each provider made ten API calls per instruction set.
+
+| Matched drawings | DeepSeek current | DeepSeek experimental | Sol current | Sol experimental |
+| --- | ---: | ---: | ---: | ---: |
+| Accepted valid drawings | 4/5 | 5/5 | 5/5 | 5/5 |
+| Withheld missing note, swapped labels and reversed arrow | 3/3 | 3/3 | 3/3 | 3/3 |
+
+The earlier Sol failure did not recur on these matched inputs. DeepSeek's current reviewer listed six objects for two subjects made of several strokes. It treated two connector IDs as arrow sources and as the arrows themselves. The experimental instructions separated the two subjects and treated caption pointers as label cues. The latter reading recorded no directed relations for the pointers, which means a successful review alone cannot prove pointer direction.
+
+A follow-up required an arrow from each caption to its own shape. The current reviewer withheld the correct drawing on both models. The experimental reviewer accepted it on Sol and withheld it on DeepSeek. Both reviewers on both providers withheld all three negative controls covering omitted, crossed and reversed pointers. Retain the current checks. A future extension should represent a caption-to-shape pointer explicitly, with separate caption, shape and connector identifiers and a verified direction. Keep object-to-object arrows distinct. The experimental wording remains outside the application.
+
+### What DeepSeek returned in ordinary classes
+
+The baseline used [d980da9](https://github.com/LING-6150/whitescroll/tree/d980da9). Its 170 application and resource files matched the previous final snapshot. The new test recorded each proposal and independent reading separately. It inspected both the application error and the visible browser state.
+
+* In the heat class DeepSeek converted the mass to grams and left specific heat in joules per kilogram per kelvin. Its first tool result was 1,000 times too large. The reader normalized both inputs correctly. The app withheld publication and displayed the input disagreement in the class dialog. The browser harness also saw an abort as the stream closed. The abort was a symptom of the rejection.
+* The two-share probability class completed six pages. All six calls identified the requested uppercase alternative correctly. The earlier case error did not recur. In this run Sol's Chat response instead stopped on an unsupported presentation.
+* In the voltage and power class, DeepSeek switched operations on the third page, omitted the supplied resistance and passed null for the voltage the user wanted to find. No scale conversion could establish that missing value. The application stopped the class.
+
+In these three baseline questions DeepSeek completed all three Chat submissions and one class. Sol completed two Chat submissions and all three classes. These are first submissions on a small diagnostic sample.
+
+### Unit selection experiment
+
+The calculation menu listed argument names without their units. The independent reader received detailed units after selection. A prospective paired test added input units from the worksheet registry at selection time. The two configurations used fresh first-page requests, with expected calls recorded in advance.
+
+| Provider | Original menu | Unit-annotated menu |
+| --- | ---: | ---: |
+| DeepSeek Flash | 6/8 | 7/8 |
+| GPT-6.2 Sol, four paired controls | 4/4 | 4/4 |
+
+Both DeepSeek denominator conversions improved. One other proposal selected a different operation and received an unclear independent reading. This tradeoff motivates keeping the reader and the checks after tool selection.
+
+
+### What the unit check can establish
+
+The selection menu now gives the registered unit of every dimensional worksheet input. For an eligible disagreement between the generated values and a separate reading, Lean checks for an exact change of scale before the application asks the model for evidence. The clarification requests an original quote and its unit. It cannot supply a replacement number. The application verifies the signed amount, unit family and scale, runs the registered tool again with the independently normalized inputs and requires a fresh statement check. This also catches cases where two incorrect scales happen to cancel in the answer.
+
+For arithmetic steps, the model identifies the original quantity and the target unit. A factor must have the right direction for that quantity. A literal converted before the arithmetic needs a unique candidate among the original numbers. Recovering an omitted result label triggers verification against that label. A presentation-only change preserves the verified conversions. The [runtime audit](lean-runtime.md#guard-audit) describes the scope of these checks.
+
+### Evidence across successive builds
+
+Each build used fresh API responses. The first DeepSeek heat class stopped when a conversion factor was absent from the original text. A later attempt divided kilograms by 1,000 to obtain grams and was rejected. A third used two values already converted before the first step, which initially lacked a way to establish their source. The next build accepted both converted operands in a controlled trial. Its browser class still stopped on page three when it gave only the converted mass. The reviewer agreed on units and rejected the goal.
+
+On that fourth build, each model received 11 valid and 11 invalid proposals. Sol matched all expected arguments. DeepSeek matched nine of the valid cases exactly and displayed the right value in a tenth after a separately confirmed format change. It withheld the eleventh when the clarification quoted the multiplier in place of the mass. Both withheld all invalid cases. In two additional new controls per model, both produced the requested current and heat. In Chrome, Sol withheld a momentum answer on conditions after correctly converting the speed.
+
+The final change identified the original operand in each request for evidence about a scale factor. It also closed a gap in the omitted-unit path where a review could reuse the absence of a conversion check after adding the unit.
+
+### Final unit checks
+
+The controlled tests started with typed proposals and used the production MCP handlers and uncached model APIs. They measure the review path separately from the browser's initial choice of operation. Each model received the same 22 proposals and eight additional controls for missing labels and dimensionless arithmetic.
+
+| First submissions | DeepSeek Flash | GPT-6.2 Sol |
+| --- | ---: | ---: |
+| Valid proposals matching the expected tool arguments exactly | 10/11 | 11/11 |
+| Correct displayed answers including a confirmed format change | 11/11 | 11/11 |
+| Invalid proposals withheld | 11/11 | 11/11 |
+| Missing labels recovered and checked in Chat, Draw and lessons | 3/3 | 3/3 |
+| Wrong conversion directions withheld after omitting the label | 3/3 | 3/3 |
+| Dimensionless product accepted and invented factor withheld | 2/2 | 2/2 |
+
+The strict comparison flagged one DeepSeek command because a presentation check requested the quantity format. The original steps, unit and correct displayed answer were preserved. This is the same submission in the first two rows. Both models correctly identified the source of the multiplier in the multistep conversion. For the specific heat denominator error, both reran the tool, replacing an initial 1,530,000 J with 1,530 J. Both also corrected two inconsistent input scales when the errors canceled and left the answer unchanged.
+
+In the missing-label controls both providers executed each valid tool twice and returned a fresh verdict on the completed arguments. The three invalid directions failed the initial statement review. The DeepSeek Draw request had one transport retry. The count above reflects first submissions.
+
+### Browser results and open questions
+
+| Fresh Chrome submission | DeepSeek Flash | GPT-6.2 Sol |
+| --- | --- | --- |
+| Heat in Chat | Correct | Correct |
+| Heat in an ordinary class | Stopped on page 2 of 4 | Correct result on all 6 pages |
+| Voltage and power in Chat and class | Correct in Chat and on all 6 pages | Outside this final sample |
+| Draw momentum after a speed conversion | Correct | Withheld on conditions |
+| Draw voltage and power with scaled inputs | Correct | Correct |
+
+DeepSeek's second heat page multiplied mass by specific heat and supplied heat capacity in J/K. It omitted the temperature rise and the requested energy. The statement reviewer rejected the goal, conditions and units. An intermediate result may be appropriate for teaching. The next change should explicitly link each intermediate calculation to the complete verified derivation and require the requested answer at the end of that sequence.
+
+Sol selected momentum, converted 18 km/h to 5 m/s and obtained 15 kg·m/s. After one unclear reading, the independent reader agreed on both normalized inputs. The final review accepted the units but rejected conditions. The task specified travel direction. The trace does not identify which condition caused the disagreement. Test matched requests with and without a direction before changing the reviewer.
+
+These targeted checks leave [#46](https://github.com/LING-6150/whitescroll/issues/46) and [#48](https://github.com/LING-6150/whitescroll/issues/48) open. They do not cover the full independent acceptance sample.
+
+### Run record
+
+Local records are under `tmp/confirmation/binding54audit78` and `binding54units78A` through `binding54units78E`. Each run has a separate manifest. The final snapshot matched all 171 application and resource files. The controlled cases used native Lean. Chrome used native Lean for DeepSeek and generated guards for Sol. A browser preflight reached the DeepSeek service before it was ready. The recorded trials started after startup with fresh requests.
+
+Lean regeneration and dependency verification passed. The browser Python suite ran 847 tests with 844 passes and three environment skips. The standard interpreter lacked Playwright for full discovery and passed the separate 24 MCP and unit checks. After a sandboxed worker returned unreadable output, the native toolchain run passed all 29 checks including both skipped Lean tests. The isolated HTTP test also passed.

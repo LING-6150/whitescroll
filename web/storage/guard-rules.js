@@ -6,9 +6,61 @@ export const AXIS_LABEL_LIMIT = 8;
 export const SERIES_NAME_LIMIT = 16;
 export const COMPONENTS = Object.freeze(["lamp", "resistor", "switch", "junction", "wire", "positive", "negative"]);
 export const DEVICES = Object.freeze(["lamp", "resistor"]);
+export const SELECTABLE_KINDS = Object.freeze(["art", "text", "box", "circle", "arrow", "pen", "link", "marker", "note", "bar", "dot", "node", "curve", "title", "label", "equation", "hub", "vector", "card", "picture", "followup"]);
 export const NON_SWITCH_ROLES = Object.freeze(["lamp", "resistor", "junction", "wire", "positive", "negative"]);
 export const FIRST_VIEWS = Object.freeze(["figure", "change"]);
 export const STEP_VIEWS = Object.freeze(["figure", "change", "keep"]);
+
+/**
+ * @param {readonly string[]} scope
+ * @param {readonly string[]} tag
+ */
+export function object_kind(scope, tag) {
+  return ((scope.length === 1 && ["nested"].includes(scope[0]) && tag.length === 1 && ["art","text","box","circle","arrow","pen","link"].includes(tag[0])) || ((scope.length === 1 && ["saved"].includes(scope[0]) && tag.length === 1 && ["art","text","box","circle","arrow","pen","link","marker","note","bar","dot","node","curve","title","label","equation","hub","vector","card","picture"].includes(tag[0])) || (scope.length === 1 && ["selection"].includes(scope[0]) && tag.length === 1 && ["art","text","box","circle","arrow","pen","link","marker","note","bar","dot","node","curve","title","label","equation","hub","vector","card","picture","followup"].includes(tag[0]))));
+}
+
+/**
+ * @param {readonly string[]} shapes
+ * @param {readonly string[]} texts
+ * @param {readonly string[]} edges
+ * @param {readonly string[]} bodies
+ * @param {readonly string[]} captions
+ * @param {readonly string[]} connectors
+ */
+export function recognized_marks(shapes, texts, edges, bodies, captions, connectors) {
+  return (new Set(shapes.concat(texts.concat(edges))).size === shapes.concat(texts.concat(edges)).length && ((new Set(bodies).size === bodies.length && (new Set(shapes).size === shapes.length && (bodies.every(id => shapes.includes(id)) && shapes.every(id => bodies.includes(id))))) && ((new Set(captions).size === captions.length && (new Set(texts).size === texts.length && (captions.every(id => texts.includes(id)) && texts.every(id => captions.includes(id))))) && (new Set(connectors).size === connectors.length && (new Set(edges).size === edges.length && (connectors.every(id => edges.includes(id)) && edges.every(id => connectors.includes(id))))))));
+}
+
+/**
+ * @param {readonly string[]} available
+ * @param {readonly string[]} used
+ */
+export function more_givens(available, used) {
+  return (used.every(id => available.includes(id)) && !(available.every(id => used.includes(id))));
+}
+
+/**
+ * @param {readonly string[]} goal
+ * @param {readonly string[]} givens
+ * @param {readonly string[]} conditions
+ * @param {readonly string[]} units
+ * @param {readonly string[]} available
+ * @param {readonly string[]} used
+ */
+export function incomplete_goal(goal, givens, conditions, units, available, used) {
+  return (goal.length === 1 && ["mismatch"].includes(goal[0]) && ((givens.length === 1 && ["match"].includes(givens[0]) || (givens.length === 1 && ["mismatch"].includes(givens[0]) && (used.every(id => available.includes(id)) && !(available.every(id => used.includes(id)))))) && (conditions.length === 1 && ["match","mismatch"].includes(conditions[0]) && units.length === 1 && ["match","mismatch"].includes(units[0]))));
+}
+
+/**
+ * @param {readonly string[]} original
+ * @param {readonly string[]} retained
+ * @param {readonly string[]} extra
+ * @param {readonly string[]} prior
+ * @param {readonly string[]} used
+ */
+export function continued_steps(original, retained, extra, prior, used) {
+  return (original.length === retained.length && original.every((x, i) => x === retained[i]) && (!(extra.every(id => !extra.includes(id))) && (prior.every(id => used.includes(id)) && used.every(id => prior.includes(id)))));
+}
 
 /**
  * @param {readonly string[]} declared

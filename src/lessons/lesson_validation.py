@@ -4,7 +4,7 @@ import re
 from ..drawing.drawing_commands import step_drawings
 from ..planner import clean, validate, verbatim
 from ..drawing.vectors import ramp_inputs
-from ..lean.guards import STEP_VIEWS
+from ..lean.guards import SELECTABLE_KINDS, STEP_VIEWS, object_kind
 
 
 COUNT = 10  # Earlier saved classes and clients without a slide count.
@@ -94,10 +94,7 @@ SQUARE_STEPS = {
 }
 
 
-OBJECT_TYPES = (
-    "art", "text", "box", "circle", "arrow", "pen", "marker", "note", "bar", "dot", "node",
-    "link", "curve", "title", "label", "equation", "hub", "vector", "card", "picture", "followup",
-)
+OBJECT_TYPES = SELECTABLE_KINDS
 
 
 def object_question(data):
@@ -113,7 +110,8 @@ def normalize_object(value):
             or not isinstance(objects, list) or len(objects) != 1 or not isinstance(objects[0], dict)):
         raise ValueError("Invalid object selection.")
     obj = objects[0]
-    if obj.keys() - {"type", "label", "detail", "related", "highlightedLinks"} or obj.get("type") not in OBJECT_TYPES:
+    if (obj.keys() - {"type", "label", "detail", "related", "highlightedLinks"}
+            or not isinstance(obj.get("type"), str) or not object_kind(["selection"], [obj["type"]])):
         raise ValueError("Invalid selected object.")
     selected = {"type": obj["type"], "label": clean(obj.get("label"), 160)}
     if "detail" in obj:

@@ -17,8 +17,9 @@ Also return status unclear for a named polygon requiring a square corner marker 
 a length bound to a particular side. These require checked vertices and endpoints.
 Directly supplied labels and qualitative placement alone are allowed.
 Use reading with objects, notes, relations, coverage, placement, labels and connections.
-Objects are physical SHAPES ONLY. Never list any caption or connector in objects.
-One row per requested physical object. Each row has mark (a number from shapes), evidence
+Group all numbered marks. Count physical subjects, not strokes. A subject may contain
+many shapes. Use exactly one row per physical subject. Each row has mark (its main shape),
+parts (a list of every OTHER shape number belonging to this same subject, [] if none), evidence
 (the shortest verbatim phrase naming this individual object), label (number of its text mark, 0 if none)
 and literal (exact text only if the user specifies the wording verbatim, otherwise "").
 The label number on a shape must come from captions and refer to that shape's text.
@@ -28,16 +29,21 @@ Declare each requested free-standing text in notes as {mark,literal,evidence}, w
 caption number, exact requested text (or "" if unspecified), and a verbatim request excerpt.
 Use [] for no notes. Never list a shape's label in notes. A note can be above or below
 other marks but cannot be an arrow endpoint.
-Do not create a separate row for its label. Ignore decorative strokes. Include every
-explicit left/right, above/below, containment and directed arrow requirement in relations.
+Account for every shape exactly once as a main mark or part, including detail strokes.
+Every icon must be a main mark. Never put text or connectors in a group. Account for every
+caption exactly once as a label or note. Include all left/right, above/below, containment
+and directed arrow requirements in relations. Use the whole group's bounds for placement.
+Only list alignment relations explicitly requested. A row or column of captions in the
+drawing is not evidence of a requested alignment.
 Additionally use sameX for objects required in one column or directly above/below one
 another, and sameY for objects required in one row. Include both the direction and the
 alignment when both are requested. Compare centers, not the corners of bounding boxes.
 Each relation has first and second (mark numbers), kind (first relative to second), via
-(connector number for arrow, 0 otherwise) and evidence (one exact excerpt from the request).
-For positions you may also use declared label and note numbers. For arrows use the source and
-destination shape numbers. The connector itself is never an endpoint. Use 0 for via on
-all spatial relations. A connector is not a separate object. A shape without a caption uses
+(connector number for arrow or pointer, 0 otherwise) and evidence (one exact request excerpt).
+Use arrow between two main shapes. Use pointer between a caption and its own main shape.
+For both, first is the tail, second is the head and via is a distinct connector number.
+Use every connector exactly once. Never use a connector as a subject or endpoint. For positions
+you may also use label and note numbers. A shape without a caption uses
 label 0 and an empty literal. Use only the keys supplied in each table as mark numbers.
 Do not invent requirements from the drawing. For each of coverage, placement, labels and
 connections return match, mismatch or unclear. Check all details including requirements outside
@@ -54,7 +60,7 @@ label. Use numerical positions along the beam from 0 (left end) through 0.5 (mid
 including repeated objects. A support is never a hanging item. Return status unclear for
 ambiguity, extra or missing labels, or a requested drawing that this arrangement cannot express."""
 
-RELATIONS = ("left", "right", "above", "below", "sameX", "sameY", "inside", "arrow")
+RELATIONS = ("left", "right", "above", "below", "sameX", "sameY", "inside", "arrow", "pointer")
 AXES = ("coverage", "placement", "labels", "connections")
 
 
@@ -69,8 +75,10 @@ def validate_reading(data):
     notes = data.get("notes", [])
     marks = [row["mark"] for row in data["objects"]]
     labels = [row["label"] for row in data["objects"] if row["label"]]
+    parts = [part for row in data["objects"] for part in row.get("parts", [])]
+    owners = {r["label"]:r["mark"] for r in data["objects"] if r["label"]}
     located = marks + labels + [r["mark"] for r in notes]
-    if (not guards.distinct(list(map(str,located))) or
+    if (not guards.distinct(list(map(str, located + parts))) or
             any(row["literal"] and not row["label"] for row in data["objects"])):
         raise GraphError("Use distinct sketch objects and their own text marks.")
     if any(not row["evidence"].strip() for row in data["objects"] + notes + data["relations"]):
@@ -78,14 +86,19 @@ def validate_reading(data):
     marks, located = set(marks), set(located)
     connectors = set()
     for row in data["relations"]:
+        pointer = row["kind"] == "pointer"
         arrow = row["kind"] == "arrow"
+        if pointer:
+            a, b = row["first"], row["second"]
+            if owners.get(a) != b and owners.get(b) != a:
+                raise GraphError("A pointer needs its own caption and subject as endpoints.")
         allowed = marks if arrow else located
         if row["first"] not in allowed or row["second"] not in allowed or row["first"] == row["second"]:
             raise GraphError("Select distinct declared endpoints. Arrows require two shape numbers.")
         via = row["via"]
-        if bool(via) != arrow or via in located or via in connectors:
+        if bool(via) != (arrow or pointer) or via in located or via in parts or via in connectors:
             raise GraphError("Give each arrow a distinct connector. Use zero for spatial positions.")
-        if arrow:
+        if arrow or pointer:
             connectors.add(via)
 
 
@@ -141,6 +154,24 @@ def _inside(inner, outer):
             all(rules.contains(y,v,True,True,d) for d in (t,b)))
 
 
+def _subject(shape, parts):
+    """Measure a composite subject over all its strokes, retaining the main ID for links."""
+    if not parts:
+        return shape
+    xs, ys, ends, bases = zip(*map(_bounds, [shape, *parts]))
+    x, y = min(xs), min(ys)
+    return dict(shape, type="box", points=[x, y, max(ends)-x, max(bases)-y])
+
+
+def _nearer(point, intended, others):
+    # Validate a declared endpoint. Never choose an owner from these distances.
+    def squared(mark):
+        x, y = _center(mark)
+        return (point[0]-x)**2 + (point[1]-y)**2
+    distance = squared(intended)
+    return all(rules.contains(0, squared(other), True, False, distance) for other in others)
+
+
 def _relation(first, second, kind, connector):
     if kind == "inside":
         return _inside(first, second)
@@ -149,7 +180,7 @@ def _relation(first, second, kind, connector):
     if kind in ("sameX", "sameY"):
         a, b = (x, u) if kind == "sameX" else (y, v)
         return rules.contains(a, a, True, True, b)
-    if kind == "arrow":
+    if kind in ("arrow", "pointer"):
         if connector["type"] == "link":
             return ("id" in first and "id" in second and
                     rules.linked(connector["from"],connector["to"],first["id"],second["id"],False))
@@ -157,8 +188,7 @@ def _relation(first, second, kind, connector):
             return False
         a,b,c,d = connector["points"]
         # Check the explicitly selected pair. Never assign owners by proximity.
-        return ((a-x)**2+(b-y)**2 < (a-u)**2+(b-v)**2 and
-                (c-u)**2+(d-v)**2 < (c-x)**2+(d-y)**2)
+        return _nearer((a,b), first, [second]) and _nearer((c,d), second, [first])
     start, stop, limit = {"left": (x,u,900), "right": (u,x,900),
                           "above": (y,v,400), "below": (v,y,400)}[kind]
     return rules.contains(start, limit, False, True, stop)
@@ -169,6 +199,8 @@ class CoverageMismatch(GraphError):
 
 
 def check_drawing(drawing, data, source):
+    if "objects" not in data:
+        raise GraphError("Could not identify the sketch subjects.")
     axes = [key for key in AXES if key in data]
     conflict = None
     if not guards.reviewed([], [], list(AXES), axes, [data[key] for key in axes]):
@@ -193,20 +225,39 @@ def check_drawing(drawing, data, source):
             raise GraphError("A sketch label differs from its requested text or owner.")
 
     notes = data.get("notes", [])
+    tables = sketch_reference(source, drawing)
+    bodies = [n for obj in data["objects"] for n in (obj["mark"], *obj.get("parts", []))]
+    captions = [r["label"] for r in data["objects"] if r["label"]] + [r["mark"] for r in notes]
+    connectors = [r["via"] for r in data["relations"] if r["via"]]
+    inventory = (tables["shapes"], tables["captions"], tables["connectors"], bodies, captions, connectors)
+    if not guards.recognized_marks(*(list(map(str, group)) for group in inventory)):
+        raise GraphError("Account for each shape, caption and connector exactly once in its own role.")
     for item in data["objects"] + notes + data["relations"]:
         if not guards.quoted(source, item["evidence"]):
             raise GraphError("The sketch reading needs verbatim evidence from the request.")
     for item in notes:
         caption(item["mark"], item["literal"], None)
+    subjects = {}
     for item in data["objects"]:
         shape = mark(item["mark"])
-        if shape["type"] in ("text","link"):
-            raise GraphError("A caption or link cannot stand in for a requested shape.")
+        parts = [mark(n) for n in item.get("parts", [])]
+        if any(p["type"] == "icon" for p in parts):
+            raise GraphError("An illustration needs its own independent subject check.")
+        subjects[item["mark"]] = _subject(shape, parts)
         if item["label"]:
             caption(item["label"], item["literal"], shape.get("id"))
+    endpoints = {**subjects, **tables["captions"]}
     for item in data["relations"]:
         connector = mark(item["via"]) if item["via"] else None
-        if not _relation(mark(item["first"]), mark(item["second"]), item["kind"], connector):
+        first, second = item["first"], item["second"]
+        if item["kind"] == "pointer":
+            if not connector or connector["type"] != "arrow":
+                raise GraphError("Caption pointers need a directed stroke.")
+            for key, point in ((first, connector["points"][:2]), (second, connector["points"][2:])):
+                peers = subjects if key in subjects else tables["captions"]
+                if not _nearer(point, endpoints[key], [v for k,v in peers.items() if k != key]):
+                    raise GraphError("The pointer disagrees with its caption or shape.")
+        if not _relation(endpoints[first], endpoints[second], item["kind"], connector):
             raise GraphError("A sketch relation disagrees with the rendered positions or arrow direction.")
     if conflict:
         raise conflict

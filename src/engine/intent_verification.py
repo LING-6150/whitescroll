@@ -470,7 +470,7 @@ _TARGETS = (
     'for the results. Never join separate lines or include a serialized object. ')
 
 
-def _review_inputs(source, proposal, contract, read, evidence, outputs, reference=None):
+def _review_inputs(source, proposal, contract, read, evidence, outputs, reference=None, *, unit_request=None):
     """Recover every named value without disclosing candidate numbers or labels."""
     from ..mcp_tools import OPERANDS_TOOL
 
@@ -502,15 +502,19 @@ def _review_inputs(source, proposal, contract, read, evidence, outputs, referenc
                       "Do not supply an unstated constant or a requested unknown.")
     if not guards.quoted(source, reader.get("evidence")):
         raise GraphError("The original request does not establish the required input roles.")
+    requested = reader["outputs"] if outputs else None
+    if outputs and not guards.selection(outputs, requested):
+        raise GraphError("The requested symbols are not outputs of this formula.")
+    arguments = proposal["args"]
+    if unit_request is not None:
+        from .worksheet_units import clarify_units
+        arguments = clarify_units(proposal, reader["quantities"], source, unit_request, read, evidence)
+        expected = list(_input_rows(arguments))
     observed = [(item["field"], str(Fraction(str(item["value"])))) for item in reader["quantities"]]
     if not same_facts(expected, observed):
         raise GraphError("The independent reading disagreed on the named inputs or their units.")
     evidence["inputRoles"] = len(expected)
-    if outputs:
-        requested = reader["outputs"]
-        if not guards.selection(outputs, requested):
-            raise GraphError("The requested symbols are not outputs of this formula.")
-        return requested
+    return requested, arguments
 
 
 def _statement_checks(reading):
@@ -622,7 +626,7 @@ def _confirm_format(args, formats, wanted, source, read_format, trace):
 
 def review_statement(proposal, source, request, complete, trace=None, *, lesson=False, cards=None,
                      result=None, unit_source=None, formats=(), on_board=False, schematic=False,
-                     teaching_language=None, selected=None):
+                     teaching_language=None, selected=None, bound_inputs=False, scale_reading=None, extended=False):
     """A revised presentation requires a new tool result and a separate, complete verdict."""
     from ..lean.linear import Statement
     from ..mcp_tools import STATEMENT_TOOL
@@ -737,10 +741,36 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
 
     # Check the roles before the candidate values can anchor the reviewer.
     # Generic arithmetic has positional steps, not named physical inputs.
+    corrected = None
+    can_clarify = (request.get("json_object") and result is not None
+                   and selected is None and unit_source is None and not bound_inputs)
+    if op == "calculate":
+        from .worksheet_units import arithmetic_units
+        # The original statement review can supply a missing label. A scale
+        # check needs that label to verify the direction of the last step.
+        if scale_reading is None and not (can_clarify and read_unit):
+            scale_reading = arithmetic_units(proposal["args"], source, request if can_clarify else None,
+                                             read, lesson=lesson or extended)
+        if scale_reading:
+            data["conversions"] = scale_reading
+            evidence["unitClarifications"] = list(scale_reading)
+            instructions += (" Independently verify each conversion against the original givens "
+                             "and final unit. In conversions, each rN names the result of the Nth "
+                             "step. For rN.left or rN.right the conversion is already included in "
+                             "the named operand. Unit is the source unit and target is the converted "
+                             "unit. Converting several inputs to a consistent system is permitted. "
+                             "Reject spurious factors, wrong dimensions and missing or repeated conversions.")
     if not theorem and op != "calculate":
-        requested = _review_inputs(source, proposal, OPERATIONS[op], read, evidence, outputs, selected)
+        requested, arguments = _review_inputs(source, proposal, OPERATIONS[op], read, evidence,
+                                              outputs, selected, unit_request=request if can_clarify else None)
+        if arguments is not proposal["args"]:
+            # Stage a new tool result. Publish the corrected call only after
+            # the independent statement verdict also accepts these operands.
+            from ..mcp_tools import OPERATION_TOOLS, TOOLS
+            result = TOOLS[OPERATION_TOOLS[op]].call(dict(proposal, args=arguments))
+            data["arguments"] = corrected = arguments
         if requested and result is not None:
-            result = select_outputs(result, proposal["args"], requested)
+            result = select_outputs(result, arguments, requested)
     if cards:
         data["presentation"] = cards(result)
         if "principle" in data["presentation"]:
@@ -805,9 +835,18 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
         from ..mcp_tools import TOOLS
         fixed = dict(proposal, args=arguments)
         candidate = TOOLS["calculate"].call(fixed)
+        continuation = field == "args.steps"
+        if continuation:
+            from .completeness import check_continuation, scalar_targets
+            check_continuation(proposal["args"], arguments, source, reading["givens"] == "mismatch")
+            if scalar_targets(arguments, source, request, complete, trace):
+                raise GraphError("A scalar continuation cannot answer multiple requested quantities.")
         checked = review_statement(fixed, source, request, complete, trace, lesson=lesson, on_board=on_board,
                                    cards=cards, result=candidate, unit_source=unit_source,
-                                   teaching_language=teaching_language, selected=selected)
+                                   teaching_language=teaching_language, selected=selected,
+                                   bound_inputs=bound_inputs, extended=extended or continuation,
+                                   formats=formats if continuation else (),
+                                   scale_reading=scale_reading if field == "args.format" else None)
         proposal["args"] = fixed["args"]
         if trace is not None:
             trace.setdefault("repaired", []).append(field)
@@ -854,14 +893,29 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
         if trace is not None:
             trace.setdefault("clarifications", []).append("args.unit")
         return recheck(dict(args, unit=label), "args.unit")
+    if approved and lesson and op == "calculate" and scale_reading is None:
+        # A dimensionless verdict still requires every literal to be supplied.
+        arithmetic_units(args, source, None, read, lesson=True)
     if trace is not None:
         trace["verification"] = dict(kind="theorem" if theorem else "calculation",
                                      score=sum(scores.values()) / len(scores), checks=scores,
                                      ms=round((monotonic()-start)*1000), **evidence)
     disputed = [key for key, agreed in scores.items() if not agreed]
+    if not approved and op == "calculate" and can_clarify and not extended:
+        from .completeness import continue_calculation, unfinished_calculation
+        # Preserve the rejection. Only a new, longer call can supply a missing goal.
+        if unfinished_calculation(args, source, reading):
+            if trace is not None:
+                trace["goalClarification"] = dict(disputed=disputed, initialSteps=len(args["steps"]))
+            revised = continue_calculation(args, source, request, complete)
+            return recheck(revised, "args.steps")
     if not approved:
         raise GraphError("The independent statement check disagreed on " +
                          (", ".join(disputed) or "the review fields") + ".")
+    if corrected is not None:
+        proposal["args"] = corrected
+        if trace is not None:
+            trace.setdefault("repaired", []).extend("args." + key for key in evidence["unitClarifications"])
     return result
 
 
@@ -3754,6 +3808,11 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
                 instructions = spatial.STATIONS
                 reference = dict(request=source, labels=spatial.station_labels(args))
             def read():
+                if kind == "sketch":
+                    return clarified_read(kind, instructions, reference, complete,
+                        verification_tool=SKETCH_TOOL, evidence=evidence,
+                        clarification="Identify the subjects first. Partition the marks into subjects and their "
+                                      "parts, captions, notes and connectors. Distinguish pointers from arrows.")
                 return _read(kind, instructions, reference, complete, verification_tool=SKETCH_TOOL, evidence=evidence)
 
             if kind == "sketch":
@@ -3785,7 +3844,9 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
                     rechecked = "illustrations"
                 fixed = spatial.confirm_owners(args,drawing,reading,checked,evidence)
                 comparison = kind, len(reading["relations"])
-                evidence.update(objects=len(reading["objects"]), checks={key:reading[key] for key in spatial.AXES})
+                evidence.update(objects=len(reading["objects"]), marks=len(drawing),
+                                groups=[[r["mark"], *r.get("parts", [])] for r in reading["objects"]],
+                                checks={key:reading[key] for key in spatial.AXES})
             else:
                 comparison = kind, spatial.check_stations(args, read())
         elif kind in measurements.READERS:

@@ -16,6 +16,13 @@ def views := firstViews ++ ["keep"]
 def textKinds := ["text", "note"]
 def referenceKinds := ["card", "node", "hub", "box", "circle", "picture", "art"]
 
+-- A private follow-up can be selected but never serialized. Nested drawings
+-- have a smaller vocabulary than top-level editable objects.
+def primitiveKinds := ["art", "text", "box", "circle", "arrow", "pen", "link"]
+def savedKinds := primitiveKinds ++ ["marker", "note", "bar", "dot", "node", "curve",
+  "title", "label", "equation", "hub", "vector", "card", "picture"]
+def selectableKinds := savedKinds ++ ["followup"]
+
 structure Ops (L B : Type) where
   nonSwitch : L
   both : B → B → B
@@ -96,6 +103,35 @@ def markDirection (o : Ops L B) (kind mode : L) : B :=
 -- inside a row matters, presentation order between distinct rows does not.
 def sameRows (o : Ops L B) (observed expected : L) : B :=
   o.both (o.distinct expected) (permutation o expected observed)
+
+def objectKind (o : Ops L B) (scope tag : L) : B :=
+  o.either (o.both (o.kind scope ["nested"]) (o.kind tag primitiveKinds))
+    (o.either (o.both (o.kind scope ["saved"]) (o.kind tag savedKinds))
+      (o.both (o.kind scope ["selection"]) (o.kind tag selectableKinds)))
+
+-- Each numbered drawing mark has exactly one role. Parts are additional
+-- shapes within a subject. Labels and free notes share the text inventory.
+def recognizedMarks (o : Ops L B) (shapes texts edges bodies captions connectors : L) : B :=
+  o.both (o.distinct (o.append shapes (o.append texts edges)))
+    (o.both (sameRows o shapes bodies)
+      (o.both (sameRows o texts captions) (sameRows o edges connectors)))
+
+-- A possibly omitted input must strictly enlarge the set of magnitudes used
+-- without introducing any outside the source. This only permits a question.
+def moreGivens (o : Ops L B) (available used : L) : B :=
+  o.both (o.subset used available) (o.negate (o.subset available used))
+
+def incompleteGoal (o : Ops L B) (goal givens conditions units available used : L) : B :=
+  let eligible := o.either (o.kind givens ["match"])
+    (o.both (o.kind givens ["mismatch"]) (moreGivens o available used))
+  o.both (o.kind goal ["mismatch"]) (o.both eligible
+    (o.both (o.kind conditions ["match","mismatch"]) (o.kind units ["match","mismatch"])))
+
+-- Operand references point strictly backwards in a validated calculator
+-- call. If every nonfinal result is used, all paths terminate at the answer.
+def continuedSteps (o : Ops L B) (original retained extra prior used : L) : B :=
+  o.both (o.equal original retained)
+    (o.both (o.negate (o.apart extra extra)) (sameIds o prior used))
 
 def agreement (o : Ops L B) (before after requested witness : L) : B :=
   o.both (o.equal before after) (sameRows o witness requested)
@@ -366,6 +402,38 @@ theorem same_rows_spec (observed expected : Ids) :
       expected.Nodup ∧ observed.Nodup ∧ expected ⊆ observed ∧ observed ⊆ expected := by
   simp [sameRows, permutation, sameIds, native]
 
+theorem object_kind_spec (s t : String) :
+    objectKind native [s] [t] = true ↔
+    (s = "nested" ∧ t ∈ primitiveKinds) ∨ (s = "saved" ∧ t ∈ savedKinds) ∨
+    (s = "selection" ∧ t ∈ selectableKinds) := by
+  simp [objectKind, native]
+
+theorem recognized_marks_exact (s t e b c k : Ids) :
+    recognizedMarks native s t e b c k = true ↔
+    (s ++ (t ++ e)).Nodup ∧
+    (b.Nodup ∧ s.Nodup ∧ b ⊆ s ∧ s ⊆ b) ∧
+    (c.Nodup ∧ t.Nodup ∧ c ⊆ t ∧ t ⊆ c) ∧
+    (k.Nodup ∧ e.Nodup ∧ k ⊆ e ∧ e ⊆ k) := by
+  simp only [recognizedMarks, show native.both = Bool.and from rfl,
+    Bool.and_eq_true, same_rows_spec]
+  simp [native]
+
+theorem more_givens_spec (available used : Ids) :
+    moreGivens native available used = true ↔ used ⊆ available ∧ ¬available ⊆ used := by
+  simp [moreGivens, native]
+
+theorem incomplete_goal_spec (g v c u : String) (available used : Ids) :
+    incompleteGoal native [g] [v] [c] [u] available used = true ↔
+    g = "mismatch" ∧ (v = "match" ∨
+      (v = "mismatch" ∧ used ⊆ available ∧ ¬available ⊆ used)) ∧
+    (c = "match" ∨ c = "mismatch") ∧ (u = "match" ∨ u = "mismatch") := by
+  simp [incompleteGoal, moreGivens, native]
+
+theorem continued_steps_spec (a b extra prior used : Ids) :
+    continuedSteps native a b extra prior used = true ↔
+    a = b ∧ extra ≠ [] ∧ prior ⊆ used ∧ used ⊆ prior := by
+  cases extra <;> simp [continuedSteps, sameIds, native]
+
 theorem preserves_groups {observed expected : Ids}
     (h : sameRows native observed expected = true) (group : String) :
     group ∈ observed ↔ group ∈ expected := by
@@ -515,6 +583,15 @@ structure Rule (L B : Type) where
   apply : List L → Option B
 
 def catalogue (o : Ops L B) : List (Rule L B) := [
+  ⟨"object_kind", ["scope", "tag"], fun | [s,t] => some (objectKind o s t) | _ => none⟩,
+  ⟨"recognized_marks", ["shapes", "texts", "edges", "bodies", "captions", "connectors"],
+    fun | [s,t,e,b,c,k] => some (recognizedMarks o s t e b c k) | _ => none⟩,
+  ⟨"more_givens", ["available", "used"],
+    fun | [a,b] => some (moreGivens o a b) | _ => none⟩,
+  ⟨"incomplete_goal", ["goal", "givens", "conditions", "units", "available", "used"],
+    fun | [g,v,c,u,a,b] => some (incompleteGoal o g v c u a b) | _ => none⟩,
+  ⟨"continued_steps", ["original", "retained", "extra", "prior", "used"],
+    fun | [a,b,e,p,u] => some (continuedSteps o a b e p u) | _ => none⟩,
   ⟨"bound_references", ["declared", "refs"],
     fun | [d,r] => some (boundReferences o d r) | _ => none⟩,
   ⟨"placement_text", ["target"], fun | [t] => some (placementText o t) | _ => none⟩,
@@ -638,6 +715,7 @@ def emit (browser : Bool) : Except String String := do
     let value := name ++ " = " ++ toString n
     result := result ++ if browser then "export const " ++ value ++ ";\n" else value ++ "\n"
   for (name, values) in [("COMPONENTS", components), ("DEVICES", devices),
+      ("SELECTABLE_KINDS", selectableKinds),
       ("NON_SWITCH_ROLES", nonSwitchRoles), ("FIRST_VIEWS", firstViews), ("STEP_VIEWS", views)] do
     let items := String.intercalate ", " (values.map fun v => "\"" ++ v ++ "\"")
     result := result ++ if browser then
