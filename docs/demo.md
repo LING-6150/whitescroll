@@ -2,6 +2,23 @@
 
 [English guide](guide.md) · [中文试玩指南](../README.zh-CN.md)
 
+## Whitescroll trailer
+
+[Watch the 30-second trailer](whitescroll-trailer.mp4) · [Watch the full circuit example](#ai-lesson)
+
+| Time | On screen | 画面与操作 |
+| --- | --- | --- |
+| 00:00 | In the built-in ramp lesson, the block slides uphill. Check an uphill guess against the red downhill friction arrow. | 在内置斜面课里，木块沿斜面上滑。试着画一支上坡箭头，点检查后，红箭头指出摩擦力沿斜面向下。 |
+| 00:04 | Select **4 Ω** and ask “Why 4 V here?” The tutor shows 1 A × 4 Ω = 4 V. Choose **Resume** to continue to the 8 Ω resistor. | 点选 **4 Ω**，追问「这里为什么是 4 V？」看完 1 A × 4 Ω = 4 V 的解释，点 **Resume** 继续听 8 Ω 电阻的讲解。 |
+| 00:10 | Drag the vertex in the built-in parabola lesson. Both forms of the equation change. | 在内置抛物线课里拖动顶点，顶点式和一般式同步变化。 |
+| 00:15 | In a preview build, editing the final answer from 0.42 to 0.24 removes **Calculated**. Undo restores the original answer and its mark. | 在预览版中，把最终答案从 0.42 改成 0.24，**Calculated** 标识消失。撤销后，原答案和标识一起恢复。 |
+| 00:22 | The board moves from photosynthesis to a solar eclipse and a spaceship firing a probe. | 镜头依次展示光合作用、日食和飞船发射探测器的白板。 |
+| 00:26 | Whitescroll. The AI whiteboard that checks its math. | Whitescroll，一块会验算的 AI 白板。 |
+
+The trailer uses music and sound effects without narration. AI responses were recorded in advance and the timing is condensed. The mark refers to the original calculation. Editing removes it even if the new answer is correct.
+
+宣传片配有音乐和音效，无旁白。AI 回答已预先生成，片中压缩了操作和等待时间。标识对应原计算结果，即使手动改出的答案正确，标识也会消失。
+
 ## AI lesson
 
 [Watch the circuit lesson](ai-lesson.mp4) · [Set up the full app](guide.md#set-up-the-full-app)
