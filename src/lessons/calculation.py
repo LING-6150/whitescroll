@@ -33,7 +33,7 @@ quiz. Do not introduce numerical results. When necessary quantities are missing,
 end the header with "calculation":{"missing":"short question about the missing facts"}.
 Never invent a value or change a divisor to make an operation possible.
 For calculate, use the supplied numeric literals and earlier result IDs only.
-""" + calculation_menu()
+""" + calculation_menu(mode="calculation_cards")
 
 
 def _cards(result, layout, zh):
@@ -135,14 +135,30 @@ def request_call(request, complete, topic, trace, language):
     from ..engine.operations import calculation_proposal
     if language not in ("en", "zh"):
         raise SlideError("Choose a supported calculation language.")
-    proposal = calculation_proposal(request, complete, topic, trace)
+    proposal = calculation_proposal(request, complete, topic, trace, mode="calculation_cards")
     return proposal["title"], dict(op=proposal["op"], args=proposal["args"], language=language)
+
+
+def distinct_heading(data, request, complete):
+    """Request one heading for the assigned teaching purpose, excluding all prior titles."""
+    from ..engine.completeness import Missing
+    from .lesson_validation import titles
+    previous = data["outline"]
+    gaps = Missing()
+    gaps.add(("title",), "A new descriptive heading in the topic's language, up to 90 characters. "
+             "Name the teaching action for this page and the concept it applies to. Exclude every "
+             "title in previous. Omit page numbers, measurements, computed answers and formulas.")
+    context = dict(topic=data["topic"], layout=data["layout"], previous=previous)
+    if data.get("purpose"):
+        context["purpose"] = data["purpose"]
+    header = gaps.fill({}, request, complete, context)
+    return titles([*previous, header["title"]], len(previous)+1)[-1]
 
 
 def check_draft(raw, title, topic, request, complete, trace, missing=None):
     """Independently classify the final page, including repaired text and the quiz."""
     from ..engine.intent_verification import review_client
-    from ..engine.response_review import CalculationRequired, review_prose
+    from ..engine.response_review import CalculationRequired, clarify_missing, review_prose
 
     def texts(value):
         if isinstance(value, str):
@@ -156,15 +172,16 @@ def check_draft(raw, title, topic, request, complete, trace, missing=None):
                 yield from texts(item)
 
     try:
-        verdict = review_prose(topic, [title, str(missing) if missing else None, *texts(raw)],
-                               review_client(request, complete), trace)
+        visible = [str(missing)] if missing else [title, *texts(raw)]
+        verdict = review_prose(topic, visible, review_client(request, complete), trace,
+                               missing=missing is not None)
     except CalculationRequired as need:
         _, call = request_call(request, complete, topic, trace, need.language)
         for key in raw.keys() - HEADER:
             del raw[key]
         return call
-    if missing and verdict == "missing":
-        raise missing
+    if verdict == "missing":
+        raise MissingInputs(clarify_missing(topic, review_client(request, complete), trace))
     if missing or verdict != "qualitative":
         raise SlideError("The independent check could not confirm a complete qualitative page.")
 
@@ -178,15 +195,21 @@ def bind(raw, call, data, title, request, complete, trace, *, fixed_layout=False
     if not tool or not guards.selection(list(CALCULATION_TOOLS), [tool]):
         raise SlideError("Choose a registered calculation tool.")
     if op == "calculate":
+        from ..subjects.calculations import GRIDS
+        if args.get("format") in GRIDS:
+            raise SlideError("A rectangular drawing requires a visual board.")
         _check_operands(args, data["topic"])
-        if args.get("unit") == "":
-            args = {k:v for k,v in args.items() if k != "unit"}
     proposal = dict(op=op, title=title, args=args)
     try:
         result = TOOLS[tool].call(proposal)
+
+        def presentation(checked):
+            steps = _cards(checked, data["layout"], call["language"] == "zh")["steps"]
+            return dict(layout=data["layout"], count=len(steps))
+
+        result = review_statement(proposal, data["topic"], request, complete, trace, lesson=True,
+                                  result=result, cards=presentation if fixed_layout else None)
         content = _cards(result, data["layout"], call["language"] == "zh")
-        cards = dict(layout=data["layout"], count=len(content["steps"])) if fixed_layout else None
-        review_statement(proposal, data["topic"], request, complete, trace, lesson=True, cards=cards)
     except (ValueError, ArithmeticError) as exc:
         raise SlideError(str(exc)) from None
     raw.update(content)

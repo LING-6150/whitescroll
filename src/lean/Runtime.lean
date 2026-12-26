@@ -78,6 +78,9 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
   | "geometry", "sections", [n, w, l, k] => return triple (Geometry.sections plane n w l k)
   | "geometry", "unit_normal", [t] => return triple (Geometry.unitNormal plane 1 t)
   | "geometry", "aligned", [a, b, p, q] => return toJson (Geometry.aligned order a b p q)
+  | "geometry", "counted_grid", [r, c, n] =>
+    let limit := mkRat (Int.ofNat Geometry.gridLimit) 1
+    return toJson (Geometry.countedGrid plane order (fun x => x.den == 1) 0 limit r c n)
   | "geometry", "axis_cut", [k, c, t, other] =>
     return toJson (Geometry.axisCut plane order 0 k c t other)
   | "geometry", "same_line", [a, b, c, d, e, f] =>

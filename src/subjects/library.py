@@ -73,8 +73,8 @@ def evaluate(op, args):
     require(all(10**12 % q.denominator == 0 for q in values), "Use at most twelve decimal places.")
     approximate = op in NUMERICAL
     outputs = _estimates(op, values) if approximate else runtime.library(op, values)
-    readings, lines = [], []
-    for (symbol, unit, formula), output in zip(WORKSHEETS[op]["outputs"], outputs, strict=True):
+    readings = []
+    for (symbol, unit, _), output in zip(WORKSHEETS[op]["outputs"], outputs, strict=True):
         if approximate:
             value = format(output, ".12g") if output else "0"
             reading = dict(estimate=output)
@@ -83,17 +83,20 @@ def evaluate(op, args):
             value = exact_text(factor, root)
             reading = dict(factor=str(factor), radicand=str(root))
         readings.append(dict(symbol=symbol, unit=unit, value=value, **reading))
-        sign = "≈" if approximate else "="
-        lines.extend([f"{symbol} = {formula}", f"{symbol} {sign} {value}" + (" " + unit if unit else "")])
-    return readings, dict(answer=lines[-1], steps=lines[:-1])
+    return readings, _working(op, readings)
 
 
-def _call(value, catalogue):
-    fields(value, "op title args")
-    verbatim(value["title"], 110)
-    op, args = value["op"], value["args"]
-    require(isinstance(op, str) and op in catalogue, "Choose a declared operation for this library.")
-    readings, result = evaluate(op, args)
+def _working(op, readings):
+    formulas = {symbol: formula for symbol, _, formula in WORKSHEETS[op]["outputs"]}
+    sign = "≈" if op in NUMERICAL else "="
+    lines = []
+    for row in readings:
+        symbol, unit, value = row["symbol"], row["unit"], row["value"]
+        lines.extend([f"{symbol} = {formulas[symbol]}", f"{symbol} {sign} {value}" + (" " + unit if unit else "")])
+    return dict(answer=lines[-1], steps=lines[:-1])
+
+
+def _givens(op, args):
     # The lesson renderer already creates a selectable mark per given.
     givens = []
     for key in QUANTITIES[op]:
@@ -102,11 +105,31 @@ def _call(value, catalogue):
             givens[-1] += "   " + item
         else:
             givens.append(item)
+    return givens
+
+
+def select_outputs(result, args, requested):
+    """Project verified worksheet readings by symbol. Never parse or recompute a displayed value."""
+    from ..lean import guards
+    op = result["op"]
+    rows = {row["symbol"]: row for row in result["readings"]}
+    require(requested and guards.selection(list(rows), requested), "Choose existing output symbols once.")
+    readings = [rows[symbol] for symbol in requested]
+    working = _working(op, readings)
+    return dict(result, readings=readings, steps=_givens(op, args) + working["steps"], answer=working["answer"])
+
+
+def _call(value, catalogue):
+    fields(value, "op title args")
+    verbatim(value["title"], 110)
+    op, args = value["op"], value["args"]
+    require(isinstance(op, str) and op in catalogue, "Choose a declared operation for this library.")
+    readings, result = evaluate(op, args)
     guard = "lean" if runtime.LEAN else "generated"
     source = (dict(backend="python", guardBackend=guard, approximate=True)
               if catalogue is NUMERICAL else dict(backend=guard))
     return dict(op=op, subject=catalogue[op]["subject"], readings=readings,
-                steps=givens + result["steps"], answer=result["answer"], **source)
+                steps=_givens(op, args) + result["steps"], answer=result["answer"], **source)
 
 
 def call(value):

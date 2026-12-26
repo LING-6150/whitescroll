@@ -336,8 +336,13 @@ export function createViewport({scrollArea,current,onCamera,jump}){
   function layoutBoard(view){
     const classes=view.section.classList;
     const restoreSquare=view.autoFit&&view.page.lesson?.completeSquare&&classes.contains('growing')&&!growing(view);
-    if(restoreSquare||expanded(view)!==classes.contains('expanded'))fitView(view);
-    else sizeBoard(view);
+    const wide=expanded(view);
+    if(restoreSquare||view.autoFit&&wide!==classes.contains('expanded'))fitView(view);
+    else{
+      // A reply can change the available writing area without resetting a manual camera.
+      classes.toggle('expanded',wide);
+      sizeBoard(view);
+    }
   }
 
   return {applyCamera,fitView,fitPage,frameLesson,layoutBoard};

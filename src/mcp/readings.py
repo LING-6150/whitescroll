@@ -46,9 +46,14 @@ SKETCH_READING = obj(reading={"anyOf":[
     obj(**SKETCH_SCENE),
     obj(stations=sequence(obj(position=STATION_POSITION,items=sequence(text(16),1,3)),1,5),
         supports=sequence(obj(position=STATION_POSITION,label=text(16)),0,1)), UNCLEAR]})
+OUTPUT_SYMBOLS = dict(sequence(text(48), 1, 16), description=(
+    "Only results the user asks for, in the user's order. Copy their exact symbols. "
+    "For a single target give one symbol even when the worksheet computes more."))
+CALCULATION_REVIEW = dict(goal=REVIEW_AXIS, givens=REVIEW_AXIS, conditions=REVIEW_AXIS,
+                          units=REVIEW_AXIS, evidence=text(600))
 STATEMENT_READING = obj(reading={"anyOf":[
     obj(statement=LINEAR_STATEMENT, evidence=text(600)),
-    obj(goal=REVIEW_AXIS, givens=REVIEW_AXIS, conditions=REVIEW_AXIS, units=REVIEW_AXIS, evidence=text(600)),
+    obj(**CALCULATION_REVIEW), obj(outputs=OUTPUT_SYMBOLS, **CALCULATION_REVIEW),
     UNCLEAR]})
 CLAIM_ROW = obj(
     **LITERAL,
@@ -130,7 +135,8 @@ RESPONSE_FIELDS = dict(
     loops=sequence(obj(id=text(4), support={"type":"string","enum":["explicit","absent"]},
                        evidence=text(256,0)), 0, graphics.MAX_NODES))
 RESPONSE_READING = obj(reading={"anyOf":[obj(**RESPONSE_FIELDS),
-    obj(**RESPONSE_FIELDS, calculation={"type":"string","enum":["required","qualitative","missing"]}), UNCLEAR]})
+    obj(**RESPONSE_FIELDS, calculation={"type":"string","enum":["required","qualitative","missing"]}),
+    obj(clarification=text(160), evidence=text(600)), UNCLEAR]})
 PLANE_READING = dict(guides=GUIDES, reflections=sequence(obj(original=text(8),image=text(8),line=MIRROR_LINE),0,8),
                      evidence=text(1024))
 TRANSLATIONS = sequence(obj(original=text(8),image=text(8),start=sequence(OPERAND,2,2),
@@ -138,8 +144,9 @@ TRANSLATIONS = sequence(obj(original=text(8),image=text(8),start=sequence(OPERAN
 CHART_READING = dict(chartType={"type":"string","enum":[*graphics.CHARTS,"unspecified"]},
                      points=sequence(obj(x={"anyOf":[graphics.NUMBER,text(32)]}, y=graphics.NUMBER),
                                      1,graphics.MAX_POINTS), evidence=text(1024))
+NAMED_INPUTS = dict(quantities=sequence(obj(field=text(80), value=OPERAND), 1, 32), evidence=text(1024))
 OPERAND_READING = obj(reading={"anyOf":[
-    obj(quantities=sequence(obj(field=text(80), value=OPERAND), 1, 32), evidence=text(1024)),
+    obj(**NAMED_INPUTS), obj(outputs=OUTPUT_SYMBOLS, **NAMED_INPUTS),
     obj(**INTERCEPTS, evidence=text(1024)), obj(**COMPUTED_BARS, evidence=text(1024)),
     obj(point=sequence(OPERAND,2,2),axis=GUIDE["properties"]["axis"],value=OPERAND,
         name=text(8,0),footName=text(8,0),evidence=text(1024)),
@@ -246,6 +253,9 @@ def reading_tool(description, schema, *, contract=None, relations=None):
         data = args["reading"]
         if data == {"status":"unclear"}:
             return args
+        if "outputs" in data and (schema is OPERAND_READING or schema is STATEMENT_READING):
+            if not all(s.strip() for s in data["outputs"]) or not guards.distinct(data["outputs"]):
+                raise ValueError("Give each requested output symbol exactly once.")
         if "junctions" in data and (schema is COMPONENT_READING or schema is RELATION_READING):
             if any(v and not v.strip() for k in CONTACT_READING for v in data.get(k, {}).values()):
                 raise ValueError("Use a literal contact name, role or an empty string.")
@@ -258,6 +268,11 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             spatial.validate_reading(data)
         elif schema is MARK_READING:
             occurrences.Reading.parse(data)
+        elif schema is RESPONSE_READING and "clarification" in data:
+            question = data["clarification"]
+            if (not question.strip() or not data["evidence"].strip() or len(question.splitlines()) != 1
+                    or any(c.isdecimal() for c in question)):
+                raise ValueError("Ask one short clarification question without numerical assertions.")
         elif schema is RESPONSE_READING:
             if not data["language"].strip():
                 raise ValueError("Specify the requested response language.")

@@ -360,12 +360,27 @@ def clarified_read(kind, instructions, data, complete, *, clarification, evidenc
                 " Keep the original contract. If still uncertain return a reading with status unclear.")
 
 
-def _review_inputs(source, proposal, contract, read, evidence):
+_TARGETS = (
+    'First identify what the user asks to find, in the order requested. In outputs give one '
+    'symbol per target in that order. A question asking for one result requires exactly one '
+    'symbol. Ignore other results mentioned in the operation description. Use availableOutputs '
+    'only as a vocabulary. Preserve case, subscripts and punctuation. If any target is unavailable '
+    'or ambiguous return status unclear. For evidence copy a short single-line excerpt asking '
+    'for the results. Never join separate lines or include a serialized object. ')
+
+
+def _review_inputs(source, proposal, contract, read, evidence, outputs):
     """Recover every named value without disclosing candidate numbers or labels."""
     from ..mcp_tools import OPERANDS_TOOL
 
     expected = list(_input_rows(proposal["args"]))
+    data = dict(request=source, operation=proposal["op"], contract=contract,
+                inputs=sorted(key for key, _ in expected))
+    if outputs:
+        data["availableOutputs"] = outputs
+    target_field = '"outputs":["..."],' if outputs else ''
     reader = clarified_read("statement",
+        (_TARGETS if outputs else "") +
         'Read the original request independently. For each listed input field, extract the '
         'given numerical quantity in the exact unit and convention of the operation contract. '
         'Field names are questions, never evidence. Preserve case, signs and array order. '
@@ -373,11 +388,10 @@ def _review_inputs(source, proposal, contract, read, evidence):
         'complementary shares of an exhaustive pair, are allowed. Never solve for an unknown '
         'requested in the problem. If an input is missing, ambiguous or a requested unknown, '
         'return {"reading":{"status":"unclear"}}. Otherwise return '
-        '{"reading":{"quantities":[{"field":"...","value":0}],"evidence":"..."}} with each '
-        'field path exactly once and a nonempty verbatim excerpt from request.',
-        dict(request=source, operation=proposal["op"], contract=contract,
-             inputs=sorted(key for key, _ in expected)),
-        read, verification_tool=OPERANDS_TOOL, component="quantities", evidence=evidence,
+        '{"reading":{' + target_field + '"quantities":[{"field":"...","value":0}],"evidence":"..."}} '
+        'with each field path exactly once and a nonempty verbatim excerpt from request.',
+        data, read, verification_tool=OPERANDS_TOOL, component="outputs" if outputs else "quantities",
+        evidence=evidence,
         clarification="Recheck symbol roles, explicit equivalences, complementary shares and unit "
                       "scales separately. Do not supply an unstated constant or a requested unknown.")
     if not guards.quoted(source, reader.get("evidence")):
@@ -386,16 +400,25 @@ def _review_inputs(source, proposal, contract, read, evidence):
     if not same_facts(expected, observed):
         raise GraphError("The independent reading disagreed on the named inputs or their units.")
     evidence["inputRoles"] = len(expected)
+    if outputs:
+        requested = reader["outputs"]
+        if not guards.selection(outputs, requested):
+            raise GraphError("The requested symbols are not outputs of this formula.")
+        return requested
 
 
-def review_statement(proposal, source, request, complete, trace=None, *, lesson=False, cards=None):
+def review_statement(proposal, source, request, complete, trace=None, *, lesson=False, cards=None, result=None):
     """Use a fresh context. A reviewer can reject a statement but cannot edit it."""
     from ..lean.linear import Statement
     from ..mcp_tools import STATEMENT_TOOL
-    from .operation_spec import LINEAR_STATEMENT, OPERATIONS
+    from .operation_spec import LIBRARY, LINEAR_STATEMENT, OPERATIONS
 
     op = proposal["op"]
     theorem = op == "linear_theorem"
+    worksheet = LIBRARY.get(op)
+    outputs = ([row[0] for row in worksheet["outputs"]]
+               if worksheet and len(worksheet["outputs"]) > 1 else [])
+    requested = None
     start = monotonic()
     data = dict(request=source)
     if theorem:
@@ -415,14 +438,21 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
         # and edited narration. Only the original topic supplies facts for review.
         reference = {"heading": proposal["title"]} if lesson else request["messages"][-1]["content"]
         data.update(operation=op, arguments=proposal["args"], reference=reference)
+        target_field = '"outputs":["..."],' if outputs else ''
         instructions = (
+            (_TARGETS if outputs else "") +
             'Independently compare the proposed calculation with the whole original request. '
-            'Use reference only for context. Return {"reading":{"goal":"match","givens":"match",'
+            'Use reference only for context. Return {"reading":{' + target_field + '"goal":"match","givens":"match",'
             '"conditions":"match","units":"match","evidence":"..."}}. For each key choose match, '
             'mismatch or unclear. Check requested operation and result type, every original input '
             'and sign, order and conditions including any changes, and units including conversions. '
+            'Check each requested quantity against the actual outputs, including intermediate '
+            'readings. Inputs and titles cannot substitute for outputs. '
             'An inapplicable dimension matches. Never accept an invented input. Do not compute. '
             'The operation contract is: ' + OPERATIONS[op])
+        if outputs:
+            data["availableOutputs"] = outputs
+            instructions += " The renderer shows working only for the selected outputs."
         if lesson:
             instructions += (
                 ' Review the whole problem independently of the page heading. The heading is an '
@@ -433,13 +463,22 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
                 'as a given, even when plausible, is a mismatch. Require all requested quantities '
                 'and labels. Reject unrelated arithmetic used to manufacture constants or answers.')
     if cards:
-        data["presentation"] = cards
         instructions += (" The renderer supplies the indicated layout and number of cards, distributing "
                          "all working and the final answer across them. Check this against any requested "
                          "presentation. Cards cannot replace a requested chart, sketch or diagram.")
     elif op == "calculate":
-        instructions += (" This produces only arithmetic working. A requested chart, diagram or "
-                         "other missing visual output makes goal mismatch even with correct arithmetic.")
+        style = proposal["args"].get("format", "working")
+        instructions += (" Check the actual format against the requested presentation and language. "
+                         "An omitted required visual or a requested quantity missing from the result "
+                         "makes goal mismatch even with correct arithmetic.")
+        if style == "working":
+            instructions += " The output shows arithmetic working and the numeric result only."
+        elif not lesson:
+            instructions += (" The renderer implements the specified format exactly as described. "
+                             "Number words, quantity and value formats suppress intermediate working. "
+                             "Value shows the bare number even if a unit was used for the calculation. "
+                             "A grid includes every boundary, row and column counts and the total. "
+                             "Check the row and column roles separately, even if swapping them preserves the total.")
     instructions += " Copy a relevant, nonempty single-line excerpt verbatim from request as evidence."
     evidence = {}
 
@@ -448,8 +487,14 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
     # Check the roles before the candidate values can anchor the reviewer.
     # Generic arithmetic has positional steps, not named physical inputs.
     if not theorem and op != "calculate":
-        _review_inputs(source, proposal, OPERATIONS[op], read, evidence)
+        requested = _review_inputs(source, proposal, OPERATIONS[op], read, evidence, outputs)
+        if requested and result is not None:
+            from ..subjects.library import select_outputs
+            result = select_outputs(result, proposal["args"], requested)
+    if cards:
+        data["presentation"] = cards(result)
     reading = clarified_read("statement", instructions, data, read, verification_tool=STATEMENT_TOOL,
+                             component="outputs" if outputs else None,
                              evidence=evidence, clarification="Separate the requested conclusion from "
                              "the stated premises. Check the role and scope of each symbol.")
     if not guards.quoted(source, reading.get("evidence")):
@@ -464,6 +509,11 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
     else:
         if "statement" in reading:
             raise GraphError("Expected a calculation review.")
+        if outputs:
+            # Neither reader sees the other's choice. Preserve the order of requested results.
+            if not guards.ordered_rows(requested, reading.pop("outputs")):
+                raise GraphError("The independent readings disagreed on the requested outputs.")
+            evidence["requestedOutputs"] = requested
         axes = ["goal", "givens", "conditions", "units"]
         returned = [key for key in reading if key != "evidence"]
         verdicts = [reading[key] for key in returned]
@@ -477,6 +527,7 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
     if not approved:
         raise GraphError("The independent statement check disagreed on " +
                          (", ".join(disputed) or "the review fields") + ".")
+    return result
 
 
 def selected_value(source, args, complete):

@@ -225,14 +225,7 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                     if computed and need_title:
                         # Reuse the heading correction without giving it access to the
                         # calculator, its operands, the finished steps or quiz.
-                        from ..engine.completeness import Missing
-                        gaps = Missing()
-                        gaps.add(("title",), "Distinct descriptive heading, up to 90 characters")
-                        header = gaps.fill({}, request, complete, dict(topic=data["topic"],
-                                           layout=data["layout"], previous=previous))
-                        title = titles([*previous, header["title"]], len(previous)+1)[-1]
-                        if title.casefold() in used:
-                            raise SlideError("The calculated page repeated an earlier heading.")
+                        title = calculation.distinct_heading(data, request, complete)
                         if trace is not None:
                             trace["titleCorrection"] = True
                     if not computed:
@@ -769,7 +762,7 @@ class Classroom:
                         yield {"event": "stroke", "stroke": stroke}
             elif kind == "chat":
                 from ..engine.intent_verification import review_client
-                from ..engine.response_review import CalculationRequired, review, review_prose
+                from ..engine.response_review import CalculationRequired, clarify_missing, review, review_prose
                 plot_question = data["question"] if request.get("grammar") == PLOT_GRAMMAR else ""
                 context = dict(request, json_object=True) if remote else request
                 read = review_client(context, complete)
@@ -778,7 +771,9 @@ class Classroom:
                     from ..lean.runtime import display_text
                     if drawing is not None:
                         labels = [s["text"] for s in drawing if s["type"] == "text"]
-                        review_prose(data["question"], [answer, *labels], read, trace)
+                        if review_prose(data["question"], [answer, *labels], read, trace) == "missing":
+                            from ..drawing.graphics import GraphError
+                            raise GraphError(clarify_missing(data["question"], read, trace))
                         return display_text(data["question"], answer)
                     proposal = dict(op="answer", args=dict(answer=answer))
                     checked = review(proposal, data["question"], read, trace)

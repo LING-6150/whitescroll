@@ -331,7 +331,7 @@ def compose_board(value):
     return _figure(title, *FIGURES[op](args))
 
 
-def execute(value, *, chat=False, ramp=False, trace=None, selection=None):
+def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confirm=None):
     """Both model transports call the same allowlisted MCP handlers as stdio."""
     from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS, TOOLS, planner_tools
 
@@ -352,7 +352,13 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None):
                     "Use the exact selected ID and the complete current study.")
     else:
         require(name != "measure_study", "Select a measured object first.")
+    if name == "calculate" and selection is not None:
+        from ..subjects.calculations import TEXT_FORMATS
+        require(isinstance(value["args"], dict) and value["args"].get("format", "working") in TEXT_FORMATS,
+                "The selected object accepts text answers only.")
     result = TOOLS[name].call(value)
+    if confirm is not None:
+        result = confirm(result)
     if trace is not None:
         # A corrected proposal replaces all evidence from the earlier calculation.
         trace.pop("comparison", None)
@@ -367,6 +373,20 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None):
             return dict(answer=result["lean"], expand=False)
         result["answer"] = "⊢ " + result["answer"] + "  ✓ Lean"
     if name in (*CALCULATION_TOOLS, "measure_study", "formalize_linear"):
+        if name == "calculate":
+            from ..subjects.calculations import WORDS
+            style = value["args"].get("format", "working")
+            if "drawing" in result:
+                figure = _figure(value["title"], result["drawing"], result["answer"])
+                if chat:
+                    return dict(answer="\n".join([*result["steps"], result["answer"]]),
+                                expand=True, drawing=figure["drawing"])
+                return figure
+            if style in ("value", "quantity", *WORDS):
+                if chat:
+                    return dict(answer=result["answer"], expand=False)
+                # A checked answer-only drawing keeps the result and its baseline.
+                result = dict(result, steps=[])
         if chat:
             lines = [*result["steps"], result["answer"]]
             if "before" in result:
@@ -381,11 +401,12 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None):
         lines = result["steps"]
         require(all(len(s) <= 48 for s in [*lines, result["answer"]]),
                 "Calculation is too long for the board.")
-        marks = [dict(type="line", color="ink", points=[132,315,768,315])]
+        baseline = 315 if lines else 175
+        marks = [dict(type="line", color="ink", points=[132,baseline,768,baseline])]
         for i, line in enumerate(lines):
             marks.append(dict(type="text", color="ink", text=line, cell=720,
                               points=[450, 25+(i+0.5)*280/len(lines)]))
-        marks.append(dict(type="text", color="blue", text=result["answer"], cell=720, points=[450,355]))
+        marks.append(dict(type="text", color="blue", text=result["answer"], cell=720, points=[450,baseline+40]))
         return _figure(value["title"], marks)
     if op in RELATIONSHIPS:
         result = {"graphic": result}
@@ -410,18 +431,23 @@ def _prepare(proposal, *, hosted, chat, ramp, trace, selection):
     return execute(proposal, chat=chat, ramp=ramp, trace=trace, selection=selection)
 
 
-def calculation_proposal(request, complete, source, trace):
+def calculation_proposal(request, complete, source, trace, *, mode="calculation"):
     """One calculator-only API call. Never include the discarded draft or its answer."""
     from .operation_spec import CALL_FORMAT, calculation_menu, calculation_operations, grammar
 
     names = calculation_operations()
+    output = {"calculation_cards": "The renderer supplies text cards. Omit format, drawing and layout.",
+              "calculation_text": "Supply a calculation for a text answer about the selected object.",
+              "calculation": "Honor the requested output, including number words, answer only, units "
+                             "and explicitly requested drawings."}[mode]
     prompt = (CALL_FORMAT + "\nSubmit exactly one calculation tool call using original givens. "
-              "No prose, invented values, computed operands or answer in the title.\n" + calculation_menu())
+              "No prose, invented values, computed operands or answer in the title. " + output +
+              "\n" + calculation_menu(mode=mode))
     correction = dict(request, messages=[dict(role="system", content=prompt),
                                          dict(role="user", content=source)],
                       temperature=0, max_tokens=1400, grammar=grammar(selected=names))
     if request.get("json_object"):
-        correction["visual_tools"] = "calculation"
+        correction["visual_tools"] = mode
     if trace is not None:
         trace["calculationRequested"] = True
     stream = complete(correction)
@@ -445,9 +471,12 @@ def calculation_proposal(request, complete, source, trace):
 def confirmed_calculation(proposal, source, request, complete, trace, chat, selection):
     from .intent_verification import review_statement, schematic_requested
     require(source, "A generated calculation requires the original request.")
-    result = execute(proposal, chat=chat, trace=trace, selection=selection)
     reference = dict(request, messages=[dict(role="user", content=source)]) if selection else request
-    review_statement(proposal, source, reference, complete, trace)
+
+    def confirm(result):
+        return review_statement(proposal, source, reference, complete, trace, result=result)
+
+    result = execute(proposal, chat=chat, trace=trace, selection=selection, confirm=confirm)
     if (request.get("json_object") and selection is None and proposal["op"] == "series_dc"
             and "change" not in proposal["args"] and schematic_requested(source, complete)):
         from ..subjects.science import series_schematic
@@ -495,7 +524,8 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
             # calculator, and must pass the ordinary input and intent checks.
             if corrections or (selection and "target" in selection["selection"]):
                 raise
-            proposal = calculation_proposal(request, complete, source, trace)
+            mode = "calculation_text" if selection else "calculation"
+            proposal = calculation_proposal(request, complete, source, trace, mode=mode)
             result = confirmed_calculation(proposal, source, request, complete, trace, chat, selection)
             corrections, reviewed = 1, None
         if reviewed is not None:

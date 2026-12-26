@@ -576,7 +576,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         except (Busy, RuntimeError, OSError, ValueError, RecursionError) as exc:
             name = PROVIDERS[remote.provider].name if remote else "Qwen"
-            if isinstance(exc, SlideError) and "index" in data:
+            from .lessons.calculation import MissingInputs
+            if isinstance(exc, MissingInputs):
+                message = str(exc)
+            elif isinstance(exc, SlideError) and "index" in data:
                 message = f"{name} slide {data['index'] + 1}. {exc} Please retry."
                 self.log_error("%s", message)
             else:

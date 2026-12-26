@@ -52,11 +52,11 @@ Dense graph predicates such as fork and retry stay in process using the generate
 
 ## Subject library
 
-[Library.lean](../src/lean/Library.lean) contains 80 worksheets. [Formulas.lean](../src/lean/Formulas.lean) defines the permitted arithmetic, exact guards and code generators. The generated Python catalogue doubles as the read-only MCP index. There is no persistent query history, new database service or network dependency. Use `resources/read` on `whitescroll://lean` for an index and append one of the following IDs for its full records.
+[Library.lean](../src/lean/Library.lean) contains 83 worksheets. [Formulas.lean](../src/lean/Formulas.lean) defines the permitted arithmetic, exact guards and code generators. The generated Python catalogue doubles as the read-only MCP index. There is no persistent query history, new database service or network dependency. Use `resources/read` on `whitescroll://lean` for an index and append one of the following IDs for its full records.
 
 | Subject ID | Count | Scope |
 | --- | ---: | --- |
-| `classical` | 17 | Galilean frames, force components, projectiles, momentum, impulse, collisions, work, springs, rotation and orbits |
+| `classical` | 20 | Ideal resistors, Galilean frames, force components, projectiles, momentum, impulse, collisions, work, springs, rotation and orbits |
 | `relativity` | 13 | Lorentz transformations and intervals, Einstein velocity addition, energy and momentum, longitudinal Doppler shift, Schwarzschild radius, gravitational time dilation and redshift |
 | `quantum` | 10 | Complex amplitudes, Born probabilities, spin, moments of energy, interference, photons, matter waves, box and oscillator levels, uncertainty bound |
 | `mathematics` | 15 | Linear systems, quadratics and calculus, vectors, geometry, complex products, sequences, statistics and probability |
@@ -130,6 +130,8 @@ Hosted Draw and Chat ask a separate model call to read the original operands wit
 **Calculation statements.** Ordinary guided lessons use the same review as hosted Chat and Draw. For a formula with named inputs, the model reads the original question through `validate_operands`. It gets the operation contract and field paths without candidate values. The host projects nested objects and ordered arrays to paths and normalizes the values to exact rational numbers. [Guards.sameRows](../src/lean/Guards.lean) requires the same field and value pairs, regardless of row order. Missing, duplicate, swapped and changed inputs fail. Generic arithmetic has positional operands and skips this first check.
 
 The server then asks a fresh model context to check the typed inputs and, for lessons, the final heading against the original request. The lesson reader sees neither the tool result nor the preceding lesson text. [Intent.quoted](../src/lean/Intent.lean) checks that the evidence occurs in the request. [Guards.reviewed](../src/lean/Guards.lean) requires exactly one matching verdict from `validate_statement` for each of the goal, givens, conditions and units. The host rejects blank excerpts and validates the MCP response shape. A disagreement or incomplete review stops publication before the lesson heading, cards, worked example or quiz can appear.
+
+For a library worksheet with several results, the same two readers independently list the requested symbols. [Guards.selection and Guards.compareRows](../src/lean/Guards.lean) require a distinct subset of the available symbols and exact agreement on order. The MCP schema requires at least one symbol. Python uses the agreed symbols to select the tool's original readings and pair them with their formulas and units. The answer, worked example and quiz use this selection. Direct library calls still return all readings. The model interprets the request, so both readings could agree on the wrong target. The checks establish consistency and preserve the selected values.
 
 The model interprets the meaning of the inputs, labels and unit conversions. Lean checks the structure and unanimity of the verdicts. A passing review does not prove the model interpreted the problem correctly. The calculation trace records the actual tool inputs and outputs separately from the four review decisions.
 
@@ -245,6 +247,10 @@ For ordinary version 1 guided pages the proposal includes a `calculation` field.
 For arithmetic on a lesson or fixed card layout, the host normalizes the magnitudes of literal decimal operands as exact fractions and requires each magnitude to occur in the supplied topic. The calculator checks references to earlier results. Sign, physical role and choice of formula still require semantic review. A repeated lesson heading permits one request for a replacement title. The correction receives only the topic, layout and previous headings.
 
 An ordinary guided page that declares a null calculation receives a separate review after any field repairs. A declaration of missing inputs also goes to the API. If the original givens suffice, a calculator can replace the draft. If a necessary quantity is missing, the page stops before publication. Older ordinary lesson requests receive the same prose review on the parsed page before any content can stream. Previously saved classes keep their original data. Measured diagrams and ramp pages have separate validation paths.
+
+For an arithmetic grid, [Geometry.lean](../src/lean/Geometry.lean) requires two whole dimensions between 1 and 28 and checks their product against the exact result. The boundary count plus three captions fits the board's 64-mark limit. Python positions the lines and labels and spells exact decimals using the requested language. Text layout, spelling and language choice remain outside the proof. The resistor worksheets use the existing exact formula evaluator. The power identity assumes Ohm's law and the passive sign convention.
+
+For a confirmed missing input, the API sees the source again in isolation. The host enforces a short single-line question without decimal digits and Lean checks the verbatim excerpt. The model determines whether the missing fact is necessary. A rejected or incomplete reading leaves the calculation blocked.
 
 ## Source layout
 

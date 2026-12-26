@@ -34,6 +34,13 @@ BAR_CHECKS = {
 }
 
 
+GRID_LIMIT = 28
+
+
+def counted_grid(rows, cols, total):
+    return ((((rows == int(rows)) and ((0 < rows) and ((rows < GRID_LIMIT) or (rows == GRID_LIMIT)))) and ((cols == int(cols)) and ((0 < cols) and ((cols < GRID_LIMIT) or (cols == GRID_LIMIT))))) and ((rows * cols) == total))
+
+
 def percent_change(start, finish):
     return ((100 * (finish - start)) / start if (0 < start) else None)
 

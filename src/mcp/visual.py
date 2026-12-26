@@ -46,7 +46,8 @@ def calculation_schema():
     operand = {"oneOf": [{"type": "number", "minimum": -calculations.LIMIT, "maximum": calculations.LIMIT},
                          {"type": "string", "enum": list(calculations.REFERENCES[:-1])}]}
     step = obj(kind={"type": "string", "enum": list(calculations.SYMBOLS)}, left=operand, right=operand)
-    args = optional(obj(steps=sequence(step, 1, calculations.MAX_STEPS)), unit=text(12))
+    args = optional(obj(steps=sequence(step, 1, calculations.MAX_STEPS)), unit=text(12, 0),
+                    format={"type": "string", "enum": list(calculations.FORMATS)})
     return obj(op={"type": "string", "enum": ["calculate"]}, title=text(110), args=args)
 
 
@@ -80,7 +81,10 @@ def library_schema(entries):
         args = {key: {"type": "number", "minimum": -1000000, "maximum": 1000000,
                       **bounds[domain], "description": symbol + (" (" + unit + ")" if unit else "")}
                 for key, symbol, unit, domain in entry["inputs"]}
-        choices[name] = {**obj(**args), "description": entry["description"]}
+        description = entry["description"]
+        if len(entry["outputs"]) > 1:
+            description += ". Available results: " + ", ".join(row[0] for row in entry["outputs"])
+        choices[name] = {**obj(**args), "description": description}
     return operation_schema(choices)
 
 

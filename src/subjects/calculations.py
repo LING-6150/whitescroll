@@ -1,7 +1,8 @@
 """Bounded arithmetic on structured operands. Never evaluate expression text."""
 from fractions import Fraction
 
-from ..lean.runtime import ARITHMETIC
+from ..lean.runtime import ARITHMETIC, counted_grid
+from ..lean.generated.geometry_rules import GRID_LIMIT
 from ..drawing.figures import InvalidFigure, array, fields, require
 from ..planner import verbatim
 
@@ -11,6 +12,91 @@ LIMIT = 10**12
 REFERENCES = tuple(f"r{i+1}" for i in range(MAX_STEPS))
 SYMBOLS = {"add": "+", "subtract": "−", "multiply": "×", "divide": "÷",
            "power": "^", "percent": "% of"}
+WORDS = ("words_en", "words_zh")
+GRIDS = ("grid_en", "grid_zh")
+TEXT_FORMATS = ("working", "value", "quantity", *WORDS)
+FORMATS = (*TEXT_FORMATS, *GRIDS)
+
+
+def _english(n):
+    small = ("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+             "fourteen fifteen sixteen seventeen eighteen nineteen").split()
+    if n < 20:
+        return small[n]
+    if n < 100:
+        tens = ("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+        return tens[n // 10] + ("-" + small[n % 10] if n % 10 else "")
+    for size, label in ((10**12, "trillion"), (10**9, "billion"), (10**6, "million"),
+                        (1000, "thousand"), (100, "hundred")):
+        if n >= size:
+            left, rest = divmod(n, size)
+            return _english(left) + " " + label + (" " + _english(rest) if rest else "")
+
+
+def _chinese(n):
+    digits = "零一二三四五六七八九"
+    if not n:
+        return digits[0]
+    groups = []
+    while n:
+        n, part = divmod(n, 10000)
+        groups.append(part)
+    text, gap = "", False
+    for i in reversed(range(len(groups))):
+        part = groups[i]
+        if not part:
+            gap = True
+            continue
+        if text and (gap or part < 1000):
+            text += "零"
+        gap = False
+        for position in (3, 2, 1, 0):
+            digit = part // 10**position % 10
+            if digit:
+                if gap:
+                    text += "零"
+                if text or digit != 1 or position != 1:
+                    text += digits[digit]
+                text += ("", "十", "百", "千")[position]
+                gap = False
+            elif part >= 10**position:
+                gap = True
+        gap = False
+        text += ("", "万", "亿", "万亿")[i]
+    return text
+
+
+def _words(value, zh):
+    """Spell only the calculator's exact decimal, preserving each fractional digit."""
+    whole, _, decimal = display(abs(value)).partition(".")
+    require(whole.isdecimal() and len(whole) <= 15, "Use a shorter terminating decimal for number words.")
+    spell = _chinese if zh else _english
+    sign = ("负" if zh else "minus ") if value < 0 else ""
+    text = sign + spell(int(whole))
+    if decimal:
+        text += ("点" if zh else " point ") + ("" if zh else " ").join(spell(int(c)) for c in decimal)
+    return text
+
+
+def _grid(rows, cols, total, answer, zh):
+    """Derive every boundary and caption from the same two factors."""
+    require(counted_grid(rows, cols, total), f"Use whole row and column counts from 1 to {GRID_LIMIT}.")
+    rows, cols = int(rows), int(cols)
+    width = min(580, max(200, cols * 42))
+    height = min(264, max(120, rows * 38))
+    x, y = 495 - width / 2, 192 - height / 2
+    marks = []
+    for i in range(rows+1):
+        v = y + i * height / rows
+        marks.append(dict(type="line", color="ink", points=[x, v, x+width, v]))
+    for j in range(cols+1):
+        u = x + j * width / cols
+        marks.append(dict(type="line", color="ink", points=[u, y, u, y+height]))
+    labels = [(x-74, 192, 136, f"{rows} 行" if zh else ("1 row" if rows == 1 else f"{rows} rows")),
+              (495, y-28, 400, f"{cols} 列" if zh else ("1 column" if cols == 1 else f"{cols} columns")),
+              (495, y+height+36, 700, f"{rows} × {cols} = {answer}")]
+    return marks + [dict(type="text", color="blue", points=[u, v], cell=cell, text=label)
+                    for u, v, cell, label in labels]
 
 
 def operand(value, results):
@@ -39,8 +125,13 @@ def calculate(value):
     require(value["op"] == "calculate", "Choose calculate for arithmetic.")
     verbatim(value["title"], 110)
     args = value["args"]
-    fields(args, "steps", "unit")
-    unit = verbatim(args["unit"], 12) if "unit" in args else ""
+    fields(args, "steps", "unit format")
+    style = args.get("format", "working")
+    require(style in FORMATS, "Choose a supported arithmetic output format.")
+    # An explicitly unitless calculation has the same representation as an omitted unit.
+    unit = args.get("unit", "")
+    if unit != "":
+        verbatim(unit, 12)
     results, lines = {}, []
     for i, step in enumerate(array(args["steps"], 1, MAX_STEPS)):
         fields(step, "kind left right")
@@ -60,4 +151,10 @@ def calculate(value):
         if b < 0 or "/" in right:
             right = f"({right})"
         lines.append(f"{left} {SYMBOLS[kind]} {right} = {display(result)}")
-    return dict(answer=display(result) + (" " + unit if unit else ""), steps=lines)
+    number = _words(result, style == "words_zh") if style in WORDS else display(result)
+    answer = number + (" " + unit if unit and style != "value" else "")
+    output = dict(answer=answer, steps=lines)
+    if style in GRIDS:
+        require(len(lines) == 1 and kind == "multiply", "A grid requires one row-by-column product.")
+        output["drawing"] = _grid(a, b, result, answer, style == "grid_zh")
+    return output

@@ -1,7 +1,7 @@
 """One versioned request language for local and hosted automatic whiteboard generation."""
 import json
 
-from ..lean.generated.geometry_rules import UNITS
+from ..lean.generated.geometry_rules import GRID_LIMIT, UNITS
 from ..subjects.numerical import LIBRARY as EXACT, NUMERICAL, WORKSHEETS as LIBRARY
 
 # The grammar controls the envelope. Semantic bounds are enforced by the same
@@ -27,6 +27,19 @@ Use {"kind":"shortest","source":ID,"target":ID} only for a minimum-hop path with
 Supply the question's node IDs only.
 Do not solve the query, decorate names, add links or put the answer on edges. Otherwise use "none"."""
 
+ARITHMETIC = """arithmetic working and final result. For charts use the requested
+visual operation even when its values require arithmetic. args: steps (1–8 ordered objects with
+kind, left, right) and optional unit (short label only). kind is add, subtract, multiply, divide,
+power (integer exponent −12 to 12), or percent (left percent of right). Each operand is a supplied
+number or the string r1 for the first result, r2 for the second, etc. Never supply precomputed answers.
+Use the original operands and one step for each operation. The tool computes all intermediate values."""
+
+TEXT_ARITHMETIC = ARITHMETIC + """
+Optional args.format: working (default), value (bare number with no unit), quantity (final result
+with unit, no working), words_en or words_zh (spell out only the exact result in English or Chinese,
+retain the given unit unless explicitly excluded). Choose the requested format. Never supply a
+result as a unit or label."""
+
 OPERATIONS = {
     "linear_theorem": """formalize or prove a universally quantified linear equality or inequality.
 Call formalize_linear. Supply only domain, variables, assumptions and conclusion in args.
@@ -38,14 +51,14 @@ For a numerical solution of one equation use linear_equation instead. """ + LINE
     "kinetic_energy": "translational kinetic energy. args: massKg, velocityMps.",
     "motion_1d": "final velocity and displacement at constant acceleration. args: initialMps, accelerationMps2, seconds.",
     "linear_equation": "solve a x + b = c. args: a, b, c.",
-    "series_dc": """closed series circuit readings. args: volts, ohms (ordered array of 1–6 resistances).
+    "series_dc": """closed series circuit with a given voltage, never current, in volts.
+Outputs only total resistance, current, ordered voltage drops and voltage sum. It cannot report power.
+args: volts, ohms (ordered array of 1–6 resistances).
 For a replacement include change:{index:zero-based resistor position,ohms:new resistance}. Use the original values in ohms.""",
-    "calculate": """numerical answer or arithmetic working only. For charts use the requested
-visual operation even when its values require arithmetic. args: steps (1–8 ordered objects with
-kind, left, right) and optional unit (short label only). kind is add, subtract, multiply, divide,
-power (integer exponent −12 to 12), or percent (left percent of right). Each operand is a supplied
-number or the string r1 for the first result, r2 for the second, etc. Never supply precomputed answers.
-Use the original operands and one step for each operation. The tool computes all intermediate values.""",
+    "calculate": TEXT_ARITHMETIC + f"""
+Only for an explicitly requested drawing use grid_en or grid_zh to draw a labeled rectangular
+grid with total and dimensions in English or Chinese. Supply one multiply step with left = rows,
+right = columns, each a positive integer up to {GRID_LIMIT}.""",
     "vectors": """measured arrows. args: arrows array of {origin:[x,y],length,angle,color}.
 Use a 900 by 400 board, y increasing downwards. Angle is in degrees counterclockwise from right.
 Copy lengths exactly. The tool calculates endpoints. Colors ink, blue, green, orange, red, purple.""",
@@ -435,11 +448,18 @@ final punctuation mark. The renderer computes a witness and draws the objects.""
 # Keep the selection prompt small. The independent reader gets the full
 # description and the precise units of just the proposed operation.
 def _signatures(entries):
-    return "\n".join(op + "(" + ",".join(p[0] for p in entry["inputs"]) + ")"
-                     for op, entry in entries.items())
+    def signature(op, entry):
+        inputs = ",".join(p[0] for p in entry["inputs"])
+        outputs = entry["outputs"]
+        suffix = " → " + ",".join(p[0] for p in outputs) if len(outputs) > 1 else ""
+        return f"{op}({inputs}){suffix}"
+
+    return "\n".join(signature(op, entry) for op, entry in entries.items())
 
 
-_EXACT = """Parentheses list the exact args keys.
+_EXACT = """Parentheses list the exact args keys. Arrows list available results for multi-output formulas.
+Choose the formula whose inputs match the supplied givens directly, even if only one of its results
+is requested. Never introduce auxiliary inputs to use an equivalent formula.
 All beta values are signed speeds divided by c, with magnitude below 1. Use the supplied constants
 and field units. born_probability requires normalized amplitudes. qubit_weights normalizes weights.
 For gravitational_time and gravitational_redshift use a stationary Schwarzschild exterior.
@@ -451,7 +471,9 @@ LIBRARY_SIGNATURES = ("Use lean_library for the following operations. " + _EXACT
 
 OPERATIONS.update({
     op: entry["description"] + ". args: " + ", ".join(
-        f"{key} ({unit or 'dimensionless'}, {domain})" for key, _, unit, domain in entry["inputs"])
+        f"{key} ({unit or 'dimensionless'}, {domain})" for key, _, unit, domain in entry["inputs"]) +
+        ". Available results: " + ", ".join(f"{symbol} ({unit or 'dimensionless'})"
+                                       for symbol, unit, _ in entry["outputs"])
     for op, entry in LIBRARY.items()
 })
 
@@ -496,11 +518,12 @@ object for network, routes, logic, circuit or flow. For shadow call render_shado
 bars, pie, scatter, series, ranges, piecewise, interval, displacement, shares, inset, polygon, trapezoid, gauge or projection call render_geometry when available.
 For linear axis crossings call render_algebra with intercepts. For bars requiring per-category
 calculations call render_derived_chart with computed_bars. Always supply original operands.
-For chart, wave, square, rotary, vectors and secant call render_plot. For arithmetic alone call calculate.
+For chart, wave, square, rotary, vectors and secant call render_plot. For arithmetic, number words
+and rectangular grids with a count use calculate with the requested format.
 For a linear proof or theorem translation use formalize_linear. Never supply proof code.
 Use solve_science for amount, molarity, dilution, net_force, kinetic_energy, motion_1d, linear_equation
 and series_dc. Respect field units. Never supply an unstated physical constant.
-With native tools, for ONE specified ideal supply and only unnamed series resistors with known
+For a given ideal supply voltage and only unnamed series resistors with known
 resistances, prefer series_dc with the resistances in physical order. A requested schematic can
 be drawn directly from these inputs. For other single-source DC wiring use circuit. For digital
 logic and Boolean signal diagrams use logic.
@@ -562,9 +585,12 @@ def calculation_operations():
     return [op for op in OPERATIONS if OPERATION_TOOLS[op] in CALCULATION_TOOLS]
 
 
-def calculation_menu():
+def calculation_menu(*, mode="calculation"):
+    contracts = OPERATIONS
+    if mode in ("calculation_cards", "calculation_text"):
+        contracts = dict(OPERATIONS, calculate=ARITHMETIC if mode == "calculation_cards" else TEXT_ARITHMETIC)
     return LIBRARY_SIGNATURES + "\n" + "\n".join(
-        op + ": " + OPERATIONS[op] for op in calculation_operations() if op not in LIBRARY)
+        op + ": " + contracts[op] for op in calculation_operations() if op not in LIBRARY)
 
 
 def compact_menu(chat, motion):

@@ -247,7 +247,7 @@ def planner_tools(mode):
         return (name,)
     if mode == "study":
         return ("measure_study", "compose_reply")
-    if mode == "calculation":
+    if mode in ("calculation", "calculation_cards", "calculation_text"):
         return CALCULATION_TOOLS
     if mode == "object":
         return (*CALCULATION_TOOLS, "compose_reply")
@@ -257,6 +257,13 @@ def planner_tools(mode):
 def planner_parameters(mode, name):
     """Narrow the registered schema to the already confirmed scope."""
     schema = TOOLS[name].input_schema
+    if mode in ("calculation_cards", "calculation_text", "object") and name == "calculate":
+        props = schema["properties"]
+        args = props["args"]
+        allowed = {k: v for k, v in args["properties"].items() if k != "format"}
+        if mode != "calculation_cards":
+            allowed["format"] = dict(args["properties"]["format"], enum=list(calculations.TEXT_FORMATS))
+        return dict(schema, properties=dict(props, args=dict(args, properties=allowed)))
     if isinstance(mode, RequiredOperation):
         if name not in planner_tools(mode):
             raise ValueError("The tool does not own the confirmed operation.")
@@ -280,9 +287,11 @@ def verification_contract(name, component=None):
         raise ValueError("Select a named reading.")
     if name == COMPONENT_TOOL:
         schema = COMPONENT_READING
-    elif name == RESPONSE_TOOL and component == "calculation":
+    elif name == RESPONSE_TOOL and component in ("calculation", "clarification"):
         schema = RESPONSE_READING
-    elif name == OPERANDS_TOOL and component in ("chartType", "readings", "quantities"):
+    elif name == STATEMENT_TOOL and component == "outputs":
+        schema = STATEMENT_READING
+    elif name == OPERANDS_TOOL and component in ("chartType", "readings", "quantities", "outputs"):
         schema = OPERAND_READING
     elif name == MARKS_TOOL and component in ("characters", "literals"):
         schema = MARK_READING
@@ -300,7 +309,9 @@ def verification_contract(name, component=None):
         selected = [row for row in choices if row is not UNCLEAR and component in row["properties"]]
     if name == COMPONENT_TOOL:
         selected = [row for row in selected if len(row["properties"]) == 1]
-    elif name == OPERANDS_TOOL and component != "quantities":
+    elif name == OPERANDS_TOOL and component == "quantities":
+        selected = [row for row in selected if "outputs" not in row["properties"]]
+    elif name == OPERANDS_TOOL and component != "outputs":
         required = "change" if component == "chartType" else "orientation"
         selected = [row for row in selected if required in row["properties"]]
     elif component == "pairs":
@@ -320,7 +331,8 @@ _relations = reading_tool(
 TOOLS = {
     RESPONSE_TOOL: reading_tool("Validate a language review, calculation requirement and explicit self-loop verdicts. "
                                  "Use only supplied field and loop IDs. Give verbatim evidence for "
-                                 "each explicit stay and empty evidence for absent stays.", RESPONSE_READING),
+                                 "each explicit stay and empty evidence for absent stays. For missing inputs "
+                                 "supply one short clarification without numbers and quote source evidence.", RESPONSE_READING),
     SOURCES_TOOL: reading_tool("Validate a directive and separate complete passages with original punctuation. Set "
                                 "wrapped only when literal includes two enclosing delimiters. Use status suspension "
                                 "for objects hanging from supports or one another. Use status graphic "
@@ -331,7 +343,7 @@ TOOLS = {
                                "Use one-based mark numbers and zero for an absent label or connector.",
                                SKETCH_READING),
     STATEMENT_TOOL: reading_tool("Validate an independent linear theorem reading or a review of a "
-                                  "calculation's goal, givens, conditions and units. Include an exact "
+                                  "calculation's goal, givens, conditions, units and requested output symbols. Include an exact "
                                   "excerpt of the request or return unclear.", STATEMENT_READING),
     "formalize_linear": Tool("Compile a universal linear theorem to Lean 4. Use linear_theorem with "
                              "integer coefficient arrays in variable order and a final constant. "
@@ -348,7 +360,8 @@ TOOLS = {
                                 "and any requested key. Use an empty caption for each plain edge.", NETWORK_READING, relations=_relations),
     OPERANDS_TOOL: reading_tool("Check an independent reading of a named polygon boundary, right angles, labeled sides, bar values and changes, pie sectors, scatter samples and guides, chart form, motion, part/total pairs, interval bars, "
                                  "steps, curves, line coefficients and intercept names, per-category arithmetic, "
-                                 "guides, reflections, translations, scale readings, named numeric formula inputs or region dimensions. Include a verbatim excerpt.", OPERAND_READING),
+                                 "guides, reflections, translations, scale readings, named numeric formula inputs, "
+                                 "requested output symbols or region dimensions. Include a verbatim excerpt.", OPERAND_READING),
     COMPONENT_TOOL: reading_tool("Validate a proposed clarification, heading, shadow geometry, coordinate axis, evidence component, link direction, assessments of visible subjects, categories by occurrence ID, a pair of junction names and roles, or an insertion. "
                                   "Return unclear when indeterminate.", COMPONENT_READING),
     "render_algebra": Tool("Mark where a line crosses either coordinate axis, including vertical x=c (a=1,b=0) "
@@ -420,10 +433,12 @@ TOOLS = {
                         render_plot),
     "lean_library": Tool("Evaluate one exact classical, Einstein relativity, quantum, mathematics, chemistry "
                          "or biology worksheet. Use the declared units and supplied constants. Beta is v/c. "
-                         "Use at most 12 decimal places. Read whitescroll://lean for subjects and conditions. "
+                         "Prefer a worksheet matching the supplied inputs directly, even for a single requested "
+                         "result. Never add auxiliary inputs. Use at most 12 decimal places. Read whitescroll://lean for subjects and conditions. "
                          "Each exact value is factor times the square root of radicand.",
                          library_schema(library.LIBRARY), LIBRARY_RESULT, library.call),
-    "python_library": Tool("Evaluate a numerical worksheet using the original measurements. Use the declared "
+    "python_library": Tool("Evaluate a numerical worksheet using the original measurements. Choose this tool "
+                           "for a matching subset of results when the exact tool would require extra inputs. Use the declared "
                            "units, at most 12 decimal places and only supplied constants. Read whitescroll://python "
                            "for operations, formulas and conditions. Results are numerical approximations.",
                            library_schema(library.NUMERICAL), PYTHON_RESULT, library.python_call),
@@ -442,10 +457,12 @@ TOOLS = {
                               preview=obj(drawing=PAGE["properties"]["drawing"],
                               cues=sequence(obj(text=text(178),strokes={"type":"integer","minimum":0,"maximum":64}),4,4))),
                           science.measure),
-    "calculate": Tool("For arithmetic alone. Use the corresponding rendering tool for charts. Pass the original operands and ordered binary "
-                      "steps. Use r1 for the first result, r2 for the second and so on. Percent means "
-                      "left percent of right. Never supply an answer.",
-                      calculation_schema(), obj(answer=STRING, steps=sequence(STRING,1,calculations.MAX_STEPS)),
+    "calculate": Tool("Calculate from original operands in ordered binary steps. Use r1 for the first result, "
+                      "r2 for the second and so on. Percent means left percent of right. For a spelled-out "
+                      "answer choose format words_en or words_zh. For a labeled rectangular array and total "
+                      "choose grid_en or grid_zh with one multiply step, rows first. Use render_plot for charts.",
+                      calculation_schema(), optional(obj(answer=STRING,
+                          steps=sequence(STRING,1,calculations.MAX_STEPS)), drawing=SKETCH),
                       calculations.calculate),
     "compose_board": Tool("Compose a sequence, annotation, image proposal or free sketch. " + MARK_OWNERS + " "
                           "For sketch captions belonging to icons use label COLOR ownerID cx cy text. "

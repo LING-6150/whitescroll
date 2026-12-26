@@ -681,7 +681,31 @@ Call `calculate` with the original operands and up to eight steps. Use `r1` to r
 {"op":"calculate","title":"Materials allowance","args":{"steps":[{"kind":"add","left":42.5,"right":17.5},{"kind":"percent","left":15,"right":"r1"}],"unit":"kg"}}
 ```
 
+The optional `args.format` controls presentation. MCP retains the ordered working in `steps` for every format.
+
+| Format | Presentation |
+| --- | --- |
+| `working` | Show working and answer. This is the default. |
+| `value` | Show only the number, without a unit. |
+| `quantity` | Show only the answer with the supplied unit. |
+| `words_en`, `words_zh` | Spell the exact decimal in English or Chinese. The whole part can have up to 15 digits. The fractional part must terminate within 12 decimal places. |
+| `grid_en`, `grid_zh` | Draw the product as an array. Supply one multiplication with whole dimensions from 1 through 28. The left operand counts rows and the right operand counts columns. |
+
+```json
+{"op":"calculate","title":"Seed trays","args":{"format":"grid_en","steps":[{"kind":"multiply","left":4,"right":6}],"unit":"cells"}}
+```
+
+The result includes `drawing`, `steps` and `answer`. Grid drawings are available in automatic Draw and board Chat. Selected-object replies stay within the selection and use text formats. Fixed-layout cards use the working and final result.
+
+To ask for missing data, `validate_response` accepts a reading with `clarification` and `evidence`. The question must fit on one line of at most 160 characters without decimal digits. The planner separately requires the evidence to appear verbatim in the request.
+
 ### Lean subject library
+
+For a worksheet with multiple outputs, the app asks two model calls to identify the requested symbols in order. Each call receives the list of available symbols. The first reports `outputs` alongside `quantities` through `validate_operands`. The second reports `outputs` with the four checks in `validate_statement`. Both readings require a verbatim excerpt. Use the exact symbols in the subject resource, including case and subscripts.
+
+The renderer selects the agreed readings from the completed tool result and pairs each one with its formula and unit. The last requested reading becomes the final line. An unavailable symbol, a duplicate, or disagreement on order stops publication. Both library tools continue to return the full table when called directly. The same rules apply to numerical worksheets and preserve the approximation sign.
+
+For one ideal resistor, `ohm_ir(currentA, resistanceOhm)` supplies voltage and power. `ohm_vr(voltageV, resistanceOhm)` supplies current and power. `ohm_vi(voltageV, currentA)` takes positive magnitudes and supplies resistance and power. Resistance must be positive.
 
 Read `whitescroll://lean` to find the six subjects and their operation IDs. Each subject has a compact resource, such as `whitescroll://lean/relativity`, with ordered inputs, units, domain checks and formulas. Choose one operation and call `lean_library`. A direct client can do this offline without loading a language model.
 
@@ -698,7 +722,7 @@ For a quantum example, pass `{"op":"born_probability","title":"Qubit","args":{"a
 
 ### Python subject library
 
-The [Python API](../src/subjects/numerical) covers 116 worksheets across the same six subjects. Use `solve(subject, op, **inputs)` for any of the 80 exact calculations or 36 numerical ones. The numerical operations also have named functions in each subject module. Both entry points validate the same units, keys and domains as the MCP tools.
+The [Python API](../src/subjects/numerical) covers 119 worksheets across the same six subjects. Use `solve(subject, op, **inputs)` for any of the 83 exact calculations or 36 numerical ones. The numerical operations also have named functions in each subject module. Both entry points validate the same units, keys and domains as the MCP tools.
 
 ```python
 from src.subjects.numerical import classical, solve

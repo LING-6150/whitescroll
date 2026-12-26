@@ -225,6 +225,28 @@ theorem bar_checks_spec (a b v : Int) :
   simp [barChecks, ops, intOrder, nonzero]
   grind
 
+-- A rectangular array is a witness for a product. The first factor counts
+-- rows, the second columns. One line per boundary leaves room for captions.
+def gridLimit : Nat := 28
+
+def countedGrid {A B} (o : Ops A) (ord : Order A B) (whole : A → B)
+    (zero limit rows cols total : A) :=
+  let valid := fun n => ord.both (whole n)
+    (ord.both (ord.lt zero n) (ord.either (ord.lt n limit) (ord.eq n limit)))
+  ord.both (ord.both (valid rows) (valid cols)) (ord.eq (o.mul rows cols) total)
+
+theorem counted_grid_spec (whole : Int → Bool) (r c n : Int) :
+    countedGrid ops intOrder whole 0 gridLimit r c n = true ↔
+      whole r = true ∧ 0 < r ∧ r ≤ gridLimit ∧ whole c = true ∧ 0 < c ∧
+      c ≤ gridLimit ∧ r * c = n := by
+  simp [countedGrid, ops, intOrder, and_assoc]
+  grind
+
+theorem grid_mark_budget (r c : Nat) (hr : r ≤ gridLimit) (hc : c ≤ gridLimit) :
+    (r+1) + (c+1) + 3 ≤ 64 := by
+  unfold gridLimit at *
+  omega
+
 -- Both axis intersections reduce to k*t = c. The other coordinate is
 -- zero. A line parallel to or coinciding with the axis has no unique cut.
 def axisCut {A B} (o : Ops A) (ord : Order A B) (zero k c t other : A) :=
@@ -416,6 +438,10 @@ def python : String :=
   "UNITS = {\n" ++ String.intercalate "\n" factors ++ "\n}\n\n\n" ++
   "BAR_OPERANDS = {\n" ++ String.intercalate "\n" pairs ++ "\n}\n\n\n" ++
   "BAR_CHECKS = {\n" ++ String.intercalate "\n" checks ++ "\n}\n\n\n" ++
+  "GRID_LIMIT = " ++ toString gridLimit ++ "\n\n\n" ++
+  "def counted_grid(rows, cols, total):\n    return " ++
+    countedGrid o ord (fun n => ord.eq n ("int(" ++ n ++ ")"))
+      "0" "GRID_LIMIT" "rows" "cols" "total" ++ "\n\n\n" ++
   "def percent_change(start, finish):\n    return (" ++
     percentNumerator o "100" "start" "finish" ++ " / start if " ++ ord.lt "0" "start" ++ " else None)\n\n\n" ++
   "def axis_cut(k, c, t, other):\n    return " ++ axisCut o ord "0" "k" "c" "t" "other" ++

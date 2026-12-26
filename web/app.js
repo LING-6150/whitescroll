@@ -891,7 +891,7 @@ function beginFollowUp(id,question){
     if(view===activeView&&(expanded(view)||!view.page.lesson||innerWidth<=980))$('chat').hidden=true;
     const {x,z}=view.camera;
     const left=x+view.draft.x*z;
-    if(following&&(left<leftMargin()-4||left+view.draft.w*z>view.svg.clientWidth-8||z<.3))fitView(view);
+    if(following&&view.autoFit&&(left<leftMargin()-4||left+view.draft.w*z>view.svg.clientWidth-8||z<.3))fitView(view);
     else resize();
     // Aim for a 17px answer font on smaller screens.
     scale=Math.min(2,Math.max(1,.68/view.camera.z));
@@ -930,6 +930,9 @@ function beginFollowUp(id,question){
       clearDraft();
       view.layer.insertAdjacentHTML('beforeend',markup(items,true,view.page));
       warnHiddenLinks(view.layer);
+      // The completed sketch now has measurable bounds. Fit the first reply as a
+      // whole while preserving manual zoom, earlier boards and scrolled views.
+      if(following&&view.autoFit&&!content.length&&drawing.length)fitView(view);
     }else{
       view.sketchBottom=bottomY;
       view.preview.innerHTML=markup(items,false,view.page);

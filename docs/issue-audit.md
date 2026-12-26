@@ -1,6 +1,6 @@
 # Whitescroll issue review, 26 December 2026
 
-A check of [main ff04fc7](https://github.com/LING-6150/whitescroll/tree/ff04fc7e22899de874c00be28d11592355e58b9f) found six open issues and no open pull requests. The local work builds on `32901a5`. [PR #64](https://github.com/LING-6150/whitescroll/pull/64) added trailer assets and documentation upstream during the audit. Each open issue still needs evidence or implementation. The [Lean and Linglib audit](duplication-audit.md) covers the committed integration. [PR #62](https://github.com/LING-6150/whitescroll/pull/62) records earlier checks. Issues #2, #47, #49–#52 and #55 were already closed.
+A check of [main e342a88](https://github.com/LING-6150/whitescroll/tree/e342a88acfdc7ec23e09b83303a484289a38ec15) found six open issues and no open pull requests. The latest local work builds on that revision. Each open issue still needs evidence or implementation. The [Lean and Linglib audit](duplication-audit.md) covers the committed integration. [PR #62](https://github.com/LING-6150/whitescroll/pull/62) records earlier checks. Issues #2, #47, #49–#52 and #55 were already closed.
 
 ## Current local acceptance evidence
 
@@ -129,6 +129,48 @@ No rejected draft text, cards or strokes appeared in the event streams. Both mod
 In 18 separate live API checks, both providers caught calculations in prose and captions, supplied a calculator call when a draft incorrectly claimed missing inputs, corrected a selected value and rejected swapped inputs. These checks used synthetic proposals and individual pages. The independent human-keyed class and chart requirements in [#45](https://github.com/LING-6150/whitescroll/issues/45) and [#48](https://github.com/LING-6150/whitescroll/issues/48) remain open.
 
 The local report and file hashes are in `tmp/confirmation/binding54auditC/`. The first DeepSeek test client started before the server was ready and sent no model request. The 32 recorded submissions and 18 separate checks had zero transport retries. Earlier runs in `binding54audit/` and `binding54auditB/` retain the empty Draw error response and early cancellation regression found during development.
+
+### Formatted answers and result selection, 26 December 2026
+
+[The calculator contract](mcp.md#arithmetic-and-plots) now supports exact number words, bare values, quantities and editable rectangular grids. A separate reading can identify missing inputs without copying a draft answer into the question. In the 27 worksheets with several outputs, both model readings select the requested symbols independently. The [Lean guards](lean-runtime.md#guard-audit) check membership and order. Each displayed formula, labeled value and unit comes from the selected reading. Both readers can still misinterpret the same request.
+
+The first 26-case run (`binding54outputD`) produced 20 numerical answers, three qualitative controls and three useful questions per model. The requested voltage could appear in the working while power received the answer label. The next run (`binding54outputsE`) caught a second problem. Checking only set membership allowed requested outputs to appear in the wrong order.
+
+After the ordered check, the frozen build `6e0b543173142b9b` used 32 requests per model, including the earlier 26. The table counts the first submissions. Each numerical success required the requested values in the executed tool result and displayed answer, plus confirmation of the goal, givens, conditions and units. One submission can involve several model calls.
+
+| Result | DeepSeek Flash · native | GPT-6.2 Sol · generated |
+| --- | ---: | ---: |
+| Numerical results | 26/26 | 25/26 |
+| Qualitative controls | 3/3 | 3/3 |
+| Questions about missing inputs | 3/3 | 3/3 |
+| Separate API probes | 14/16 | 16/16 |
+| Chrome Chat submissions | 2/2 | 2/2 |
+| Pages delivered in one ordinary Beginner class | 2/6 | 6/6 |
+
+Sol selected a two-point formula with a second point absent from the request. The input check stopped publication. DeepSeek gave an invalid multiline quote and malformed JSON in separate probes. Its third class page repeated a heading after a correction. All eight delivered pages contained both requested results in the worked example and quiz. There were no transport retries. The local report is in `tmp/confirmation/binding54outputsF/`.
+
+The next build `d9afe84663e020d5` supplies available results during tool selection, asks for a single line of source evidence and gives the heading correction the page's teaching purpose and earlier headings. It keeps calculation inputs and answers outside that correction.
+
+| Targeted follow-up | DeepSeek Flash · native | GPT-6.2 Sol · generated |
+| --- | ---: | ---: |
+| Numerical results | 17/17 | 17/17 |
+| Of those, requested symbols in order | 10/10 | 10/10 |
+| Qualitative controls | 1/1 | 1/1 |
+| Missing inputs elicited a question | 2/2 | 2/2 |
+| Independent reading and clarification probes | 16/16 | 16/16 |
+| Distinct headings in English and Chinese | 6/6 | 6/6 |
+| Chrome Chat submissions | 2/2 | 2/2 |
+| Pages delivered in one ordinary Beginner class | 4/4 | 4/4 |
+
+Both providers chose a worksheet accepting the supplied inputs directly. In four of each provider's 17 numerical successes, a calculator-only correction replaced an initial draft. The separate probes included rejections for changed input roles and unavailable outputs. The heading checks measure format and uniqueness. They do not rate teaching quality. The class on each provider delivered the two requested readings in the correct order on every page, including the worked example and quiz. DeepSeek used one heading correction. The calculations repeat across the pages. The fitted Chat view clipped the beginning of a question above a fully visible grid.
+
+These are targeted development checks on reused prompts. Keep the earlier failures in their original totals. The independent 30-task human answer key, complete paired courses and evidence after edits are still outstanding for [#45](https://github.com/LING-6150/whitescroll/issues/45) and [#48](https://github.com/LING-6150/whitescroll/issues/48). The source manifests, uncached request records, screenshots and per-case checks are under `tmp/confirmation/binding54outputsG/`.
+
+### Browser follow-up
+
+The first illustrated Chat reply on a blank board now fits the completed question and sketch together in automatic mode. The initial change still allowed expanding the writing area to reset manual zoom. Both providers reproduced that reset. The browser follow-up `183644e5fe412496` changed only `web/app.js` and `web/board/viewport.js` relative to the preceding app manifest.
+
+Each provider ran three fresh Chrome submissions. The automatically fitted question, grid and result were visible at 1440 × 900 and after resizing to 390 × 844 and back. The narrow view made small type difficult to read. A manual zoom of 69% stayed at 69% through a separate illustrated reply and the same resize sequence. This covers a first reply on an empty board. Crowded boards, exports and touch interactions still need separate checks. See `tmp/confirmation/binding54viewportI/` for the recorded transforms and screenshots.
 
 ## Manual acceptance checklist
 

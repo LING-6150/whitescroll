@@ -47,6 +47,12 @@ theorem work_additive (x y u v p q : R) :
     dot x y (u+p) (v+q) = dot x y u v + dot x y p q := by
   simp only [dot]; grind
 
+-- Equivalent power formulas under Ohm's law and the passive sign convention.
+theorem resistor_power (u i r : R) (h : u = i*r) :
+    u*i = sq i*r ∧ (u*i)*r = sq u := by
+  simp only [sq]
+  grind
+
 def laws : List Law :=
   let mass := pos "massKg" "m" "kg"
   let speed := val "velocityMps" "v" "m/s"
@@ -55,7 +61,14 @@ def laws : List Law :=
   let pair := [pos "mass1Kg" "m₁" "kg", pos "mass2Kg" "m₂" "kg"]
   let k := pos "springNPerM" "k" "N/m"
   let force := val "forceN" "F" "N"
+  let resistance := pos "resistanceOhm" "R" "Ω"
   [
+    law "ohm_ir" "Resistor voltage drop and power from current and resistance"
+      [val "currentA" "I" "A", resistance] [out "U" "V" (a*b), out "P" "W" (sq a*b)],
+    law "ohm_vr" "Resistor current and power from voltage drop and resistance"
+      [val "voltageV" "U" "V", resistance] [out "I" "A" a b, out "P" "W" (sq a) b],
+    law "ohm_vi" "Resistance and power from positive voltage and current magnitudes"
+      [pos "voltageV" "U" "V", pos "currentA" "I" "A"] [out "R" "Ω" a b, out "P" "W" (a*b)],
     law "momentum" "Signed linear momentum" [mass,speed] [out "p" "kg·m/s" (a*b)],
     law "impulse" "Impulse of constant or mean force" [force,time] [out "J" "N·s" (a*b)],
     law "relative_velocity" "Galilean velocity in a moving frame" [speed,val "frameMps" "u" "m/s"]

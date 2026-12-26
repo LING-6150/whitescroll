@@ -2,6 +2,9 @@
 from fractions import Fraction as F
 
 LIBRARY = {
+    "ohm_ir": {"subject":"classical","outputs":[["U","V","I·R"],["P","W","I²·R"]],"inputs":[["currentA","I","A","signed"],["resistanceOhm","R","Ω","positive"]],"description":"Resistor voltage drop and power from current and resistance","checks":["0 < R"]},
+    "ohm_vr": {"subject":"classical","outputs":[["I","A","U/R"],["P","W","U²/R"]],"inputs":[["voltageV","U","V","signed"],["resistanceOhm","R","Ω","positive"]],"description":"Resistor current and power from voltage drop and resistance","checks":["0 < R","R ≠ 0"]},
+    "ohm_vi": {"subject":"classical","outputs":[["R","Ω","U/I"],["P","W","U·I"]],"inputs":[["voltageV","U","V","positive"],["currentA","I","A","positive"]],"description":"Resistance and power from positive voltage and current magnitudes","checks":["0 < U","0 < I","I ≠ 0"]},
     "momentum": {"subject":"classical","outputs":[["p","kg·m/s","m·v"]],"inputs":[["massKg","m","kg","positive"],["velocityMps","v","m/s","signed"]],"description":"Signed linear momentum","checks":["0 < m"]},
     "impulse": {"subject":"classical","outputs":[["J","N·s","F·t"]],"inputs":[["forceN","F","N","signed"],["seconds","t","s","nonnegative"]],"description":"Impulse of constant or mean force","checks":["0 ≤ t"]},
     "relative_velocity": {"subject":"classical","outputs":[["v′","m/s","v-u"]],"inputs":[["velocityMps","v","m/s","signed"],["frameMps","u","m/s","signed"]],"description":"Galilean velocity in a moving frame","checks":[]},
@@ -86,6 +89,27 @@ LIBRARY = {
 
 
 def evaluate(op, values):
+    if op == "ohm_ir":
+        v0, v1, = values
+        if not (F(0) < v1):
+            return 0
+        return ((v0*v1, F(1)), (v0*v0*v1, F(1)),)
+    if op == "ohm_vr":
+        v0, v1, = values
+        if not (F(0) < v1):
+            return 0
+        if not (v1 != F(0)):
+            return 1
+        return ((v0/v1, F(1)), (v0*v0/v1, F(1)),)
+    if op == "ohm_vi":
+        v0, v1, = values
+        if not (F(0) < v0):
+            return 0
+        if not (F(0) < v1):
+            return 1
+        if not (v1 != F(0)):
+            return 2
+        return ((v0/v1, F(1)), (v0*v1, F(1)),)
     if op == "momentum":
         v0, v1, = values
         if not (F(0) < v0):

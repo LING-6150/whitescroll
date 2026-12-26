@@ -13,6 +13,9 @@ function decimal(x) {
 
 /** @type {Map<string, [string[], (v: bigint[]) => boolean]>} */
 const rules = new Map([
+  ["ohm_ir", [["currentA","resistanceOhm"], v => (0n*S**1n)<v[1]]],
+  ["ohm_vr", [["voltageV","resistanceOhm"], v => (0n*S**1n)<v[1] && v[1]!==(0n*S**1n)]],
+  ["ohm_vi", [["voltageV","currentA"], v => (0n*S**1n)<v[0] && (0n*S**1n)<v[1] && v[1]!==(0n*S**1n)]],
   ["momentum", [["massKg","velocityMps"], v => (0n*S**1n)<v[0]]],
   ["impulse", [["forceN","seconds"], v => (0n*S**1n)<=v[1]]],
   ["relative_velocity", [["velocityMps","frameMps"], v => true]],
