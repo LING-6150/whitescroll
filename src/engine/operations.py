@@ -410,8 +410,59 @@ def _prepare(proposal, *, hosted, chat, ramp, trace, selection):
     return execute(proposal, chat=chat, ramp=ramp, trace=trace, selection=selection)
 
 
+def calculation_proposal(request, complete, source, trace):
+    """One calculator-only API call. Never include the discarded draft or its answer."""
+    from .operation_spec import CALL_FORMAT, calculation_menu, calculation_operations, grammar
+
+    names = calculation_operations()
+    prompt = (CALL_FORMAT + "\nSubmit exactly one calculation tool call using original givens. "
+              "No prose, invented values, computed operands or answer in the title.\n" + calculation_menu())
+    correction = dict(request, messages=[dict(role="system", content=prompt),
+                                         dict(role="user", content=source)],
+                      temperature=0, max_tokens=1400, grammar=grammar(selected=names))
+    if request.get("json_object"):
+        correction["visual_tools"] = "calculation"
+    if trace is not None:
+        trace["calculationRequested"] = True
+    stream = complete(correction)
+    with closing(stream) if hasattr(stream, "close") else nullcontext():
+        pieces = []
+        native = False
+        for token, timing in stream:
+            native |= bool(timing.get("native_tool"))
+            if token:
+                pieces.append(token)
+    proposal = generated_json("".join(pieces))
+    fields(proposal, "op title args")
+    require(proposal["op"] in names and isinstance(proposal["args"], dict),
+            "A calculation tool call is required.")
+    verbatim(proposal["title"], 110)
+    if trace is not None:
+        trace["transport"] = "native" if native else "structured"
+    return proposal
+
+
+def confirmed_calculation(proposal, source, request, complete, trace, chat, selection):
+    from .intent_verification import review_statement, schematic_requested
+    require(source, "A generated calculation requires the original request.")
+    result = execute(proposal, chat=chat, trace=trace, selection=selection)
+    reference = dict(request, messages=[dict(role="user", content=source)]) if selection else request
+    review_statement(proposal, source, reference, complete, trace)
+    if (request.get("json_object") and selection is None and proposal["op"] == "series_dc"
+            and "change" not in proposal["args"] and schematic_requested(source, complete)):
+        from ..subjects.science import series_schematic
+        if trace is not None:
+            trace["representation"] = "series_dc"
+        return execute(series_schematic(proposal), chat=chat, trace=trace)
+    return result
+
+
 def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None, selection=None, source=None):
-    """Independently check the final hosted proposal before publishing any result."""
+    """Independently check the final proposal before publishing any result."""
+    from .intent_verification import review_client
+    if selection is not None and "target" not in selection["selection"] and source:
+        obj = selection["selection"]["objects"][0]
+        source += "\nSelected object: " + json.dumps(obj, ensure_ascii=False)
     result, corrections, proposal = _plan(request, complete, chat=chat, ramp=ramp, tick=tick,
                                           trace=trace, selection=selection, source=source)
     hosted = request.get("json_object") and source and selection is None
@@ -425,10 +476,9 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
                                                         checks=[], directed=True, **boundaries))
         if trace is not None:
             trace["representation"] = "distribution"
-    if (request.get("json_object") and source and selection is not None and
-            proposal["op"] == "study_reading"):
+    if source and selection is not None and proposal["op"] == "study_reading":
         from .intent_verification import selected_value
-        checked = selected_value(source,proposal["args"],complete)
+        checked = selected_value(source, proposal["args"], review_client(request, complete))
         if checked is not None:
             result = execute(dict(proposal,args=checked),chat=chat,trace=trace,selection=selection)
             corrections += 1
@@ -436,24 +486,18 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
                 trace.setdefault("repaired",[]).append("args.value")
         if trace is not None:
             trace["verification"] = dict(kind="selected_input", corrected=checked is not None)
-    if request.get("json_object") and source:
+    if source and (request.get("json_object") or proposal["op"] in ("answer", "cards", "sketch", "sequence")):
         from .response_review import CalculationRequired, review
         try:
-            reviewed = review(proposal, source, complete, trace)
+            reviewed = review(proposal, source, review_client(request, complete), trace)
         except CalculationRequired:
             # Discard the prose. A correction can select only a registered
             # calculator, and must pass the ordinary input and intent checks.
             if corrections or (selection and "target" in selection["selection"]):
                 raise
-            system, *rest = request["messages"]
-            reminder = ("\nThe request needs a calculation. Submit exactly one calculation tool call "
-                        "using original givens. Do not return a text reply, cards or a precomputed answer.")
-            correction = dict(request, messages=[dict(system, content=system["content"] + reminder), *rest])
-            result, _, proposal = _plan(correction, complete, chat=chat, ramp=ramp, tick=tick,
-                trace=trace, selection=selection, source=source, calculation_only=True)
+            proposal = calculation_proposal(request, complete, source, trace)
+            result = confirmed_calculation(proposal, source, request, complete, trace, chat, selection)
             corrections, reviewed = 1, None
-            if trace is not None:
-                trace["calculationRequested"] = True
         if reviewed is not None:
             from .completeness import generated_requirements
             generated_requirements(reviewed["op"], reviewed["args"], source)
@@ -496,7 +540,7 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
     return result, corrections
 
 
-def _plan(request, complete, *, chat, ramp, tick, trace, selection, source, calculation_only=False):
+def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
     """Allow one correction, bound to the original sources and required operation."""
     from .completeness import Missing, arguments, local_defaults, check_repair, generated_requirements
     from ..mcp_tools import CALCULATION_TOOLS, planner_tools, OPERATION_TOOLS, RequiredOperation
@@ -505,8 +549,6 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source, calc
     mode = "chat" if chat else "draw"
     if selection is not None:
         mode = "study" if "target" in selection["selection"] else "object"
-    if calculation_only:
-        mode = "calculation"
     if request.get("json_object"):
         # Only automatic Draw and board Chat can request these local renderers.
         request = dict(request, visual_tools=mode)
@@ -530,19 +572,11 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source, calc
             verbatim(proposal["title"], 110)
             require(source, "A generated theorem requires the original statement.")
             review_statement(proposal, source, request, complete, trace)
-        result = _prepare(proposal, hosted=hosted, chat=chat, ramp=ramp, trace=trace, selection=selection)
-        if hosted and tool in CALCULATION_TOOLS:
-            from .intent_verification import review_statement, schematic_requested
-            review_statement(proposal, source, request, complete, trace)
-            if op == "series_dc" and "change" not in proposal["args"] and schematic_requested(source, complete):
-                from ..subjects.science import series_schematic
-                schematic = series_schematic(proposal)
-                if trace is not None:
-                    trace["representation"] = "series_dc"
-                return execute(schematic, chat=chat, trace=trace)
-        return result
+        if tool in CALCULATION_TOOLS:
+            return confirmed_calculation(proposal, source, request, complete, trace, chat, selection)
+        return _prepare(proposal, hosted=hosted, chat=chat, ramp=ramp, trace=trace, selection=selection)
 
-    for attempt in range(1 if calculation_only else 2):
+    for attempt in range(2):
         pieces = []
         native = False
         try:
@@ -564,7 +598,7 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source, calc
         except ToolCallShapeError:
             # No action has been decoded or executed. Consume the existing
             # correction allowance without forwarding partial calls.
-            if calculation_only or attempt or pieces or not request.get("visual_tools"):
+            if attempt or pieces or not request.get("visual_tools"):
                 raise
             messages = request["messages"]
             reminder = "\nSubmit exactly one function call for the whole request. Do not combine tools."
@@ -577,10 +611,6 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source, calc
         proposal = None
         try:
             proposal = generated_json(raw)
-            if calculation_only:
-                op = proposal.get("op") if isinstance(proposal, dict) else None
-                require(isinstance(op, str) and OPERATION_TOOLS.get(op) in CALCULATION_TOOLS,
-                        "A calculation tool call is required.")
             if required_op:
                 require(isinstance(proposal, dict) and proposal.get("op") == required_op,
                         "Use the independently established representation.")
@@ -667,8 +697,6 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source, calc
                 trace["transport"] = "native" if native else "structured"
             return result, attempt, proposal
         except (ValueError, TypeError, RecursionError, ArithmeticError) as exc:
-            if calculation_only:
-                raise
             if isinstance(exc, (graphics.GraphError, InvalidFigure)):
                 reason = str(exc)
             elif isinstance(exc, json.JSONDecodeError):

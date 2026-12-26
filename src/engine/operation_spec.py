@@ -459,13 +459,15 @@ MARK_OWNERS = ("Use annotate for marks on words within supplied text. Labels abo
                "are spans on those occurrences, even without arrows. Keep the whole original passage "
                "including punctuation. Use sketch for captions on drawn objects or independent notes.")
 
-ENVELOPE = """Choose ONE operation from the user's goal. When tools are available, call exactly one
+CALL_FORMAT = """Choose ONE operation from the user's goal. When tools are available, call exactly one
 matching tool with the following arguments and no other text. Otherwise emit only this JSON object
 for the local tool dispatcher:
 {"op":"operation name","title":"brief heading","args":{}}
 Fill args according to the selected operation. Use precisely the field names and JSON types given.
 Use the user's language. No markup. Respect negation, requested time and units. Use context only
-as reference. Use a typed calculation when one is available. In particular, use a geometric operation for
+as reference. """
+
+ENVELOPE = CALL_FORMAT + """Use a typed calculation when one is available. In particular, use a geometric operation for
 named triangles and polygons (polygon for labeled sides or right angles) and
 measurements (gauge for calibrated levels, trapezoid for parallel bases and inset for
 uniform borders), routes only for journeys with ordered stops, and network for
@@ -555,17 +557,24 @@ def grammar(*, chat=False, motion=False, selected=None):
 operation ::= ''' + ' | '.join(map(json.dumps, names)) + "\n" + JSON_GRAMMAR)
 
 
+def calculation_operations():
+    from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS
+    return [op for op in OPERATIONS if OPERATION_TOOLS[op] in CALCULATION_TOOLS]
+
+
+def calculation_menu():
+    return LIBRARY_SIGNATURES + "\n" + "\n".join(
+        op + ": " + OPERATIONS[op] for op in calculation_operations() if op not in LIBRARY)
+
+
 def compact_menu(chat, motion):
     """Keep one proposal for calculations. Larger contracts are loaded by exact operation ID."""
-    from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS
-
-    direct = [op for op in OPERATIONS if OPERATION_TOOLS[op] in CALCULATION_TOOLS]
+    direct = calculation_operations()
     deferred = [op for op in OPERATIONS if op not in direct]
     prompt = ENVELOPE + """For calculations, use only the original givens. Never supply an answer or
 an unstated physical constant. For diagrams, proofs and other operations listed under DETAILS,
 return ONLY {"op":"name"} to request the complete argument contract.
-""" + LIBRARY_SIGNATURES + "\n" + "\n".join(
-        op + ": " + OPERATIONS[op] for op in direct if op not in LIBRARY)
+""" + calculation_menu()
     direct.append("answer" if chat else "cards")
     prompt += "\n" + (ANSWER if chat else CARDS)
     if motion:

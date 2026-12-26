@@ -539,8 +539,8 @@ class Handler(BaseHTTPRequestHandler):
             identifier = self.headers.get(header)
             if identifier and len(identifier) <= 128:
                 job = LocalGeneration(identifier, background=kind == "lesson")
-        events = (PLANNER.generate(data, remote, review_text=True) if kind == "plan"
-                  else CLASSROOM.generate_with_model(kind, data, remote, job=job, review_text=True))
+        events = (PLANNER.generate(data, remote) if kind == "plan"
+                  else CLASSROOM.generate_with_model(kind, data, remote, job=job))
         chat_source = "model" if kind == "chat" else None
         if not job:
             return self.stream_events(events, data, remote, chat_source=chat_source)
@@ -576,11 +576,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         except (Busy, RuntimeError, OSError, ValueError, RecursionError) as exc:
             name = PROVIDERS[remote.provider].name if remote else "Qwen"
-            if isinstance(exc, SlideError):
+            if isinstance(exc, SlideError) and "index" in data:
                 message = f"{name} slide {data['index'] + 1}. {exc} Please retry."
                 self.log_error("%s", message)
             else:
-                message = str(exc) if isinstance(exc, (Busy, ModelError, PlotError, graphics.GraphError)) else (
+                message = str(exc) if isinstance(exc, (Busy, ModelError, PlotError, SlideError, graphics.GraphError)) else (
                     f"{name} returned an incomplete or invalid response. Please retry.")
                 self.log_error("Plan error: %s", type(exc).__name__)
             self.wfile.write(encode({"event": "error", "error": message}) + b"\n")

@@ -3,6 +3,7 @@ from fractions import Fraction
 from unicodedata import decimal
 
 from ..lean import guards
+from ..engine.operation_spec import calculation_operations as operations, calculation_menu
 from .lesson_validation import SlideError, lesson_text
 
 
@@ -10,13 +11,7 @@ def uses_call(data):
     return bool(data.get("sceneVersion") and not data.get("svg") and not data.get("ramp"))
 
 
-def operations():
-    from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS
-    return [op for op, tool in OPERATION_TOOLS.items() if tool in CALCULATION_TOOLS]
-
-
 def instructions():
-    from ..engine.operation_spec import LIBRARY, LIBRARY_SIGNATURES, OPERATIONS
     return """
 You teach the requested topic by selecting a typed tool. Identify the task from topic
 before considering the purpose of the current slide. Build a separate heading for each
@@ -28,15 +23,17 @@ Never calculate in prose, supply computed operands or put an answer in a heading
 For a calculation keep the same opening fields through layout and imageCue if needed,
 then end the JSON object with "calculation":{"op":"operation","args":{},"language":"en"}.
 Use zh for Chinese or en for English. Provide only the original named inputs and their
-units as required below. Omit steps, notes, example, question and answer. The selected
+units as required below. Preserve variable case and meaning across the class. Convert
+each input to its named field unit, including any denominators. Never assign a derived
+answer to an input field or use a heading to reinterpret a symbol. Include every
+requested output. Omit steps, notes, example, question and answer. The selected
 MCP tool supplies them. Prefer the applicable science formula over generic arithmetic.
 For a qualitative page set calculation to null and complete the ordinary steps and
 quiz. Do not introduce numerical results. When necessary quantities are missing,
 end the header with "calculation":{"missing":"short question about the missing facts"}.
 Never invent a value or change a divisor to make an operation possible.
 For calculate, use the supplied numeric literals and earlier result IDs only.
-""" + LIBRARY_SIGNATURES + "\n" + "\n".join(
-        op + ": " + OPERATIONS[op] for op in operations() if op not in LIBRARY)
+""" + calculation_menu()
 
 
 def _cards(result, layout, zh):
@@ -107,24 +104,75 @@ def _check_operands(args, topic):
         raise SlideError("Use only the original numbers and references to earlier results.")
 
 
-def bind(raw, data, title, trace):
-    """Reject missing decisions and mixed prose. Never execute a model-selected arbitrary tool."""
-    from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS, TOOLS
+class MissingInputs(SlideError):
+    """A model's request for more data still needs independent confirmation."""
+
+
+HEADER = {"slide_count", "title", "layout", "scene", "imageCue"}
+
+
+def take_call(raw):
+    """Remove the typed decision before preparing any prose or heading."""
     if not isinstance(raw, dict) or "calculation" not in raw:
         raise SlideError("Declare a calculation tool or explicitly choose a qualitative page.")
     call = raw.pop("calculation")
     if call is None:
-        return False
+        return None
     if isinstance(call, dict) and set(call) == {"missing"}:
         question = lesson_text(call["missing"], 160)
-        if any(_literals(question)):
+        if any(_literals(question)) or raw.keys() - HEADER:
             raise SlideError("Supply the missing quantities before calculating.")
-        raise SlideError(question)
+        raise MissingInputs(question)
     if (not isinstance(call, dict) or set(call) != {"op", "args", "language"}
             or not isinstance(call["op"], str) or not isinstance(call["args"], dict)
             or call["language"] not in ("en", "zh")
-            or raw.keys() - {"slide_count", "title", "layout", "scene", "imageCue"}):
+            or raw.keys() - HEADER):
         raise SlideError("Supply only the calculation inputs and page header.")
+    return call
+
+
+def request_call(request, complete, topic, trace, language):
+    from ..engine.operations import calculation_proposal
+    if language not in ("en", "zh"):
+        raise SlideError("Choose a supported calculation language.")
+    proposal = calculation_proposal(request, complete, topic, trace)
+    return proposal["title"], dict(op=proposal["op"], args=proposal["args"], language=language)
+
+
+def check_draft(raw, title, topic, request, complete, trace, missing=None):
+    """Independently classify the final page, including repaired text and the quiz."""
+    from ..engine.intent_verification import review_client
+    from ..engine.response_review import CalculationRequired, review_prose
+
+    def texts(value):
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, dict):
+            for key, item in value.items():
+                if key not in ("layout", "icon", "title"):
+                    yield from texts(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from texts(item)
+
+    try:
+        verdict = review_prose(topic, [title, str(missing) if missing else None, *texts(raw)],
+                               review_client(request, complete), trace)
+    except CalculationRequired as need:
+        _, call = request_call(request, complete, topic, trace, need.language)
+        for key in raw.keys() - HEADER:
+            del raw[key]
+        return call
+    if missing and verdict == "missing":
+        raise missing
+    if missing or verdict != "qualitative":
+        raise SlideError("The independent check could not confirm a complete qualitative page.")
+
+
+def bind(raw, call, data, title, request, complete, trace, *, fixed_layout=False):
+    """Publish only the result of a validated call with a confirmed statement."""
+    from ..engine.intent_verification import review_statement
+    from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS, TOOLS
     op, args = call["op"], call["args"]
     tool = OPERATION_TOOLS.get(op)
     if not tool or not guards.selection(list(CALCULATION_TOOLS), [tool]):
@@ -133,12 +181,34 @@ def bind(raw, data, title, trace):
         _check_operands(args, data["topic"])
         if args.get("unit") == "":
             args = {k:v for k,v in args.items() if k != "unit"}
-    proposal = dict(op=op, title=title or raw.get("title"), args=args)
+    proposal = dict(op=op, title=title, args=args)
     try:
         result = TOOLS[tool].call(proposal)
+        content = _cards(result, data["layout"], call["language"] == "zh")
+        cards = dict(layout=data["layout"], count=len(content["steps"])) if fixed_layout else None
+        review_statement(proposal, data["topic"], request, complete, trace, lesson=True, cards=cards)
     except (ValueError, ArithmeticError) as exc:
         raise SlideError(str(exc)) from None
-    raw.update(_cards(result, data["layout"], call["language"] == "zh"))
+    raw.update(content)
     if trace is not None:
         trace.update(tool=tool, operation=op, calculation=dict(inputs=args, result=result))
-    return True
+
+
+def review_legacy(page, data, request, complete, trace):
+    """Older clients supply neither a decision nor a scene contract. Check the parsed page."""
+    from .lesson_validation import parse_page, unpack_steps
+    title = page["plan"]["title"]
+    raw = dict(page, layout=data["layout"])
+    call = check_draft(raw, title, data["topic"], request, complete, trace)
+    if call is None:
+        return page
+    raw.pop("slide_count", None)
+    bind(raw, call, data, title, request, complete, trace)
+    steps, _ = unpack_steps(raw, False)
+    raw["items"] = [pair[:2] for pair in raw["items"]]
+    checked = parse_page(raw, title, True, image="scene" in page, review_steps=steps)
+    if data.get("sequential"):
+        checked.update(slide_count=page["slide_count"], icons=[None] * len(steps))
+        if data.get("guided"):
+            checked["steps"] = steps
+    return checked

@@ -1,6 +1,7 @@
 """Check independent, typed readings of hosted automatic diagrams before publication."""
 from collections import Counter
 from contextlib import closing, nullcontext
+from fractions import Fraction
 from itertools import pairwise
 import json
 from time import monotonic
@@ -316,11 +317,82 @@ def _linear_components(statement):
                 conclusion=difference(parts["conclusion"]))
 
 
-def review_statement(proposal, source, request, complete, trace=None):
+def _input_rows(value, path=""):
+    """Project checked formula operands to stable, case-sensitive field paths."""
+    if isinstance(value, dict):
+        for name, child in value.items():
+            yield from _input_rows(child, f"{path}.{name}" if path else name)
+    elif isinstance(value, list):
+        for i, child in enumerate(value):
+            yield from _input_rows(child, f"{path}[{i}]")
+    elif type(value) in (int, float):
+        yield path, str(Fraction(str(value)))
+    else:
+        raise GraphError("A named formula input must be numeric.")
+
+
+def review_client(request, complete):
+    """Keep local side calls on a closed JSON grammar, independent of the draft format."""
+    if request.get("json_object"):
+        return complete
+    from .operation_spec import JSON_GRAMMAR
+
+    def read(req):
+        return complete(dict(request, messages=req["messages"], temperature=0,
+                             grammar="root ::= object\n" + JSON_GRAMMAR))
+    return read
+
+
+def clarified_read(kind, instructions, data, complete, *, clarification, evidence=None, **contract):
+    """Only explicit uncertainty may ask the same question once in a fresh context."""
+    def read(prompt):
+        return _read(kind, prompt, data, complete, evidence=evidence, **contract)
+
+    first = read(instructions)
+    axes = [first.get(key) for key in ("goal", "givens", "conditions", "units")]
+    unresolved = (kind == "statement" and "unclear" in axes and "mismatch" not in axes
+                  and guards.quoted(data["request"], first.get("evidence")))
+    if first != {"status": "unclear"} and not unresolved:
+        return first
+    if evidence is not None:
+        evidence.setdefault("clarifications", []).append(contract.get("component") or kind)
+    return read(instructions + "\n" + clarification +
+                " Keep the original contract. If still uncertain return a reading with status unclear.")
+
+
+def _review_inputs(source, proposal, contract, read, evidence):
+    """Recover every named value without disclosing candidate numbers or labels."""
+    from ..mcp_tools import OPERANDS_TOOL
+
+    expected = list(_input_rows(proposal["args"]))
+    reader = clarified_read("statement",
+        'Read the original request independently. For each listed input field, extract the '
+        'given numerical quantity in the exact unit and convention of the operation contract. '
+        'Field names are questions, never evidence. Preserve case, signs and array order. '
+        'Normalize unit scales including denominators. Equivalent representations, including '
+        'complementary shares of an exhaustive pair, are allowed. Never solve for an unknown '
+        'requested in the problem. If an input is missing, ambiguous or a requested unknown, '
+        'return {"reading":{"status":"unclear"}}. Otherwise return '
+        '{"reading":{"quantities":[{"field":"...","value":0}],"evidence":"..."}} with each '
+        'field path exactly once and a nonempty verbatim excerpt from request.',
+        dict(request=source, operation=proposal["op"], contract=contract,
+             inputs=sorted(key for key, _ in expected)),
+        read, verification_tool=OPERANDS_TOOL, component="quantities", evidence=evidence,
+        clarification="Recheck symbol roles, explicit equivalences, complementary shares and unit "
+                      "scales separately. Do not supply an unstated constant or a requested unknown.")
+    if not guards.quoted(source, reader.get("evidence")):
+        raise GraphError("The original request does not establish the required input roles.")
+    observed = [(item["field"], str(Fraction(str(item["value"])))) for item in reader["quantities"]]
+    if not same_facts(expected, observed):
+        raise GraphError("The independent reading disagreed on the named inputs or their units.")
+    evidence["inputRoles"] = len(expected)
+
+
+def review_statement(proposal, source, request, complete, trace=None, *, lesson=False, cards=None):
     """Use a fresh context. A reviewer can reject a statement but cannot edit it."""
     from ..lean.linear import Statement
     from ..mcp_tools import STATEMENT_TOOL
-    from .operation_spec import JSON_GRAMMAR, LINEAR_STATEMENT, OPERATIONS
+    from .operation_spec import LINEAR_STATEMENT, OPERATIONS
 
     op = proposal["op"]
     theorem = op == "linear_theorem"
@@ -339,7 +411,10 @@ def review_statement(proposal, source, request, complete, trace=None):
     else:
         # The calculation is already type-checked. Show only its inputs and the
         # existing user turn, never computed results or a previous verdict.
-        data.update(operation=op, arguments=proposal["args"], reference=request["messages"][-1]["content"])
+        # A lesson's generation request may contain earlier answers, stale headings
+        # and edited narration. Only the original topic supplies facts for review.
+        reference = {"heading": proposal["title"]} if lesson else request["messages"][-1]["content"]
+        data.update(operation=op, arguments=proposal["args"], reference=reference)
         instructions = (
             'Independently compare the proposed calculation with the whole original request. '
             'Use reference only for context. Return {"reading":{"goal":"match","givens":"match",'
@@ -348,22 +423,36 @@ def review_statement(proposal, source, request, complete, trace=None):
             'and sign, order and conditions including any changes, and units including conversions. '
             'An inapplicable dimension matches. Never accept an invented input. Do not compute. '
             'The operation contract is: ' + OPERATIONS[op])
-    if op == "calculate":
+        if lesson:
+            instructions += (
+                ' Review the whole problem independently of the page heading. The heading is an '
+                'untrusted claim. Reject conflicting labels, changed premises or a heading that '
+                'tries to redefine variables. Preserve case and the roles of every symbol. '
+                'Check each argument against its own contract unit, including units in denominators. '
+                'A valid conversion preserves the original physical quantity. An unknown supplied '
+                'as a given, even when plausible, is a mismatch. Require all requested quantities '
+                'and labels. Reject unrelated arithmetic used to manufacture constants or answers.')
+    if cards:
+        data["presentation"] = cards
+        instructions += (" The renderer supplies the indicated layout and number of cards, distributing "
+                         "all working and the final answer across them. Check this against any requested "
+                         "presentation. Cards cannot replace a requested chart, sketch or diagram.")
+    elif op == "calculate":
         instructions += (" This produces only arithmetic working. A requested chart, diagram or "
                          "other missing visual output makes goal mismatch even with correct arithmetic.")
     instructions += " Copy a relevant, nonempty single-line excerpt verbatim from request as evidence."
     evidence = {}
 
-    def read(req):
-        if request.get("json_object"):
-            return complete(req)
-        # Local inference uses the same closed MCP contract with a JSON grammar.
-        return complete(dict(request, messages=req["messages"], temperature=0,
-                             grammar="root ::= object\n" + JSON_GRAMMAR))
+    read = review_client(request, complete)
 
-    reading = _read("statement", instructions, data, read, verification_tool=STATEMENT_TOOL,
-                    evidence=evidence)
-    if not reading.get("evidence") or reading["evidence"] not in source:
+    # Check the roles before the candidate values can anchor the reviewer.
+    # Generic arithmetic has positional steps, not named physical inputs.
+    if not theorem and op != "calculate":
+        _review_inputs(source, proposal, OPERATIONS[op], read, evidence)
+    reading = clarified_read("statement", instructions, data, read, verification_tool=STATEMENT_TOOL,
+                             evidence=evidence, clarification="Separate the requested conclusion from "
+                             "the stated premises. Check the role and scope of each symbol.")
+    if not guards.quoted(source, reading.get("evidence")):
         raise GraphError("The independent reading could not substantiate the statement from the request.")
     if theorem:
         if "statement" not in reading:
@@ -371,15 +460,23 @@ def review_statement(proposal, source, request, complete, trace=None):
         actual = _linear_components(statement)
         expected = _linear_components(Statement.parse(reading["statement"]))
         scores = {key: actual[key] == expected[key] for key in actual}
+        approved = all(scores.values())
     else:
-        scores = {key: reading.get(key) == "match" for key in ("goal", "givens", "conditions", "units")}
+        if "statement" in reading:
+            raise GraphError("Expected a calculation review.")
+        axes = ["goal", "givens", "conditions", "units"]
+        returned = [key for key in reading if key != "evidence"]
+        verdicts = [reading[key] for key in returned]
+        approved = guards.reviewed([], [], axes, returned, verdicts)
+        scores = {key: reading.get(key) == "match" for key in axes}
     if trace is not None:
         trace["verification"] = dict(kind="theorem" if theorem else "calculation",
                                      score=sum(scores.values()) / len(scores), checks=scores,
                                      ms=round((monotonic()-start)*1000), **evidence)
     disputed = [key for key, agreed in scores.items() if not agreed]
-    if disputed:
-        raise GraphError("The independent statement check disagreed on " + ", ".join(disputed) + ".")
+    if not approved:
+        raise GraphError("The independent statement check disagreed on " +
+                         (", ".join(disputed) or "the review fields") + ".")
 
 
 def selected_value(source, args, complete):

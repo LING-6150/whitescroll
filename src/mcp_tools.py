@@ -282,7 +282,7 @@ def verification_contract(name, component=None):
         schema = COMPONENT_READING
     elif name == RESPONSE_TOOL and component == "calculation":
         schema = RESPONSE_READING
-    elif name == OPERANDS_TOOL and component in ("chartType", "readings"):
+    elif name == OPERANDS_TOOL and component in ("chartType", "readings", "quantities"):
         schema = OPERAND_READING
     elif name == MARKS_TOOL and component in ("characters", "literals"):
         schema = MARK_READING
@@ -300,7 +300,7 @@ def verification_contract(name, component=None):
         selected = [row for row in choices if row is not UNCLEAR and component in row["properties"]]
     if name == COMPONENT_TOOL:
         selected = [row for row in selected if len(row["properties"]) == 1]
-    elif name == OPERANDS_TOOL:
+    elif name == OPERANDS_TOOL and component != "quantities":
         required = "change" if component == "chartType" else "orientation"
         selected = [row for row in selected if required in row["properties"]]
     elif component == "pairs":
@@ -348,7 +348,7 @@ TOOLS = {
                                 "and any requested key. Use an empty caption for each plain edge.", NETWORK_READING, relations=_relations),
     OPERANDS_TOOL: reading_tool("Check an independent reading of a named polygon boundary, right angles, labeled sides, bar values and changes, pie sectors, scatter samples and guides, chart form, motion, part/total pairs, interval bars, "
                                  "steps, curves, line coefficients and intercept names, per-category arithmetic, "
-                                 "guides, reflections, translations, scale readings or region dimensions. Include a verbatim excerpt.", OPERAND_READING),
+                                 "guides, reflections, translations, scale readings, named numeric formula inputs or region dimensions. Include a verbatim excerpt.", OPERAND_READING),
     COMPONENT_TOOL: reading_tool("Validate a proposed clarification, heading, shadow geometry, coordinate axis, evidence component, link direction, assessments of visible subjects, categories by occurrence ID, a pair of junction names and roles, or an insertion. "
                                   "Return unclear when indeterminate.", COMPONENT_READING),
     "render_algebra": Tool("Mark where a line crosses either coordinate axis, including vertical x=c (a=1,b=0) "

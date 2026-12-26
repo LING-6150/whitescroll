@@ -1,6 +1,6 @@
-# Whitescroll issue review, 25 December 2026
+# Whitescroll issue review, 26 December 2026
 
-A fresh check of [main 2ed3458](https://github.com/LING-6150/whitescroll/tree/2ed34584b2c7a3b702dc446b89bc92c1f7da1e78) found six open issues and no open pull requests. Each open issue still needs evidence or implementation. The [Lean and Linglib audit](duplication-audit.md) covers the committed integration. [PR #62](https://github.com/LING-6150/whitescroll/pull/62) records earlier checks. Issues #2, #47, #49–#52 and #55 were already closed.
+A check of [main ff04fc7](https://github.com/LING-6150/whitescroll/tree/ff04fc7e22899de874c00be28d11592355e58b9f) found six open issues and no open pull requests. The local work builds on `32901a5`. [PR #64](https://github.com/LING-6150/whitescroll/pull/64) added trailer assets and documentation upstream during the audit. Each open issue still needs evidence or implementation. The [Lean and Linglib audit](duplication-audit.md) covers the committed integration. [PR #62](https://github.com/LING-6150/whitescroll/pull/62) records earlier checks. Issues #2, #47, #49–#52 and #55 were already closed.
 
 ## Current local acceptance evidence
 
@@ -72,6 +72,63 @@ The [runtime audit](lean-runtime.md#guard-audit) describes the new motion, inter
 The targeted sets differed by provider and revision. The local report and all 77 attempts across the three revisions are under `tmp/confirmation/select48c/`. The newer paired run above supersedes those targeted checks for release decisions.
 
 The earlier 11-request checks on build `54791C39168F8A99` completed 11/11 on GPT-6.2 Sol and 9/11 on DeepSeek Flash. DeepSeek rejected one nested quotation with conflicting captions for the same range. It selected the derived-chart tool for the other request, but the independent reader returned unclear for its operands. These are completion counts only. They do not change the acceptance scores.
+
+## Ordinary calculation acceptance
+
+The [numerical release gate](https://github.com/LING-6150/whitescroll/issues/45) remains open. On 25 December 2026, the frozen application at [bcfe368](https://github.com/LING-6150/whitescroll/commit/bcfe3683a319863604667ac6c8866f8efd6e359f) ran the same 30 new bilingual science and maths questions in each entry on both providers. The answer table was prepared by AI and frozen before submission. These scores are provisional. Formal acceptance requires a human key frozen before a fresh run.
+
+| Provider and execution | Entry | Called | Delivered | Full pass | Tasks with incorrect published calculations |
+| --- | --- | ---: | ---: | ---: | ---: |
+| DeepSeek Flash · native Lean | Chat | 30 | 22 | 22 | 0 |
+| DeepSeek Flash · native Lean | New class | 17 | 14 | 6 | 3 |
+| GPT-6.2 Sol · generated | Chat | 29 | 21 | 21 | 0 |
+| GPT-6.2 Sol · generated | New class | 25 | 22 | 21 | 1 |
+
+Each row has 30 first attempts. A numerical invocation counts even if a later check prevented publication. Delivery requires all requested quantities and units in traceable browser output. A full pass also requires completion, the requested representation, correct labels and consistent additional results across every page. One class counts once. An incorrect worked example blocks release even when another page is correct. Each entry needs at least 20 full passes and zero such errors. None of the eight tasks requiring both a chart and a percentage change passed. Different execution backends limit direct comparisons of the two models.
+
+The test opened a fresh board for every submission in Chrome at 1440 × 900. Ordinary New class used Beginner, Auto length, SVG only off and images off. The limits were 8,192 output tokens, 240 seconds per Chat or slide and 720 seconds per class. All 120 submissions used fresh requests. Failures and incomplete classes stayed in the denominator. The traces recorded 13 automatic title corrections and zero transport retries. No manual resubmission earned credit.
+
+The most serious failures came from assigning the wrong meaning to tool inputs. Both providers displayed reversed variable identities in a worked example. One provider also changed the supplied electrical quantities between slides and mixed mass units in a heat calculation. All 47 completed Chat responses carried a calculation check. No independent statement check appeared in the traces of the 151 published class pages. Ordinary lessons validate tool arguments and arithmetic, but a tool can still solve the wrong problem.
+
+1. Bind the original quantities, units, variable identities and requested results to one typed statement for the class. Check every tool call and the final displayed labels against that statement. Ask the model API for clarification on discrepancies before publishing.
+2. Represent unit conversions, counts, constants and intermediate results explicitly. Reject steps that happen to produce the expected number without computing the requested quantity.
+3. Keep the same evidence for charts, worked examples, summaries and quiz answers. Retest both entries on fresh questions after the fixes.
+
+Review [correctness issue #48](https://github.com/LING-6150/whitescroll/issues/48) alongside this gate. Local evidence is under `tmp/confirmation/broad53/`. The report links individual screenshots and page traces. The CSV, frozen key, manifest and review notes accompany it. Keep the raw prompts, expected values, screenshots and service logs in ignored storage.
+
+### Follow-up on calculation inputs, 26 December 2026
+
+The working tree now requests an independent reading of named formula inputs before checking the calculation statement. The reviewer receives the original question, the operation contract and the field paths. Lean compares the independently supplied values with the proposed inputs. See the [guard audit](lean-runtime.md#guard-audit) for the boundary between model interpretation and deterministic checks.
+
+| Targeted check | DeepSeek Flash · native | GPT-6.2 Sol · generated |
+| --- | ---: | ---: |
+| Reviewer decisions matching the key | 8/8 | 8/8 |
+| Draw Auto calculations displayed correctly | 1/1 | 1/1 |
+| Chat questions answered correctly | 2/3 | 2/2 |
+| Ordinary classes completed correctly | 0/3 | 1/2 |
+
+Each reviewer rejected five deliberately flawed calls and accepted three valid ones. Both providers returned the correct calculation in Draw. All eight published class pages carried a passing review. Only one course finished. DeepSeek blocked an incorrect conversion and also rejected a valid input expressed in an equivalent form. Another class stopped after five good pages when the next response mixed prose and tool fields. Sol rejected a calculation that lacked the requested result labels.
+
+These targeted runs used different sample sizes and previously tested questions. They leave the 30-question scores above unchanged. Retain the intermediate runs in `tmp/confirmation/binding54a/` and `binding54b/`, including a false approval under each earlier review method. The final targeted report, traces, screenshots and input hashes are in `tmp/confirmation/binding54c/`. A fresh human-keyed run remains outstanding.
+
+### Calculation and clarification audit, 26 December 2026
+
+Fresh HTTP requests exercised plain and visual Chat, selected objects, automatic and fixed-layout Draw, and individual lesson pages across current and older formats. The isolated servers cleared response caches for each submission. Each numerical result below matched the calculator output and received passing reviews for goal, givens, conditions and units. The totals include completed qualitative controls. Withheld answers are counted separately.
+
+| Outcome | DeepSeek Flash · native | GPT-6.2 Sol · generated |
+| --- | ---: | ---: |
+| Completed requests | 12/16 | 13/16 |
+| Published numerical answers | 9 | 10 |
+| Qualitative controls | 3 | 3 |
+| Missing information, no answer published | 1 | 1 |
+| Other blocked requests | 3 | 2 |
+| Completed via a calculator-only correction | 3 | 4 |
+
+No rejected draft text, cards or strokes appeared in the event streams. Both models stopped when a requested presentation exceeded the calculator's output, including a result in words and a labeled drawing with a computed total. DeepSeek also returned invalid JSON for one older lesson. For an underdetermined request, DeepSeek asked for the missing information while Sol returned an incomplete-response error. The latter still needs a useful clarification.
+
+In 18 separate live API checks, both providers caught calculations in prose and captions, supplied a calculator call when a draft incorrectly claimed missing inputs, corrected a selected value and rejected swapped inputs. These checks used synthetic proposals and individual pages. The independent human-keyed class and chart requirements in [#45](https://github.com/LING-6150/whitescroll/issues/45) and [#48](https://github.com/LING-6150/whitescroll/issues/48) remain open.
+
+The local report and file hashes are in `tmp/confirmation/binding54auditC/`. The first DeepSeek test client started before the server was ready and sent no model request. The 32 recorded submissions and 18 separate checks had zero transport retries. Earlier runs in `binding54audit/` and `binding54auditB/` retain the empty Draw error response and early cancellation regression found during development.
 
 ## Manual acceptance checklist
 

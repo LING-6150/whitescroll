@@ -6,7 +6,7 @@ from ..drawing.drawing_commands import sketch_stroke
 from ..drawing.graphics import GraphError, render
 from ..drawing.relationships import draft_review
 from ..lean import guards, runtime
-from .intent_verification import _read
+from .intent_verification import _read, clarified_read
 
 
 INSTRUCTIONS = """Return one reading with language, edits and loops.
@@ -79,8 +79,12 @@ def _loops(args):
 class CalculationRequired(GraphError):
     """The independent reader requests a tool in place of model prose."""
 
+    def __init__(self, language):
+        super().__init__("A calculation requires a tool call with the original operands.")
+        self.language = language
 
-def _reading(source, proposal, fields, loops, complete, *, language=None):
+
+def _reading(source, proposal, fields, loops, complete, *, language=None, trace=None):
     from ..mcp_tools import RESPONSE_TOOL
     data = dict(request=source,
                 fields={k: dict(text=value, limit=limit) for k, (_, value, limit) in fields.items()},
@@ -94,23 +98,42 @@ def _reading(source, proposal, fields, loops, complete, *, language=None):
         instructions += ("\nUse requestedLanguage from the separate source reading as the output language. "
                          "Do not choose the language of a draft field. Keep literal labels unchanged.")
     component = None
-    if proposal["op"] in ("answer", "cards"):
+    if proposal["op"] in ("answer", "cards", "sketch", "sequence", "lesson"):
         component = "calculation"
         instructions += """
 Also give calculation. Return required if the request asks for a computed result
 or the draft provides one, even if the result appears correct, is written in words
 or is only an intermediate result. Return missing only for a request for necessary
 missing inputs without any calculated assertion. Return qualitative for a purely
-conceptual explanation, verbatim data or reference facts. If uncertain return status unclear."""
-    reply = _read("response", instructions, data, complete, verification_tool=RESPONSE_TOOL,
-                  component=component)
+conceptual explanation, verbatim data or reference facts. Inspect captions, quiz answers
+and all intermediate reasoning. If uncertain return status unclear."""
+    reply = clarified_read("response", instructions, data, complete, verification_tool=RESPONSE_TOOL,
+                           component=component, evidence=trace,
+                           clarification="Read the question independently of the draft. Distinguish "
+                           "quoting a supplied quantity from deriving a new result. Check whether "
+                           "the supplied information already determines the requested quantities.")
     if reply.get("calculation") == "required":
-        raise CalculationRequired("A calculation requires a tool call with the original operands.")
+        raise CalculationRequired(reply["language"])
     if reply == {"status": "unclear"}:
         raise GraphError("Could not confirm the requested language or unchanged-state event.")
     if language and reply["language"] != language:
         raise GraphError("The response review disagreed with the requested language.")
     return reply
+
+
+def review_prose(source, texts, complete, trace=None):
+    """Read all visible text together, without granting permission to rewrite it."""
+    fields = {f"f{i}": ((), text, len(text)) for i, text in enumerate(texts, 1)
+              if isinstance(text, str) and text.strip()}
+    if not fields:
+        raise GraphError("Expected visible text for review.")
+    verdict = _reading(source, {"op": "lesson"}, fields, {}, complete, trace=trace)
+    if verdict["loops"] or verdict["edits"]:
+        raise GraphError("The draft did not pass the independent language check.")
+    if trace is not None:
+        trace["responseReview"] = dict(language=verdict["language"], fields=len(fields),
+                                       calculation=verdict["calculation"])
+    return verdict["calculation"]
 
 
 def _confirmed(loops, verdicts, source):
@@ -282,7 +305,7 @@ def review(proposal, source, complete, trace=None):
         if blind["edits"] or blind["loops"]:
             raise GraphError("Only the requested language was supplied for review.")
         language = blind["language"]
-    first = _reading(source, proposal, fields, loops, complete, language=language)
+    first = _reading(source, proposal, fields, loops, complete, language=language, trace=trace)
     stays, rejected = _confirmed(loops, first["loops"], source)
     fixed = deepcopy(proposal)
     changed = _replace(fixed, fields, first["edits"])

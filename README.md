@@ -54,6 +54,8 @@ See [model settings](docs/guide.md#model-settings) for hosted providers or [loca
 
 MCP clients can draw diagrams, run calculations and edit a section you share through **Allow MCP edits**.
 
+To validate an independent reading of formula inputs, call `validate_operands` with a `reading` object containing `quantities` and `evidence`. Give each quantity a unique `field` path and a numeric `value` in the operation's unit. Array positions start at zero, as in `ohms[0]`. Quote the source in `evidence`. Use `{"reading":{"status":"unclear"}}` for missing inputs. The tool validates the reading's shape. Whitescroll separately checks the quote against the original request and compares the input values before displaying a calculation.
+
 [Connect a client](docs/mcp.md#setup) · [Browse tools](docs/mcp.md#tools-and-resources) · [Try a local example](docs/mcp.md#try-a-local-call)
 
 ## Documentation

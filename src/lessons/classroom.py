@@ -68,6 +68,8 @@ def generate_outline(request, complete):
 
 def generate_slide(request, data, complete, detailed, remote=None, *, trace=None):
     """Read hosted SVG requirements, then make one proposal and at most one component correction."""
+    from . import calculation
+    ordinary = calculation.uses_call(data)
     contract = presentation = None
     if remote and data.get("sceneVersion") and data.get("svg") and not data.get("ramp"):
         from . import lesson_evidence, lesson_reader, page_requirements
@@ -101,7 +103,8 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                 title = titles([*previous,presentation["title"]],len(previous)+1)[-1]
             except ValueError:
                 title = ""  # Request only the unresolved heading during preparation.
-        if title:
+        pending_scene = None
+        if title and not ordinary:
             yield {"event": "title", "text": title, "layout": data["layout"]}
         invalid = False
         with nullcontext(()) if presentation is not None else closing(complete(request)) as stream:
@@ -173,6 +176,10 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                         yield dict(event="drawing", index=index, drawing=list(chain.from_iterable(measured)))
                         if len(measured) == len(groups) and not data.get("guided"):
                             yield dict(event="narrative", text=" ".join(detail for _, detail in cues))
+                    elif ordinary:
+                        # Do not stream an unreviewed calculation heading or image cue.
+                        if event["event"] == "scene":
+                            pending_scene = event
                     elif not checked_preview or event["event"] in ("title","scene"):
                         yield event
                 if invalid:
@@ -189,8 +196,11 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                 raise SlideError(f"Invalid slide JSON at line {exc.lineno}, column {exc.colno}.") from None
             except ValueError:
                 raise SlideError("The slide JSON was incomplete or malformed.") from None
-            from . import calculation
-            computed = calculation.uses_call(data) and calculation.bind(raw, data, title, trace)
+            try:
+                call = calculation.take_call(raw) if ordinary else None
+            except calculation.MissingInputs as missing:
+                call = calculation.check_draft(raw, title, data["topic"], request, complete, trace, missing)
+            computed = call is not None
             require_example = detailed or computed
             if remote and not computed:
                 raw, require_example = remote.slide_fields(raw, data)
@@ -225,12 +235,18 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                             raise SlideError("The calculated page repeated an earlier heading.")
                         if trace is not None:
                             trace["titleCorrection"] = True
-                    elif not computed:
+                    if not computed:
                         raw, title, measured_count = prepare(raw, data, title, need_title, require_example,
                                                              request, complete, trace, contract=contract)
+                        if ordinary:
+                            call = calculation.check_draft(raw, title, data["topic"], request, complete, trace)
+                            if call is not None:
+                                computed = require_example = True
+                    if computed:
+                        calculation.bind(raw, call, data, title, request, complete, trace)
                 except (ValueError, TypeError, RecursionError) as exc:
                     raise SlideError(str(exc) if isinstance(exc, ValueError) else "Invalid slide components.") from None
-                if need_title:
+                if need_title and not ordinary:
                     yield dict(event="title", text=title, layout=data["layout"])
                 if data.get("svg"):
                     views = raw.pop("views", None)
@@ -357,7 +373,7 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                        and (c[2] == "-" or c[2] in ART) for c in cards):
                 raise SlideError("Invalid slide graphics. Check the card format.")
             raw["items"] = [c[:2] for c in cards]
-            if calculation.uses_call(data) and not computed:
+            if ordinary and not computed:
                 calculation.check_prose(dict(raw, title=title), data["topic"])
             page = parse_page(raw, title, require_example, image=data["illustrate"],
                               review_steps=steps if data.get("sceneVersion") else None)
@@ -373,6 +389,10 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                 page["drawing"] = drawing
             page["slide_count"] = count
             page["icons"] = [c[2] if c[2] != "-" else None for c in cards]
+            if ordinary:
+                yield dict(event="title", text=title, layout=data["layout"])
+                if pending_scene is not None:
+                    yield pending_scene
             if checked_preview and steps:
                 for i, step in enumerate(steps):
                     yield dict(event="step", index=i, text=step["text"])
@@ -404,7 +424,7 @@ def sketch_lines(stream, first):
                 yield line
 
 
-def generate_sketch(stream, first, *, plot_question="", bindings=()):
+def generate_sketch(stream, first, *, plot_question="", bindings=(), review_text=None):
     """Stream layers in order, including for providers without a grammar."""
     answer, drawing = "", []
     layers = [[] for _ in VECTOR_STAGES]
@@ -418,7 +438,8 @@ def generate_sketch(stream, first, *, plot_question="", bindings=()):
             if line.upper() in VECTOR_STAGES or sketch_stroke(line):
                 raise ValueError("Missing drawing explanation.")
             answer = line
-            yield {"event": "delta", "text": answer, "expand": True}
+            if review_text is None:
+                yield {"event": "delta", "text": answer, "expand": True}
             continue
         if line.upper() in VECTOR_STAGES:
             target = max(phase, VECTOR_STAGES.index(line.upper()))
@@ -445,12 +466,18 @@ def generate_sketch(stream, first, *, plot_question="", bindings=()):
             if any(stroke[key] not in subjects for key in ("from", "to", "owner") if key in stroke):
                 raise ValueError("Sketch refers to an unknown icon.")
             drawing.append(stroke)
-            yield {"event": "stroke", "stroke": stroke}
+            if review_text is None:
+                yield {"event": "stroke", "stroke": stroke}
     # Frames alone are not plotted data. Bars are an intentional exception.
     if plot_question and not any(s["type"] != "box" for s in layers[0]):
         bars = re.search(r"\b(?:bars?|histograms?)\b|柱状图|条形图|直方图", plot_question+" "+answer, re.I)
         if not layers[0] or not bars:
             raise PlotError("The tutor returned no plotted data. Try specifying the curve or points.")
+    if review_text is not None:
+        answer = review_text(answer, drawing)
+        yield {"event": "delta", "text": answer, "expand": True}
+        for stroke in drawing:
+            yield {"event": "stroke", "stroke": stroke}
     return {"answer":answer, "expand":True, "drawing":drawing}
 
 
@@ -488,7 +515,8 @@ def generate_reply(stream, board, *, plot_question="", bindings=(), text_only=Fa
             if start.startswith("[DRAW]"):
                 if text_only:
                     raise ValueError("Expected a text answer about the selected object.")
-                return (yield from generate_sketch(stream, pending[6:], plot_question=plot_question, bindings=bindings))
+                return (yield from generate_sketch(stream, pending[6:], plot_question=plot_question,
+                                                   bindings=bindings, review_text=review_text))
             if plot_question:
                 raise PlotError("The tutor returned text without a plot. Try specifying the curve or points.")
             layout["expand"] = not text_only and start.startswith("[EXPAND]")
@@ -671,7 +699,7 @@ class Classroom:
             return
         yield from self.generate_with_model(kind, data, remote)
 
-    def generate_with_model(self, kind, data, remote=None, *, job=None, review_text=False):
+    def generate_with_model(self, kind, data, remote=None, *, job=None):
         detailed = self.detailed or remote is not None
         request = request_for(kind, data, detailed, hosted=remote is not None)
         selected = kind == "chat" and object_question(data)
@@ -691,14 +719,15 @@ class Classroom:
                 if hit:
                     self.cache.move_to_end(key)
             if hit:
-                yield {"event": "done", "result": hit, "cached": True}
+                result, evidence = hit
+                yield {"event": "done", "result": result, "cached": True, **evidence}
                 return
         if job and job.cancelled:
             return
         if not self._claim(job):
             yield {"event": "interrupted"}
             return
-        result = None
+        result, trace = None, {}
         try:
             if job and job.cancelled:
                 raise InterruptedError
@@ -714,11 +743,24 @@ class Classroom:
             if kind == "outline":
                 result = yield from generate_outline(request, complete)
             elif kind == "lesson" and data.get("sequential"):
-                trace = {}
-                result = yield from generate_slide(request, data, complete, detailed, remote, trace=trace)
+                slide = generate_slide(request, data, complete, detailed, remote, trace=trace)
+                if data.get("sceneVersion") or data.get("svg") or data.get("ramp"):
+                    result = yield from slide
+                else:
+                    from .calculation import review_legacy
+                    pending = []
+                    with closing(slide):
+                        try:
+                            while True:
+                                pending.append(next(slide))
+                        except StopIteration as end:
+                            draft = end.value
+                    checked = review_legacy(draft, data, request, complete, trace)
+                    if checked is draft:
+                        yield from pending
+                    result = checked
             elif automatic:
                 from ..engine.operations import generate
-                trace = {}
                 result, corrections = generate(request, complete, chat=True, ramp="rampMotion" in data, trace=trace,
                                                selection=data if selected else None, source=data["question"])
                 if "expand" in result:
@@ -726,35 +768,45 @@ class Classroom:
                     for stroke in result.get("drawing", []):
                         yield {"event": "stroke", "stroke": stroke}
             elif kind == "chat":
+                from ..engine.intent_verification import review_client
+                from ..engine.response_review import CalculationRequired, review, review_prose
                 plot_question = data["question"] if request.get("grammar") == PLOT_GRAMMAR else ""
-                trace = {}
-                def checked_answer(answer):
-                    from ..engine.response_review import review
+                context = dict(request, json_object=True) if remote else request
+                read = review_client(context, complete)
+
+                def checked_answer(answer, drawing=None):
                     from ..lean.runtime import display_text
+                    if drawing is not None:
+                        labels = [s["text"] for s in drawing if s["type"] == "text"]
+                        review_prose(data["question"], [answer, *labels], read, trace)
+                        return display_text(data["question"], answer)
                     proposal = dict(op="answer", args=dict(answer=answer))
-                    checked = review(proposal, data["question"], complete, trace)
+                    checked = review(proposal, data["question"], read, trace)
                     return display_text(data["question"], checked["args"]["answer"] if checked else answer)
 
-                with closing(complete(request)) as stream:
-                    text_only = object_question(data)
-                    can_bind = data.get("board") and not text_only and not plot_question and not data.get("visuals")
-                    bindings = vector_bindings(data["question"]) if can_bind else ()
-                    result = yield from generate_reply(stream, data.get("board"), plot_question=plot_question,
-                                                       bindings=bindings, text_only=text_only,
-                                                       visuals=data.get("visuals", False),
-                                                       review_text=checked_answer if review_text and remote else None,
-                                                       ramp_motion=data.get("rampMotion"))
+                try:
+                    with closing(complete(request)) as stream:
+                        can_bind = data.get("board") and not plot_question
+                        bindings = vector_bindings(data["question"]) if can_bind else ()
+                        result = yield from generate_reply(stream, data.get("board"), plot_question=plot_question,
+                                                           bindings=bindings, review_text=checked_answer)
+                except CalculationRequired:
+                    from ..engine.operations import calculation_proposal, confirmed_calculation
+                    proposal = calculation_proposal(context, complete, data["question"], trace)
+                    result = confirmed_calculation(proposal, data["question"], context, complete, trace,
+                                                   chat=True, selection=None)
+                    trace["corrections"] = 1
+                    yield {"event": "delta", "text": result["answer"], "expand": result["expand"]}
+                    for stroke in result.get("drawing", []):
+                        yield {"event": "stroke", "stroke": stroke}
             else:
                 text = ""
-                stage, sent = "", set()
+                stage = ""
                 with closing(complete(request)) as stream:
                     for token, _ in stream:
                         if not token:
                             continue
                         text += token
-                        for event in slide_events(text, sent):
-                            if event["event"] in ("notes", "narrative"):
-                                yield event
                         if detailed and ":" in token:
                             fields = re.findall(r'"(layout|items|question|answer|example|scene)"\s*:', text)
                             if fields and fields[-1] != stage:
@@ -765,7 +817,12 @@ class Classroom:
                 raw = generated_json(text)
                 if not isinstance(raw, dict) or raw.get("layout") != data["layout"]:
                     raise ValueError("Unexpected lesson layout.")
-                result = parse_page(raw, data["focus"], detailed)
+                from .calculation import review_legacy
+                draft = parse_page(raw, data["focus"], detailed)
+                checked = review_legacy(draft, data, request, complete, trace)
+                for field in ("notes", "narrative"):
+                    yield dict(event=field, text=checked[field])
+                result = checked
         except (OSError, RuntimeError, ValueError):
             if not (job and job.cancelled):
                 raise
@@ -773,7 +830,7 @@ class Classroom:
             with self.lock:
                 cancelled = job and job.cancelled
                 if not cancelled and kind != "chat" and result is not None:
-                    self.cache[key] = result
+                    self.cache[key] = result, trace
                     if len(self.cache) > 64:
                         self.cache.popitem(last=False)
                 # Keep the physical slot locked across a handoff so a racing
@@ -791,6 +848,6 @@ class Classroom:
             event.update(corrections=corrections, **trace)
         elif kind == "chat":
             event.update(trace)
-        elif kind == "lesson" and data.get("sequential"):
+        elif kind == "lesson":
             event.update(trace)
         yield event

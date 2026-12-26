@@ -139,6 +139,7 @@ CHART_READING = dict(chartType={"type":"string","enum":[*graphics.CHARTS,"unspec
                      points=sequence(obj(x={"anyOf":[graphics.NUMBER,text(32)]}, y=graphics.NUMBER),
                                      1,graphics.MAX_POINTS), evidence=text(1024))
 OPERAND_READING = obj(reading={"anyOf":[
+    obj(quantities=sequence(obj(field=text(80), value=OPERAND), 1, 32), evidence=text(1024)),
     obj(**INTERCEPTS, evidence=text(1024)), obj(**COMPUTED_BARS, evidence=text(1024)),
     obj(point=sequence(OPERAND,2,2),axis=GUIDE["properties"]["axis"],value=OPERAND,
         name=text(8,0),footName=text(8,0),evidence=text(1024)),
@@ -355,6 +356,10 @@ def reading_tool(description, schema, *, contract=None, relations=None):
         elif schema is STATEMENT_READING:
             if "statement" in data:
                 linear.Statement.parse(data["statement"])
+        elif schema is OPERAND_READING and "quantities" in data:
+            fields = [row["field"] for row in data["quantities"]]
+            if not all(name.strip() for name in fields) or not guards.distinct(fields):
+                raise ValueError("Give each named input once.")
         elif schema is OPERAND_READING and "rows" in data:
             data_plots.computed_values({k:data[k] for k in COMPUTED_BARS})
         elif schema is OPERAND_READING and "xName" in data:

@@ -437,26 +437,26 @@ class Planner:
         finally:
             self.slot.release()
 
-    def generate(self, data, remote=None, *, review_text=False):
+    def generate(self, data, remote=None):
         start = time.perf_counter()
         elapsed = lambda: round((time.perf_counter() - start) * 1000, 1)
         visuals = data.get("visuals", False)
         version = VISUAL_VERSION if visuals else VERSION
-        check_cards = bool(remote and review_text and not visuals)
-        identity = hashlib.sha256(encode([version, remote.identity if remote else None, data, check_cards])).digest()
+        identity = hashlib.sha256(encode([version, remote.identity if remote else None, data])).digest()
         with self.lock:
             hit = self.cache.get(identity)
             if hit:
                 self.cache.move_to_end(identity)
         if hit:
-            yield {"event": "done", "plan": hit, "stats": {"source": "memory", "ms": elapsed()}}
+            plan, evidence = hit
+            yield {"event": "done", "plan": plan, "stats": dict(evidence, source="memory", ms=elapsed())}
             return
         if not self.slot.acquire(blocking=False):
             raise Busy("The model is busy. Try again in a moment.")
         try:
             if self.prefixes and not remote:
                 self.prefixes.activate("draw")
-            raw, timings = "", {}
+            raw, timings, trace = "", {}, {}
             seen, first, first_card = -1, None, None
             if visuals:
                 from .engine.operations import generate
@@ -471,7 +471,6 @@ class Planner:
                 if remote:
                     request["json_object"] = True
                 complete = remote.complete if remote else lambda req: completion(req, self.key)
-                trace = {}
                 plan, corrections = generate(request, complete, tick=tick, trace=trace, source=data["prompt"])
             else:
                 if remote:
@@ -496,8 +495,6 @@ class Planner:
                                 seen = len(draft["items"])
                                 if seen and first_card is None:
                                     first_card = elapsed()
-                                if not check_cards:
-                                    yield {"event": "preview", "plan": draft}
                 plan = generated_json(raw)
                 if not isinstance(plan, dict) or not isinstance(plan.get("items"), list):
                     raise ValueError("Invalid pairs")
@@ -506,27 +503,37 @@ class Planner:
                 else:
                     raise ValueError("Invalid pairs")
                 plan = validate(plan, data["layout"])
-                if check_cards:
-                    from .engine.response_review import review
-                    trace = {}
-                    cards = dict(op="cards", title=plan["title"], args=dict(layout=plan["layout"],
-                                 items=[[item["label"], item["detail"]] for item in plan["items"]]))
-                    fixed = review(cards, data["prompt"], remote.complete, trace)
+                from .engine.intent_verification import review_client
+                from .engine.response_review import CalculationRequired, review
+                context = dict(request, json_object=True) if remote else model_request(data)
+                complete = remote.complete if remote else lambda req: completion(req, self.key)
+                cards = dict(op="cards", title=plan["title"], args=dict(layout=plan["layout"],
+                             items=[[item["label"], item["detail"]] for item in plan["items"]]))
+                try:
+                    fixed = review(cards, data["prompt"], review_client(context, complete), trace)
                     corrections = int(fixed is not None)
-                    if fixed is not None:
-                        plan = validate(dict(layout=plan["layout"], title=fixed["title"],
-                                             items=[dict(label=a, detail=b) for a,b in fixed["args"]["items"]]),
-                                        data["layout"])
+                except CalculationRequired as need:
+                    from .lessons.calculation import bind, request_call
+                    title, call = request_call(context, complete, data["prompt"], trace, need.language)
+                    page = {}
+                    bind(page, call, dict(topic=data["prompt"], layout=plan["layout"]),
+                         title, context, complete, trace, fixed_layout=True)
+                    fixed = dict(title=title, args=dict(
+                        items=[[row["label"], row["fact"]] for row in page["steps"]]))
+                    corrections = 1
+                if fixed is not None:
+                    plan = validate(dict(layout=plan["layout"], title=fixed["title"],
+                                         items=[dict(label=a, detail=b) for a,b in fixed["args"]["items"]]),
+                                    data["layout"])
                 from .lean.runtime import display_text
                 plan["title"] = display_text(data["prompt"], plan["title"])
             with self.lock:
-                self.cache[identity] = plan
+                self.cache[identity] = plan, trace
                 if len(self.cache) > 64:
                     self.cache.popitem(last=False)
             stats = {k: timings.get(k) for k in ("cache_n", "prompt_n", "prompt_ms",
                                                  "predicted_n", "predicted_per_second")}
-            if visuals or check_cards:
-                stats.update(corrections=corrections, **trace)
+            stats.update(corrections=corrections, **trace)
             yield {"event": "done", "plan": plan, "stats": dict(
                 stats, source=remote.provider if remote else "qwen", first_ms=first, card_ms=first_card, ms=elapsed())}
         finally:
