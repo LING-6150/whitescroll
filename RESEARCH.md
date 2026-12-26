@@ -60,7 +60,7 @@ In automatic Draw and ordinary board Chat the model chooses the operation in its
 
 The proof covers the mathematical operations. In particular, `active_spec` characterizes an active edge by an open walk up to its source and another from its target to the outlet, allowing the edge to start at the inlet or finish at the outlet. The Python emitter, model interpretation, choice of required checks and final screen geometry are separate responsibilities. The renderer checks the projected link indices, directions and labels against the source relation.
 
-For release testing, compare closure to an independent graph search on all 4,096 loop-free directed graphs on four vertices. Repeat with excluded intermediate vertices. Check that a simple cycle fails `retry`, a shortcut through the other arm fails `parallel`, and two imports of a valid [review graph](README.md#reuse-from-an-mcp-client) preserve the path while using different IDs. Block each branch separately and then block both. No arrow should survive on a route that cannot reach the outlet.
+For release testing, compare closure to an independent graph search on all 4,096 loop-free directed graphs on four vertices. Repeat with excluded intermediate vertices. Check that a simple cycle fails `retry`, a shortcut through the other arm fails `parallel`, and two imports of a valid [review graph](docs/mcp.md#decision-diagrams) preserve the path while using different IDs. Block each branch separately and then block both. No arrow should survive on a route that cannot reach the outlet.
 
 ## Lean 4 for whiteboard layout
 

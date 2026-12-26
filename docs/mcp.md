@@ -1,0 +1,826 @@
+# Whitescroll MCP reference
+
+[Overview](../README.md) · [Full guide](guide.md) · [Machine settings](guide.md#machine-settings)
+
+Run commands from the repository root. The local examples work without a model. For a live class or shared board, [start the app](guide.md#set-up-the-full-app) first.
+
+| Task | Start here |
+| --- | --- |
+| Connect a client | [Setup](#setup) · [Tools and resources](#tools-and-resources) · [Protocol examples](#protocol-examples) |
+| Work on a live board | [Edit a section](#editing-a-shared-section) · [Switch models](#switching-models) · [Generate a lesson](#lessons-and-follow-ups) |
+| Check a calculation | [Arithmetic](#arithmetic-and-plots) · [Exact formulas](#lean-subject-library) · [Numerical estimates](#python-subject-library) · [Measurements](#science-and-measured-objects) |
+| Draw and label | [Geometry](#measured-diagrams) · [Shadows](#shadow-diagrams) · [Networks](#networks-and-routes) · [Circuits](#circuit-diagrams) · [Text](#text-annotations) |
+| Review a result | [Reading checks](#reading-checks) · [Linear proofs](#linear-proofs-and-calculations) · [Board layout](layout-audit.md) |
+
+## Setup
+
+Start the stdio adapter with `python -B -m src.mcp_stdio` or `.\run.cmd mcp`. Read `whitescroll://layout/flow` and call `validate_diagram` to try a model-free round trip. To edit a shared board, first call `wb_get_scene` for the current object IDs and revision.
+
+[mcp.example.json](../mcp.example.json) starts `run.cmd mcp` with the same machine settings. If you move the checkout, update the absolute launcher path in your MCP client. Pass the same profile and web port overrides to the adapter and server. The adapter uses [MCP stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio). To let local clients read and change one section, open its title and select **Allow MCP edits**. Sharing is off by default. The browser executes authorized MCP calls immediately. Click **MCP ×**, change sections or close the tab to end sharing. Use one sharing tab per server.
+
+### Try a local call
+
+For one-off calls from the project root, `python -B -m src.mcp` starts a local stdio session, runs one command and prints JSON. These PowerShell examples work without an inference server.
+
+```powershell
+python -B -m src.mcp tools
+python -B -m src.mcp tools render_algebra
+python -B -m src.mcp resources
+python -B -m src.mcp resources whitescroll://schema/operands
+'{"op":"intercepts","title":"Crossings","args":{"a":4,"b":3,"c":2,"xName":"U","yName":"V","drawLine":true}}' | python -B -m src.mcp call render_algebra
+```
+
+Use `python -B -m src.mcp call render_derived_chart tmp/arguments.json` for a UTF-8 file containing just the argument object. Add `--legacy` before the subcommand to use the older handshake. A protocol or tool error goes to stderr and exits with a nonzero status. Server-backed commands still require the running app and may use its selected model.
+
+The [tool registry](../src/mcp_tools.py) binds names and descriptions to handlers. [Shared constructors](../src/mcp/core.py), [drawing and calculation schemas](../src/mcp/visual.py) and [independent reading checks](../src/mcp/readings.py) supply the contracts used by both model adapters and stdio.
+
+## Tools and resources
+
+Use `tools/list` to discover the [tools and their schemas](https://modelcontextprotocol.io/specification/2026-07-28/server/tools). Call them with `tools/call`. The same arguments work across local and hosted models. Text generation uses the running server's default provider, independently of the browser selection. A cloud provider can receive the supplied prompts, class material and conversation history. Use `get_status` to check the provider first.
+
+| Tool | Use |
+| --- | --- |
+| `plan_diagram` | Supply a `prompt` and optional `layout` and `context`. With auto layout, `visuals: true` allows a card plan, an editable `title` and `drawing`, a validated `graphic` or an `image: true` suggestion. Auto cards can include an optional `art` ID and a parallel `icons` array of library IDs or `-`. The default remains cards. |
+| `validate_diagram` | Pass the diagram's `layout`, `title` and `items` directly. Works offline. |
+| `plan_outline` | Supply `topic` and `level` for ten headings in `outline`. |
+| `generate_lesson` | Supply `topic`, `level`, zero-based `index` and `outline`. Start with `[]` and append each returned `plan.title`, or pass a complete outline. For an automatic length, send `slide_count: "auto"` on slide zero and reuse the returned count. Use `svg: true` with `images: "none"` to request optional `drawing` strokes in a 400 × 400 square with the origin at the top left. Add `guided: true` and `sceneVersion: 1` to request steps with stable IDs. Pass the previous page’s optional `study` unchanged as `priorStudy` on the next SVG request. For full continuity include `stepHistory` as shown below. |
+| `ask_tutor` | Supply `topic`, `level`, `page` and `question`. Optional `board: true` allows a sketch. Add `visuals: true` to let the model choose a private sketch, a calculated plot or a graph or image proposal. An optional `rampMotion` of `up` or `down` enables direction proposals on a ramp lesson. |
+| `render_relationships` | Supply a `network`, `flow` or `circuit` operation with its title and arguments. The tool validates typed links or complete routes and renders them offline. Declared split and merge IDs must have at least two distinct outgoing and incoming neighbors respectively. |
+| `render_shadow` | Supply the [aligned source, blocker and receiver](#shadow-diagrams). The tool calculates the rays and returns an editable drawing offline. |
+| `render_geometry` | Pass a [measured diagram](#measured-diagrams) as `op`, `title` and `args`. The tool computes the drawing locally. |
+| `render_plot` | Choose `chart`, `wave`, `square`, `rotary`, `secant` or `vectors`. Charts return a graphic. Other plots return editable marks. |
+| `calculate` | Calculate ordered [arithmetic steps](#arithmetic-and-plots) with exact rational intermediates. |
+| `solve_science` | Calculate a [science or algebra problem](#science-and-measured-objects) from quantities in specified units. |
+| `measure_study` | Read a measured object or preview a change with synchronized diagram and narration cues. |
+| `compose_board` | Validate an image suggestion, message sequence, text annotation or free sketch. |
+| `validate_sketch` | Check numbered sketch references and spatial relations or an ordered set of hanging chains and a pivot. |
+| `validate_sources` | Check a separate marking instruction and complete source passages with their punctuation and enclosing delimiters. |
+| `compose_cards` | Validate Draw cards with a layout and label/detail pairs. |
+| `compose_reply` | Validate a conversational answer or propose a direction change for a ramp. |
+| `render_graphic` | Supply [graph JSON](guide.md#charts-and-directed-graphs) with optional edge labels, paths, blockages and checks for offline SVG and editable marks. Any instruction uses the server's default text model. Pasted graph data stays local. |
+| `generate_illustration` | Supply a `scene` and optional `engine`. `imagegen` sends the scene to OpenAI. `krea2` renders locally. Omitting the engine prefers ImageGen when configured. |
+| `illustration_status` | Pass the returned `id` to check progress. Once ready, read the returned `uri` with `resources/read`. |
+| `get_status` | Send empty arguments for provider, model and renderer readiness. |
+| `wb_get_scene` | Send `{}` to read the shared page, current revision, canvas and editable objects. Rendered text reports bounds, minimum font size in board units and overflow. |
+| `wb_move` | Translate `target` by `dx` and `dy`. Positive y points down. |
+| `wb_move_group` | Move `target` and optional additional IDs in `members`. By default follow explicit dependents recursively. Setting `preserveRelations` to false requires naming any necessary dependents yourself. |
+| `wb_resize` | Set absolute `width` and `height`, keeping the top left fixed. Fixed-size objects reject unsupported changes. |
+| `wb_update_text` | Set `text` on an editable target. Omit `detail` to preserve it. Text edits and resizes on supported labels and cards reject unreadable fits below 12 board units. |
+| `wb_connect` | Connect object IDs `a` and `b`. Set `arrow` to false for an undirected line. |
+| `wb_delete` | Delete `target`, remove its incident links and detach surviving dependents. |
+| `wb_relate` | Set `relation` on `target` relative to `other`. Omit `other` for `locked`. Set `enabled` to false to remove the relation. |
+| `wb_repair_layout` | Pass 1–24 IDs in `movable`, optional disjoint `locked` IDs, `canvas` and `constraints`. Unlisted objects stay put. Links follow their endpoints. Listing a link in `locked` preserves its path during this repair. |
+| `wb_place_relative` | Place one `target` on a given `side` of an `anchor`. Choose `above`, `below`, `left` or `right`. Optional arguments are `align`, `gap`, `canvas` and `revision`. |
+
+The [resource catalog](https://modelcontextprotocol.io/specification/2026-07-28/server/resources) works when the web server is stopped.
+
+- `resources/list` discovers the built-in JSON entries and cached images. `resources/read` accepts a catalog URI. A client connected to this local adapter can read PNG blobs via `whitescroll://imagegen/<id>` and `whitescroll://krea2/<id>`. Image prompts are excluded from the catalog.
+- `whitescroll://layout/flow` returns an example plan. The other layout IDs are `map`, `cycle`, `compare`, `spotlight`, `table`, `timeline` and `recall`. `whitescroll://schema/diagram` returns the common JSON schema. The app also enforces text lengths and layout-specific card counts.
+- `whitescroll://art/plant` and the other illustrations provide name, group, search tags, width, height and SVG markup for reuse.
+- `whitescroll://schema/graphic` describes the arguments for `render_graphic`. Paste its result's `graph` field into **Library → Resources → + Graph**.
+- `whitescroll://schema/scene` describes the board snapshot. Only a live `wb_get_scene` call reads shared content. An MCP client can forward the result to its chosen model.
+
+## Protocol examples
+
+For [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning), include version and client capabilities in each request. Discovery is optional. Send one JSON object per line.
+
+```jsonl
+{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"generate_lesson","arguments":{"topic":"Forest canopy","level":"Beginner","index":0,"outline":[],"slide_count":"auto","svg":true,"images":"none","guided":true,"sceneVersion":1}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"plan_diagram","arguments":{"prompt":"Explain the stages of germination","layout":"flow"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"ask_tutor","arguments":{"topic":"Waves","level":"Beginner","page":"Frequency","question":"Plot a low frequency sine wave","board":true}}}
+{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"ask_tutor","arguments":{"topic":"Vectors","level":"Intermediate","page":"Angles","question":"Draw an arrow of length 87.5 at 30 degrees","board":true}}}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"render_graphic","arguments":{"graph":{"points":[["A",3],["B",6]],"type":"bar","color":"green"}}}}
+{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"generate_illustration","arguments":{"scene":"Sea turtle above a coral reef","engine":"imagegen"}}}
+{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"render_graphic","arguments":{"instruction":"Draw a bar chart of apples 8, pears 3 and plums 6."}}}
+```
+
+Clients using [the earlier handshake](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) send `initialize`, wait for the negotiated version, then send `notifications/initialized`. The adapter supports revisions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05. After initialization, send the same tool requests without version metadata.
+
+```jsonl
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"plan_diagram","arguments":{"prompt":"Explain the stages of germination","layout":"flow"}}}
+{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"generate_lesson","arguments":{"topic":"Forest canopy","level":"Beginner","index":0,"outline":[],"slide_count":"auto","svg":true,"images":"none","guided":true,"sceneVersion":1}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"ask_tutor","arguments":{"topic":"Waves","level":"Beginner","page":"Frequency","question":"Plot a low frequency sine wave","board":true}}}
+{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"ask_tutor","arguments":{"topic":"Vectors","level":"Intermediate","page":"Angles","question":"Draw an arrow of length 87.5 at 30 degrees","board":true}}}
+{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"render_graphic","arguments":{"graph":{"points":[["A",3],["B",6]],"type":"bar","color":"green"}}}}
+{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"generate_illustration","arguments":{"scene":"Sea turtle above a coral reef","engine":"imagegen"}}}
+{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"render_graphic","arguments":{"instruction":"Draw a bar chart of apples 8, pears 3 and plums 6."}}}
+```
+
+### Lesson history
+
+The browser includes every committed guided step from the current class when stable step IDs are available. MCP clients can do the same by supplying `stepHistory` on each continuation. For example, after a first page with two spoken steps and no marks, the next call could use these arguments.
+
+```json
+{"topic":"Forest canopy","level":"Beginner","index":1,"outline":["Layers of a forest"],"slide_count":4,"svg":true,"images":"none","guided":true,"sceneVersion":1,"stepHistory":[{"steps":[{"stepId":"1.1","strokes":0,"cue":"Light at the treetops"},{"stepId":"1.2","strokes":0,"cue":"Shade beneath the canopy"}]}]}
+```
+
+Copy the original step IDs and cumulative stroke counts from the response. Use the public card label or a short spoken excerpt (up to 36 characters) for each cue. Include the returned `study` alongside `steps` on each page that has one. Also copy the immediately preceding page’s study to `priorStudy` when present. Send exactly `index` pages, excluding inserted boards, chat, edits and draft steps. Omit `stepHistory` for legacy lessons without stable IDs.
+
+The server summarizes the steps in playback order within a fixed byte budget. It rebuilds quadratic point names, active connections, blocked nodes, sentence spans and arrows from the supplied diagram data. For a quadratic study it replaces earlier headings and prose excerpts with calculated slopes, vertical intercepts and distances from the anchor. It retains the assigned heading and future outline.
+
+When the model chooses an approach to the tangent, Whitescroll starts at the proposed moving point and halves the horizontal gap twice. The returned `study` uses the normal `secant` format with the three sample coordinates and a tangent. Explicit comparisons keep their own coordinates. On a worked timeline with one sample per spoken card, the server computes the fraction and slope on each card from the displayed points. The history records whether the samples actually get closer. These checks cannot establish that the model chose the intended inputs or that every spoken sentence is accurate. The summary travels with the existing slide request, including when you select a cloud model.
+
+Check for a JSON-RPC `error` or `result.isError` before using a reply. Successful calls return JSON text in `result.content[0].text` and the same object in `result.structuredContent` from revision 2025-06-18 onward. Paste diagram JSON into **Library → Resources → Paste diagram JSON**. For a layout resource, use `result.contents[0].text`.
+
+## Tool contracts
+
+### Text annotations
+
+Use `compose_board` with `op` set to `annotate`. In `args.lines`, give each original sentence its own `source` and ordered `parts`. Use one line for a sentence or two to compare versions. Give each part a unique ID across both lines. Start with a lowercase letter and use up to seven more lowercase letters or digits.
+
+```json
+{
+  "op": "annotate",
+  "title": "A missing verb",
+  "args": {
+    "lines": [{
+      "source": "I chose red and Jo blue.",
+      "parts": [
+        {"id":"a","text":"I"}, {"id":"v","text":"chose"},
+        {"id":"b","text":"red and Jo"}, {"id":"gap","insert":"chose","between":["b","c"],"copyFrom":"v"},
+        {"id":"c","text":"blue."}
+      ]
+    }],
+    "spans": [{"start":"gap","exact":"[chose]","label":"supplied verb"}],
+    "pointers": [{"from":"gap","to":"v"}]
+  }
+}
+```
+
+Text parts must cover the source exactly once in order. Copy punctuation and internal spaces exactly. You can omit spaces between parts because Whitescroll reads them from the source. Use `insert` for supplied words. They appear in purple brackets and stay separate from the original sentence in lesson history.
+
+For automatic annotations, `exact` gives the visible span including internal spaces and any insertion brackets. Use `speaker` to name an original text part outside its own quotation, then draw one pointer from that speaker to the quotation’s first part. The Lean attribution rule checks the speaker’s position and both pointer endpoints. An inner speaker can occur inside the outer quotation. The model still has to identify who said each passage.
+
+Give an insertion the two adjacent original IDs in `between`. Use `^` at the start of a line and `$` at its end. A `copyFrom` insertion needs the same word in a separate phrase and an arrow connecting the two occurrences. Direct clients can omit these extra checks.
+
+[Intent.lean](../src/lean/Intent.lean) defines the comparisons for these annotations and for state-preserving transitions. Run `python -B -m src.lean check` from the repository root to check the proofs and generated Python. The model identifies the intended text and relationships. These rules can catch disagreement between declarations and drawing references. A consistent misreading of the original request can still pass.
+
+Use up to 32 parts in total. Each text part can contain up to 32 characters and each insertion up to 24. Supply both arrays, leaving an unused one empty. Include at least one annotation.
+
+For a completeness check, set `args.requirements.spans` and `args.requirements.pointers` to the requested counts. Spaces between text parts come from the original sentence. A whitespace-only part cannot serve as an arrow or bracket endpoint.
+
+On the board, `requirements.example` can require a shared illustration. In `args.example`, give a `count` of 1 to 8 objects, a `subject`, state labels `on` and `off`, and one claim per source line. Each claim gives a `rule` of `all`, `none`, `some` or `notAll`, the `state` it describes (`on` or `off`) and a Boolean `truth`. The renderer shows both states whenever the claims permit it. Contradictory claims produce an error.
+
+- `spans` accepts up to ten brackets with a `start` ID, an optional inclusive `end` ID and a label of up to 18 characters. Brackets must run forward within a line. They can nest or sit side by side.
+- `pointers` accepts up to four distinct arrows between different part IDs. Arrows can connect the two versions.
+
+Split crowded examples across steps. When continuing a lesson, keep the same lines and part IDs and send the changed annotations. Older calls using `tokens` still accept zero-based ranges, with `pointers` addressing tokens or `links` addressing spans.
+
+### Science and measured objects
+
+For classical mechanics, Einstein relativity, quantum mechanics, mathematics, chemistry and biology, select Auto Draw or ask board Chat for a calculation with the original measurements and units. For example, ask “A clock on a ship moving at 0.6c measures 8 seconds. How much time passes in the lab?” A client can use the [Lean subject library](#lean-subject-library) to make the same calculation directly. The catalogue lists the assumptions and available result quantities.
+
+For a numerical example, ask “What is the small-angle period of a 1 m pendulum if gravity is 9.81 m/s²?” The [Python subject library](#python-subject-library) uses ≈ for estimates. In a guided lesson, select the length and choose **Try value** to compare periods. Enter angles in the stated unit and supply physical constants when required.
+
+Pass `op`, `title` and `args` to `solve_science`. Supply all listed quantities as numbers in the named units. The tool uses exact rational arithmetic and returns worked `steps` and an `answer`.
+
+| Operation | Arguments in input order | Calculation |
+| --- | --- | --- |
+| `amount` | `massG`, `molarMassGPerMol` | Amount of substance in mol, n = m/M |
+| `molarity` | `moles`, `volumeL` | Concentration in mol/L using the total solution volume |
+| `dilution` | `initialMolPerL`, `initialML`, `finalML` | c₁V₁ = c₂V₂ with conserved solute and no decrease in volume |
+| `net_force` | `massKg`, `accelerationMps2` | Signed force in N along one axis |
+| `kinetic_energy` | `massKg`, `velocityMps` | K = mv²/2 in J |
+| `motion_1d` | `initialMps`, `accelerationMps2`, `seconds` | Final velocity in m/s and signed displacement in m at constant acceleration |
+| `linear_equation` | `a`, `b`, `c` | Unique solution of ax + b = c for nonzero a |
+| `series_dc` | `volts`, `ohms` | Ideal DC source, total resistance, current and voltage drops across one to six positive resistances in order |
+
+For `series_dc`, supply `ohms` as an array. Optionally include `"change":{"index":0,"ohms":8}` in `args` to compare the circuit with an 8 Ω first resistor. Guided lessons use a `circuit` study with component IDs for this case.
+
+For `measure_study`, set `op` to `study_reading`. Include the original `study` and a `target` in `args`. Omit `value` to read the current result. Supply a new numeric `value` for a comparison with `before` readings and a `preview`. Each preview cue gives the spoken text and cumulative drawing count in `strokes`. Set `language` to `en` (default) or `zh`.
+
+- On a worksheet, `q0`, `q1` and so on identify inputs in the table's order or the subject resource's `inputs` order, starting at zero. Changing a selected input rechecks the complete set of conditions. For a normalized state, changing just one component can make the new state invalid.
+- On a quadratic, use `anchor` or a sample such as `p0` in displayed order. Specify an x coordinate within the domain. A secant needs two distinct points.
+- In a closed series `circuit`, use the resistor's ID and its proposed resistance in ohms. The source voltage and every load resistance must be known.
+
+When a replacement changes a circuit or quadratic study, `trend` gives the original and proposed readings as exact strings in `before` and `after`. The `metric` is `current` in amperes for a series resistor, `secant` for the slope at a sample or `tangent` for the slope at the anchor. The server compares the exact values before formatting and returns `lower`, `same` or `higher` in `direction`. Read-only requests and worksheet changes omit `trend`. The browser keeps an optional prediction local to the open comparison.
+
+The [Lean specification](../src/lean/Science.lean) checks algebraic identities used by these calculations. Run `python -B -m src.lean check` at the repository root to check the proofs and compare the generated Python rules with the specification. The model still chooses the operation and supplies the quantities. Check that the inputs match the question.
+
+### Arithmetic and plots
+
+For `calculate`, set `op` to `calculate` and supply a title and one to eight entries in `args.steps`. Each step contains `kind`, `left` and `right`. Use `add`, `subtract`, `multiply`, `divide`, `percent` (left percent of right) or `power` (integer exponents from −12 to 12). An operand is a number within ±10¹² or a previous result such as `"r1"`. An optional `args.unit` labels the final result without converting units. The tool rejects division by zero, forward references and excessively large results. It shows nonterminating values as fractions.
+
+For `render_plot`, use `square` with an integer `domain` for y = x². Use `secant` for a requested slope or tangent with `coefficients`, `anchor`, `samples` and `tangent`. Use `wave` with `function`, `initial` and `cycles` for sine and cosine. Each `vectors` arrow takes a board-space `origin`, positive `length`, `angle` in degrees counterclockwise from right and a `color`. The frame is 900 × 400 and y increases down the board. The tool rejects arrows that would be clipped.
+
+### Measured diagrams
+
+The same operations work through the local `render_geometry` tool and the automatic Draw and board Chat planners. Each call produces a bounded, editable drawing. Supply coordinates in data units. The application computes positions on the board.
+
+| Operation | Arguments |
+| --- | --- |
+| `plane` | Supply a `points` map from names to `[x,y]`. Optional `paths` lists sequences of names. Repeat the first name to close a path. Optional `origin` labels the zero point. Both axes use the same scale. Use `guides` for up to four distinct reference lines. Each has an `axis` of `x` or `y` and a fixed numeric `value`. |
+| `projection` | Give a `point`, the fixed `axis` (`x` or `y`), its `value`, and optionally the point's `name`. A separate `footName` labels the perpendicular foot. The drawing shows the distance and right angle. |
+| `attachments` | List `anchors` as `{position,items}`. Positions can be `left`, `center`, `right` or a fraction along the rail from 0 to 1. Each item hangs from the one above it. An optional `pivot` takes `position` and `label`. |
+| `series` | Each of up to three `lines` takes `name` and ordered `points`. For uniform motion starting at time zero, use `name`, `initial`, signed `rate` and final position `target`. Use `intersection: true` for a unique crossing of two finite paths. Optional `units` gives the horizontal and vertical units. |
+| `interval` | Give `lower`, `upper`, `includeLower` and `includeUpper`. |
+| `piecewise` | Each row of `segments` contains the lower bound, upper bound, height and two inclusion flags. An optional `domain` supplies the outer bounds and flags and requires exact coverage. |
+| `displacement` | Give `start`, ordered `moves` and an optional `unit`. Each move has a `direction` of `up` or `down` and a positive `distance`. For `hold` use zero. The tool also accepts signed `changes` in place of `moves`. |
+| `shares` | Supply `groups` as rows of `[name,part,total]` for equal-length bars. |
+| `inset` | Give `width`, `height`, a uniform positive `margin` and an optional `unit`. |
+
+In a plane, use `construct` to define up to four additional points. A midpoint takes two references, a foot takes a point followed by the two points on the line, and an intersection takes two pairs defining lines. Each name must be unique and each reference must already exist. The plane supports eight distinct points in all. The renderer rejects ambiguous intersections, degenerate lines and positions that cannot be distinguished at the drawing scale.
+
+```json
+{"op":"plane","title":"Locate a midpoint","args":{"points":{"A":[-2,1],"B":[4,3]},"construct":[{"kind":"midpoint","name":"M","refs":["A","B"]}]}}
+```
+
+[Geometry.lean](../src/lean/Geometry.lean) proves identities for planar projections, crossings, circle contact, affine scales, subdivisions and inset area. It also checks interval endpoint semantics. It generates [geometry_rules.py](../src/lean/generated/geometry_rules.py), used by [the shared constructions](../src/subjects/geometry.py), the measured figures and the shadow renderer. Python resolves names, checks bounds and chooses a scale. Line constructions use rational arithmetic before rendering. The proofs cover the arithmetic identities under their stated assumptions. They do not certify the model's interpretation, the readability of labels or the browser output.
+
+### Shadow diagrams
+
+Use `render_shadow` with `op: "shadow"`, a short `title` and an `args` object. Give the four labels `source`, `blocker`, `receiver` and `umbra` in the intended language, each up to 16 characters. Choose `surface: "sphere"` for a round receiver or `"screen"` for a flat screen perpendicular to the light axis. A purple segment marks the full shadow. Supplying a `penumbra` label adds the two crossing tangents and marks the surrounding partial shadow in green.
+
+Without dimensions the drawing is schematic. To preserve proportions, supply all five positive measurements in `args.geometry` in one unit. Both distances are measured from the center of the blocker. Use the half-height of a screen as its receiver radius.
+
+```json
+{"op":"shadow","title":"Shadow on a curved surface","args":{"source":"Emitter","blocker":"Disk","receiver":"Sphere","surface":"sphere","umbra":"Umbra","geometry":{"sourceRadius":7,"blockerRadius":4,"receiverRadius":11,"sourceDistance":42,"receiverDistance":24}}}
+```
+
+The operation covers a side view with all centers on one axis and a shadow that reaches the receiver. It reports an error for overlapping bodies, missing measurements in a supplied geometry, boundaries that miss the receiver, or features too small to draw. It does not model off-axis or annular eclipses.
+
+[Shadow.lean](../src/lean/Shadow.lean) adds the common tangent, axial shadow margin, flat screen and separation rules to the shared geometry. It generates [the shadow-specific arithmetic](../src/lean/generated/shadow_rules.py). The model chooses the roles. Python selects the roots, scales the scene and checks tangency and first contact again on the rounded coordinates to within 0.005 board units. The proofs assume the specified unit normal and roots.
+
+### Editing a shared section
+
+Read the scene first and substitute real IDs for the sample IDs. Include the latest `revision` when editing to detect intervening edits. After each successful edit use its returned revision. The result lists changed IDs, affected links and the sum of absolute x and y displacements in board units. No-op calls add no history entry. If an acknowledgement times out, read the scene again before retrying a relative move.
+
+Modern client example
+
+```jsonl
+{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_get_scene","arguments":{}}}
+{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_relate","arguments":{"target":"velocity","relation":"attached_to","other":"car-01","revision":"v1"}}}
+{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_move_group","arguments":{"target":"car-01","dx":120,"dy":0,"preserveRelations":true,"revision":"v2"}}}
+{"jsonrpc":"2.0","id":27,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_place_relative","arguments":{"target":"annotation","anchor":"last-row","side":"below","gap":16,"align":"center","revision":"v3"}}}
+```
+
+Earlier clients after initialization
+
+```jsonl
+{"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"wb_get_scene","arguments":{}}}
+{"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"wb_move_group","arguments":{"target":"car-01","members":["speed-label"],"dx":120,"dy":0,"preserveRelations":true,"revision":"v3"}}}
+{"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"wb_repair_layout","arguments":{"movable":["label-1","label-2"],"locked":["cell","nucleus"],"constraints":{"preserveContent":true,"avoidOverlap":true,"stayInsideCanvas":true,"minimizeMovement":true,"gap":4,"minFontSize":14},"revision":"v4"}}}
+{"jsonrpc":"2.0","id":27,"method":"tools/call","params":{"name":"wb_place_relative","arguments":{"target":"annotation","anchor":"last-row","side":"below","gap":16,"align":"center","revision":"v5"}}}
+```
+
+Use `attached_to` and `moves_with` to preserve relative positions. For a nested group, attach the wheels and velocity arrow to the car, then attach its label to the arrow. A `points_to` arrow aims at a rectangular target's boundary. The `inside`, `below` and `aligned_with` checks enforce containment, vertical order and equal center y respectively. A contained child follows its container on group moves. Links update from endpoint IDs. For old drawings without explicit relationships, supply `members` or set the relationships first. Template rearrangement is unavailable when locks or explicit relations involve the diagram.
+
+To move an annotation below a table, use its last row as the anchor. `wb_place_relative` starts at the requested minimum gap (default 0) and scans away from the anchor to the first clear position. It holds the perpendicular alignment fixed. For above and below, `start`, `center` (default) and `end` align the left edges, centers and right edges respectively. For left and right they align the top edges, centers and bottom edges. The operation preserves text and sizes and creates no lasting relation. A placement that violates a relation or hides a link is rejected.
+
+Placement and repair accept a `{x,y,w,h}` canvas, defaulting to 1050 × 640 at the origin. Their clearance checks include timeline circles and stems, plus horizontal or vertical timeline connections with two fixed endpoints. Other links and explicit containment pairs are excluded from rectangle checks. Existing overlaps between fixed objects are left alone. The four boolean safeguards in the repair example are always on. A positive repair `gap` adds clearance around movable objects. Optional `minFontSize` allows a movable card to grow in height using Chrome's SVG measurements. The bounded repair search tries translations at conflicting edges, preferring smaller total Manhattan displacement. It can fail to find a feasible solution and gives no global optimality guarantee.
+
+Failed validation leaves the page unchanged. For placement failures with `isError: true`, inspect `details.code` when present. A `blocked` result includes `blockers` with the IDs in the way. An `out_of_bounds` result reports the canvas `edge` and `overflow` in board units. `locked` identifies the object to unlock or exclude. A `search_limit` means repair stopped with candidates left to check. Try fewer movable objects. A `no_placement` means repair exhausted its candidates.
+
+## Worked examples
+
+### Switching models
+
+When switching models, use the shared board as the source of truth. Read `wb_get_scene` again, choose a tool from `tools/list` and pass the current revision. For example, if the returned page has revision `r1` and a text object named `caption`, the `tools/call` parameters can be
+
+```json
+{"name":"wb_update_text","arguments":{"target":"caption","text":"Speed  12 m/s","revision":"r1"}}
+```
+
+Check the returned `page`, `revision`, `changed` and `affectedLinks`. Have the next model read the scene before continuing. If an edit is stale, read again and reconsider it against the new state. The in-app Edit preview uses the same registered tools and binds the revision locally. Selecting an independent object limits the model's view to that object.
+
+### Reading checks
+
+To validate a quantified reading locally, read `whitescroll://schema/claims` and call `validate_claims` with arguments like these.
+
+```json
+{"reading":{"count":4,"claims":[{"source":"Some indicators are on.","delimiters":"","requestedTruth":true,"quantifier":"some","state":"on"}]}}
+```
+
+Use one or two statements in order. Each `requestedTruth` refers to the whole sentence, including any negation. Use `{"reading":{"status":"unclear"}}` when the facts are ambiguous. Both MCP handshakes return valid arguments unchanged. The tool checks structure offline. Comparing the reading with a proposed drawing is a separate step.
+
+For a sentence with a single copied word, read `whitescroll://schema/word-copy` and call `validate_word_copy` with the prefixes immediately before the printed word and the insertion point. Keep all internal spaces. The arrow direction is independent of the copying direction.
+
+```json
+{"reading":{"source":"Ray chose figs and Lu dates.","delimiters":"","word":"chose","beforePrinted":"Ray","beforeGap":"Ray chose figs and Lu","direction":"gap_to_original","labels":[{"role":"verb","occurrence":"inserted"}]}}
+```
+
+For an isolated direction check, read `whitescroll://schema/copy-link` and call `validate_copy_link` with `{"reading":{"evidence":"Point back to the printed verb.","tail":"inserted","head":"printed"}}`. The tool checks the endpoint roles and excerpt format. In Chat and Draw the independent verifier also checks that the excerpt occurs verbatim in the request.
+
+Use `validate_sketch` with `whitescroll://schema/sketch` for a reading of the final drawing. Number the marks from one. Give each object a shape number, a caption number or zero, the requested literal label or an empty string, and a verbatim excerpt. For each relation, `first` is positioned relative to `second`. Use `via` for an arrow's connector and zero for a position.
+
+List free-standing text separately in `notes`, for example `[{"mark":4,"literal":"Draft","evidence":"write Draft above both symbols"}]`. A note can be a position reference. Arrows require two shape numbers. For an editable caption on an icon, use `label COLOR ownerID cx cy text` in `compose_board`. In automatic sketches two agreeing readings can restore a missing owner reference to an existing icon. Explicit MCP commands keep their supplied bindings.
+
+```json
+{"reading":{"objects":[{"mark":1,"label":3,"literal":"A  1!","evidence":"circle"},{"mark":2,"label":0,"literal":"","evidence":"box"}],"relations":[{"first":1,"second":2,"kind":"left","via":0,"evidence":"circle left of box"},{"first":1,"second":2,"kind":"arrow","via":4,"evidence":"circle to box"}],"coverage":"match","placement":"match","labels":"match","connections":"match"}}
+```
+
+For a beam with suspended objects, the same tool accepts `{"reading":{"stations":[{"position":0,"items":["cup","key"]}],"supports":[{"position":0.5,"label":"pivot"}]}}`. Positions run from zero at the left end to one at the right end. List each chain from top to bottom. The MCP tool checks the reading's structure and references. Hosted Draw and board Chat also compare it with the proposed arrangement.
+
+For an omitted caption association, the component schema at `whitescroll://schema/component` accepts `{"reading":{"captions":[3,0]}}`. Supply one caption number per unresolved shape in the given order. Zero means that shape has no label.
+
+Use `validate_sources` with `whitescroll://schema/sources` to check the marking instruction and one or two original passages before assigning character IDs. Copy the complete passage, including repeated spaces and punctuation. Set `wrapped` to true when the literal includes the pair of delimiters enclosing the entire passage.
+
+The sketch reader sees the original request alone. When an object hangs from a support or another object, use `{"reading":{"status":"suspension"}}` with `validate_sources`. The hosted planner must submit a typed `attachments` plan and verify the chains and support separately. A drawing that only requests relative placement can stay a sketch. For a drawing with object captions or independent notes, the reader can call `validate_sources` with the following arguments.
+
+```json
+{"reading":{"status":"graphic"}}
+```
+
+The sketch still needs its own spatial review. For labels attached to words within a passage, return the marking instruction and the complete source lines. Hosted Draw and Chat can use their one correction to submit `annotate` with those exact lines in order. Ambiguous ownership stops publication.
+
+### Annotation spans and references
+
+In `compose_board`, an annotation span may specify `style` as `bracket`, `underline`, `circle` or `box`. Omission keeps the bracket. For example, `{"start":"p","end":"q","label":"noun phrase","style":"box"}` encloses both endpoint tokens and the text between them. A `validate_component` assessment may carry the same style field. For spatial diagrams `validate_sketch` accepts `sameX` for a shared column and `sameY` for a shared row, in addition to relative positions.
+
+Use `showLabel:false` on a span for a plain mark. Keep `label` as its internal name. Existing spans display their labels by default. A `validate_component` reading can specify `{"reading":{"assessments":[{"id":1,"style":"underline","showLabel":false}]}}` for a mark without a caption. A change of style or visibility requires a second reading, for example `{"reading":{"styles":[{"id":1,"style":"underline","showLabel":false}]}}`. Visible labels still require a meaning and a matching name.
+
+To identify the referent of a word in writing below a passage, use `notes` in `compose_board`. The renderer quotes the two original expressions on opposite sides of an equality sign. A note can stand alone or accompany separate marks.
+
+```json
+{"op":"annotate","title":"Reference","args":{"lines":[{"source":"Reed called. He laughed.","parts":[{"id":"a","text":"Reed called."},{"id":"b","text":"He"},{"id":"c","text":"laughed."}]}],"spans":[{"start":"b","style":"circle","label":"He","showLabel":false}],"pointers":[],"notes":[{"term":{"line":1,"exact":"He","at":""},"referent":{"line":1,"exact":"Reed","at":""}}]}}
+```
+
+For a repeated-label review, `validate_component` accepts one vocabulary per set of occurrences. Use `upos` for word classes, `deprel` for universal dependency relations or `category` for other distinctions. Assign each occurrence ID once. Tags are case-sensitive. They describe the reader's classification and leave the displayed language unchanged.
+
+```json
+{"reading":{"categories":[{"id":1,"upos":"VERB"},{"id":2,"upos":"VERB"}]}}
+```
+
+```json
+{"reading":{"categories":[{"id":1,"deprel":"nsubj"},{"id":2,"deprel":"obj"}]}}
+```
+
+Use up to two notes, one per referring occurrence. Each end must identify a nonempty, separate range in the original text. Use the same `notes` field with `validate_text_marks` alongside `spans`, `links` and `quotations`. A targeted `validate_component` reading may contain only `notes`. The hosted planner checks both locations in the original passage and needs two matching readings to add a missing note or refine the boundary of a uniquely nested referent. The referring word must stay in place. Direct MCP calls must supply valid references themselves.
+
+### Series and bars
+
+For `render_geometry` with `op` set to `series`, use ordered samples or give a start, signed rate and destination for each constant-rate trace. Set `intersection` to mark a crossing. Keep the intended endpoints in the input. For `piecewise`, each segment is `[low, high, value, includeLow, includeHigh]`. A full `domain` requires exactly one adjacent segment to own each shared endpoint. Omit the domain when the graph contains gaps.
+
+For `render_geometry` with `op` set to `bars`, give `orientation` as `horizontal` (default) or `vertical`. The optional `guide` uses the same units and scale as the bars. For example, `{"value":4.5,"label":"Limit","pattern":"dashed"}` draws a dashed line at 4.5. Use `solid` for an unbroken line. The guide has its own value and never counts as a reading. Include both fields in `validate_operands` when either is requested, with `guide` set to `null` for a chart without a reference.
+
+```json
+{"reading":{"directive":"标出最后一个字","lines":[{"literal":"「出发  吧？！」","wrapped":true}]}}
+```
+
+Use `wrapped: true` only when the first and last characters enclose the whole passage. A speaker introduction followed by quoted speech stays on one line with `wrapped: false` when the introduction lies outside the quotes.
+
+### Text marks and quotations
+
+Use `validate_text_marks` with `whitescroll://schema/text-marks` to check a reading against one or two original lines. Each location specifies a line, exact text and the first character ID. Lines and Unicode code points are numbered from one. Count spaces and punctuation. Use an empty `at` only for a unique occurrence on its line. In this example the second word begins after two spaces.
+
+```json
+{"reading":{"sources":["echo  echo"],"spans":[{"role":"repeat","range":{"line":1,"exact":"echo","at":"c7"}}],"quotations":[],"links":[]}}
+```
+
+With an existing character table, omit `sources` and provide inclusive `first` and `last` IDs for every range. The same second word can be selected with this call.
+
+```json
+{"reading":{"spans":[{"role":"repeat","range":{"line":1,"first":"c7","last":"c10"}}],"quotations":[],"links":[]}}
+```
+
+The standalone validator checks ID syntax, ordering, nesting and ownership. Draw and Chat also check the selections against the actual source length and reject endpoints on whitespace. When using `compose_board` with named parts, supply `start` and optionally `end` for an original bracket. Its literal comes from those parts. If you also provide `exact`, it has to match.
+
+A quotation carries a role, a range including delimiters and a speaker location. It implies a directed arrow from the speaker to the opening. Other links use `tail`, `head` and `mode` (`directed` or `either`). These additional MCP commands validate structured evidence offline.
+
+| Tool | Resource | Example arguments |
+| --- | --- | --- |
+| `validate_relations` | `whitescroll://schema/relations` | `{"reading":{"links":[["a","b","supplies"]]}}` |
+| `validate_relations` | `whitescroll://schema/relations` | `{"reading":{"pairs":[["pier","gate"],["gate","pier"]],"directed":true}}` |
+| `validate_network` | `whitescroll://schema/network` | `{"reading":{"edges":[{"source":"u","target":"v","caption":""}],"decision":"none","legend":false,"requiredJunctions":[]}}` |
+| `validate_component` | `whitescroll://schema/component` | `{"reading":{"at":"c7"}}` |
+| `validate_response` | `whitescroll://schema/response` | `{"reading":{"language":"English","edits":[],"loops":[{"id":"s1","support":"explicit","evidence":"Wait keeps the queue idle."}]}}` |
+| `validate_operands` | `whitescroll://schema/operands` | `{"reading":{"name":"Cart","initial":9,"target":0,"speed":3,"evidence":"Cart moves from 9 to 0 at speed 3."}}` |
+
+### Relationship checks
+
+For plain, directed associations use `validate_relations` with `{"reading":{"pairs":[["a","b"]]}}`. Use triples for labels, conditions and events. To check a single interval use `validate_component` with `{"reading":{"bounds":[{"line":1,"first":"c7","last":"c10"}]}}`. For two disputed roles, `{"reading":{"selections":["r2","r3"]}}` chooses the second option in the first row and the first option in the second row. Each row has two distinct IDs in order. The application binds these IDs to the options for this call and verifies the chosen ranges.
+
+For relationship headings, `validate_component` accepts `{"reading":{"heading":{"verdict":"supported","evidence":""}}}`. A disputed heading uses `relation`, `style` or `quantity` with an exact excerpt from the heading. Hosted generation asks the LLM API to clarify a conflict in a separate call without sending the earlier verdict. A change requires agreement on the type of conflict and matching or nested excerpts. The application can then build a neutral heading from the diagram’s existing relationship names. An explicitly supplied heading cannot be overwritten this way.
+
+To review a bracket caption or a library icon, call `validate_component` with one assessment per subject, for example `{"reading":{"assessments":[{"id":1,"meaning":"a place","shown":"location","verdict":"match"}]}}`. Use the supplied one-based ID, a short independent description and a name from the available vocabulary. Use `mismatch` when no name fits and `unclear` when uncertain. The tool checks the structure. Draw and Chat separately check complete coverage against the actual marks before publication.
+
+When the application requests a single component, it takes the complete variant for that field from the registered MCP schema. For example, a classification request accepts either `categories` or `{"reading":{"status":"unclear"}}`. An unrelated reading, even one valid for a different check, fails. Uncertainty also stops publication. DeepSeek and Sol receive the same restricted schema. The verifier enforces that schema locally for every provider before checking the evidence against the board.
+
+If the proposed shape differs from the assessment, a second reader sees only the request, lines and numbered occurrences. It calls `validate_component` with a reading such as `{"reading":{"styles":[{"id":1,"style":"box"},{"id":2,"style":"underline"}]}}`. Include every ID once. Only matching readings can change the shapes. Captions, ranges, text and pointers stay fixed.
+
+When a bracket caption repeats, a separate reader sees the text and numbered occurrences without the proposed captions. Call `validate_component` with a classification such as `{"reading":{"categories":[{"id":1,"category":"verb"},{"id":2,"category":"noun"},{"id":3,"category":"verb"}]}}`. Classify each occurrence once, up to ten occurrences. Use one term per category at the level of detail requested. A shared caption must always describe the same category. Within a source line, a category also has one consistent caption. Separate versions can use different captions for the same role. Each displayed caption still requires an affirmative assessment for that exact occurrence. Copies of a catalog icon can have different captions and positions. Each must match its own requested object and catalog name.
+
+For a directed graph containing both plain and labeled edges, a reviewer can call `validate_relations` with `{"reading":{"edges":[["u","v",""],["v","w","service"]],"decision":"none"}}`. Use `choice` or `retry` only when the request specifies conditional outcomes. Each triple includes a caption string. In `render_relationships`, omit that third item for plain links.
+
+Use `validate_network` for independent readings of a directed graph with a disputed fork or key. Provide one object for each directed connection. Use an empty caption for a plain edge. Set `legend` only for a key explaining edge types. A required `split` or `merge` must have distinct neighbors in the corresponding direction. The planner compares the full set of edges and preserves their endpoints when correcting a generated draft.
+
+### Coordinates and transformations
+
+For Cartesian reference lines, `render_geometry` accepts `{"op":"plane","title":"Survey","args":{"points":{"A":[2,3]},"guides":[{"axis":"y","value":-2}]}}`. A reviewer can call `validate_operands` with `{"reading":{"paths":[],"guides":[{"axis":"y","value":-2}],"reflections":[],"evidence":"Show y = -2"}}`. Each requested reflection supplies `original` and `image` point names and a `line` with the same axis and value format. The hosted planner binds the excerpt to the original request and checks the coordinates.
+
+For a reflection in a coordinate axis, use `"xAxis"` or `"yAxis"` as the line in both tools. The x-axis fixes y at zero and the y-axis fixes x at zero. For a translated line, give its equation, for example `{"axis":"x","value":3}` for the vertical line x = 3.
+
+```json
+{"op":"plane","title":"Reflection","args":{"points":{"P":[2,5]},"construct":[{"kind":"reflection","name":"Q","refs":["P"],"line":"xAxis"}],"paths":[["P","Q"]]}}
+```
+
+Use these arguments with `render_geometry`. The tool computes Q at (2, −5). The path requests a connecting segment. Omit it for separate points. The plane uses one name per position, so a point on the mirror stays at its existing position and cannot receive a second name.
+
+For a hosted review of this example, include `"paths":[["P","Q"]]` in the reading. Use `"paths":[]` for separate points. Copy all names exactly. The reader sees the original request without the proposed names or connections. Two agreeing readings can add a missing segment or guide. When both request separate points, the planner may remove generated connectors only if every path joins an original point to its verified reflection. If both readers request no extra guides and all proposed guides duplicate automatic axes, it can drop those duplicates. It cannot rename a point, remove another path or move an equation. Direct tool calls retain their explicit paths and guides.
+
+For a translation supply the original position and signed displacement. Positive increments move right and up. The renderer computes both coordinates with exact affine arithmetic. With these `render_geometry` arguments, S moves to T at (1.5, 5).
+
+```json
+{"op":"plane","title":"Displacement","args":{"points":{"S":[4,2]},"construct":[{"kind":"translation","name":"T","refs":["S"],"delta":[-2.5,3]}]}}
+```
+
+Use `validate_operands` to read the starting pair and vector independently. Include a path only for a requested connection.
+
+```json
+{"reading":{"paths":[],"guides":[],"reflections":[],"translations":[{"original":"S","image":"T","start":[4,2],"delta":[-2.5,3]}],"evidence":"Move S(4,2) left 2.5 and up 3 to T."}}
+```
+
+For a convex polygon without axes, call `render_geometry` with the names in boundary order. Give 3–8 distinct names of up to four characters, one entry per marked right angle and an exact caption of up to 16 characters for each labeled side.
+
+```json
+{"op":"polygon","title":"Site outline","args":{"boundary":["R","S","T","U"],"rightAngles":["S","T"],"sides":[{"start":"R","end":"U","label":"20 m"}]}}
+```
+
+The layout is schematic. Length labels do not set the drawing scale. The renderer constructs the corners and checks every marked angle before drawing. The verifier compares the boundary, marked vertices and endpoint pairs independently. A different starting point or traversal direction gives the same boundary. An MCP reviewer sends the same three fields and a verbatim excerpt to `validate_operands`.
+
+```json
+{"reading":{"boundary":["S","R","U","T"],"rightAngles":["T","S"],"sides":[{"start":"U","end":"R","label":"20 m"}],"evidence":"Mark S and T as right angles and label RU 20 m."}}
+```
+
+### Charts and motion
+
+For a quadratic on a closed interval, use `render_geometry` with `{"op":"plane","title":"Quadratic","args":{"curve":{"coefficients":[2,4,-6],"domain":[-4,3],"features":["vertex","zeros"]}}}`. The three coefficients give the terms of ax² + bx + c in descending order. Use `features` to select the vertex, zeros, `yIntercept` or endpoints. An empty list draws just the curve and axes. Keep point paths and curves in separate requests. A reviewer can pass the same `curve` and a verbatim `evidence` excerpt inside the `reading` field of `validate_operands`. A conflicting interval, equation or geometry type stops publication. Changing requested labels requires two agreeing readings.
+
+For a pie chart, call `render_geometry` with `{"op":"pie","title":"Blend","args":{"total":50,"unit":"g","parts":[{"name":"Oats","value":35},{"name":"Seeds","value":null}]}}`. Give 2–5 distinct names in order. Use one unit throughout, or `""` for counts. Use `null` for an unstated total when every amount is known. A positive stated total permits one unknown amount. The renderer computes the remainder and percentages, then links each nonzero sector to its legend row. Zero amounts stay in the legend.
+
+For a labeled scatter plot, use `{"op":"scatter","title":"Field readings","args":{"samples":[{"name":"East","x":1,"y":3},{"name":"West","x":2,"y":6}],"xLabel":"day","yLabel":"rain (mm)","guide":{"axis":"y","value":3,"select":"ge"}}}` with `render_geometry`. Give 1–8 distinct names and use `""` for any unnamed axis. Use `null` to omit the guide, `x` for a vertical guide or `y` for a horizontal one. The comparison `lt`, `le`, `eq`, `ge` or `gt` selects points to circle. Use `none` for the line alone.
+
+For signed changes, call `render_geometry` with `{"op":"bars","title":"Water level changes","args":{"initial":12,"readings":[16,13,17],"unit":"cm","labels":[],"highlight":"max"}}`. The three changes are 4, −3 and 4 cm. Both maxima get a star. Use a stated starting value for consecutive changes or `null` for direct values. Supply 1–8 readings in order, an exact unit or `""`, and one distinct label per reading or `[]` for numbering from 1. Choose `min`, `max` or `none`. A zero value has a tick at the origin.
+
+For running totals, use `render_geometry` with `{"op":"bars","title":"Water levels","args":{"initial":12,"changes":[4,-3,4],"unit":"cm","labels":["Start","Morning","Noon","Evening"],"highlight":"max"}}`. This displays 12, 16, 13 and 17 cm. Supply 1–7 signed changes, omitting `readings`. Include the initial stage in the labels or use `[]` for numbering. The independent `validate_operands` reading uses the same data plus a verbatim `evidence` excerpt. Keep every signed change in order. A shortened stage name can expand only to a unique source caption at the same position after two independent readings agree.
+
+For transport with several origins or destinations, call `render_relationships` with `op` set to `network` and `directed` set to `true` inside `args`. Give one link per immediate connection. Reuse each junction ID across all incoming and outgoing links. Use `flow` for physical paths with shared terminals and `circuit` for a single DC supply. Omit electrical ratings unless specified.
+
+For complete unblocked paths, `render_relationships` also accepts `{"op":"flow","title":"Water routes","args":{"labels":{"a":"North","b":"South","j":"Collector","k":"Header","x":"East","y":"West"},"routes":[["a","j","k","x"],["b","j","k","y"]],"blocked":[],"merge":"j","split":"k"}}`. The two source paths share a directed segment. The five distinct edges are retained once each. Paths must form one connected, acyclic flow. Use `network` for independent routes. Closed valves, explicit parallel branches and circuits require common terminals.
+
+For bilingual quotation marks, send `validate_text_marks` a reading such as `{"reading":{"sources":["Mei说“Ready”"],"spans":[],"quotations":[{"role":"speech","range":{"line":1,"exact":"“Ready”","at":""},"speaker":{"line":1,"exact":"Mei","at":""}}],"links":[]}}`. A unique literal uses an empty `at`. Specify a one-based character ID for repeated text. Supply each attribution once under `quotations`. An identical ordinary mark at the same position shares that annotation. Conflicting roles, multiple owners, and a speaker overlapping their own quotation fail validation.
+
+In hosted Draw and Chat a separate model reading starts from the request without the proposed chart. For bars, pie, scatter and interval diagrams, `validate_operands` takes the geometry arguments plus a verbatim `evidence` excerpt inside `reading`. For an ordinary chart it accepts `{"reading":{"chartType":"bar","points":[{"x":"Day","y":6},{"x":"Night","y":4}],"evidence":"Bar chart of Day 6 and Night 4"}}`. Use numeric x values for coordinates. The reviewer checks the form and ordered measurements. A display correction needs two agreeing readings and must preserve the original data. Direct typed renderer calls validate their arguments offline and do not call a model.
+
+For constant levels on intervals, use `render_geometry` with `{"op":"piecewise","title":"Levels","args":{"segments":[[-2,1,5,true,false],[1,4,8,true,true]],"domain":[-2,4,true,true]}}`. Each row gives the lower and upper bounds, the level, and two booleans for membership at the left and right endpoints. A continuous domain requires exactly one owner at each interior boundary. Without a domain the renderer allows gaps.
+
+For the independent reading, `validate_operands` accepts `{"reading":{"segments":[{"low":-2,"high":1,"value":5,"includeLow":true,"includeHigh":false},{"low":1,"high":4,"value":8,"includeLow":true,"includeHigh":true}],"evidence":"5 on [-2,1) and 8 on [1,4]"}}`. Copy the evidence from the original request. The application checks the ordered measurements and every endpoint, including the two outer bounds. A change to membership requires a second matching reading. A disagreement about the bounds or levels stops publication.
+
+An independent API reading can establish that a sketch requires another representation. The one correction request then uses only the registered tool and argument schema for that operation on native tool providers. Structured responses must satisfy the same operation check. Unclear readings and malformed calls stop the request.
+
+If a chart uses numeric coordinates and the independent reading uses fully written tick labels, the API can clarify the axis through `validate_component`. The `coordinateAxis` reading includes `axis` and ordered `ticks`. Each tick supplies the original `label`, numeric `value`, exact whitespace `gap` and `axisFirst` flag. The renderer retains all original points. A change to a name, coordinate, order or reading fails verification.
+
+For a bar or line chart with the signed percentage change from the first reading to the last, call `render_plot` with `{"op":"chart","title":"Output","args":{"type":"line","points":[["First",60],["Last",45]],"change":{"kind":"percent","unit":""}}}`. Supply the original measurements. The renderer computes the relative change with exact fractions, rejects a nonpositive baseline and marks rounded values with ≈. The chart, board marks and SVG all use the same comparison. The corresponding `validate_operands` reading includes the same `change` object. This operation compares endpoints only.
+
+For the greatest rise or fall between adjacent readings, call `render_plot` with `{"op":"chart","title":"Run","args":{"type":"line","points":[["A",8],["B",6],["C",4]],"change":{"kind":"fall","unit":"m"}}}`. Use `rise` for the greatest positive increase. Use 2–12 ordered readings on a line or bar chart and an empty unit for unitless data. The renderer computes all tied intervals from the measurements. If there is no change in the requested direction the operation returns an error. Omit `change` on ordinary charts.
+
+For this example the independent reader can call `validate_operands` with `{"reading":{"chartType":"line","points":[{"x":"A","y":8},{"x":"B","y":6},{"x":"C","y":4}],"change":{"kind":"fall","unit":"m"},"categorySpan":"","evidence":"A 8 m, B 6 m, C 4 m"}}`. Use `{"kind":"none","unit":""}` when no comparison was requested. If only the bounds of a conventional sequence are explicit, quote the entire range in `categorySpan`. An independent `validate_component` reading such as `{"reading":{"categorySpan":"April through June","orderedLabels":["April","May","June"]}}` must agree on all names in order. It cannot supply missing measurements.
+
+To compare spans, call `render_geometry` with `{"op":"ranges","title":"Availability","args":{"bars":[{"name":"East","start":"8:05","end":"9:30"},{"name":"West","start":"8:50","end":"10:00"}],"unit":"clock","overlap":true}}`. Use 2–6 distinct names and increasing endpoints on one scale. Clock times use the same day and 24-hour notation, with `24:00` allowed as an end. Numeric endpoints use one shared unit or `""` for a unitless scale. Set `overlap` to show the length shared by every bar, in minutes for clocks. Touching or separated bars have zero overlap. A reviewer can pass the same three fields plus a verbatim `evidence` excerpt under `reading` to `validate_operands`.
+
+For a shared-axis plot, `validate_operands` accepts `{"reading":{"traces":[{"name":"Level","initial":20,"rate":-2,"target":8}],"intersection":false,"evidence":"Level drops from 20 to 8 at 2 units per hour"}}`. For explicit samples, give each trace a `name` and ordered `samples` of `{"x":0,"y":20}` objects instead. The hosted planner compares the independently read coordinates with the series used by the plotter. A correction to a constant rate must preserve the name, starting position, destination and axis units.
+
+For uniform motion, `render_geometry` accepts `{"op":"series","title":"Motion","args":{"lines":[{"name":"Cart","initial":9,"target":0,"speed":3}]}}`. Specify either a positive speed toward the target or a signed `rate`. A signed rate must already point toward the target. Use `points` for paths with turns or pauses. The renderer computes the coordinates.
+
+### Words and characters
+
+To draw a single copied word with one arrow, call `compose_board` with the compact `annotate` form.
+
+```json
+{"op":"annotate","title":"Missing verb","args":{"copy":{"source":"Ray chose figs and Lu dates.","word":"chose","beforeGap":"Ray chose figs and Lu","from":"inserted","to":"printed"}}}
+```
+
+Use the original sentence, including punctuation and internal spaces. Copy the text preceding the insertion into `beforeGap`. If the word occurs more than once, supply `beforePrinted` with the prefix up to the intended original occurrence. Choose distinct `from` and `to` roles. For additional marks use the full `lines`, `spans` and `pointers` form.
+
+### Lessons and follow-ups
+
+For automatic visual selection, call `plan_diagram` with `{"prompt":"Map the dependencies in a publishing workflow","visuals":true}`. The model can return a card plan, an editable `title` and `drawing`, a validated `graphic` or an `image` suggestion. A suggestion does not submit an image job. Optional `art` and `icons` fields on automatic cards reference the illustration library. Omit `visuals` for the original card-only result. In board chat, `ask_tutor` accepts `"board":true,"visuals":true` to enable the same graph and image proposals.
+
+For a guided SVG lesson, call `generate_lesson` with `{"topic":"Reading a quadratic graph","level":"Intermediate","index":0,"outline":[],"slide_count":"auto","svg":true,"images":"none","guided":true,"sceneVersion":1}`. On the next page, increment `index`, append the returned heading to `outline` and reuse `slide_count`. If the result has a `study`, pass it unchanged as `priorStudy`. To include all earlier guided steps, send `stepHistory` in page order. Each entry contains `steps` with the original `stepId`, cumulative `strokes` and a short public `cue` of up to 36 characters, plus that page’s `study` if present. The server checks the order and recalculates supported marks. Use the same arguments with either MCP handshake. See the [protocol and drawing examples](#tools-and-resources).
+
+Guided SVG slides can also include a `view` on each step. Copy the complete sequence when passing history to either tool, for example `{"steps":[{"stepId":"1.1","strokes":2,"cue":"Source","view":"figure"},{"stepId":"1.2","strokes":5,"cue":"Next link","view":"change"},{"stepId":"1.3","strokes":5,"cue":"Continue","view":"keep"}]}`. The first step can show all revealed marks (`figure`) or follow additions (`change`). Later steps can also preserve the preceding region while including additions (`keep`). Older slides can omit the entire sequence. The browser computes the zoom from the actual screen and label sizes. Pan or zoom to take control, then use Fit to resume automatic framing. The class stores the choices without device coordinates.
+
+Use **Jump to…** on a guided page to start at any step, including one with no card, the worked example or the quick check. Pause keeps the current drawing on screen. A prediction with `hold: true` keeps its new marks and card hidden until the cue ends. A safe illustration appears at `imageCue.first` even during a prediction. An illustration with `containsAnswer: true` waits for **Show answer**.
+
+For a text annotation, a returned step can include `"fold":[2,4]`. Collapse those inclusive zero-based drawing marks only for that step. Keep the original text and coordinates for the next step. A returned `figureReason` explains a deliberate change of diagram and starts a fresh set of object identities. Both fields belong to playback. Omit them from `stepHistory`.
+
+For a linear process, a returned study can look like `{"version":1,"op":"workflow","args":{"labels":{"a":"Draft","b":"Edit","c":"Publish"},"order":["a","b","c"]}}`. The board draws an arrow for every adjacent pair. Pass the whole study as `priorStudy` on the next page. A workflow has two to six stages. Each stage ID appears once in the order.
+
+On an uncached hosted guided SVG page, the model reads the original topic and page number before proposing a slide. A typical opening uses two provider requests. The proposal combines narration, cards and diagram. For an unchanged measured diagram, the first response can supply the heading, language, card schedule and views. The server then builds the page directly from the validated prior study. This takes one request when all fields are valid. Local inference and opening a saved page do not trigger the extra reading.
+
+The generator independently identifies bracket boundaries, curve inputs and circuit measurements. It also chooses between a workflow and a physical network on a new diagram. When comparable readings disagree, a fresh request reviews the disputed inputs without seeing the candidates. A third conflicting measurement or bracket stops publication. A malformed reading may need a separate repair. The server can also request one correction for missing slide components.
+
+Lean checks the selected text occurrence, ordered measurements and page transition against the typed requirements. For example, a clause can end before the final period while the source keeps its punctuation. A literal bracket can include that period. Where the request names complete paths, the checker matches the ordered devices to distinct routes, allowing intermediate junctions. The same model can still misinterpret the request twice or omit a requirement.
+
+For diagnostics, the final lesson event reports `pageChecks` and `slideProposals` on these pages. An unchanged measured page can have `slideProposals: 0`. Optional `comparedInputs`, `reviewedInputs`, `readingRepairs`, `pathChecks` and `repaired` identify the checks and corrections that ran.
+
+For a follow-up, `ask_tutor` also accepts public lesson steps. For example, send `{"topic":"Plant growth","level":"Beginner","board":true,"page":"Seeds","question":"What changed?","lessonIndex":0,"stepHistory":[{"steps":[{"stepId":"1.1","strokes":0,"cue":"Dry seed"},{"stepId":"1.2","strokes":0,"cue":"Seed after watering","edited":true}]}]}`. Use the zero-based lesson index and include every completed page through that page. During a partial reveal, omit the current page and put only revealed material in `context`. If no pages are complete, omit both history fields. The browser refreshes these inputs on each request, including after undo or redo. An edited cue records public wording. It cannot change a computed value. Omit a study when the user has detached or removed the diagram.
+
+### Networks and routes
+
+Use explicit graph fields for offline styles. A text instruction uses the selected model, including when a graph is supplied. Only the instruction goes to the model.
+
+When the relationships are known, call `render_relationships` with `op`, `title` and `args`. It validates the connections and returns the editable graph, marks and SVG locally. Use `network` for links between named nodes, including arrows to separate destinations. Use `flow` for complete physical routes or `circuit` for a DC circuit. Unblocked flow paths with one inlet and distinct terminal destinations can render as directed links. Blocked or explicitly parallel paths must rejoin. Optional `split` and `merge` IDs must match the actual junctions.
+
+For state diagrams `validate_component` accepts a `transitions` reading. Each row identifies the state IDs `before` and `after` and a verbatim `evidence` excerpt. A state-preserving action uses the same ID twice. The reviewer sees the original request and state vocabulary with event captions withheld. When a separate action enters that same state, quote distinct clauses for the entry and the unchanged state. Overlapping excerpts or repeated excerpts without enough context to identify the occurrence stop verification.
+
+Networks use arrows by default. For plain lines set `directed` to false, give each unordered pair once, and omit transition rules, junctions and source or sink marks. For example, call `render_relationships` with these arguments.
+
+```json
+{"op":"network","title":"Connections","args":{"labels":{"x":"North","y":"South","z":"Depot"},"links":[["x","z"],["y","z"]],"directed":false,"checks":[]}}
+```
+
+The same `directed` flag is available on the graph passed to `render_graphic`. For an independent reading, submit `{"reading":{"directed":false,"pairs":[["z","x"],["y","z"]]}}` to `validate_relations`. The reader can also include direction with `links` or `events`. Events require arrows. When a reading omits direction, the verifier requests that property separately through `validate_component` using a reading such as `{"reading":{"directed":false}}`. Removing arrows requires two matching readings. An unordered pair alone cannot establish an arrow's direction.
+
+Use `nodeMark` on a directed network to highlight all sources (no incoming edges) or sinks (no outgoing edges). Omit it or use `none` for an ordinary graph. Supply the original labels and direct links. The renderer computes the selection and adds a star and contrasting color to each matching node. A self-loop counts in both directions, while an isolated node has neither. Rerender the graph after changing its links to refresh the marks.
+
+For a route through required places, send `render_relationships` the ordered endpoints and waypoints in `nodeMark.stops`. Use 3–12 distinct IDs. Each leg highlights the minimum-hop connections, including ties, without passing another required stop out of order. If any leg fails, the entire query fails. Other vertices may appear on more than one leg.
+
+```json
+{"op":"network","title":"Route via Mill","args":{"labels":{"a":"Bridge","b":"Mill","c":"Pier","d":"Lock"},"links":[["a","c"],["a","b"],["b","d"],["d","c"]],"checks":[],"directed":true,"nodeMark":{"kind":"via","stops":["a","b","c"]}}}
+```
+
+For an undirected graph use `neighbors` to circle all direct partners of a vertex. Either endpoint may name the vertex. The same mark and direction apply to `validate_network` and `validate_relations` readings.
+
+```json
+{"op":"network","title":"Shared projects","args":{"labels":{"a":"Art","b":"Music","c":"Design"},"links":[["a","b"],["b","c"]],"checks":[],"directed":false,"nodeMark":{"kind":"neighbors","node":"b"}}}
+```
+
+```json
+{"op":"network","title":"Inputs and outputs","args":{"labels":{"x":"North","y":"South","z":"Depot"},"links":[["x","z"],["y","z"]],"checks":[],"nodeMark":"sources"}}
+```
+
+For a separate reading, `validate_relations` accepts `{"reading":{"pairs":[["x","z"],["y","z"]],"nodeMark":"sources"}}`. Use the same optional field with `links`, `events` or `validate_network`. A separate `validate_component` call can confirm just the requested property with `{"reading":{"nodeMark":"sinks"}}`. The model selects the property without naming the matching vertices.
+
+For directed queries, give `nodeMark` a structured value. `{"kind":"incoming","node":"z"}` circles the direct predecessors of `z`. Use `outgoing` for direct successors. `{"kind":"shortest","source":"x","target":"z"}` highlights every edge on a minimum-hop route, including ties. The two IDs must differ. An unreachable destination, an empty neighbor set or a conflict with a route color legend produces an error. The calculation ignores edge captions and uses unit costs.
+
+The independent reader can return direction and the query together. For example, call `validate_network` with the following arguments.
+
+```json
+{"reading":{"edges":[{"source":"x","target":"z","caption":""},{"source":"y","target":"z","caption":""}],"directed":true,"decision":"none","legend":false,"requiredJunctions":[],"nodeMark":{"kind":"incoming","node":"z"}}}
+```
+
+```json
+{"op":"flow","title":"Water filters","args":{"labels":{"a":"Inlet","b":"Divider","c":"Filter C","d":"Filter D","e":"Collector","f":"Outlet"},"routes":[["a","b","c","e","f"],["a","b","d","e","f"]],"blocked":[],"parallel":true,"split":"b","merge":"e"}}
+```
+
+For a state that can remain unchanged, pair a labeled self-loop with a matching `stays` entry. Automatic Draw and Chat proposals must also quote the original request in `evidence`. Direct `render_relationships` calls can omit `stays` for compatibility. Use `flow` or `circuit` for physical blockage.
+
+```json
+{"op":"network","title":"Door states","args":{"labels":{"c":"Closed","o":"Open"},"links":[["c","o","Push"],["o","o","Push"]],"checks":["return"],"stays":[{"node":"o","event":"Push","evidence":"Pushing an open door leaves it open."}]}}
+```
+
+### Circuit diagrams
+
+For an editable DC schematic, call `render_relationships` with `op: "circuit"`. In the compact form, declare every component once. The shared `feed` starts at positive and the shared `tail` ends at negative. Put one series chain in each entry of `branches`, in display order. Every branch needs a lamp or resistor. Give switches an explicit `open` boolean. Supply `volts` on the circuit and `ohms` on individual loads only when known.
+
+```json
+{"op":"circuit","title":"Power distribution","args":{"feed":[{"id":"p","label":"Source","role":"positive"},{"id":"enable","label":"Main","role":"switch","open":false}],"branches":[[{"id":"left","label":"Sensor","role":"resistor","ohms":15}],[{"id":"right","label":"Indicator","role":"lamp"}]],"tail":[{"id":"n","label":"Return","role":"negative"}]}}
+```
+
+The renderer adds a junction when a common device connects directly to several branches. The limit of 12 parts includes these junctions. The complete-route form remains available. Give each component a type in `components`. Use a single route through every load in series, or one complete route per parallel branch. Routes start at the positive terminal and end at the negative terminal. An open switch belongs in `blocked`. Its branch retains its wires and loses its current arrows.
+
+```json
+{"op":"circuit","title":"Parallel branches","args":{"labels":{"p":"Supply","k":"Switch","a":"Lamp","b":"Heater","n":"Return"},"components":{"p":"positive","k":"switch","a":"lamp","b":"resistor","n":"negative"},"routes":[["p","k","a","n"],["p","b","n"]],"blocked":["k"],"loads":["a","b"],"parallel":true,"volts":12,"ohms":{"b":6}}}
+```
+
+Use `junction` where wires meet and `wire` for an intermediate connection. The returned graph keeps ratings and types under `circuit`. Its `paths` and `edges` describe the external wiring. The separate `cell` mark draws the source. With insufficient ratings, the renderer leaves unknown currents unnumbered. Older graphs without component types retain their general network layout.
+
+### Gauges and partitions
+
+For a vertically calibrated gauge, give `render_geometry` one or two scales in left-to-right order and one measured level. The drawing places every tick and the filled region on a common physical axis.
+
+```json
+{"op":"gauge","title":"Reservoir","args":{"scales":[{"unit":"L","start":0,"end":2,"step":0.5},{"unit":"cL","start":0,"end":200,"step":25}],"level":{"unit":"mL","value":1250},"vessel":true}}
+```
+
+Choose units from one family. Volume supports mL, cL, dL and L. Length supports mm, cm, dm and m. Mass supports mg, g and kg. Use matching physical endpoints with one to eight complete intervals on each side. A vessel starts at zero. Set `vessel` to false for a vertical bar. The level must lie within the scale. `validate_operands` takes the same fields under `reading` with a verbatim `evidence` excerpt. Two independent readings must agree before the outline can change. Scale order, values and units stay fixed.
+
+For a perpendicular partition, `render_geometry` takes the physical upper and lower base lengths in `top` and `bottom`. Either base can be longer. Use `"center"` for symmetry or supply the horizontal distance between the left endpoints. The shorter base must project inside the longer base. The renderer computes the area of each nonempty region and rejects shapes too small to label.
+
+```json
+{"op":"trapezoid","title":"Cross section","args":{"top":12,"bottom":5,"height":4,"offset":3,"unit":"cm"}}
+```
+
+For the independent `validate_operands` reading, specify which base is longer with `longer` set to `upper`, `lower` or `equal`. Supply `wide`, `narrow`, `height`, `offset`, `unit` and `evidence`. For a rectangular frame use `inset` with outer `width`, `height` and a uniform inward `margin`. Its reading includes these three values, `unit` and `evidence`. Use an empty unit when none was supplied.
+
+### Transit and logic gates
+
+For services that share stops, call `render_relationships` with `op` set to `routes`. Each service lists its stops in travel order. Use the same spelling for a shared stop. The renderer gives each service a separate arrow on a shared leg, including when both travel in the same direction.
+
+```json
+{"op":"routes","title":"Campus services","args":{"layout":"vertical","services":[{"name":"Local","color":"purple","stops":["North","Square","Hall","Gate"]},{"name":"Express","color":"auto","stops":["Dock","Square","Hall","Park"]}]}}
+```
+
+Use `horizontal`, `vertical` or `circular` layout. Paths that cannot fit into consecutive layers use circular placement. A route can revisit a stop but cannot traverse the same directed leg twice. The limits are five services, 12 distinct stops and 24 traversals in total. Choose distinct colors from blue, green, orange, red and purple. Use `auto` for each unspecified color. The key lists named services. Use `""` for an unnamed service.
+
+Send the same `args` object under `reading` to `validate_relations`. During hosted generation, a separate reading checks complete trips. Two readings must agree before the system can revise layout, remove an unrequested name or restore automatic color selection. If the paths coincide exactly, each service keeps its original fields. Saved graphs retain the services with local stop IDs and one edge per distinct directed pair.
+
+For a combinational logic diagram call `render_relationships` with `op` set to `logic`. The graph uses editable labeled blocks and directed wires. Only primary inputs can supply values.
+
+```json
+{"op":"logic","title":"Signal path","args":{"layout":"horizontal","inputs":[{"name":"Run","value":1},{"name":"Hold","value":0}],"gates":[{"id":"free","kind":"not","sources":["Hold"]},{"id":"ready","kind":"and","sources":["Run","free"]}],"outputs":[{"name":"Go","source":"ready"}]}}
+```
+
+Use `horizontal` for left to right or `vertical` for top to bottom. NOT takes one signal. AND, OR, XOR, NAND, NOR and XNOR take two or more distinct signals. Use lowercase gate types in JSON. XOR uses odd parity. Inversion applies once after combining all inputs. Reuse one gate ID as a source to feed multiple destinations. The limit is 12 ports and gates combined and 24 wires. Feedback and unused signals are rejected.
+
+A `null` input is unknown. With all inputs unknown the graph shows wiring alone. With partial assignments, an undetermined wire shows `?`. This is local signal propagation and may leave a value unknown when two paths depend on the same unknown input. `validate_relations` accepts the same four argument fields under `reading`. Hosted generation checks the request independently, preserving port names, bit assignments, gate functions and wiring across internal ID changes. Only layout can be corrected after two readings agree. Saved drawings retain the computed labels as an editable snapshot.
+
+### Circuit checks and legends
+
+For supervised DC circuit readings, `validate_relations` accepts a `reading` containing `feed`, `devicePaths`, `tail` and `ordered`. Each device has an offered reference `id` from `d1` through `d12` and a `kind` of `lamp`, `resistor`, `open` or `closed`. Use each reference once. Common leads can be empty. Set `ordered` when the request fixes the order of the branches. The hosted planner separately compares these readings with the physical paths before publishing the drawing.
+
+Include `volts` and `resistances` in the independent reading. Use `null` for an unspecified supply voltage and an empty array for no specified resistances. Each rated lamp or resistor gets one record with its own reference. For example, a source with two parallel loads and one known resistance can have this reading.
+
+```json
+{"reading":{"feed":[],"devicePaths":[[{"id":"d1","kind":"lamp"}],[{"id":"d2","kind":"resistor"}]],"tail":[],"ordered":false,"junctions":{"split":"","merge":""},"contactRoles":{"split":"","merge":""},"volts":12,"resistances":[{"id":"d2","ohms":6}]}}
+```
+
+The comparison keeps the voltage, each device and its resistance together when whole branches can change order. Missing and supplied ratings are distinct. Earlier readings without these fields can confirm only an unrated circuit.
+
+For a shared junction, include `"junctions":{"split":"Inlet","merge":""}` inside `reading`. Copy each requested name literally. An empty string means the contact is unnamed. A reviewer can separately supply `"contactRoles":{"split":"","merge":"return junction"}` when the request uses those exact words for the unnamed contact. The planner can retain a role description already on its own contact. It assigns unused neutral identifiers in traversal order to other unnamed contacts. A name on a different contact blocks publication. Any change needs two agreeing readings. Direct rendering and saved graphs keep the supplied labels.
+
+When a proposed caption occurs in the request but the first reading leaves its contact unnamed and undescribed, the planner asks a reader to check the contacts alone. The reader sees only the original request and calls `validate_component` with both maps, for example `{"reading":{"junctions":{"split":"Inlet","merge":""},"contactRoles":{"split":"","merge":"return junction"}}}`. The names and every previously supplied role must agree.
+
+If a parallel circuit branches or rejoins directly at a supply terminal, two independent readings can confirm a separate junction there for a requested name. The terminal keeps its own label. The planner rejects conflicting names, preserves the original device paths and ratings, then checks the resulting circuit again.
+
+For a color key, set `legend` to `true` and label every link. The renderer assigns one color per distinct label, up to five.
+
+```json
+{"op":"network","title":"Access","args":{"labels":{"a":"Reader","b":"Record","c":"Log"},"links":[["a","b","reads"],["b","c","updates"]],"checks":[],"legend":true}}
+```
+
+### Linear proofs and calculations
+
+For English or Chinese linear proofs, use automatic Draw or board Chat with [native Lean enabled](lean-runtime.md#linear-theorems). Draw shows the variables, hypotheses and checked conclusion. Chat returns the Lean source. A second request reads the original claim independently before proof search.
+
+An MCP client can read `whitescroll://schema/linear-theorem` and call `formalize_linear` directly with a typed statement. Each side lists one integer coefficient per variable, then the constant term. This example asserts that adding one to a positive real yields a positive real.
+
+```json
+{"op":"linear_theorem","title":"正数加一","args":{"domain":"real","variables":["x"],"assumptions":[{"left":[1,0],"relation":">","right":[0,0]}],"conclusion":{"left":[1,1],"relation":">","right":[0,0]}}}
+```
+
+Check `verified` before presenting the result as a proof. Without native Lean, the tool returns a proposed script with `verified: false`. The `statementId` identifies the exact declaration. Direct MCP calls work offline and do not ask a model to interpret prose.
+
+Read `whitescroll://schema/statement` and call `validate_statement` to validate a second reading. This tool checks the input structure. The planner separately checks the excerpt against the request and compares the formalizations. For a theorem, use `{"reading":{"statement":…,"evidence":"…"}}` with the theorem's `args` as `statement`. For a calculation, supply a verdict on each dimension.
+
+```json
+{"reading":{"goal":"match","givens":"match","conditions":"match","units":"match","evidence":"Find the sum of 2 and 3."}}
+```
+
+Call `calculate` with the original operands and up to eight steps. Use `r1` to reference the first result, `r2` for the second and so on. The tool returns the worked `steps` and final `answer`. This call computes a subtotal and takes a percentage of it.
+
+```json
+{"op":"calculate","title":"Materials allowance","args":{"steps":[{"kind":"add","left":42.5,"right":17.5},{"kind":"percent","left":15,"right":"r1"}],"unit":"kg"}}
+```
+
+### Lean subject library
+
+Read `whitescroll://lean` to find the six subjects and their operation IDs. Each subject has a compact resource, such as `whitescroll://lean/relativity`, with ordered inputs, units, domain checks and formulas. Choose one operation and call `lean_library`. A direct client can do this offline without loading a language model.
+
+For example, these two requests use the per-request protocol. Clients that already negotiated a legacy version can omit `_meta`.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"uri":"whitescroll://lean/relativity"}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"lean_library","arguments":{"op":"time_dilation","title":"Moving clock","args":{"beta":0.6,"properSeconds":8}}}}
+```
+
+The lab time is 10 seconds. The reply includes worked `steps`, an `answer` and all `readings`. In each reading the exact value is `factor × √(radicand)`. Both components are rational strings. The `backend` field records native `lean` or portable `generated` execution. A calculation does not establish a new theorem. See [scope and assumptions](lean-runtime.md#subject-library).
+
+For a quantum example, pass `{"op":"born_probability","title":"Qubit","args":{"alphaReal":0.6,"alphaImag":0,"betaReal":0,"betaImag":0.8}}`. This gives probabilities 0.36 and 0.64. The tool rejects an unnormalized state. Choose `qubit_weights` explicitly to normalize a nonzero pair.
+
+### Python subject library
+
+The [Python API](../src/subjects/numerical) covers 116 worksheets across the same six subjects. Use `solve(subject, op, **inputs)` for any of the 80 exact calculations or 36 numerical ones. The numerical operations also have named functions in each subject module. Both entry points validate the same units, keys and domains as the MCP tools.
+
+```python
+from src.subjects.numerical import classical, solve
+
+period = classical.pendulum_period(lengthM=1, gravityMps2=9.81)
+print(period["answer"])  # T ≈ 2.00606668071 s
+clock = solve("relativity", "time_dilation", beta=0.6, properSeconds=8)
+print(clock["answer"])   # Δt = 10 s
+```
+
+For MCP, read `whitescroll://python` for numerical operation IDs and `whitescroll://python/<subject>` for their ordered inputs, conditions and formulas. Send a numerical request to `python_library`. The exact worksheets retain their existing `lean_library` IDs. Here is a numerical example with the per-request protocol. An initialized legacy client can omit `_meta`.
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"uri":"whitescroll://python/chemistry"}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"python_library","arguments":{"op":"ph_from_activity","title":"Acidity","args":{"hydrogenActivity":0.0001}}}}
+```
+
+The answer is pH ≈ 4. Each numerical reading includes the floating-point `estimate` and a display string `value`. The reply identifies the calculation backend as `python`, sets `approximate` to true and records the input validator in `guardBackend`. All six modules work offline with the standard library. See [available calculations and numerical limits](lean-runtime.md#python-numerical-worksheets).
+
+### Other science calculations and measurements
+
+Call `solve_science` with quantities in the indicated units. Diluting 25 mL of a 0.6 mol/L solution to 100 mL gives 0.15 mol/L.
+
+```json
+{"op":"dilution","title":"Dilution","args":{"initialMolPerL":0.6,"initialML":25,"finalML":100}}
+```
+
+Call `measure_study` with the original study and a selected input. Direct MCP clients supply both arguments. In the board UI, the server binds them from the verified selection before invoking the same tool. The planner supplies only the optional replacement value and language. Here changing the velocity of a 3 kg mass from 2 to 4 m/s changes its kinetic energy from 6 to 24 J. The response includes the original readings, proposed calculation, diagram and narration cues. See [science and measured objects](#science-and-measured-objects) for target IDs and units.
+
+On a fully revealed lesson diagram, select a measured input and ask Chat to change its value. Write the new value in digits using the displayed unit. A verified replacement opens **Try a new value** with the original and proposed readings, diagram and **Listen** cues. You can enter a different value or close the comparison to return to the unchanged lesson. Asking for the current reading alone leaves the comparison closed.
+
+To make a prediction first, open **Try a new value** on a series resistor or quadratic point. Enter a value and choose **Lower**, **Same**, **Higher** or **Skip** before pressing **Compare**. The dialog compares your prediction with the change in circuit current, secant slope or tangent slope. Your choice stays in the dialog. Direct Chat questions skip the prediction.
+
+MCP clients receive an optional `trend` for these changes. Its `metric` is `current`, `secant` or `tangent`. The `before` and `after` fields contain exact numbers as strings, and `direction` is `lower`, `same` or `higher`. Worksheet comparisons only include the calculation and preview.
+
+```json
+{"op":"study_reading","title":"Change velocity","args":{"study":{"version":1,"op":"kinetic_energy","args":{"massKg":3,"velocityMps":2}},"target":"q1","value":4}}
+```
+
+### Plots and geometry
+
+Use `render_plot` for [charts, functions and measured arrows](#arithmetic-and-plots). A vector starts at a board coordinate and its angle increases counterclockwise from the right.
+
+For a straight line, call `render_algebra` with its coefficients in the form `a*x + b*y = c`. Use an empty name for an axis to omit. Each requested crossing must be unique. Set `drawLine` to include the line itself.
+
+```json
+{"op":"intercepts","title":"Axis crossings","args":{"a":4,"b":3,"c":2,"xName":"U","yName":"V","drawLine":true}}
+```
+
+This returns U (0.5, 0) and V (0, 2/3). For a comparison that needs arithmetic per category, call `render_derived_chart` with one pair of source operands per row.
+
+```json
+{"op":"computed_bars","title":"Water used","args":{"rows":[{"name":"East","operation":"multiply","left":1.5,"right":4},{"name":"West","operation":"multiply","left":2,"right":5}],"unit":"L","orientation":"horizontal","highlight":"max"}}
+```
+
+This produces 6 L and 10 L. Choose `add`, `subtract`, `multiply`, `divide` or `percent` (left × right / 100). Use 1–8 distinct categories, a single unit or `""`, horizontal or vertical bars, and `none`, `min` or `max` for highlighting. For supplied measurements or a running series, use `render_geometry` with `bars`.
+
+Both calls return an editable drawing, an exact answer and a `verification` object with the rule, count and backend. Only `native` means that Lean ran for this call. The `generated` backend runs the exported rules locally. An independent reader can send the same argument fields plus a literal `evidence` excerpt under `reading` to `validate_operands`. Read its schema at `whitescroll://schema/operands`.
+
+```json
+{"op":"vectors","title":"Displacement","args":{"arrows":[{"origin":[180,260],"length":120,"angle":45,"color":"blue"}]}}
+```
+
+For measured diagrams, call `render_geometry` with the data in the original units. It returns an editable `title` and `drawing` offline and includes an `answer` when the construction yields a numerical summary. Use named points to build new points in dependency order. This example constructs a perpendicular from P to line AB and marks the right angle.
+
+```json
+{"op":"plane","title":"Perpendicular to a line","args":{"points":{"A":[-3,-1],"B":[3,2],"P":[-1,4]},"origin":"O","construct":[{"kind":"foot","name":"H","refs":["P","A","B"]}]}}
+```
+
+See [geometry operations](#measured-diagrams) for paths, intersections, ordered attachments, intervals, motion and area.
+
+For an aligned shadow diagram, call `render_shadow` with the labels in light order. It returns an editable `title` and `drawing` offline. The two rays graze the source and blocker and end on the receiving surface. Choose `sphere` or `screen`. Add a `penumbra` label for the outer pair of rays. Omit `geometry` for a schematic. See the [geometry options and limits](#shadow-diagrams).
+
+```json
+{"op":"shadow","title":"Light and shade","args":{"source":"Lamp","blocker":"Ball","receiver":"Wall","surface":"screen","umbra":"Full shadow","penumbra":"Partial shadow"}}
+```
+
+### Planning and freehand sketches
+
+For free-form requests, `plan_diagram` preserves the original prompt and `ask_tutor` preserves the original question, including whitespace. Set `visuals` to `true` for automatic drawings and also set `board` to `true` for tutor drawings. Each fresh DeepSeek proposal must use one native function call. Other model adapters pass a structured operation to the same local MCP tool registry.
+
+DeepSeek tool streams use an idle timeout of 30 seconds by default, capped at half of `model_api.timeout_seconds`. Set `model_api.tool_idle_seconds` to tune this limit. A timeout or connection reset can trigger one fresh inference while the adapter is still collecting tool arguments. It discards incomplete arguments and never retries a returned result or an HTTP rejection.
+
+When you ask about an object, the browser can share up to eight visible connectors along the highlighted path with the tutor. It sends endpoint captions, direction and any connector label. The highlight clears when you dismiss the selection.
+
+For [supported relationships](guide.md#independent-relation-checks), hosted automatic drawing sends the original request to the selected model for a separate reading. Whitescroll can ask one more question about a disputed transition, speaker attribution or incomplete list of flow paths. It checks any correction locally before returning a plan. These requests can add latency and API cost. Calling a renderer with explicit arguments still works offline.
+
+For non-calculation proposals, use `compose_board` for a sketch, sequence, annotation or image suggestion, `compose_cards` for Draw summaries, or `compose_reply` for Chat responses. These examples follow that order. The commands leave the active board unchanged.
+
+```json
+{"op":"sequence","title":"Exchange","args":{"actors":["Sender","Receiver"],"messages":[[0,"Request"],[1,"Reply"]]}}
+```
+
+```json
+{"op":"cards","title":"Revision","args":{"layout":"flow","items":[["Read","Identify the argument"],["Review","Check the evidence"]]}}
+```
+
+```json
+{"op":"answer","title":"Clarification","args":{"answer":"Which unit should the graph use?"}}
+```
+
+### Sentence examples
+
+To annotate a sentence, call `compose_board` with a separate ID for each part. Whitescroll reads the spaces between parts from `source`. A bracket includes both endpoints. An arrow connects two specific occurrences, even when the same word appears twice. See [Text annotations](#text-annotations) for comparisons and missing words.
+
+```json
+{"op":"annotate","title":"Verb phrase","args":{"lines":[{"source":"I can swim.","parts":[{"id":"i","text":"I"},{"id":"aux","text":"can"},{"id":"verb","text":"swim"},{"id":"stop","text":"."}]}],"spans":[{"exact":"can swim","start":"aux","end":"verb","label":"verb phrase"}],"pointers":[{"from":"aux","to":"verb"}]}}
+```
+
+Use `requirements` to check the number of brackets and arrows. A shared example can illustrate two statements about the same objects. The renderer finds a state for every object that satisfies the declared truth values. Direct MCP calls validate the supplied data locally and report missing fields to the caller.
+
+```json
+{"op":"annotate","title":"Motors","args":{"requirements":{"spans":1,"pointers":1,"example":true},"lines":[{"source":"Not all run","parts":[{"id":"a","text":"Not all"},{"id":"b","text":"run"}]},{"source":"None run","parts":[{"id":"c","text":"None"},{"id":"d","text":"run"}]}],"spans":[{"start":"a","label":"quantity"}],"pointers":[{"from":"a","to":"c"}],"example":{"count":3,"subject":"Motors","on":"Running","off":"Still","claims":[{"rule":"notAll","state":"on","truth":true},{"rule":"none","state":"on","truth":false}]}}}
+```
+
+### Decision diagrams
+
+For an editable decision diagram, call `render_graphic` with the following arguments. The local renderer checks the labeled retry and every consecutive pair in the required path before producing SVG. Removing the return edge makes the call fail.
+
+```json
+{"graph":{"nodes":[{"id":"a","label":"Draft"},{"id":"b","label":"Review"},{"id":"c","label":"Publish"}],"edges":[{"source":"a","target":"b"},{"source":"b","target":"a","label":"Revise"},{"source":"b","target":"c","label":"Approve"}],"checks":["retry"],"paths":[["a","b","a","b","c"]]}}
+```
+
+For an event that keeps the current state, use the same node ID for both endpoints and label the event. `render_graphic` draws a curved arrow back to that node. Each directed pair can appear once. Physical flow and circuit routes still require distinct nodes.
+
+```json
+{"graph":{"nodes":[{"id":"a","label":"Waiting"},{"id":"b","label":"Ready"}],"edges":[{"source":"a","target":"a","label":"No signal"},{"source":"a","target":"b","label":"Signal received"}],"paths":[["a","a","b"]],"checks":["return","choice"]}}
+```
+
+[Check a board layout](layout-audit.md) · [Development checks](guide.md#development-and-checks) · [Design and measurements](../RESEARCH.md)
