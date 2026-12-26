@@ -1,6 +1,7 @@
-import {apiFetch, demo} from '../shared/runtime.js';
+import {apiFetch, demo, readingOptions} from '../shared/runtime.js';
 import {cardIcon, diagram, escape as esc, previewDrawing, intactSquare, squareEquations, starter, tutorLabel, uid} from '../board/scene.js';
 import {openShelf, validCount, legacyCount} from '../storage/shelf.js';
+import {result_binding, switch_change} from '../storage/guard-rules.js';
 import {icon} from '../shared/icons.js';
 import {savedGraph, graphNotes} from '../labs/square-lab.js';
 import {generate, imageURL, imageSelection, resetImageSelection} from '../models/krea.js';
@@ -250,21 +251,67 @@ function currentStudy(page){
   return page?.lesson?.study&&studyVector(page)?page.lesson.study:undefined;
 }
 
-export function measuredTarget(focus){
-  if(demo||!focus?.partId||focus.visibleSteps!==undefined||studyVector(focus.page)!==focus.parent)return;
+function studyTarget(focus){
+  if(!focus?.partId||focus.visibleSteps!==undefined||studyVector(focus.page)!==focus.parent)return;
   const {page,item,parent}=focus,study=currentStudy(page);
   if(!study)return;
   const entity=(item.labelFor?parent.parts.find(p=>p.id===item.labelFor):item)?.entityId;
   const target=entity&&page.lesson.entities?.find(([,id])=>id===entity)?.[0];
-  if(!target)return;
+  if(target)return {target,study};
+}
+
+export function measuredTarget(focus){
+  const selected=studyTarget(focus);
+  if(!selected)return;
+  const {target,study}=selected;
   const {op,args}=study;
+  if(!demo&&op==='circuit'&&args.components?.[target]==='switch'){
+    const switches=Object.keys(args.components).filter(k=>args.components[k]==='switch');
+    return {target,study,unit:'Proposed position',switches};
+  }
   if(op==='circuit'&&(!Object.hasOwn(args.ohms??{},target)||args.routes.length!==1||args.blocked.length||!args.volts))return;
   if(op==='workflow'||op==='flow'||op==='annotate')return;
-  const unit=op==='circuit'?'Resistance (Ω)':op==='secant'?'x coordinate':'Value in the displayed unit';
-  return {target,study,unit};
+  const unit=op==='circuit'?'Resistance (Ω)':op==='secant'?'x coordinate':
+    op==='trajectories'?'Speed ('+args.units[1]+'/'+args.units[0]+')':'Value in the displayed unit';
+  const options=readingOptions?.(study,target);
+  if(demo&&!options?.length)return;
+  return {target,study,unit,options};
+}
+
+// Only the active object's final tool call can supply its calculation label.
+// Legacy replies have no such evidence and remain ordinary tutor messages.
+export function computedReading(reply,requestId,focus){
+  const call=reply.computed;
+  if(call===undefined)return false;
+  const inputs=call?.inputs;
+  const issued=[call?.requestId,call?.tool,call?.operation,call?.answer];
+  const shown=[requestId,reply.tool,reply.operation,reply.result?.answer];
+  if(!inputs||typeof inputs!=='object'||Array.isArray(inputs)||
+     !issued.every(s=>typeof s==='string'&&s.length>0))
+    throw Error('Incomplete calculation details. Ask again.');
+  if(reply.tool==='measure_study'){
+    const selected=studyTarget(focus);
+    if(!selected)throw Error('The selected study is no longer available.');
+    issued.push(inputs.target,JSON.stringify(inputs.study));
+    shown.push(selected.target,JSON.stringify(selected.study));
+    if(reply.comparison){
+      const key='open' in inputs?'open':'value';
+      issued.push(JSON.stringify(inputs[key]));
+      shown.push(JSON.stringify(reply.comparison[key]));
+    }
+  }
+  if(!result_binding(issued,shown,Object.keys(inputs)))
+    throw Error('The calculation does not match this selection. Ask again.');
+  return true;
 }
 
 const predictions={
+  gap:{label:'Final gap',
+    hint:'Read both positions at the right edge. Compare their separation at the same time, even if the lines have already crossed.',
+    next:'Could two paths have the same final gap but different meeting times?'},
+  paths:{label:'Complete paths',unit:'',
+    hint:'Trace each route from the positive terminal to the negative terminal. An open switch interrupts every route through it.',
+    next:'What changes if a switch sits on a lead shared by every route?'},
   current:{label:'Circuit current',unit:' A',
     hint:'Compare the two totals for ΣR. Divide the fixed supply voltage by each total to find the current.',
     next:'What would happen to the current if you doubled the supply voltage with the same resistors?'},
@@ -284,18 +331,32 @@ export function compareReading(focus,valid,comparison){
     if(comparison)throw Error('The selection changed. Ask again.');
     return;
   }
-  const {target,study,unit}=source,dialog=$('readingDialog'),input=$('readingInput');
+  const {target,study,unit,switches}=source,dialog=$('readingDialog'),input=$('readingInput');
+  input.min=study.op==='trajectories'?'0':'-1000000';
   if(comparison&&(comparison.target!==target||comparison.version!==study.version||
-     !Number.isFinite(comparison.value)||comparison.value<Number(input.min)||comparison.value>Number(input.max)||
+     (switches?typeof comparison.open!=='boolean'||'value' in comparison:
+      'open' in comparison||!Number.isFinite(comparison.value)||comparison.value<Number(input.min)||comparison.value>Number(input.max))||
      !['en','zh'].includes(comparison.language)||!comparison.reading))
     throw Error('The comparison does not match this selection. Ask again.');
   const status=$('readingStatus'),result=$('readingResult'),list=$('readingCues'),diagram=$('readingDiagram');
   const listen=$('listenReading');
-  const metric=study.op==='circuit'?'current':study.op==='secant'?(target==='anchor'?'tangent':'secant'):null;
-  const prediction=predictions[metric],picker=$('readingPrediction'),feedback=$('readingFeedback');
+  const metric=switches?'paths':study.op==='circuit'?'current':study.op==='trajectories'?'gap':
+    study.op==='secant'?(target==='anchor'?'tangent':'secant'):null;
+  const prediction=metric==='gap'?{...predictions.gap,unit:' '+study.args.units[1]}:predictions[metric];
+  const picker=$('readingPrediction'),feedback=$('readingFeedback');
   const choices=$('readingForm').elements.namedItem('readingDirection');
   $('readingQuestion').textContent=prediction?'Predict the change in '+prediction.label.toLowerCase()+' (optional)':'';
-  const language=comparison?.language??(/\p{Script=Han}/u.test(focus.page.lesson.narrative)?'zh':'en');
+  const language=source.options?.[0].language??comparison?.language??(/\p{Script=Han}/u.test(focus.page.lesson.narrative)?'zh':'en');
+  const presets=$('readingChoices');
+  input.disabled=input.hidden=demo||!!switches;
+  presets.disabled=presets.hidden=!input.hidden;
+  $('readingTitle').textContent=switches?'Try a switch position':'Try a new value';
+  $('readingUnit').htmlFor=input.hidden?presets.id:input.id;
+  if(switches){
+    presets.replaceChildren(new Option('Open','open'),new Option('Closed','closed'));
+    presets.value=(comparison?.open??!study.args.blocked.includes(target))?'open':'closed';
+  }
+  if(demo)presets.replaceChildren(...source.options.map(({value})=>new Option(String(value),String(value))));
   let request,voice,preview;
   function show(count){
     diagram.innerHTML=previewDrawing(preview.drawing.slice(0,count),true);
@@ -317,9 +378,10 @@ export function compareReading(focus,valid,comparison){
     $('readingGuess').textContent=$('readingActual').textContent=$('readingHint').textContent='';
     list.replaceChildren();diagram.replaceChildren();
     $('readingBefore').textContent=$('readingAfter').textContent='';
-    status.textContent='This comparison leaves the lesson unchanged.';
+    status.textContent=switches?'Original position · '+(study.args.blocked.includes(target)?'Open':'Closed'):
+      'This comparison leaves the lesson unchanged.';
   }
-  function present(data,guess){
+  function present(data,guess,opened){
     const {drawing,cues}=data?.preview??{};
     const line=s=>typeof s==='string'&&s.length>0&&s.length<=512;
     const rows=a=>Array.isArray(a)&&a.length>0&&a.length<=8&&a.every(line);
@@ -328,6 +390,12 @@ export function compareReading(focus,valid,comparison){
        !Array.isArray(cues)||cues.length!==4||cues.at(-1)?.strokes!==drawing.length||
        !cues.every((c,i)=>line(c?.text)&&Number.isInteger(c.strokes)&&c.strokes>=(i?cues[i-1].strokes:0)))
       throw Error('Invalid comparison. Select the object and try again.');
+    if(switches){
+      const blocked=data.preview.blocked;
+      if(typeof opened!=='boolean'||!Array.isArray(blocked)||blocked.length>switches.length||
+         !switch_change(switches,[target],study.args.blocked,blocked,opened?[target]:[])||
+         data.trend?.metric!=='paths')throw Error('The switch comparison does not match the selection.');
+    }
     const markup=previewDrawing(drawing,true);
     if(guess){
       const trend=data.trend;
@@ -340,7 +408,7 @@ export function compareReading(focus,valid,comparison){
       status.textContent=correct?'Your prediction was correct.':'Your prediction differed from the result.';
       $('readingHint').textContent=correct?prediction.next:prediction.hint;
       feedback.hidden=false;
-    }else status.textContent='The diagram and narration use the proposed value.';
+    }else status.textContent=switches?'The diagram shows the proposed position.':'The diagram and narration use the proposed value.';
     picker.hidden=true;
     preview=data.preview;
     $('readingBefore').textContent=data.before.join('\n');
@@ -356,7 +424,7 @@ export function compareReading(focus,valid,comparison){
   $('readingTarget').textContent=focus.label;
   $('readingUnit').textContent=unit;
   input.value=comparison?.value??'';
-  if(comparison)present(comparison.reading);
+  if(comparison)present(comparison.reading,'',comparison.open);
   input.oninput=()=>reset(!picker.hidden);
   $('closeReading').onclick=()=>dialog.close();
   dialog.onclose=()=>{
@@ -364,8 +432,9 @@ export function compareReading(focus,valid,comparison){
     $('readingTarget').textContent=input.value='';
     picker.hidden=true;
     $('readingQuestion').textContent='';
-    $('readingForm').onsubmit=input.oninput=listen.onclick=dialog.onclose=null;
+    $('readingForm').onsubmit=input.oninput=presets.onchange=listen.onclick=dialog.onclose=null;
   };
+  presets.onchange=input.oninput;
   $('readingForm').onsubmit=async event=>{
     event.preventDefault();
     const guess=prediction&&choices.value!=='skip'?choices.value:'';
@@ -373,15 +442,16 @@ export function compareReading(focus,valid,comparison){
     if(!valid())return dialog.close();
     const controller=request=new AbortController();
     picker.hidden=true;
-    status.textContent='Calculating…';
+    status.textContent=demo?'Opening saved comparison…':'Calculating…';
     try{
+      const change=switches?{open:presets.value==='open'}:{value:demo?Number(presets.value):input.valueAsNumber};
       const response=await apiFetch('/api/measure',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({study,target,value:input.valueAsNumber,language}),signal:controller.signal});
+        body:JSON.stringify({study,target,...change,language}),signal:controller.signal});
       const data=await response.json();
       if(controller!==request||!dialog.open)return;
       if(!valid())return dialog.close();
       if(!response.ok)throw Error(data.error);
-      present(data,guess);
+      present(data,guess,change.open);
     }catch(e){
       if(controller===request){
         picker.hidden=!prediction;
@@ -926,6 +996,12 @@ export function classroom(ui) {
       focus.description=undefined;
       focus.unanswered=undefined;
       focus.needsDescription=true;
+      $('objectReading').hidden=true;
+      $('objectReading').textContent='';
+      for(const label of $('messages').querySelectorAll('.objectTurn small[data-calculated]')){
+        label.textContent='Previous answer';
+        label.removeAttribute('data-calculated');
+      }
       update.remove();
       ui.chatMode();
       $('prompt').focus();
@@ -992,8 +1068,9 @@ export function classroom(ui) {
       if(reply.requestId!==requestId)throw Error('Reply did not match this selection. Ask again.');
       const text=reply.result.answer?.trim();
       if(!text)throw Error('No answer returned. Try again.');
+      const computed=computedReading(reply,requestId,focus);
       if(reply.comparison!==undefined){
-        if(reply.tool!=='measure_study'||!reply.comparison||data.selection.markIndex===undefined||
+        if(!computed||reply.tool!=='measure_study'||!reply.comparison||data.selection.markIndex===undefined||
            !originalStudy||originalStudy!==currentStudy(focus.page))
           throw Error('The comparison does not match the current lesson. Ask again.');
         compareReading(focus,valid,reply.comparison);
@@ -1009,7 +1086,8 @@ export function classroom(ui) {
         ui.chatMode();
       }
       answer.textContent=text;
-      if(['measure_study','solve_science','lean_library','python_library','calculate'].includes(reply.tool)){
+      if(computed){
+        label.dataset.calculated=reply.operation;
         label.textContent='Calculated · '+focus.label;
         const reading=$('objectReading');
         reading.textContent=text;
@@ -1656,12 +1734,15 @@ export function classroom(ui) {
         answer:'At x = 2, the square is zero. The minimum value of y is −1.'}};
     const owner={id:uid(),topic:'Complete the square',level:'Intermediate',history:[],completed:1,
       state:{index:0,pages:[page]}};
+    return openTrial(owner,true);
+  }
+  async function openTrial(owner,replay=false){
     const added=await ui.transaction((save,temporary)=>{
       if(ui.busy())return false;
       activateBook({books:[...shelf.books,owner],active:shelf.books.length},temporary);
       return true;
     },{trial:true});
-    if(added&&owner===book()&&!reducedMotion.matches&&!document.hidden)
+    if(added&&replay&&owner===book()&&!reducedMotion.matches&&!document.hidden)
       storyControl($('scroll').querySelector('.replay'));
     return added;
   }
@@ -1826,6 +1907,6 @@ export function classroom(ui) {
   $('cancelClass').onclick = () => {job?.abort();dialog.close();};
   dialog.oncancel = () => job?.abort();
   showProgress();
-  return {askObject,chat,showChat,resetRamp,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,importBook,removeBook,openExample,openSquare,openIncline,
+  return {askObject,chat,showChat,resetRamp,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,importBook,removeBook,openExample,openTrial,openSquare,openIncline,
     openInclineDemo,generating:()=>Boolean(job||composing)};
 }

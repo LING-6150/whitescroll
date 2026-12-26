@@ -3,7 +3,7 @@ from fractions import Fraction
 
 from ..lean import runtime as rules
 from .calculations import display
-from . import library
+from . import circuits, library, trajectories
 from .circuits import load_ids
 from ..drawing.figures import array, fields, index, number, require, secant_data
 from ..planner import verbatim
@@ -20,6 +20,7 @@ SCIENCE_INPUTS = {
     "linear_equation": ("a", "b", "c"),
 }
 QUANTITIES = {**SCIENCE_INPUTS, **library.QUANTITIES}
+MEASURED = ("secant", "circuit", "trajectories", *QUANTITIES)
 POSITIVE = {"molarMassGPerMol", "volumeL", "initialML", "finalML", "massKg", "volts", "ohms"}
 NONNEGATIVE = {"massG", "moles", "initialMolPerL", "seconds"}
 HALF = Fraction(1, 2)
@@ -52,13 +53,27 @@ def series(volts, resistors):
     return total, current, drops
 
 
+def series_principle(zh):
+    """Explain series_drop_scale within one circuit, holding the common current fixed."""
+    return ("串联电阻中的电流相同。由电压降等于电流乘以电阻可知，各电阻的电压降与阻值成正比。" if zh else
+            "Series resistors carry the same current. Since V = IR, their voltage drops are proportional to their resistances.")
+
+
+def series_path(args):
+    """Device IDs with measured drop labels, in supply-to-return order."""
+    if len(args["routes"]) != 1 or args["blocked"] or "volts" not in args:
+        return []
+    loads = load_ids(args)
+    path = [key for key in args["routes"][0] if key in loads]
+    return path if len(path) == len(loads) and all(k in args.get("ohms", {}) for k in path) else []
+
+
 def series_readings(args):
     """Return the measured voltages only for a fully specified single path."""
-    resistance = args.get("ohms", {})
-    loads = load_ids(args)
-    if (len(args["routes"]) != 1 or args["blocked"] or "volts" not in args or not loads
-            or not all(k in resistance for k in loads)):
+    loads = series_path(args)
+    if not loads:
         return None
+    resistance = args["ohms"]
     total, current, drops = series(number(args["volts"]), [number(resistance[k]) for k in loads])
     return total, current, dict(zip(loads, drops, strict=True))
 
@@ -97,8 +112,7 @@ def series_schematic(proposal):
     args = proposal["args"]
     volts = args["volts"]
     ratings = {f"R{i}": r for i,r in enumerate(args["ohms"],1)}
-    labels = {"pos": f"U = {display(quantity('volts',volts))} V", "neg": "U"}
-    labels.update({k: f"{k} · {display(quantity('ohms',r))} Ω" for k,r in ratings.items()})
+    labels = {"pos": "U", "neg": "U", **{k: k for k in ratings}}
     components = {"pos":"positive", "neg":"negative", **dict.fromkeys(ratings,"resistor")}
     return dict(op="circuit", title=proposal["title"],
                 args=dict(labels=labels, routes=[["pos",*ratings,"neg"]], blocked=[],
@@ -138,7 +152,10 @@ def solve(value):
     if op == "motion_1d":
         t, = other
         v, s = rules.motion(x, y, t, HALF)
-        return dict(steps=[f"v = u + a t = {display(v)} m/s", "Δx = (u + v) t / 2"],
+        readings = [dict(symbol=symbol, unit=unit, value=display(q), factor=str(q), radicand="1")
+                    for (symbol, unit, _), q in zip(library.OUTPUTS[op], (v, s), strict=True)]
+        return dict(op=op, readings=readings,
+                    steps=[f"v = u + a t = {display(v)} m/s", "Δx = (u + v) t / 2"],
                     answer=f"Δx = {display(s)} m")
     c, = other
     require(x, "No unique solution for a zero coefficient.")
@@ -147,16 +164,33 @@ def solve(value):
                 answer=f"x = {display(solution)}")
 
 
-def worksheet_reading(op, args):
+def worksheet_reading(op, args, outputs=None):
+    if outputs is not None:
+        choices = library.OUTPUT_CHOICES.get(op, ())
+        require(isinstance(outputs, list) and 1 <= len(outputs) <= len(choices)
+                and all(isinstance(s, str) and 1 <= len(s) <= 48 for s in outputs),
+                "Supply a nonempty list of worksheet output symbols.")
+        if op in library.QUANTITIES:
+            result = dict(op=op, readings=library.evaluate(op, args)[0])
+        else:
+            result = solve(dict(op=op, title=op, args=args))
+        selected = library.select_outputs(result, args, outputs, include_givens=False)
+        return dict(steps=selected["steps"], answer=selected["answer"])
     if op in library.QUANTITIES:
         return library.evaluate(op, args)[1]
-    return solve(dict(op=op, title=op, args=args))
+    # Measured diagrams retain their complete ordered working and cue boundaries.
+    result = solve(dict(op=op, title=op, args=args))
+    return dict(steps=result["steps"], answer=result["answer"])
 
 
-def worksheet(op, args, count):
+def worksheet(op, args, count, *, outputs=None, checked=None):
     """Each independent variable has a stable, selectable mark."""
     from ..drawing.figures import text
-    result = worksheet_reading(op, args)
+    if checked is None:
+        result = worksheet_reading(op, args, outputs)
+    else:
+        # Givens already have their own selectable marks on a measured page.
+        result = library.working(op, checked["readings"]) if "readings" in checked else checked
     inputs = [f"{input_label(op,k)} = {display(number(args[k]))}" for k in QUANTITIES[op]]
     rows = [*inputs, *result["steps"], result["answer"]]
     drawing = [text(200, 36+328*i/(len(rows)-1), label,
@@ -167,40 +201,77 @@ def worksheet(op, args, count):
     return drawing, ends, " · ".join(rows)
 
 
-def measure(value):
-    """Read a public study or evaluate one hypothetical change without mutation."""
-    from ..lessons.study import snapshot
+def measurement_inputs(value):
+    """Check the reading envelope without evaluating a proposed change."""
     fields(value, "op title args")
     require(value["op"] == "study_reading", "Expected a study reading.")
     verbatim(value["title"], 110)
     args = value["args"]
-    fields(args, "study target", "value language")
+    fields(args, "study target", "value open language")
     language = args.get("language", "en")
     require(language in ("en","zh"), "Choose en or zh for measured narration.")
     study, target = args["study"], verbatim(args["target"], 8)
-    fields(study, "version op args")
+    fields(study, "version op args", "outputs")
     require(type(study["version"]) is int and 1 <= study["version"] <= 12, "Invalid study version.")
     require(isinstance(study["args"], dict) and len(study["args"]) <= 8, "Invalid study arguments.")
-    snapshot(study, study["version"])
     data = study["args"]
+    require(isinstance(data.get("components", {}), dict), "Use typed circuit components.")
+    switch = study["op"] == "circuit" and data.get("components", {}).get(target) == "switch"
+    require("value" not in args if switch else "open" not in args,
+            "Use open only for a switch and value only for a numeric input.")
+    if "value" in args:
+        number(args["value"])
+    if "open" in args:
+        require(type(args["open"]) is bool, "Specify a boolean switch position.")
+    return study, target, language, switch
+
+
+def measure(value):
+    """Read a public study or evaluate one hypothetical change without mutation."""
+    from ..lessons.study import snapshot
+    study, target, language, switch = measurement_inputs(value)
+    snapshot(study, study["version"])
+    args, data = value["args"], study["args"]
     def comparison(result, updated):
         from ..lessons.readings import bind
         from ..lessons.study import render
-        drawing, ends, _ = render(study["op"], updated, 4)
+        drawing, ends, _ = render(study["op"], updated, 4, outputs=study.get("outputs"))
         cues = [dict(strokes=end) for end in ends]
-        bind(dict(layout="flow"), dict(study,args=updated), drawing, cues, language)
+        bind(dict(layout="flow"), dict(study,args=updated), drawing, cues, language, reading=result)
         result["preview"] = dict(drawing=drawing, cues=[dict(text=s["text"], strokes=s["strokes"]) for s in cues])
+        if switch:
+            result["preview"]["blocked"] = updated["blocked"]
         return result
+    if study["op"] == "trajectories":
+        require(target in ("v0", "v1") or target == "pair" and "value" not in args,
+                "Select one speed to change or read the pair together.")
+        before, old = trajectories.read(data, language == "zh")
+        if "value" not in args:
+            return dict(steps=before[:-1], answer=before[-1])
+        tracks = [dict(row, speed=args["value"]) if f"v{i}" == target else row
+                  for i, row in enumerate(data["tracks"])]
+        updated = dict(data, tracks=tracks)
+        after, new = trajectories.read(updated, language == "zh")
+        return comparison(dict(before=before, steps=after[:-1], answer=after[-1],
+                               trend=trend("gap", old, new)), updated)
+    if switch:
+        before, old = circuits.switch_reading(data, target, language == "zh")
+        if "open" not in args:
+            return dict(steps=before[:-1], answer=before[-1])
+        updated = circuits.switch_snapshot(data, target, args["open"])
+        after, new = circuits.switch_reading(updated, target, language == "zh")
+        return comparison(dict(before=before, steps=after[:-1], answer=after[-1],
+                               trend=trend("paths", old, new)), updated)
     if study["op"] in QUANTITIES:
         op = study["op"]
         keys = {f"q{i}": k for i,k in enumerate(QUANTITIES[op])}
         require(target in keys, "Select a measured input.")
-        original = worksheet_reading(op, data)
+        original = worksheet_reading(op, data, study.get("outputs"))
         if "value" not in args:
             return original
         key = keys[target]
         updated = {**data,key:args["value"]}
-        result = worksheet_reading(op, updated)
+        result = worksheet_reading(op, updated, study.get("outputs"))
         symbol = input_label(op, key)
         result["before"] = [f"{symbol} = {display(number(data[key]))}", *original["steps"],original["answer"]]
         result["steps"].insert(0, f"{symbol} = {display(number(updated[key]))}")

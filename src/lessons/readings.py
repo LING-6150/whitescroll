@@ -1,6 +1,8 @@
 """Give each measured lesson cue exactly the marks it reveals."""
 from ..drawing.figures import fmt, number, require, secant_data
-from ..subjects.science import QUANTITIES, series_readings
+from ..lean import guards
+from ..subjects.science import QUANTITIES, series_principle, series_readings
+from ..subjects.library import formulas
 from ..subjects.numerical import WORKSHEETS
 from .study import secant_ends, worked_cards
 
@@ -48,8 +50,8 @@ def _circuit(state, marks, zh):
     series = series_readings(args)
     if series:
         total, current, drops = series
-        notes = ("串联电路中的电流处处相等。各电阻两端的电压之和等于电源电压。" if zh else
-                 "Series components carry the same current. Their voltage drops add up to the supply voltage.")
+        notes = series_principle(zh) + ("各电压降之和等于电源电压。" if zh else
+                                        " Their voltage drops add up to the supply voltage.")
         question = "串联电路的总电阻和电流是多少？" if zh else "What are the total resistance and series current?"
         answer = f"ΣR = {fmt(total)} Ω, I = {fmt(current)} A"
     else:
@@ -71,8 +73,7 @@ def _circuit(state, marks, zh):
             say = (f"{label}。电流乘以电阻得到电压降。" if zh else
                    f"{label}. Multiply current by resistance to get the voltage drop.")
         elif series and key == args["routes"][0][-1]:
-            say = (f"回到负极 {label}。各电压降之和等于电源电压。" if zh else
-                   f"Return to {label}. The voltage drops add up to the supply voltage.")
+            say = (f"回到负极 {label}。" if zh else f"Return to {label}. ") + series_principle(zh)
         else:
             if key in resistance:
                 label += f" · {fmt(number(resistance[key]))} Ω"
@@ -97,9 +98,21 @@ def _worksheet(state, marks, zh):
         label = labels[0 if "id" in m else 2 if i==len(marks) else 1]
         readings.append((i,label,m["text"],m["text"]))
     op = state["op"]
+    if "outputs" in state:
+        # A projected worksheet has an input mark for each given, followed by
+        # one formula and one result for each independently requested symbol.
+        selected = state["outputs"]
+        require(len(marks) == len(QUANTITIES[op]) + 2 * len(selected), "Incomplete worksheet results.")
+        labels = formulas(op)
+        working = " · ".join(labels[s] for s in selected)
+        names = "、".join(selected) if zh else ", ".join(selected)
+        answer = " · ".join(m["text"] for m in marks[len(QUANTITIES[op])+1::2])
+        return (readings, f"把已知量代入公式 {working}。" if zh else f"Substitute the given values into {working}.",
+                f"根据已知条件，{names} 的值是多少？" if zh else f"Calculate {names} from the given values.",
+                answer)
     if op in WORKSHEETS:
-        formulas = " · ".join(f"{s} = {expr}" for s, _, expr in WORKSHEETS[op]["outputs"])
-        note = f"把已知量代入公式 {formulas}。" if zh else f"Substitute the given values into {formulas}."
+        working = " · ".join(formulas(op).values())
+        note = f"把已知量代入公式 {working}。" if zh else f"Substitute the given values into {working}."
     else:
         note = notes[op][int(zh)]
     return (readings, note,
@@ -111,26 +124,48 @@ def measured_steps(rows, count):
     """Retain only the positions of explicit card-free steps in a measured lesson."""
     steps = [{} for _ in range(count)]
     if isinstance(rows, list) and len(rows) == count:
+        card = 0
         for step, row in zip(steps, rows):
             if row is False or (isinstance(row, dict) and row.keys() <= {"say", "add", "hold"}
                                 and isinstance(row.get("say"), str) and row["say"].strip()):
                 step["card"] = None
+            else:
+                step["card"] = card
+                card += 1
     return steps
 
 
-def bind(raw, state, drawing, steps, language):
+def _trajectories(marks, reading, zh):
+    interval, first, second, gap = reading["steps"]
+    answer = reading["answer"]
+    principle = ("两条线的交点表示同一时刻两者位置相同。只检查指定的时间段。" if zh else
+                 "The lines meet when both positions are equal at the same time. Check only the given interval.")
+    question = "在这段时间内，两者何时何地相遇？" if zh else "When and where do they meet within this interval?"
+    labels = ("时间段", "轨迹一", "轨迹二", "相遇") if zh else ("Time window", "First path", "Second path", "Meeting")
+    ends = [i for i, mark in enumerate(marks, 1) if mark.get("id")]
+    details = [interval, first, second, gap + " · " + answer]
+    cues = [principle + " " + interval, first, second, details[-1]]
+    return list(zip([ends[0]-2, *ends, len(marks)],labels,cues,details,strict=True)), principle, question, answer
+
+
+def bind(raw, state, drawing, steps, language, *, reading=None):
     """No model-supplied amounts enter speech, cards, summary or quiz."""
     require(language in ("en", "zh"), "Choose en or zh for measured narration.")
     zh = language == "zh"
-    source = _curve if state["op"] == "secant" else _worksheet if state["op"] in QUANTITIES else _circuit
-    readings, notes, question, answer = source(state, drawing, zh)
-    # A numerical study supplies its own cards, including on pages where the
-    # model used continuation steps only. Keep explicit pauses when possible.
-    slots = [i for i, s in enumerate(steps) if s.get("card", i) is not None]
-    if raw["layout"] == "compare" and len(slots) != 2:
-        slots = [0, len(steps)-1]
-    elif len(slots) < 2:
-        slots = list(range(len(steps)))
+    if state["op"] == "trajectories":
+        readings, notes, question, answer = _trajectories(drawing, reading, zh)
+    else:
+        source = _curve if state["op"] == "secant" else _worksheet if state["op"] in QUANTITIES else _circuit
+        readings, notes, question, answer = source(state, drawing, zh)
+    # A legacy renderer can supply bare reveal steps or narration to replace,
+    # without any card assignment. A supplied mask has explicit card positions.
+    implicit = all("card" not in s for s in steps) or all(
+        "text" in s and s.get("card") is None for s in steps)
+    if implicit:
+        schedule = [raw["layout"] != "compare" or i in (0, len(steps)-1) for i in range(len(steps))]
+    else:
+        schedule = [s.get("card", i) is not None for i, s in enumerate(steps)]
+    require(guards.valid_cards(raw["layout"], schedule, len(steps)), "Invalid measured card schedule.")
     cards = []
     start = 0
     for i, step in enumerate(steps):
@@ -150,9 +185,9 @@ def bind(raw, state, drawing, steps, language):
             label = "观察" if zh else "Review"
             say = detail = ("观察已显示的标记，检查它们之间的关系。" if zh else
                             "Review the visible marks and how they relate to each other.")
-        step.update(text=say, card=len(cards) if i in slots else None)
+        step.update(text=say, card=len(cards) if schedule[i] else None)
         step.pop("hold", None)
-        if i in slots:
+        if schedule[i]:
             cards.append([label, detail, "-"])
         start = end
     if raw["layout"] == "timeline" and (worked := worked_cards(state, steps)):

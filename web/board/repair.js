@@ -1,4 +1,8 @@
 import {bounds,footprint,linkPath,port} from './scene.js';
+import {placement_pair,placement_text} from '../storage/guard-rules.js';
+
+export const isEditText=kind=>placement_text([kind]);
+export const placementPair=(target,reference)=>placement_pair([target],[reference]);
 
 // Conservative integer bounds. A board unit is 1024 ticks.
 const unit=1024;

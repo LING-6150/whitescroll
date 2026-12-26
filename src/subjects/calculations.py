@@ -1,8 +1,10 @@
 """Bounded arithmetic on structured operands. Never evaluate expression text."""
 from fractions import Fraction
 
-from ..lean.runtime import ARITHMETIC, counted_grid
-from ..lean.generated.geometry_rules import GRID_LIMIT
+from ..lean import guards
+from ..lean.runtime import ARITHMETIC, counted_grid, dot_capacity
+from ..lean.generated.geometry_rules import DOT_LIMIT, GRID_LIMIT
+from ..lean.generated.intent_rules import ANSWER_ONLY
 from ..drawing.figures import InvalidFigure, array, fields, require
 from ..planner import verbatim
 
@@ -14,8 +16,16 @@ SYMBOLS = {"add": "+", "subtract": "−", "multiply": "×", "divide": "÷",
            "power": "^", "percent": "% of"}
 WORDS = ("words_en", "words_zh")
 GRIDS = ("grid_en", "grid_zh")
-TEXT_FORMATS = ("working", "value", "quantity", *WORDS)
-FORMATS = (*TEXT_FORMATS, *GRIDS)
+DOTS = ("dots_en", "dots_zh")
+TEXT_FORMATS = ("working", *ANSWER_ONLY)
+FORMATS = (*TEXT_FORMATS, *GRIDS, *DOTS)
+
+
+def presentation(args, result):
+    """Project the verified tool result without discarding steps from the MCP response."""
+    if guards.answer_only(args.get("format", "working")):
+        return dict(result, steps=[])
+    return result
 
 
 def _english(n):
@@ -78,20 +88,30 @@ def _words(value, zh):
     return text
 
 
-def _grid(rows, cols, total, answer, zh):
-    """Derive every boundary and caption from the same two factors."""
+def _grid(rows, cols, total, answer, style):
+    """Derive every boundary, point and caption from the same two factors."""
     require(counted_grid(rows, cols, total), f"Use whole row and column counts from 1 to {GRID_LIMIT}.")
+    zh = style in ("grid_zh", "dots_zh")
     rows, cols = int(rows), int(cols)
     width = min(580, max(200, cols * 42))
     height = min(264, max(120, rows * 38))
     x, y = 495 - width / 2, 192 - height / 2
     marks = []
-    for i in range(rows+1):
-        v = y + i * height / rows
-        marks.append(dict(type="line", color="ink", points=[x, v, x+width, v]))
-    for j in range(cols+1):
-        u = x + j * width / cols
-        marks.append(dict(type="line", color="ink", points=[u, y, u, y+height]))
+    if style in DOTS:
+        require(dot_capacity(total), f"Use at most {DOT_LIMIT} individual dots.")
+        dx, dy = width / cols, height / rows
+        radius = min(12, dx * .32, dy * .32)
+        for i in range(rows):
+            v = y + (i + .5) * dy
+            points = [n for j in range(cols) for n in (x + (j + .5) * dx, v)]
+            marks.append(dict(type="dots", color="ink", points=points, radius=radius))
+    else:
+        for i in range(rows+1):
+            v = y + i * height / rows
+            marks.append(dict(type="line", color="ink", points=[x, v, x+width, v]))
+        for j in range(cols+1):
+            u = x + j * width / cols
+            marks.append(dict(type="line", color="ink", points=[u, y, u, y+height]))
     labels = [(x-74, 192, 136, f"{rows} 行" if zh else ("1 row" if rows == 1 else f"{rows} rows")),
               (495, y-28, 400, f"{cols} 列" if zh else ("1 column" if cols == 1 else f"{cols} columns")),
               (495, y+height+36, 700, f"{rows} × {cols} = {answer}")]
@@ -152,9 +172,9 @@ def calculate(value):
             right = f"({right})"
         lines.append(f"{left} {SYMBOLS[kind]} {right} = {display(result)}")
     number = _words(result, style == "words_zh") if style in WORDS else display(result)
-    answer = number + (" " + unit if unit and style != "value" else "")
+    answer = number + (" " + unit if unit and guards.shows_unit(style) else "")
     output = dict(answer=answer, steps=lines)
-    if style in GRIDS:
-        require(len(lines) == 1 and kind == "multiply", "A grid requires one row-by-column product.")
-        output["drawing"] = _grid(a, b, result, answer, style == "grid_zh")
+    if style in GRIDS or style in DOTS:
+        require(len(lines) == 1 and kind == "multiply", "An array requires one row-by-column product.")
+        output["drawing"] = _grid(a, b, result, answer, style)
     return output

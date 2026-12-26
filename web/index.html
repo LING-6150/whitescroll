@@ -83,6 +83,7 @@
     </div>
     <div class="options">
       <span id="demoLabel">Guided demo · No model</span>
+      <select id="demoSamples" hidden aria-label="Saved examples"><option value="">Examples</option></select>
       <button id="model" type="button" title="Model settings and status" aria-haspopup="true"><b></b><strong id="modelName">Qwen3</strong> <span>Local</span></button>
       <i></i>
       <button type="button" id="chatMode" data-icon="chat">Chat</button>
@@ -502,9 +503,10 @@
         <button type="button" id="closeReading">Close</button>
       </div>
       <p id="readingTarget"></p>
-      <label><span id="readingUnit"></span>
-        <input type="number" step="any" min="-1000000" max="1000000" required id="readingInput" autofocus>
-      </label>
+      <p id="readingSource" hidden>Precomputed comparisons · No live AI</p>
+      <label id="readingUnit" for="readingInput"></label>
+      <input type="number" step="any" min="-1000000" max="1000000" required id="readingInput" autofocus>
+      <select id="readingChoices" hidden></select>
       <button class="primary" type="submit">Compare</button>
       <fieldset id="readingPrediction" hidden>
         <legend id="readingQuestion"></legend>

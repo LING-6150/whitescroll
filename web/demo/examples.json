@@ -1,0 +1,1171 @@
+[
+  {
+    "label": "Series circuit",
+    "language": "en",
+    "file": {
+      "format": "whitescroll-class",
+      "version": 2,
+      "book": {
+        "topic": "Series Circuit: One Current",
+        "level": "Beginner",
+        "state": {
+          "index": 0,
+          "pages": [
+            {
+              "id": "03d61eac-7390-44bc-ac98-2a1f43837e07",
+              "name": "Series Circuit: One Current",
+              "objects": [
+                {
+                  "id": "dbbb1b68-7bf0-49ef-9019-767261756fbb",
+                  "type": "title",
+                  "diagramId": "dbbb1b68-7bf0-49ef-9019-767261756fbb",
+                  "color": "#233239",
+                  "x": 80,
+                  "y": 0,
+                  "w": 890,
+                  "h": 104,
+                  "text": "Series Circuit: One Current"
+                },
+                {
+                  "id": "81428abb-387c-4325-bac6-bf24e4764524",
+                  "type": "vector",
+                  "diagramId": "dbbb1b68-7bf0-49ef-9019-767261756fbb",
+                  "x": 22,
+                  "y": 127,
+                  "w": 440,
+                  "h": 440,
+                  "parts": [
+                    {
+                      "id": "21a3ec3d-5c2f-474d-a9c7-5edc0086fde1",
+                      "type": "box",
+                      "entityId": "a5a65a5a-9e5c-4208-9def-7269df997883",
+                      "color": "#246cba",
+                      "x": 20,
+                      "y": 11,
+                      "w": 360,
+                      "h": 42
+                    },
+                    {
+                      "id": "dbd4cd02-2ec8-49f9-ae39-53f4044449c0",
+                      "type": "text",
+                      "labelFor": "21a3ec3d-5c2f-474d-a9c7-5edc0086fde1",
+                      "color": "#246cba",
+                      "x": 24,
+                      "y": 14,
+                      "w": 352,
+                      "h": 36,
+                      "text": "+ Source · 12 V",
+                      "size": 19
+                    },
+                    {
+                      "id": "782831bc-c89a-40b8-b71d-3382c1e0d6ff",
+                      "type": "box",
+                      "entityId": "c27f73c5-b82c-4afb-baef-c034ddad3f87",
+                      "color": "#246cba",
+                      "x": 20,
+                      "y": 123,
+                      "w": 360,
+                      "h": 42
+                    },
+                    {
+                      "id": "812152e8-792e-4aa3-8c22-d412c3179283",
+                      "type": "text",
+                      "labelFor": "782831bc-c89a-40b8-b71d-3382c1e0d6ff",
+                      "color": "#246cba",
+                      "x": 24,
+                      "y": 126,
+                      "w": 352,
+                      "h": 36,
+                      "text": "4 Ω · 1 A · 4 Ω · 4 V",
+                      "size": 19
+                    },
+                    {
+                      "id": "236a1567-e0de-4ad4-82d0-8089d40a5f0a",
+                      "type": "link",
+                      "color": "#087563",
+                      "arrow": true,
+                      "editable": true,
+                      "a": "21a3ec3d-5c2f-474d-a9c7-5edc0086fde1",
+                      "b": "782831bc-c89a-40b8-b71d-3382c1e0d6ff"
+                    },
+                    {
+                      "id": "c1434320-2cfd-424c-acff-4f9a55add4f5",
+                      "type": "box",
+                      "entityId": "2e96b2f4-a7d3-442d-a8ce-ac7e1207b6c7",
+                      "color": "#246cba",
+                      "x": 20,
+                      "y": 235,
+                      "w": 360,
+                      "h": 42
+                    },
+                    {
+                      "id": "59f7d07f-a396-4c79-ad93-6f6d05a5bab1",
+                      "type": "text",
+                      "labelFor": "c1434320-2cfd-424c-acff-4f9a55add4f5",
+                      "color": "#246cba",
+                      "x": 24,
+                      "y": 238,
+                      "w": 352,
+                      "h": 36,
+                      "text": "8 Ω · 1 A · 8 Ω · 8 V",
+                      "size": 19
+                    },
+                    {
+                      "id": "ba4b9a1d-36e9-483a-81e8-d3f62efcf0d0",
+                      "type": "link",
+                      "color": "#087563",
+                      "arrow": true,
+                      "editable": true,
+                      "a": "782831bc-c89a-40b8-b71d-3382c1e0d6ff",
+                      "b": "c1434320-2cfd-424c-acff-4f9a55add4f5"
+                    },
+                    {
+                      "id": "c327b0c0-0906-4c9c-967f-4d75b0c878dc",
+                      "type": "box",
+                      "entityId": "873b9ebd-86ce-489f-8497-ded2e8d0321a",
+                      "color": "#246cba",
+                      "x": 20,
+                      "y": 347,
+                      "w": 360,
+                      "h": 42
+                    },
+                    {
+                      "id": "a082327b-85ff-4324-bd51-620d8d92febb",
+                      "type": "text",
+                      "labelFor": "c327b0c0-0906-4c9c-967f-4d75b0c878dc",
+                      "color": "#246cba",
+                      "x": 24,
+                      "y": 350,
+                      "w": 352,
+                      "h": 36,
+                      "text": "− Return",
+                      "size": 19
+                    },
+                    {
+                      "id": "f681d859-bdd1-4de3-8c07-942e8fd20a6f",
+                      "type": "link",
+                      "color": "#087563",
+                      "arrow": true,
+                      "editable": true,
+                      "a": "c1434320-2cfd-424c-acff-4f9a55add4f5",
+                      "b": "c327b0c0-0906-4c9c-967f-4d75b0c878dc"
+                    }
+                  ],
+                  "description": "Series Circuit: One Current"
+                },
+                {
+                  "id": "d230c990-abaf-44b2-ba08-de77658308bd",
+                  "type": "card",
+                  "diagramId": "dbbb1b68-7bf0-49ef-9019-767261756fbb",
+                  "x": 496,
+                  "y": 127,
+                  "w": 532,
+                  "h": 213,
+                  "text": "Source",
+                  "detail": "+ Source · 12 V",
+                  "index": 0,
+                  "layout": "spotlight"
+                },
+                {
+                  "id": "58a08c75-54c4-4c9c-b9b0-467f1eff0679",
+                  "type": "card",
+                  "diagramId": "dbbb1b68-7bf0-49ef-9019-767261756fbb",
+                  "x": 496,
+                  "y": 354,
+                  "w": 532,
+                  "h": 213,
+                  "text": "Return",
+                  "detail": "− Return",
+                  "index": 1,
+                  "layout": "spotlight"
+                }
+              ],
+              "lesson": {
+                "index": 0,
+                "notes": "Series components carry the same current. Their voltage drops add up to the supply voltage.",
+                "question": "What are the total resistance and series current?",
+                "answer": "ΣR = 12 Ω, I = 1 A",
+                "narrative": "Start at the positive terminal. + Source · 12 V. 4 Ω · 1 A · 4 Ω · 4 V. Multiply current by resistance to get the voltage drop. 8 Ω · 1 A · 8 Ω · 8 V. Multiply current by resistance to get the voltage drop. Return to − Return. The voltage drops add up to the supply voltage.",
+                "example": "+ Source · 12 V / 4 Ω · 1 A · 4 Ω · 4 V / 8 Ω · 1 A · 8 Ω · 8 V / − Return",
+                "steps": [
+                  {
+                    "text": "Start at the positive terminal. + Source · 12 V.",
+                    "stepId": "1.1",
+                    "card": 0,
+                    "view": "figure",
+                    "strokes": 2
+                  },
+                  {
+                    "text": "4 Ω · 1 A · 4 Ω · 4 V. Multiply current by resistance to get the voltage drop. 8 Ω · 1 A · 8 Ω · 8 V. Multiply current by resistance to get the voltage drop.",
+                    "stepId": "1.2",
+                    "card": null,
+                    "view": "keep",
+                    "strokes": 8
+                  },
+                  {
+                    "text": "Return to − Return. The voltage drops add up to the supply voltage.",
+                    "stepId": "1.3",
+                    "card": 1,
+                    "view": "change",
+                    "strokes": 11
+                  }
+                ],
+                "study": {
+                  "op": "circuit",
+                  "version": 1,
+                  "args": {
+                    "labels": {
+                      "pos": "Source",
+                      "r1": "4 Ω",
+                      "r2": "8 Ω",
+                      "neg": "Return"
+                    },
+                    "routes": [
+                      [
+                        "pos",
+                        "r1",
+                        "r2",
+                        "neg"
+                      ]
+                    ],
+                    "blocked": [],
+                    "parallel": false,
+                    "volts": 12,
+                    "ohms": {
+                      "r1": 4,
+                      "r2": 8
+                    },
+                    "loads": [
+                      "r1",
+                      "r2"
+                    ],
+                    "components": {
+                      "pos": "positive",
+                      "r1": "resistor",
+                      "r2": "resistor",
+                      "neg": "negative"
+                    }
+                  }
+                },
+                "entities": [
+                  [
+                    "pos",
+                    "a5a65a5a-9e5c-4208-9def-7269df997883"
+                  ],
+                  [
+                    "r1",
+                    "c27f73c5-b82c-4afb-baef-c034ddad3f87"
+                  ],
+                  [
+                    "r2",
+                    "2e96b2f4-a7d3-442d-a8ce-ac7e1207b6c7"
+                  ],
+                  [
+                    "neg",
+                    "873b9ebd-86ce-489f-8497-ded2e8d0321a"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "30cc19bc-f2e0-4416-9a1b-1331988502c7",
+              "name": "Same Circuit, Two Voltage Drops",
+              "objects": [
+                {
+                  "id": "26ebb481-fe97-4c93-bf45-0aa8d8121c90",
+                  "type": "link",
+                  "diagramId": "cfa46c76-9296-4ff1-ba67-6cdb84d52d10",
+                  "color": "#526d68",
+                  "arrow": true,
+                  "a": "e882a429-2918-48d1-9b91-c17bde5e534b",
+                  "b": "f95f0bd1-28a4-418b-aa29-765b20349d69"
+                },
+                {
+                  "id": "559d3eea-6e43-45a8-b2b0-e75d49502caf",
+                  "type": "link",
+                  "diagramId": "cfa46c76-9296-4ff1-ba67-6cdb84d52d10",
+                  "color": "#526d68",
+                  "arrow": true,
+                  "a": "f95f0bd1-28a4-418b-aa29-765b20349d69",
+                  "b": "57c6270d-2bcc-4f6b-8336-b3003214ff50"
+                },
+                {
+                  "id": "cfa46c76-9296-4ff1-ba67-6cdb84d52d10",
+                  "type": "title",
+                  "diagramId": "cfa46c76-9296-4ff1-ba67-6cdb84d52d10",
+                  "color": "#233239",
+                  "x": 80,
+                  "y": 0,
+                  "w": 890,
+                  "h": 104,
+                  "text": "Same Circuit, Two Voltage Drops"
+                },
+                {
+                  "id": "fb24ce5f-563e-4766-8d48-cf7930a8e378",
+                  "type": "vector",
+                  "diagramId": "cfa46c76-9296-4ff1-ba67-6cdb84d52d10",
+                  "x": 22,
+                  "y": 127,
+                  "w": 440,
+                  "h": 440,
+                  "parts": [
+                    {
+                      "id": "5203dfac-7ebf-46eb-8c72-c06aaf526702",
+                      "type": "box",
+                      "entityId": "a5a65a5a-9e5c-4208-9def-7269df997883",
+                      "color": "#246cba",
+                      "x": 20,
+                      "y": 11,
+                      "w": 360,
+                      "h": 42
+                    },
+                    {
+                      "id": "d46f9557-25f8-42d5-8b3f-be0099f4737d",
+                      "type": "text",
+                      "labelFor": "5203dfac-7ebf-46eb-8c72-c06aaf526702",
+                      "color": "#246cba",
+                      "x": 24,
+                      "y": 14,
+                      "w": 352,
+                      "h": 36,
+                      "text": "+ Source · 12 V",
+                      "size": 19
+                    },
+                    {
+                      "id": "bbd94745-9b10-42ed-8226-62b971ed4f41",
+                      "type": "box",
+                      "entityId": "c27f73c5-b82c-4afb-baef-c034ddad3f87",
+                      "color": "#246cba",
+                      "x": 20,
+                      "y": 123,
+                      "w": 360,
+                      "h": 42
+                    },
+                    {
+                      "id": "1d670a5e-6fdb-484f-86e9-23b8e5903f92",
+                      "type": "text",
+                      "labelFor": "bbd94745-9b10-42ed-8226-62b971ed4f41",
+                      "color": "#246cba",
+                      "x": 24,
+                      "y": 126,
+                      "w": 352,
+                      "h": 36,
+                      "text": "4 Ω · 1 A · 4 Ω · 4 V",
+                      "size": 19
+                    },
+                    {
+                      "id": "ee2e0819-251a-4b0f-affe-c249cbf7382f",
+                      "type": "link",
+                      "color": "#087563",
+                      "arrow": true,
+                      "editable": true,
+                      "a": "5203dfac-7ebf-46eb-8c72-c06aaf526702",
+                      "b": "bbd94745-9b10-42ed-8226-62b971ed4f41"
+                    },
+                    {
+                      "id": "b5a10b7c-92b9-4ed5-b471-8c04e814e534",
+                      "type": "box",
+                      "entityId": "2e96b2f4-a7d3-442d-a8ce-ac7e1207b6c7",
+                      "color": "#246cba",
+                      "x": 20,
+                      "y": 235,
+                      "w": 360,
+                      "h": 42
+                    },
+                    {
+                      "id": "4f1d3667-ff4c-4d16-8d21-f5aa590c4eab",
+                      "type": "text",
+                      "labelFor": "b5a10b7c-92b9-4ed5-b471-8c04e814e534",
+                      "color": "#246cba",
+                      "x": 24,
+                      "y": 238,
+                      "w": 352,
+                      "h": 36,
+                      "text": "8 Ω · 1 A · 8 Ω · 8 V",
+                      "size": 19
+                    },
+                    {
+                      "id": "1304732b-61b1-47ae-9726-6b2e2a000533",
+                      "type": "link",
+                      "color": "#087563",
+                      "arrow": true,
+                      "editable": true,
+                      "a": "bbd94745-9b10-42ed-8226-62b971ed4f41",
+                      "b": "b5a10b7c-92b9-4ed5-b471-8c04e814e534"
+                    },
+                    {
+                      "id": "514213c3-ce0b-4dc5-aaad-76b7525285b9",
+                      "type": "box",
+                      "entityId": "873b9ebd-86ce-489f-8497-ded2e8d0321a",
+                      "color": "#246cba",
+                      "x": 20,
+                      "y": 347,
+                      "w": 360,
+                      "h": 42
+                    },
+                    {
+                      "id": "de075b23-d2c7-47b6-9d70-1b733ae96f8b",
+                      "type": "text",
+                      "labelFor": "514213c3-ce0b-4dc5-aaad-76b7525285b9",
+                      "color": "#246cba",
+                      "x": 24,
+                      "y": 350,
+                      "w": 352,
+                      "h": 36,
+                      "text": "− Return",
+                      "size": 19
+                    },
+                    {
+                      "id": "edffd516-3c4a-4003-a077-67b87a94617e",
+                      "type": "link",
+                      "color": "#087563",
+                      "arrow": true,
+                      "editable": true,
+                      "a": "b5a10b7c-92b9-4ed5-b471-8c04e814e534",
+                      "b": "514213c3-ce0b-4dc5-aaad-76b7525285b9"
+                    }
+                  ],
+                  "description": "Same Circuit, Two Voltage Drops"
+                },
+                {
+                  "id": "e882a429-2918-48d1-9b91-c17bde5e534b",
+                  "type": "card",
+                  "diagramId": "cfa46c76-9296-4ff1-ba67-6cdb84d52d10",
+                  "x": 496,
+                  "y": 127,
+                  "w": 532,
+                  "h": 122.5,
+                  "text": "Source",
+                  "detail": "+ Source · 12 V",
+                  "index": 0,
+                  "layout": "flow"
+                },
+                {
+                  "id": "f95f0bd1-28a4-418b-aa29-765b20349d69",
+                  "type": "card",
+                  "diagramId": "cfa46c76-9296-4ff1-ba67-6cdb84d52d10",
+                  "x": 496,
+                  "y": 285.5,
+                  "w": 532,
+                  "h": 122.5,
+                  "text": "8 Ω",
+                  "detail": "4 Ω · 1 A · 4 Ω · 4 V · 8 Ω · 1 A · 8 Ω · 8 V",
+                  "index": 1,
+                  "layout": "flow"
+                },
+                {
+                  "id": "57c6270d-2bcc-4f6b-8336-b3003214ff50",
+                  "type": "card",
+                  "diagramId": "cfa46c76-9296-4ff1-ba67-6cdb84d52d10",
+                  "x": 496,
+                  "y": 444,
+                  "w": 532,
+                  "h": 123,
+                  "text": "Return",
+                  "detail": "− Return",
+                  "index": 2,
+                  "layout": "flow"
+                }
+              ],
+              "lesson": {
+                "index": 1,
+                "notes": "Series components carry the same current. Their voltage drops add up to the supply voltage.",
+                "question": "What are the total resistance and series current?",
+                "answer": "ΣR = 12 Ω, I = 1 A",
+                "narrative": "Start at the positive terminal. + Source · 12 V. 4 Ω · 1 A · 4 Ω · 4 V. Multiply current by resistance to get the voltage drop. 8 Ω · 1 A · 8 Ω · 8 V. Multiply current by resistance to get the voltage drop. Return to − Return. The voltage drops add up to the supply voltage.",
+                "example": "+ Source · 12 V / 4 Ω · 1 A · 4 Ω · 4 V / 8 Ω · 1 A · 8 Ω · 8 V / − Return",
+                "steps": [
+                  {
+                    "text": "Start at the positive terminal. + Source · 12 V.",
+                    "stepId": "2.1",
+                    "card": 0,
+                    "view": "figure",
+                    "strokes": 2
+                  },
+                  {
+                    "text": "4 Ω · 1 A · 4 Ω · 4 V. Multiply current by resistance to get the voltage drop. 8 Ω · 1 A · 8 Ω · 8 V. Multiply current by resistance to get the voltage drop.",
+                    "stepId": "2.2",
+                    "card": 1,
+                    "view": "figure",
+                    "strokes": 8
+                  },
+                  {
+                    "text": "Return to − Return. The voltage drops add up to the supply voltage.",
+                    "stepId": "2.3",
+                    "card": 2,
+                    "view": "keep",
+                    "strokes": 11
+                  }
+                ],
+                "study": {
+                  "op": "circuit",
+                  "version": 2,
+                  "args": {
+                    "labels": {
+                      "pos": "Source",
+                      "r1": "4 Ω",
+                      "r2": "8 Ω",
+                      "neg": "Return"
+                    },
+                    "routes": [
+                      [
+                        "pos",
+                        "r1",
+                        "r2",
+                        "neg"
+                      ]
+                    ],
+                    "blocked": [],
+                    "parallel": false,
+                    "volts": 12,
+                    "ohms": {
+                      "r1": 4,
+                      "r2": 8
+                    },
+                    "loads": [
+                      "r1",
+                      "r2"
+                    ],
+                    "components": {
+                      "pos": "positive",
+                      "r1": "resistor",
+                      "r2": "resistor",
+                      "neg": "negative"
+                    }
+                  }
+                },
+                "entities": [
+                  [
+                    "pos",
+                    "a5a65a5a-9e5c-4208-9def-7269df997883"
+                  ],
+                  [
+                    "r1",
+                    "c27f73c5-b82c-4afb-baef-c034ddad3f87"
+                  ],
+                  [
+                    "r2",
+                    "2e96b2f4-a7d3-442d-a8ce-ac7e1207b6c7"
+                  ],
+                  [
+                    "neg",
+                    "873b9ebd-86ce-489f-8497-ded2e8d0321a"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "31de7ded-769c-4ae8-b194-e5892e3790d8",
+              "name": "Series Circuit Review: Current and Voltage Drops",
+              "objects": [
+                {
+                  "id": "508492f7-36e3-41b4-8aed-dfae3db1b67a",
+                  "type": "title",
+                  "diagramId": "508492f7-36e3-41b4-8aed-dfae3db1b67a",
+                  "color": "#233239",
+                  "x": 80,
+                  "y": 0,
+                  "w": 890,
+                  "h": 104,
+                  "text": "Series Circuit Review: Current and Voltage Drops"
+                },
+                {
+                  "id": "1e143346-d20d-4a6b-9cec-a9df8ad32b00",
+                  "type": "card",
+                  "diagramId": "508492f7-36e3-41b4-8aed-dfae3db1b67a",
+                  "x": 27.5,
+                  "y": 142,
+                  "w": 313,
+                  "h": 230,
+                  "text": "Working 1",
+                  "detail": "ΣR = 12 Ω",
+                  "index": 0,
+                  "layout": "recall"
+                },
+                {
+                  "id": "0f187acc-97ec-429f-bd51-869ec18b820b",
+                  "type": "card",
+                  "diagramId": "508492f7-36e3-41b4-8aed-dfae3db1b67a",
+                  "x": 368.5,
+                  "y": 142,
+                  "w": 313,
+                  "h": 230,
+                  "text": "Working 2",
+                  "detail": "I = U / ΣR = 1 A",
+                  "index": 1,
+                  "layout": "recall"
+                },
+                {
+                  "id": "83de1a5b-fffe-45b9-8dc2-86d87b3ef8bf",
+                  "type": "card",
+                  "diagramId": "508492f7-36e3-41b4-8aed-dfae3db1b67a",
+                  "x": 709.5,
+                  "y": 142,
+                  "w": 313,
+                  "h": 230,
+                  "text": "Working 3",
+                  "detail": "R1 · 4 Ω → 4 V",
+                  "index": 2,
+                  "layout": "recall"
+                },
+                {
+                  "id": "fec0f87a-7d1d-42cf-87a1-bf2947ce4541",
+                  "type": "card",
+                  "diagramId": "508492f7-36e3-41b4-8aed-dfae3db1b67a",
+                  "x": 198,
+                  "y": 396,
+                  "w": 313,
+                  "h": 230,
+                  "text": "Working 4",
+                  "detail": "R2 · 8 Ω → 8 V",
+                  "index": 3,
+                  "layout": "recall"
+                },
+                {
+                  "id": "a0438b26-e581-463a-9e99-43dfd50d7978",
+                  "type": "card",
+                  "diagramId": "508492f7-36e3-41b4-8aed-dfae3db1b67a",
+                  "x": 539,
+                  "y": 396,
+                  "w": 313,
+                  "h": 230,
+                  "text": "Result",
+                  "detail": "ΣU = 12 V",
+                  "index": 4,
+                  "layout": "recall"
+                }
+              ],
+              "lesson": {
+                "index": 2,
+                "notes": "Check the operations, values and units in order.",
+                "question": "What does each step give from the supplied quantities?",
+                "answer": "ΣR = 12 Ω · I = U / ΣR = 1 A · R1 · 4 Ω → 4 V · R2 · 8 Ω → 8 V · ΣU = 12 V",
+                "narrative": "Can you reconstruct step 1 and explain its result? Can you reconstruct step 2 and explain its result? Can you reconstruct step 3 and explain its result? Can you reconstruct step 4 and explain its result? Can you reconstruct step 5 and explain its result?",
+                "example": "ΣR = 12 Ω · I = U / ΣR = 1 A · R1 · 4 Ω → 4 V · R2 · 8 Ω → 8 V · ΣU = 12 V",
+                "steps": [
+                  {
+                    "text": "Can you reconstruct step 1 and explain its result?",
+                    "stepId": "3.1",
+                    "strokes": 0
+                  },
+                  {
+                    "text": "Can you reconstruct step 2 and explain its result?",
+                    "stepId": "3.2",
+                    "strokes": 0
+                  },
+                  {
+                    "text": "Can you reconstruct step 3 and explain its result?",
+                    "stepId": "3.3",
+                    "strokes": 0
+                  },
+                  {
+                    "text": "Can you reconstruct step 4 and explain its result?",
+                    "stepId": "3.4",
+                    "strokes": 0
+                  },
+                  {
+                    "text": "Can you reconstruct step 5 and explain its result?",
+                    "stepId": "3.5",
+                    "strokes": 0
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "completed": 3,
+        "slideCount": 3,
+        "outline": [
+          "Series Circuit: One Current",
+          "Same Circuit, Two Voltage Drops",
+          "Series Circuit Review: Current and Voltage Drops"
+        ]
+      }
+    },
+    "options": {
+      "r1": [
+        8,
+        2
+      ],
+      "r2": [
+        4,
+        12
+      ]
+    }
+  },
+  {
+    "label": "Kinetic energy",
+    "language": "en",
+    "file": {
+      "format": "whitescroll-class",
+      "version": 2,
+      "book": {
+        "topic": "Kinetic Energy Depends on Speed",
+        "level": "Beginner",
+        "state": {
+          "index": 0,
+          "pages": [
+            {
+              "id": "822783e9-1094-4bbc-aa60-38e1510f973c",
+              "name": "Kinetic Energy Depends on Speed",
+              "objects": [
+                {
+                  "id": "64a0a324-8f3e-4bfe-98f2-68f41e141b40",
+                  "type": "title",
+                  "diagramId": "64a0a324-8f3e-4bfe-98f2-68f41e141b40",
+                  "color": "#233239",
+                  "x": 80,
+                  "y": 0,
+                  "w": 890,
+                  "h": 104,
+                  "text": "Kinetic Energy Depends on Speed"
+                },
+                {
+                  "id": "8c7da057-ba84-45a4-975b-735b2e08b442",
+                  "type": "vector",
+                  "diagramId": "64a0a324-8f3e-4bfe-98f2-68f41e141b40",
+                  "x": 22,
+                  "y": 127,
+                  "w": 440,
+                  "h": 440,
+                  "parts": [
+                    {
+                      "id": "ba36d140-1b60-458c-bdf5-7cd33231b2b4",
+                      "type": "text",
+                      "entityId": "645be9db-1dc3-4904-b3a3-efb3f98023b3",
+                      "color": "#246cba",
+                      "x": 10,
+                      "y": 18,
+                      "w": 380,
+                      "h": 36,
+                      "text": "m (kg) = 6",
+                      "size": 19
+                    },
+                    {
+                      "id": "a6b12507-22c9-4f33-b009-d0c5d75a36b3",
+                      "type": "text",
+                      "entityId": "edbe7ea6-ccf1-498d-9274-5761e7aadc88",
+                      "color": "#246cba",
+                      "x": 10,
+                      "y": 100,
+                      "w": 380,
+                      "h": 36,
+                      "text": "v (m/s) = 4",
+                      "size": 19
+                    },
+                    {
+                      "id": "d1a792fa-9f34-4079-a9fd-00f4314f5beb",
+                      "type": "text",
+                      "color": "#233239",
+                      "x": 10,
+                      "y": 182,
+                      "w": 380,
+                      "h": 36,
+                      "text": "K = m v² / 2",
+                      "size": 19
+                    },
+                    {
+                      "id": "97352dca-70d3-4169-baef-0e7a36a3d9c6",
+                      "type": "text",
+                      "color": "#233239",
+                      "x": 10,
+                      "y": 264,
+                      "w": 380,
+                      "h": 36,
+                      "text": "6 × (4)² / 2",
+                      "size": 19
+                    },
+                    {
+                      "id": "37609bea-fe77-44bd-ae91-640c05f5c163",
+                      "type": "text",
+                      "color": "#087563",
+                      "x": 10,
+                      "y": 346,
+                      "w": 380,
+                      "h": 36,
+                      "text": "K = 48 J",
+                      "size": 19
+                    }
+                  ],
+                  "description": "Kinetic Energy Depends on Speed"
+                },
+                {
+                  "id": "f5034adc-6bd8-48c8-9efb-eb172a191765",
+                  "type": "card",
+                  "diagramId": "64a0a324-8f3e-4bfe-98f2-68f41e141b40",
+                  "x": 496,
+                  "y": 127,
+                  "w": 532,
+                  "h": 213,
+                  "text": "Given",
+                  "detail": "m (kg) = 6 · v (m/s) = 4",
+                  "index": 0,
+                  "layout": "spotlight"
+                },
+                {
+                  "id": "e5042a86-6235-4016-a1d1-2038c6d52582",
+                  "type": "card",
+                  "diagramId": "64a0a324-8f3e-4bfe-98f2-68f41e141b40",
+                  "x": 496,
+                  "y": 354,
+                  "w": 532,
+                  "h": 213,
+                  "text": "Result",
+                  "detail": "6 × (4)² / 2 · K = 48 J",
+                  "index": 1,
+                  "layout": "spotlight"
+                }
+              ],
+              "lesson": {
+                "index": 0,
+                "notes": "Reversing velocity leaves the kinetic energy unchanged because the speed is squared.",
+                "question": "What result follows from the given quantities?",
+                "answer": "K = 48 J",
+                "narrative": "Reversing velocity leaves the kinetic energy unchanged because the speed is squared. Given · m (kg) = 6 · v (m/s) = 4. Calculation · K = m v² / 2. Result · 6 × (4)² / 2 · K = 48 J.",
+                "example": "m (kg) = 6 · v (m/s) = 4 · K = m v² / 2 · 6 × (4)² / 2 · K = 48 J",
+                "steps": [
+                  {
+                    "text": "Reversing velocity leaves the kinetic energy unchanged because the speed is squared. Given · m (kg) = 6 · v (m/s) = 4.",
+                    "stepId": "1.1",
+                    "card": 0,
+                    "view": "figure",
+                    "strokes": 2
+                  },
+                  {
+                    "text": "Calculation · K = m v² / 2.",
+                    "stepId": "1.2",
+                    "card": null,
+                    "view": "keep",
+                    "strokes": 3
+                  },
+                  {
+                    "text": "Result · 6 × (4)² / 2 · K = 48 J.",
+                    "stepId": "1.3",
+                    "card": 1,
+                    "view": "change",
+                    "strokes": 5
+                  }
+                ],
+                "study": {
+                  "op": "kinetic_energy",
+                  "version": 1,
+                  "args": {
+                    "massKg": 6,
+                    "velocityMps": 4
+                  }
+                },
+                "entities": [
+                  [
+                    "q0",
+                    "645be9db-1dc3-4904-b3a3-efb3f98023b3"
+                  ],
+                  [
+                    "q1",
+                    "edbe7ea6-ccf1-498d-9274-5761e7aadc88"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "e5b50981-beed-48d4-a777-c0f320eb4abe",
+              "name": "Energy and Speed Connection",
+              "objects": [
+                {
+                  "id": "6eb565e4-9cc7-444f-9fdd-f86ede310d37",
+                  "type": "link",
+                  "diagramId": "ecb83992-c606-4b00-b9a1-28df2fdb2ee4",
+                  "color": "#526d68",
+                  "arrow": true,
+                  "a": "32a02dd5-c6ab-4f0d-abc9-09034f95244d",
+                  "b": "c188a051-2769-4881-9d70-6c37aaec95a7"
+                },
+                {
+                  "id": "33a8ad7a-7b4f-4de3-baa8-1341e02845df",
+                  "type": "link",
+                  "diagramId": "ecb83992-c606-4b00-b9a1-28df2fdb2ee4",
+                  "color": "#526d68",
+                  "arrow": true,
+                  "a": "c188a051-2769-4881-9d70-6c37aaec95a7",
+                  "b": "46e7d552-797d-4bd5-bc48-469671046e8b"
+                },
+                {
+                  "id": "ecb83992-c606-4b00-b9a1-28df2fdb2ee4",
+                  "type": "title",
+                  "diagramId": "ecb83992-c606-4b00-b9a1-28df2fdb2ee4",
+                  "color": "#233239",
+                  "x": 80,
+                  "y": 0,
+                  "w": 890,
+                  "h": 104,
+                  "text": "Energy and Speed Connection"
+                },
+                {
+                  "id": "e2b7a9df-c16c-42c1-99eb-399c4f476c2a",
+                  "type": "vector",
+                  "diagramId": "ecb83992-c606-4b00-b9a1-28df2fdb2ee4",
+                  "x": 22,
+                  "y": 127,
+                  "w": 440,
+                  "h": 440,
+                  "parts": [
+                    {
+                      "id": "564d7c5a-7854-4f2f-a8f7-550dc801aed3",
+                      "type": "text",
+                      "entityId": "645be9db-1dc3-4904-b3a3-efb3f98023b3",
+                      "color": "#246cba",
+                      "x": 10,
+                      "y": 18,
+                      "w": 380,
+                      "h": 36,
+                      "text": "m (kg) = 6",
+                      "size": 19
+                    },
+                    {
+                      "id": "36e2b5f7-362e-4a52-9f36-26bdf57a9bec",
+                      "type": "text",
+                      "entityId": "edbe7ea6-ccf1-498d-9274-5761e7aadc88",
+                      "color": "#246cba",
+                      "x": 10,
+                      "y": 100,
+                      "w": 380,
+                      "h": 36,
+                      "text": "v (m/s) = 4",
+                      "size": 19
+                    },
+                    {
+                      "id": "362ba2b1-dd43-4e4b-ab4b-3aca847a3702",
+                      "type": "text",
+                      "color": "#233239",
+                      "x": 10,
+                      "y": 182,
+                      "w": 380,
+                      "h": 36,
+                      "text": "K = m v² / 2",
+                      "size": 19
+                    },
+                    {
+                      "id": "527cafd4-a627-4281-bed1-88e95da319af",
+                      "type": "text",
+                      "color": "#233239",
+                      "x": 10,
+                      "y": 264,
+                      "w": 380,
+                      "h": 36,
+                      "text": "6 × (4)² / 2",
+                      "size": 19
+                    },
+                    {
+                      "id": "1b4d64ff-9785-4b66-957a-77797adbca7e",
+                      "type": "text",
+                      "color": "#087563",
+                      "x": 10,
+                      "y": 346,
+                      "w": 380,
+                      "h": 36,
+                      "text": "K = 48 J",
+                      "size": 19
+                    }
+                  ],
+                  "description": "Energy and Speed Connection"
+                },
+                {
+                  "id": "32a02dd5-c6ab-4f0d-abc9-09034f95244d",
+                  "type": "card",
+                  "diagramId": "ecb83992-c606-4b00-b9a1-28df2fdb2ee4",
+                  "x": 496,
+                  "y": 127,
+                  "w": 532,
+                  "h": 122.5,
+                  "text": "Given",
+                  "detail": "m (kg) = 6 · v (m/s) = 4",
+                  "index": 0,
+                  "layout": "flow"
+                },
+                {
+                  "id": "c188a051-2769-4881-9d70-6c37aaec95a7",
+                  "type": "card",
+                  "diagramId": "ecb83992-c606-4b00-b9a1-28df2fdb2ee4",
+                  "x": 496,
+                  "y": 285.5,
+                  "w": 532,
+                  "h": 122.5,
+                  "text": "Calculation",
+                  "detail": "K = m v² / 2",
+                  "index": 1,
+                  "layout": "flow"
+                },
+                {
+                  "id": "46e7d552-797d-4bd5-bc48-469671046e8b",
+                  "type": "card",
+                  "diagramId": "ecb83992-c606-4b00-b9a1-28df2fdb2ee4",
+                  "x": 496,
+                  "y": 444,
+                  "w": 532,
+                  "h": 123,
+                  "text": "Result",
+                  "detail": "K = 48 J",
+                  "index": 2,
+                  "layout": "flow"
+                }
+              ],
+              "lesson": {
+                "index": 1,
+                "notes": "Reversing velocity leaves the kinetic energy unchanged because the speed is squared.",
+                "question": "What result follows from the given quantities?",
+                "answer": "K = 48 J",
+                "narrative": "Reversing velocity leaves the kinetic energy unchanged because the speed is squared. Given · m (kg) = 6 · v (m/s) = 4. Calculation · K = m v² / 2. Calculation · 6 × (4)² / 2. Result · K = 48 J.",
+                "example": "m (kg) = 6 · v (m/s) = 4 · K = m v² / 2 · 6 × (4)² / 2 · K = 48 J",
+                "steps": [
+                  {
+                    "text": "Reversing velocity leaves the kinetic energy unchanged because the speed is squared. Given · m (kg) = 6 · v (m/s) = 4.",
+                    "stepId": "2.1",
+                    "card": 0,
+                    "view": "figure",
+                    "strokes": 2
+                  },
+                  {
+                    "text": "Calculation · K = m v² / 2.",
+                    "stepId": "2.2",
+                    "card": 1,
+                    "view": "change",
+                    "strokes": 3
+                  },
+                  {
+                    "text": "Calculation · 6 × (4)² / 2.",
+                    "stepId": "2.3",
+                    "card": null,
+                    "view": "figure",
+                    "strokes": 4
+                  },
+                  {
+                    "text": "Result · K = 48 J.",
+                    "stepId": "2.4",
+                    "card": 2,
+                    "view": "keep",
+                    "strokes": 5
+                  }
+                ],
+                "study": {
+                  "op": "kinetic_energy",
+                  "version": 2,
+                  "args": {
+                    "massKg": 6,
+                    "velocityMps": 4
+                  }
+                },
+                "entities": [
+                  [
+                    "q0",
+                    "645be9db-1dc3-4904-b3a3-efb3f98023b3"
+                  ],
+                  [
+                    "q1",
+                    "edbe7ea6-ccf1-498d-9274-5761e7aadc88"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "ca090005-49be-4572-82af-435dff433af8",
+              "name": "Review: Kinetic Energy of the Cart",
+              "objects": [
+                {
+                  "id": "d763b962-a000-4607-ad9c-a5ff6f46825e",
+                  "type": "title",
+                  "diagramId": "d763b962-a000-4607-ad9c-a5ff6f46825e",
+                  "color": "#233239",
+                  "x": 80,
+                  "y": 0,
+                  "w": 890,
+                  "h": 104,
+                  "text": "Review: Kinetic Energy of the Cart"
+                },
+                {
+                  "id": "19681540-927b-48ba-8f20-1098a59e56e7",
+                  "type": "card",
+                  "diagramId": "d763b962-a000-4607-ad9c-a5ff6f46825e",
+                  "x": 27.5,
+                  "y": 142,
+                  "w": 313,
+                  "h": 297,
+                  "text": "Working 1",
+                  "detail": "K = m v² / 2",
+                  "index": 0,
+                  "layout": "recall"
+                },
+                {
+                  "id": "d6741309-82bf-4612-a8b9-613f906bc2eb",
+                  "type": "card",
+                  "diagramId": "d763b962-a000-4607-ad9c-a5ff6f46825e",
+                  "x": 368.5,
+                  "y": 142,
+                  "w": 313,
+                  "h": 297,
+                  "text": "Working 2",
+                  "detail": "6 × (4)² / 2",
+                  "index": 1,
+                  "layout": "recall"
+                },
+                {
+                  "id": "482c0143-ee86-49d2-9f26-97f5278629be",
+                  "type": "card",
+                  "diagramId": "d763b962-a000-4607-ad9c-a5ff6f46825e",
+                  "x": 709.5,
+                  "y": 142,
+                  "w": 313,
+                  "h": 297,
+                  "text": "Result",
+                  "detail": "K = 48 J",
+                  "index": 2,
+                  "layout": "recall"
+                }
+              ],
+              "lesson": {
+                "index": 2,
+                "notes": "Check the operations, values and units in order.",
+                "question": "What does each step give from the supplied quantities?",
+                "answer": "K = m v² / 2 · 6 × (4)² / 2 · K = 48 J",
+                "narrative": "Can you reconstruct step 1 and explain its result? Can you reconstruct step 2 and explain its result? Can you reconstruct step 3 and explain its result?",
+                "example": "K = m v² / 2 · 6 × (4)² / 2 · K = 48 J",
+                "steps": [
+                  {
+                    "text": "Can you reconstruct step 1 and explain its result?",
+                    "stepId": "3.1",
+                    "strokes": 0
+                  },
+                  {
+                    "text": "Can you reconstruct step 2 and explain its result?",
+                    "stepId": "3.2",
+                    "strokes": 0
+                  },
+                  {
+                    "text": "Can you reconstruct step 3 and explain its result?",
+                    "stepId": "3.3",
+                    "strokes": 0
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "completed": 3,
+        "slideCount": 3,
+        "outline": [
+          "Kinetic Energy Depends on Speed",
+          "Energy and Speed Connection",
+          "Review: Kinetic Energy of the Cart"
+        ]
+      }
+    },
+    "options": {
+      "q1": [
+        6,
+        2
+      ],
+      "q0": [
+        3,
+        9
+      ]
+    }
+  }
+]

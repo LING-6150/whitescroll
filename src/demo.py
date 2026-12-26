@@ -78,10 +78,40 @@ def standalone(site):
     return result.replace(TMP / result.name)
 
 
+def examples():
+    """Compile only the reviewed synthetic class exports, never a local shelf."""
+    from .mcp_tools import TOOLS
+
+    for entry in json.loads((WEB / "demo/examples.json").read_bytes()):
+        file, options = entry["file"], entry["options"]
+        book = file["book"]
+        pages = book["state"]["pages"]
+        if (set(file) != {"format", "version", "book"} or file["format"] != "whitescroll-class"
+                or file["version"] != 2
+                or set(book) != {"topic", "level", "state", "completed", "slideCount", "outline"}
+                or set(book["state"]) != {"index", "pages"}
+                or not (book["completed"] == book["slideCount"] == len(pages) == len(book["outline"]))
+                or any(set(page) != {"id", "name", "objects", "lesson"} for page in pages)):
+            raise ValueError("Expected a complete, shared class without session data.")
+        comparisons = []
+        for index, page in enumerate(pages):
+            lesson = page["lesson"]
+            if "study" not in lesson:
+                continue
+            for target, _ in lesson["entities"]:
+                for value in options.get(target, []):
+                    args = dict(study=lesson["study"], target=target, value=value, language=entry["language"])
+                    reading = TOOLS["measure_study"].call(dict(op="study_reading", title=entry["label"], args=args))
+                    comparisons.append(dict(page=index, target=target, value=value, reading=reading))
+        if not comparisons or {row["target"] for row in comparisons} != set(options):
+            raise ValueError("Each example change needs a measured object.")
+        yield dict(label=entry["label"], language=entry["language"], file=file, comparisons=comparisons)
+
+
 def assets():
     data = {"/art.json": ART, "/api/resources": LAYOUTS,
             "/api/example": json.loads((RESOURCES / "photosynthesis.json").read_bytes()),
-            "questions": QUESTIONS, "answers": list(answers())}
+            "questions": QUESTIONS, "answers": list(answers()), "examples": list(examples())}
     for rule in data["answers"]:
         rule["groups"] = question_groups(rule, rule["stepId"], rule.get("motion"))
     for name in ASSETS:

@@ -78,6 +78,30 @@ def stayRepair (l : Logic A B) (oldTarget oldEvent source target event : A) (was
 def quoted (source excerpt : String) : Bool :=
   !excerpt.isEmpty && (source.splitOn excerpt).length > 1
 
+def bareFormat := "value"
+
+def showsUnit (style : String) : Bool := style != bareFormat
+
+def answerOnlyFormats := [bareFormat, "quantity", "words_en", "words_zh"]
+
+def answerOnly (style : String) : Bool := answerOnlyFormats.contains style
+
+theorem answer_only_spec (style : String) :
+    answerOnly style = true ↔ style = "value" ∨ style = "quantity" ∨
+      style = "words_en" ∨ style = "words_zh" := by
+  simp [answerOnly, answerOnlyFormats, bareFormat]
+
+-- An omitted output label can be proposed only for a display that shows
+-- units. Even an explicitly empty field is supplied and therefore immutable.
+def omittedUnit (supplied : Bool) (style source excerpt label : String) : Bool :=
+  !supplied && showsUnit style && quoted source excerpt && quoted excerpt label
+
+theorem omitted_unit_spec (supplied : Bool) (style source excerpt label : String) :
+    omittedUnit supplied style source excerpt label = true ↔
+      supplied = false ∧ style ≠ "value" ∧
+      quoted source excerpt = true ∧ quoted excerpt label = true := by
+  simp [omittedUnit, showsUnit, bareFormat, and_assoc]
+
 -- Two independent readings must identify the same concern in the same
 -- part of the source. Either excerpt may contain additional context.
 def concern (source a b x y : String) : Bool :=
@@ -378,6 +402,11 @@ def python : String :=
   "def stay_repair(a, b, old_event, x, y, event):\n    return " ++
     stayRepair py "b" "old_event" "x" "y" "event" "a != b" ++ "\n\n\n" ++
   "def quoted(source, excerpt):\n    return bool(excerpt) and excerpt in source\n\n\n" ++
+  "def shows_unit(style):\n    return style != " ++ reprStr bareFormat ++ "\n\n\n" ++
+  "ANSWER_ONLY = " ++ reprStr answerOnlyFormats ++ "\n\n\n" ++
+  "def answer_only(style):\n    return style in ANSWER_ONLY\n\n\n" ++
+  "def omitted_unit(supplied, style, source, excerpt, label):\n" ++
+  "    return not supplied and shows_unit(style) and quoted(source, excerpt) and quoted(excerpt, label)\n\n\n" ++
   "def concern(source, a, b, x, y):\n" ++
   "    return a == b and quoted(source, x) and quoted(source, y) and (quoted(x, y) or quoted(y, x))\n\n\n" ++
   "DISPLAY_REFERENCES = " ++ (Lean.toJson (displaySymbols.map fun (k,v) =>

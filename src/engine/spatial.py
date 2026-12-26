@@ -19,7 +19,7 @@ Directly supplied labels and qualitative placement alone are allowed.
 Use reading with objects, notes, relations, coverage, placement, labels and connections.
 Objects are physical SHAPES ONLY. Never list any caption or connector in objects.
 One row per requested physical object. Each row has mark (a number from shapes), evidence
-(verbatim excerpt naming the object in the request), label (number of its text mark, 0 if none)
+(the shortest verbatim phrase naming this individual object), label (number of its text mark, 0 if none)
 and literal (exact text only if the user specifies the wording verbatim, otherwise "").
 The label number on a shape must come from captions and refer to that shape's text.
 Use a label only if the request supports that association. Independent notes, headings
@@ -164,11 +164,22 @@ def _relation(first, second, kind, connector):
     return rules.contains(start, limit, False, True, stop)
 
 
+class CoverageMismatch(GraphError):
+    """Only subject coverage failed. Other relations and evidence have been checked."""
+
+
 def check_drawing(drawing, data, source):
     axes = [key for key in AXES if key in data]
+    conflict = None
     if not guards.reviewed([], [], list(AXES), axes, [data[key] for key in axes]):
         details = ", ".join(f"{key}={data.get(key, 'missing')}" for key in AXES)
-        raise GraphError(f"Independent sketch review failed ({details}).")
+        message = f"Independent sketch review failed ({details})."
+        remaining = [k for k in axes if k != "coverage"]
+        if (data.get("coverage") != "mismatch"
+                or not guards.reviewed([], [], [k for k in AXES if k != "coverage"], remaining,
+                                       [data[k] for k in remaining])):
+            raise GraphError(message)
+        conflict = CoverageMismatch(message)
 
     def mark(key):
         if not 1 <= key <= len(drawing):
@@ -197,7 +208,74 @@ def check_drawing(drawing, data, source):
         connector = mark(item["via"]) if item["via"] else None
         if not _relation(mark(item["first"]), mark(item["second"]), item["kind"], connector):
             raise GraphError("A sketch relation disagrees with the rendered positions or arrow direction.")
+    if conflict:
+        raise conflict
     return len(data["relations"])
+
+
+def sketch_reference(source, drawing):
+    marks = dict(enumerate(drawing, 1))
+    shapes = {i:m for i,m in marks.items() if m["type"] not in ("text","link","arrow")}
+    if not shapes:
+        shapes = {i:m for i,m in marks.items() if m["type"] == "arrow"}
+    return dict(request=source,
+                shapes={i:dict(m, bounds=dict(zip(("left","top","right","bottom"), _bounds(m))))
+                        for i,m in shapes.items()},
+                captions={i:m for i,m in marks.items() if m["type"] == "text"},
+                connectors={i:m for i,m in marks.items() if i not in shapes and m["type"] != "text"})
+
+
+def confirm_icons(args, drawing, subjects, assess, evidence):
+    """Check all icon roles against the full catalog before changing any one of them."""
+    from ..planner import ART, encode
+    from .operations import indexed_sketch
+
+    if not subjects:
+        return
+    ordered = indexed_sketch(args)
+    icons = [i for i,mark in ordered if mark["type"] == "icon"]
+    if [mark for _,mark in ordered] != drawing or len(icons) != len(subjects):
+        raise GraphError("The sketch changed during review.")
+    items = [dict(id=i, kind=row["kind"], requested=row["requested"], center=row["center"])
+             for i,row in enumerate(subjects, 1)]
+    if not all(row["requested"] for row in items):
+        raise GraphError("Each illustration needs a requested subject.")
+    catalog = {entry["name"]:key for key,entry in ART.items()}
+    if len(catalog) != len(ART):
+        raise GraphError("Ambiguous illustration names.")
+
+    def select(reverse=False):
+        # Never show candidate assignments or the first reading to a reviewer.
+        context = dict(subjects=items, names=sorted(catalog, reverse=reverse))
+        before = encode(context).decode()
+        rows = assess(context, False).get("assessments", [])
+        if (not guards.reviewed([before], [encode(context).decode()], [str(i["id"]) for i in items],
+                                [str(r["id"]) for r in rows], [r["verdict"] for r in rows])
+                or any(r["shown"] not in catalog for r in rows)):
+            raise GraphError("Could not confirm a catalog illustration for every requested subject.")
+        return [(icons[r["id"]-1], catalog[r["shown"]]) for r in rows]
+
+    wanted = select()
+    current = {i:mark["name"] for i,mark in ordered if mark["type"] == "icon"}
+    changes = {i:key for i,key in wanted if current[i] != key}
+
+    def protected(pair):
+        for i,mark in pair[1]:
+            yield i, {k:v for k,v in mark.items() if k != "name" or i not in changes}
+
+    def project(pair):
+        return [(i,mark["name"]) for i,mark in pair[1] if mark["type"] == "icon"]
+
+    def revise(pair):
+        draft = pair[0]
+        for i,key in changes.items():
+            command, _, tail = draft["commands"][i].split(None, 2)
+            draft["commands"][i] = f"{command} {key} {tail}"
+        return draft, indexed_sketch(draft)
+
+    fixed, _ = confirm("sketch illustrations", (args, ordered), wanted, protected=protected,
+                       project=project, reread=lambda: select(True), revise=revise, evidence=evidence)
+    return fixed if changes else None
 
 
 def confirm_owners(args, drawing, reading, reread, evidence):

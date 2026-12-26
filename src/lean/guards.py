@@ -6,6 +6,7 @@ COMPONENTS, DEVICES = ids.COMPONENTS, ids.DEVICES
 STEP_VIEWS, FIRST_VIEWS = ids.STEP_VIEWS, ids.FIRST_VIEWS
 
 distinct = Rule("guard", ids.distinct_ids, 1)
+result_binding = Rule("guard", ids.result_binding, 3)
 confirmation = Rule("guard", ids.confirmation, 5)
 confirmed_subset = Rule("guard", ids.confirmed_subset, 6)
 reviewed = Rule("guard", ids.reviewed, 5)
@@ -14,6 +15,10 @@ VOCABULARIES = annotation_rules.VOCABULARIES
 classified = Rule("language", annotation_rules.classified, 2)
 same_ids = Rule("guard", ids.same_ids, 2)
 selection = Rule("guard", ids.selection, 2)
+bound_references = Rule("guard", ids.bound_references, 2)
+placement_pair = Rule("guard", ids.placement_pair, 2)
+card_schedule = Rule("guard", ids.card_schedule, 3)
+edit_list = Rule("guard", ids.edit_list, 2)
 mark_direction = Rule("guard", ids.mark_direction, 2)
 permutation = Rule("guard", ids.permutation, 2)
 disjoint = Rule("guard", ids.disjoint, 2)
@@ -32,14 +37,21 @@ simple_edges = Rule("guard", ids.simple_edges, 3)
 ordered_rows = Rule("guard", ids.ordered_rows, 2)
 same_rows = Rule("guard", ids.same_rows, 2)
 no_switch = Rule("guard", ids.no_switch, 3)
+switch_change = Rule("guard", ids.switch_change, 5)
 stays = Rule("graph", intent.stays, 2)
 stay_repair = Rule("graph", intent.stay_repair, 6)
 complete_path = Rule("graph", intent.complete_path, 2)
 _quoted = Rule("language", intent.quoted, 2)
+shows_unit = Rule("language", intent.shows_unit, 1)
+answer_only = Rule("language", intent.answer_only, 1)
+omitted_unit = Rule("language", intent.omitted_unit, 5)
 _label_series = Rule("language", intent.label_series, 4)
 stage_labels = Rule("language", intent.stage_labels, 3)
 caption = Rule("language", intent.caption, 6)
 _stage_labels = Rule("guard", ids.stage_labels, 1)
+AXIS_LABEL_LIMIT = ids.AXIS_LABEL_LIMIT
+uncertain_reading = Rule("guard", ids.uncertain_reading, 2)
+axis_labels = Rule("guard", ids.axis_labels, 1)
 _path_labels = Rule("guard", ids.path_labels, 1)
 _framing = Rule("guard", ids.framing, 1)
 
@@ -47,6 +59,15 @@ _framing = Rule("guard", ids.framing, 1)
 def framing(views, size):
     return (isinstance(views, list) and len(views) == size
             and all(isinstance(v, str) for v in views) and _framing(views))
+
+
+def valid_cards(layout, schedule, count):
+    """Project a typed card mask onto its ordered step positions."""
+    if (not isinstance(layout, str) or not isinstance(schedule, list) or len(schedule) != count
+            or not all(type(show) is bool for show in schedule)):
+        return False
+    steps = [str(i) for i in range(1, count + 1)]
+    return card_schedule([layout], steps, [s for s, show in zip(steps, schedule) if show])
 
 
 def caption_guard(op):

@@ -293,7 +293,7 @@ body:has(.resumeStory[hidden]) .rampResume{display:none}
 #predictionContext strong{color:#1865ae}
 #predictionContext span{display:inline-block;overflow-wrap:anywhere;max-width:100%}
 #predictionRamp{display:block;width:100%;background:#fbfdfc;border:1px solid var(--line);border-radius:12px}
-#predictionDialog:has(#predictionFeedback[hidden]) #predictionRamp{touch-action:none;cursor:crosshair}
+#predictionDialog:has(#predictionFeedback[hidden]) #predictionRamp{touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
 #predictionHint{margin:13px 0 10px;color:#405050}
 .predictionChoices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .predictionChoices label{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:4px;border:1px solid #c5cfcd;border-radius:9px;cursor:pointer;text-align:center;line-height:1.2}

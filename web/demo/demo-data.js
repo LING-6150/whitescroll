@@ -7,6 +7,19 @@ async function loadBundle(){
   return response.json();
 }
 const bundle=await loadBundle();
+export const examples=bundle.examples??[];
+
+// Imports can reorder object fields. Match all typed values, including the
+// study version, before offering a precomputed reading.
+const key=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?
+  Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+const readings=examples.flatMap(({file,language,comparisons})=>comparisons.map(row=>({
+  ...row,language,study:key(file.book.state.pages[row.page].lesson.study)
+})));
+export function readingOptions(study,target){
+  const id=key(study);
+  return readings.filter(row=>row.target===target&&row.study===id);
+}
 
 // Only compare full phrases from the same selection-specific lists as the server.
 function explanation(question,rule){
@@ -56,6 +69,15 @@ export async function demoFetch(path,options={}){
       busy:false,providers:[],image_models:[],krea:false,imagegen:false});
     if(path==='/api/illustrations')return Response.json([]);
     if(['/art.json','/api/resources','/api/example'].includes(path))return Response.json(bundle[path]);
+  }
+  if(method==='POST'&&path==='/api/measure'){
+    let data;
+    try{data=JSON.parse(options.body);}
+    catch{return Response.json({error:'Invalid comparison request.'},{status:400});}
+    const row=data&&Object.keys(data).length===4&&readingOptions(data.study,data.target)
+      .find(r=>r.value===data.value&&r.language===data.language);
+    return row?Response.json(row.reading):
+      Response.json({error:'This change is unavailable offline.'},{status:422});
   }
   if(method==='POST'&&path==='/api/chat'){
     let data;

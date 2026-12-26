@@ -9,15 +9,16 @@ from unicodedata import category
 from ..lean import guards, runtime as rules
 from ..subjects import circuits
 from ..subjects.geometry import InvalidFigure, require
-from .operation_spec import JSON_GRAMMAR
+from .operation_spec import JSON_GRAMMAR, format_guide
 from ..planner import encode
 
 
 class Missing:
     """Names in the reply are opaque keys, never model-supplied object paths."""
 
-    def __init__(self):
+    def __init__(self, *, instruction=""):
         self.fields = {}
+        self.instruction = instruction
 
     def add(self, path, description):
         key = ".".join(map(str, path))
@@ -45,6 +46,11 @@ class Missing:
                for path, _ in self.fields.values()):
             system += (" For a missing or invalid bracket label, replace the caption with one brief role "
                        "word of at most 10 characters. Do not repeat an overlong label. Preserve its meaning.")
+        if any(isinstance(spec, dict) and "maxLength" in spec for _, spec in self.fields.values()):
+            system += (" Respect maxLength including spaces and punctuation. Shorten overlong names "
+                       "to concise identifiers. Do not repeat an overlong original.")
+        if self.instruction:
+            system += " " + self.instruction
         keys = [json.dumps(json.dumps(name)+":") + ' (value | "null")' for name in fields]
         grammar = 'root ::= "{" ' + ' "," '.join(keys) + ' "}"\n' + JSON_GRAMMAR
         request = {k:v for k,v in original.items() if k not in ("visual_tools","response_format")}
@@ -86,6 +92,182 @@ class Missing:
         with closing(stream) if hasattr(stream, "close") else nullcontext():
             response = "".join(token for token, _ in stream if token)
         return self.merge(document, response)
+
+
+def clarify_format(document, domains, source, request, complete, trace=None, *, keep=None, field_hint=None):
+    """Ask once for rejected format fields. Never expose an operand as a writable path."""
+    gaps = Missing()
+    checks = {}
+    for path, allowed in domains.items():
+        value = document
+        for key in path:
+            if not isinstance(value, dict) or key not in value:
+                break  # Absence belongs to the normal required-field checks.
+            value = value[key]
+        else:
+            require(isinstance(value, str) and 0 < len(value) <= 80, "Invalid format field.")
+            if not guards.selection(list(allowed), [value]):
+                checks[path] = list(allowed)
+                hint = ("The application assigned this field. Confirm the single listed value even "
+                        "when the request does not name it. Return null for an explicit conflict."
+                        if len(allowed) == 1 else
+                        "Choose the format required by the original request. Return null if none can fulfill it.")
+                hint += format_guide(tuple(allowed))
+                gaps.add(path, dict(type="string", enum=list(allowed), description=hint))
+    if keep is not None and not guards.same_rows(list(document), keep):
+        require("fields" not in document, "Unexpected field declaration.")
+        if field_hint:
+            gaps.add(("fields",), dict(type="array", enum=[keep], description=field_hint))
+        else:
+            gaps.add(("fields",), dict(type="array", items=dict(type="string", enum=keep),
+                     description="Confirm the assigned field list for the lesson header and "
+                                 "calculation decision. This same list applies when inputs "
+                                 "are missing. Omit all draft prose. Do not solve the task."))
+    if not gaps:
+        return document
+    require(source, "Format clarification requires the original request.")
+    if trace is not None:
+        trace.setdefault("formatClarifications", []).append(list(gaps.fields))
+    assigned = {".".join(p): options[0] for p, options in checks.items() if len(options) == 1}
+    if "fields" in gaps.fields:
+        assigned["fields"] = keep
+    context = dict(request=source, assigned=assigned)
+    if field_hint and keep is not None:
+        context["validatedInputs"] = {k:document[k] for k in keep}
+        context["rejectedFields"] = [k for k in document if k not in keep]
+    else:
+        context["suppliedFields"] = list(document)
+    fixed = gaps.fill(document, request, complete, context)
+    for path, allowed in checks.items():
+        value = fixed
+        for key in path:
+            value = value[key]
+        require(isinstance(value, str) and len(value) <= 80 and guards.selection(allowed, [value]),
+                "The clarified format is unsupported.")
+    if "fields" in gaps.fields:
+        keys = fixed.pop("fields")
+        matches = guards.ordered_rows if field_hint else guards.permutation
+        require(isinstance(keys, list) and len(keys) == len(keep)
+                and all(isinstance(k, str) and len(k) <= 80 for k in keys)
+                and matches(keep, keys), "The clarified fields are invalid.")
+        fixed = {key:fixed[key] for key in keep}
+    return fixed
+
+
+def clarify_sketch(args, source, request, complete, trace):
+    """Expose only unbound IDs and rejected caption coordinates in a complete draft."""
+    import re
+    from ..drawing.drawing_commands import sketch_draft
+    from ..drawing.figures import array
+    from .operations import MAX_MARKS
+
+    if "commands" not in args:
+        return args  # The strict MCP boundary rejects missing input.
+    commands = array(args["commands"], 1, MAX_MARKS)
+    marks = [sketch_draft(c) for c in commands]
+    if not all(marks):
+        return args  # No recovery of malformed or truncated command strings.
+    declared = [m["id"] for m in marks if "id" in m]
+    require(guards.distinct(declared), "Duplicate drawing ID.")
+    gaps = Missing(instruction="Use only the declared IDs. For an ambiguous owner or endpoint "
+                   "return null. Only an out-of-bounds caption coordinate can be repositioned. "
+                   "Use its subject's position and the original request.")
+    slots = {}
+    limits = {"x": 900, "y": 400}
+    for i, mark in enumerate(marks):
+        if mark["type"] == "text":
+            offset = 3 if "owner" in mark else 2
+            literal = commands[i].split(None, offset + 2)[-1].rstrip()
+            require(len(literal) <= 48 and literal.isprintable(), "Use one printable sketch caption.")
+            for j, (axis, limit) in enumerate(limits.items()):
+                if not rules.contains(0, limit, True, True, mark["points"][j]):
+                    gaps.add(("commands", i, axis), dict(type="integer", minimum=0, maximum=limit))
+                    slots[i, axis] = offset + j
+        for key, index in (("owner", 2), ("from", 2), ("to", 3)):
+            if key in mark and not guards.selection(declared, [mark[key]]):
+                require(declared, "A sketch reference needs a declared object.")
+                gaps.add(("commands", i, key), dict(type="string", enum=declared))
+                slots[i, key] = index
+    if not guards.same_rows(list(args), ["commands"]):
+        require(not gaps and len(args) <= 8 and
+                all(isinstance(k, str) and 0 < len(k) <= 64 and
+                    (k == "commands" or v is None or isinstance(v, str) and len(v) <= 256)
+                    for k, v in args.items()),
+                "Unexpected sketch fields.")
+        return clarify_format(args, {}, source, request, complete, trace, keep=["commands"],
+                              field_hint="Confirm the listed fields only if the existing commands alone "
+                                         "fulfil the entire original sketch request. Otherwise return null.")
+    if not gaps:
+        return args
+    if trace is not None:
+        trace.setdefault("formatClarifications", []).append(list(gaps.fields))
+    patch = gaps.fill(dict(commands=[{} for _ in commands]), request, complete,
+                      dict(request=source, commands=commands, declared=declared))["commands"]
+    fixed = commands.copy()
+    for i, changes in enumerate(patch):
+        if not changes:
+            continue
+        # Replace tokens in the typed command, retaining even internal caption spacing.
+        spans = [m.span() for m in re.finditer(r"\S+", commands[i])]
+        for key in sorted(changes, key=lambda k: slots[i, k], reverse=True):
+            value = changes[key]
+            if key in limits:
+                require(type(value) is int and value.bit_length() <= 10 and
+                        rules.contains(0, limits[key], True, True, value),
+                        "Invalid clarified caption coordinate.")
+            else:
+                require(isinstance(value, str) and len(value) <= 8 and guards.selection(declared, [value]),
+                        "Invalid clarified sketch reference.")
+            start, end = spans[slots[i, key]]
+            fixed[i] = fixed[i][:start] + str(value) + fixed[i][end:]
+    return dict(commands=fixed)
+
+
+def clarify_worksheet(op, args, source, request, complete, trace):
+    """Resolve a complete draft mixing input signatures of one registered tool."""
+    from ..drawing.figures import number
+    from ..mcp_tools import OPERATION_TOOLS
+    from ..subjects.science import QUANTITIES
+    from .operation_spec import OPERATIONS
+
+    if op not in QUANTITIES or not isinstance(args, dict):
+        return op, args
+    required, supplied = list(QUANTITIES[op]), list(args)
+    require(len(supplied) <= 8 and all(isinstance(k, str) and len(k) <= 64 for k in supplied),
+            "Invalid worksheet fields.")
+    if guards.permutation(required, supplied):
+        return op, args
+    # A wrong tag can also accompany a complete alternative signature. In
+    # that case the entire field set is frozen. Only a complete original
+    # signature can support clarification of extra fields.
+    complete_original = guards.selection(supplied, required)
+    choices = {key: list(inputs) for key, inputs in QUANTITIES.items()
+               if OPERATION_TOOLS[key] == OPERATION_TOOLS[op] and len(inputs) <= len(supplied)
+               and (complete_original or len(inputs) == len(supplied) == len(required))
+               and not guards.disjoint(required, list(inputs)) and guards.selection(supplied, list(inputs))}
+    if not choices:
+        return op, args  # The normal tool boundary still rejects incomplete arguments.
+    for value in args.values():
+        number(value)
+    known = sorted({field for inputs in choices.values() for field in inputs})
+    require(source and guards.permutation(known, supplied), "Unexpected worksheet fields.")
+    gaps = Missing(instruction="Read the original request alone. Distinguish quantities given from "
+                   "quantities sought. Select one operation using exactly the givens. Return null "
+                   "if ambiguous, unsupported, or if any condition would be lost.")
+    gaps.add(("op",), dict(type="string", enum=list(choices)))
+    gaps.add(("inputs",), "List of input field names for the givens, excluding requested unknowns.")
+    gaps.add(("evidence",), "A nonempty single-line verbatim excerpt identifying the goal.")
+    if trace is not None:
+        trace.setdefault("formatClarifications", []).append(["op", "args.keys"])
+    reply = gaps.fill({}, request, complete, dict(request=source, contracts={k: OPERATIONS[k] for k in choices}))
+    key, witness = reply["op"], reply["inputs"]
+    require(isinstance(key, str) and key in choices and isinstance(witness, list)
+            and len(witness) <= len(supplied) and all(isinstance(k, str) and len(k) <= 64 for k in witness)
+            and guards.quoted(source, reply["evidence"]), "Unconfirmed worksheet signature.")
+    retained = {k: args[k] for k in choices[key]}
+    require(guards.confirmed_subset(supplied, known, sorted(args.keys() - retained.keys()),
+                                    choices[key], witness, list(retained)), "Inconsistent worksheet inputs.")
+    return key, retained
 
 
 def argument_schema(op, args):

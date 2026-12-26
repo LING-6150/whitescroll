@@ -61,6 +61,21 @@ def quoted(source, excerpt):
     return bool(excerpt) and excerpt in source
 
 
+def shows_unit(style):
+    return style != "value"
+
+
+ANSWER_ONLY = ["value", "quantity", "words_en", "words_zh"]
+
+
+def answer_only(style):
+    return style in ANSWER_ONLY
+
+
+def omitted_unit(supplied, style, source, excerpt, label):
+    return not supplied and shows_unit(style) and quoted(source, excerpt) and quoted(excerpt, label)
+
+
 def concern(source, a, b, x, y):
     return a == b and quoted(source, x) and quoted(source, y) and (quoted(x, y) or quoted(y, x))
 

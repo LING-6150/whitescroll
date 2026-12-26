@@ -9,10 +9,17 @@
 #askHere #askDirection{background:var(--green);color:white;border-color:var(--green);font-weight:600}
 #askHere #askDirection:hover{background:#056251}
 #demoPredict{display:none}
+#demoSamples{max-width:140px;padding:4px;border:1px solid var(--line);border-radius:8px;color:#056654;background:white}
+[data-example] :is(#askDirection,#send,#prompt,#ask .entry>span,.discuss){display:none}
+[data-example] #ask .entry:has(#storyPlayback[hidden])::before{
+  content:'Saved lesson · Tap a measured input to compare values';
+  color:#496962;font-size:13px;line-height:1.3
+}
 
 /* On narrow screens answers are written on the board instead of in the
    chat panel. Keep the same prediction action within reach of the answer. */
 @media(max-width:980px){
+  body:has(#board [data-type="followup"]):has(#board + .lesson .rampGuide):has(#chat[hidden]):has(#askHere[hidden]) #demoSamples{display:none}
   body:has(#board [data-type="followup"]):has(#board + .lesson .rampGuide):has(#chat[hidden]):has(#askHere[hidden]) #demoPredict{
     display:inline-flex;margin-left:auto;background:#e4f6ed;color:#056658;
     font-weight:600;height:36px;padding:0 10px

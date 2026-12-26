@@ -1,7 +1,8 @@
 """One versioned request language for local and hosted automatic whiteboard generation."""
 import json
 
-from ..lean.generated.geometry_rules import GRID_LIMIT, UNITS
+from ..lean.generated.geometry_rules import DOT_LIMIT, GRID_LIMIT, UNITS
+from ..lean.generated.guard_rules import AXIS_LABEL_LIMIT
 from ..subjects.numerical import LIBRARY as EXACT, NUMERICAL, WORKSHEETS as LIBRARY
 
 # The grammar controls the envelope. Semantic bounds are enforced by the same
@@ -27,18 +28,45 @@ Use {"kind":"shortest","source":ID,"target":ID} only for a minimum-hop path with
 Supply the question's node IDs only.
 Do not solve the query, decorate names, add links or put the answer on edges. Otherwise use "none"."""
 
+OUTPUT_UNIT = ("Copy the complete requested result label into unit, up to 12 characters. "
+               "Preserve the denominator or counted category of a compound label, including "
+               "its spacing. Do not shorten it to the numerator or include the answer.")
+
 ARITHMETIC = """arithmetic working and final result. For charts use the requested
 visual operation even when its values require arithmetic. args: steps (1–8 ordered objects with
 kind, left, right) and optional unit (short label only). kind is add, subtract, multiply, divide,
 power (integer exponent −12 to 12), or percent (left percent of right). Each operand is a supplied
 number or the string r1 for the first result, r2 for the second, etc. Never supply precomputed answers.
-Use the original operands and one step for each operation. The tool computes all intermediate values."""
+Use the original operands and one step for each operation. The tool computes all intermediate values.""" + " " + OUTPUT_UNIT
 
-TEXT_ARITHMETIC = ARITHMETIC + """
-Optional args.format: working (default), value (bare number with no unit), quantity (final result
-with unit, no working), words_en or words_zh (spell out only the exact result in English or Chinese,
-retain the given unit unless explicitly excluded). Choose the requested format. Never supply a
-result as a unit or label."""
+TEXT_FORMAT_GUIDE = """working shows one numeric equation per operation and the final number with any unit (default).
+Each line contains the operands, operator and result. Step references are internal. The calculator
+cannot add custom names, symbolic variables, captions or explanatory prose to its equations.
+Use value for bare digits without a unit and quantity for the final number with a unit but no steps.
+For a spelled-out result use words_en for English number words or words_zh for ordinary Chinese
+numerals. Both show only the result in words and retain any unit unless explicitly excluded.
+Choose the requested presentation. Never supply a result as a unit or label."""
+GRID_FORMAT_GUIDE = f"""For an explicitly requested rectangular drawing, choose dots_en or dots_zh
+to show one filled dot per item (at most {DOT_LIMIT} dots). Choose grid_en or grid_zh for empty
+cells separated by lines. Both forms label the dimensions and show the multiplication equation
+with the total, in English or Chinese. Supply one multiply step with left = rows, right = columns,
+each a positive integer up to {GRID_LIMIT}."""
+TEXT_ARITHMETIC = ARITHMETIC + "\nOptional args.format: " + TEXT_FORMAT_GUIDE
+
+
+def format_guide(allowed, *, unavailable="null"):
+    """Reuse the planner's format definitions for the same advertised choices."""
+    from ..subjects.calculations import FORMATS, TEXT_FORMATS
+    guide = " " + TEXT_FORMAT_GUIDE
+    if allowed == TEXT_FORMATS:
+        return guide + f" Text only. Return {unavailable} if a drawing is essential."
+    if allowed == FORMATS:
+        return guide + " " + GRID_FORMAT_GUIDE
+    return ""
+
+
+AXIS_UNITS = (f"Optional units [xUnit,yUnit] use at most {AXIS_LABEL_LIMIT} characters per axis. "
+              "Use compact unit symbols without changing scale.")
 
 OPERATIONS = {
     "linear_theorem": """formalize or prove a universally quantified linear equality or inequality.
@@ -49,16 +77,15 @@ For a numerical solution of one equation use linear_equation instead. """ + LINE
     "dilution": "final concentration with conserved solute. args: initialMolPerL, initialML, finalML.",
     "net_force": "net force along one axis. args: massKg, accelerationMps2.",
     "kinetic_energy": "translational kinetic energy. args: massKg, velocityMps.",
-    "motion_1d": "final velocity and displacement at constant acceleration. args: initialMps, accelerationMps2, seconds.",
+    "motion_1d": "constant acceleration. Available outputs are final velocity v (m/s) and displacement Δx (m), "
+                 "individually or in requested order. args: initialMps, accelerationMps2, seconds.",
     "linear_equation": "solve a x + b = c. args: a, b, c.",
     "series_dc": """closed series circuit with a given voltage, never current, in volts.
 Outputs only total resistance, current, ordered voltage drops and voltage sum. It cannot report power.
-args: volts, ohms (ordered array of 1–6 resistances).
+args: volts, ohms (ordered array of 1–6 resistances). Follow the stated physical path from
+positive to negative. When no position is specified, preserve the order of first mention.
 For a replacement include change:{index:zero-based resistor position,ohms:new resistance}. Use the original values in ohms.""",
-    "calculate": TEXT_ARITHMETIC + f"""
-Only for an explicitly requested drawing use grid_en or grid_zh to draw a labeled rectangular
-grid with total and dimensions in English or Chinese. Supply one multiply step with left = rows,
-right = columns, each a positive integer up to {GRID_LIMIT}.""",
+    "calculate": TEXT_ARITHMETIC + "\n" + GRID_FORMAT_GUIDE,
     "vectors": """measured arrows. args: arrows array of {origin:[x,y],length,angle,color}.
 Use a 900 by 400 board, y increasing downwards. Angle is in degrees counterclockwise from right.
 Copy lengths exactly. The tool calculates endpoints. Colors ink, blue, green, orange, red, purple.""",
@@ -269,7 +296,7 @@ Use {name,initial,rate,target} only for an explicitly signed rate. Start at time
 use the same reference point for all positions. Keep each rate bound to its own series.
 Keep each full journey to its own destination unless the request explicitly limits its domain.
 A crossing to mark does not end either trace. Leave durations and crossing coordinates to the renderer.
-Optional units [xUnit,yUnit], intersection true to calculate and mark where two series meet.""",
+Set intersection true to calculate and mark where two series meet. """ + AXIS_UNITS,
     "piecewise": """A value held constant over each interval, with possible jumps between levels.
 Use separate horizontal steps when equality at a boundary matters. A continuous polyline
 cannot show an excluded endpoint. For sloped segments use series with points instead.
@@ -277,7 +304,7 @@ args: segments array of [low,high,yValue,includeLow,includeHigh]
 in increasing order. Each row has three numbers then two JSON booleans.
 At every junction in a full domain exactly one adjoining interval must include the boundary.
 includeLow means equality at the LEFT endpoint. includeHigh means equality at the RIGHT endpoint.
-If a continuous domain is specified, first copy it as domain [low,high,includeLow,includeHigh]. Optional units [xUnit,yUnit].""",
+If a continuous domain is specified, first copy it as domain [low,high,includeLow,includeHigh]. """ + AXIS_UNITS,
     "displacement": """vertical scale. args: signed start relative to zero, moves (ordered array of
 {direction,distance}), optional unit. Copy each movement's direction as up or down and give a
 positive magnitude. For a pause use hold with distance 0. Only when the input already gives signed
@@ -404,12 +431,14 @@ to the entire target phrase. Give each endpoint one ID even when it contains sev
 characters or words. Never make separate arrows for its first and last characters.
 Use [] for unused spans or pointers. Include at least one mark or written reference.""",
     "sketch": """spatial drawing with object captions or independent notes. args: commands array of single strings on a 900x400 canvas,
-y downward, integers. Draw real geometry and short labels. Allowed commands:
+y downward. The only argument is commands. Every x is an integer from 0 to 900, every y from 0 to 400.
+Use real geometry and captions of at most 48 characters. Allowed commands:
 line COLOR x y x y ... | arrow COLOR x y x y | box COLOR left top width height | circle COLOR cx cy radius
 text COLOR cx cy content | vector COLOR x y length bearing | icon NAME cx cy size id
 link COLOR fromID toID | label COLOR ownerID cx cy text. Icon IDs short lowercase. Colors ink, blue,
 green, orange, red, purple. Use an ID on each icon, label with that ownerID for each of its
-captions, and link for attached arrows. Use text for independent notes. Keep coordinates as flat integers without
+captions, and link for attached arrows. Only icons declare IDs. Use text for captions on other
+shapes and independent notes. Keep coordinates as flat integers without
 parentheses. Copy literal labels including internal spaces and punctuation exactly. Give each
 requested subject a separate shape. Use a catalog icon only for the exact object it depicts.
 Plan rows with the same center y and columns with the same center x. Directly above or
@@ -465,6 +494,10 @@ and field units. born_probability requires normalized amplitudes. qubit_weights 
 For gravitational_time and gravitational_redshift use a stationary Schwarzschild exterior.
 """ + _signatures(EXACT)
 _NUMERICAL = "Numerical estimates. Deg means degrees, Rad means radians.\n" + _signatures(NUMERICAL)
+WORKSHEET_ROLES = """Match every given by quantity and unit before choosing a worksheet. Never put
+a requested unknown among inputs, even as a placeholder. Preserve case. When exactly two
+mutually exclusive alternatives exhaust a whole, the fraction for the other alternative
+is one minus the given fraction. Supply the fraction for the precise named input."""
 WORKSHEETS = _EXACT + "\n" + _NUMERICAL
 LIBRARY_SIGNATURES = ("Use lean_library for the following operations. " + _EXACT +
                       "\nUse python_library for the following operations. " + _NUMERICAL)
@@ -499,6 +532,8 @@ For physical transport, count origins and destinations before choosing. Multiple
 destinations need network with directed links. Reserve flow for paths sharing both terminals.
 For a chart with a percentage change from the first to last reading, make one render_plot call
 with op chart, original points and change:{kind:"percent",unit:""}. Never omit the comparison.
+Keep a zero starting value. The renderer shows the chart and labels the change undefined.
+Use calculate for rectangular arrays of dots or grid cells. Do not draw their individual strokes by hand.
 For a starting quantity and signed events, use bars with initial and changes to show running totals.
 Light rays are physical lines, never graph nodes. Only use sketch when no other operation covers the task. Use sketch for composite
 drawings beyond one typed operation. Use compact single-line labels. Verify all values and endpoints. Never add example values.
@@ -580,17 +615,18 @@ def grammar(*, chat=False, motion=False, selected=None):
 operation ::= ''' + ' | '.join(map(json.dumps, names)) + "\n" + JSON_GRAMMAR)
 
 
-def calculation_operations():
-    from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS
-    return [op for op in OPERATIONS if OPERATION_TOOLS[op] in CALCULATION_TOOLS]
+def calculation_operations(mode="calculation"):
+    from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS, planner_tools
+    tools = set(planner_tools(mode)).intersection(CALCULATION_TOOLS)
+    return [op for op in OPERATIONS if OPERATION_TOOLS[op] in tools]
 
 
 def calculation_menu(*, mode="calculation"):
     contracts = OPERATIONS
     if mode in ("calculation_cards", "calculation_text"):
-        contracts = dict(OPERATIONS, calculate=ARITHMETIC if mode == "calculation_cards" else TEXT_ARITHMETIC)
-    return LIBRARY_SIGNATURES + "\n" + "\n".join(
-        op + ": " + contracts[op] for op in calculation_operations() if op not in LIBRARY)
+        contracts = dict(OPERATIONS, calculate=TEXT_ARITHMETIC)
+    return WORKSHEET_ROLES + "\n" + LIBRARY_SIGNATURES + "\n" + "\n".join(
+        op + ": " + contracts[op] for op in calculation_operations(mode) if op not in LIBRARY)
 
 
 def compact_menu(chat, motion):

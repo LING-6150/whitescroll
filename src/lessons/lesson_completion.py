@@ -1,10 +1,12 @@
 """Resolve incomplete versioned slides before publishing or scheduling any cues."""
+from itertools import combinations
+
 from ..engine.completeness import Missing, arguments, check_repair, local_defaults
 from ..drawing.drawing_commands import SKETCH_REF, SLIDE_CHARS, step_drawings
 from .lesson_prompts import STUDY_OPS, SVG_COMMANDS
 from .lesson_validation import STEP_VIEWS, SlideError, lesson_text, titles
 from ..planner import ART
-from ..subjects.science import QUANTITIES
+from ..subjects.science import MEASURED, QUANTITIES
 from ..subjects.circuits import INTERIOR
 from ..lean import guards, runtime as rules
 
@@ -183,6 +185,11 @@ def _study(raw, data, gaps):
                 if key not in args:
                     gaps.add(("study","args",key), "Three quadratic coefficients" if key=="coefficients"
                              else "Specified x-coordinate")
+        elif op == "trajectories":
+            for key, description in (("duration","Positive end time"), ("units","[time unit, position unit]"),
+                                     ("tracks","Two {name, initial, speed, direction} rows in source order")):
+                if key not in args and key not in (previous or {}):
+                    gaps.add(("study","args",key),description)
         elif op == "workflow":
             source = {**(previous or {}), **args}
             if not previous and not isinstance(source.get("labels"), dict):
@@ -196,7 +203,7 @@ def _study(raw, data, gaps):
                 _circuit_roles({**(previous or {}), **args}, gaps)
                 inputs = {k:v for k,v in args.items() if k != "components"}
             arguments(gaps, op, inputs, ("study","args"), prior=previous, schematic=op=="annotate")
-    return op in ("approach","secant","circuit",*QUANTITIES)
+    return op in ("approach", *MEASURED)
 
 
 def _compact(rows, views=None):
@@ -225,26 +232,54 @@ def _compact(rows, views=None):
         rows[i:i+2] = [merged]
 
 
-def _steps(raw, gaps, measured, *, repair_schedule=False):
+def _measured_schedule(raw, gaps, repair):
+    """Only clarify a schedule, leaving the measured study and reveal positions intact."""
+    from .readings import measured_steps
+    rows = raw.get("steps")
+    views = raw.get("views")
+    count = next((len(seq) for seq in (rows, views) if isinstance(seq, list) and 2 <= len(seq) <= 6), 4)
+    if not repair and "steps" not in raw:
+        # Local studies without a presentation use the legacy card layout.
+        return count
+    compact = isinstance(rows, list) and any(not isinstance(row, dict) for row in rows)
+    schedule = rows
+    if not compact and isinstance(rows, list) and len(rows) == count:
+        schedule = [step.get("card", i) is not None for i, step in enumerate(measured_steps(rows, count))]
+    layout = raw["layout"]
+    if not guards.valid_cards(layout, schedule, count):
+        if not repair:
+            raise SlideError("Use two to six booleans with at least two cards, exactly two for compare.")
+        positions = list(range(1, count+1))
+        ids = list(map(str, positions))
+        choices = [list(cards) for n in range(count+1) for cards in combinations(positions, n)
+                   if guards.card_schedule([layout], ids, list(map(str, cards)))]
+        gaps.add(("steps",), dict(type="array", enum=choices,
+                 description=f"Select the step numbers that introduce cards, numbered 1 to {count}. "
+                             "Return only one of these arrays of integers in order. Follow the topic's "
+                             "specified card positions. Omit each narration-only continuation. "
+                             "If unspecified, choose a suitable arrangement. Return null for a conflict."))
+    if compact and "study" not in gaps.fields and raw["study"].get("language") not in ("en", "zh"):
+        gaps.add(("study", "language"), "Language of the requested lesson, en or zh")
+    return count
+
+
+def _card_mask(layout, positions, count):
+    """Only a valid choice from the original step positions may replace the schedule."""
+    if (not isinstance(positions, list) or len(positions) > count or
+            not all(type(i) is int and 1 <= i <= count for i in positions)):
+        raise SlideError("Invalid corrected card positions.")
+    ids = [str(i) for i in range(1, count+1)]
+    chosen = list(map(str, positions))
+    if (not guards.card_schedule([layout], ids, chosen) or
+            not guards.ordered_rows(chosen, [key for key in ids if key in chosen])):
+        raise SlideError("Invalid corrected card schedule.")
+    return [key in chosen for key in ids]
+
+
+def _steps(raw, gaps, measured, *, repair_schedule=False, shorten=False):
     rows = raw.get("steps")
     if measured:
-        # bind() owns every word, card and reading. Only use the model's
-        # scheduling information, never provisional amounts or incomplete prose.
-        if isinstance(rows, list) and any(not isinstance(row, dict) for row in rows):
-            if (not 2 <= len(rows) <= 6 or not all(type(row) is bool for row in rows)
-                    or sum(rows) < 2 or raw["layout"] == "compare" and sum(rows) != 2):
-                if not repair_schedule:
-                    raise SlideError("Use two to six booleans with at least two cards, exactly two for compare.")
-                count = len(rows) if 2 <= len(rows) <= 6 else 4
-                gaps.add(("steps",), f"Exactly {count} JSON booleans, one per step. "
-                         "At least two true, exactly two true for compare. Preserve continuation positions.")
-            else:
-                count = len(rows)
-            if "study" not in gaps.fields and raw["study"].get("language") not in ("en", "zh"):
-                gaps.add(("study", "language"), "Language of the requested lesson, en or zh")
-            return count
-        count = len(rows) if isinstance(rows,list) and 2<=len(rows)<=6 else 4
-        return count
+        return _measured_schedule(raw, gaps, repair_schedule)
     compare = raw["layout"] == "compare"
     if isinstance(rows,list):
         if len(rows)>12:
@@ -273,10 +308,10 @@ def _steps(raw, gaps, measured, *, repair_schedule=False):
                     gaps.add(("steps",i,k),f"Card {k}, 1–{n} characters")
         elif row.get("icon") in (None, "-"):
             row.pop("icon", None)  # No icon on a narration-only continuation.
-    if repair_schedule and all(isinstance(r,dict) and _usable(r.get("say"),178) for r in rows):
+    if (repair_schedule or shorten) and all(isinstance(r,dict) and _usable(r.get("say"),178) for r in rows):
         lengths = [len(lesson_text(r["say"],178)) for r in rows]
         total = sum(lengths)+len(rows)-1
-        if total < 40 and len(rows) >= 2 and raw["layout"] != "recall":
+        if repair_schedule and total < 40 and len(rows) >= 2 and raw["layout"] != "recall":
             i = lengths.index(min(lengths))
             gaps.add(("steps",i,"say"),f"Expand this explanation to {lengths[i]+50-total}–85 characters. "
                      "Use only this step's content. Keep the original language.")
@@ -383,6 +418,49 @@ def _series_path(args, contract):
         return path
 
 
+def _rating_order(raw, data, contract, gaps):
+    """Ask for IDs only when a complete series has independently confirmed amounts."""
+    from .page_requirements import _same_numbers
+    from ..subjects.circuits import load_ids
+
+    change = raw.get("study")
+    if (data.get("priorStudy") or not contract or contract.get("op") != "circuit"
+            or not contract.get("ohms") or not isinstance(change, dict)
+            or change.get("op") != "circuit" or not isinstance(change.get("args"), dict)
+            or any(k in gaps.fields for k in ("study", "study.args", "study.args.ohms"))):
+        return
+    args = change["args"]
+    routes, labels, ratings = args.get("routes"), args.get("labels"), args.get("ohms")
+    if (not isinstance(labels, dict) or not isinstance(args.get("components"), dict)
+            or not guards.routes(routes, labels, minimum=3) or len(routes) != 1
+            or not guards.same_rows(routes[0], list(labels))):
+        return
+    loads = load_ids(args)
+    order = [k for k in routes[0] if k in loads]
+    values = contract["ohms"]
+    if len(order) != len(values) or not guards.same_rows(loads, order):
+        return
+    if isinstance(ratings, dict):
+        if guards.selection(order, list(ratings)):
+            return  # The normal path checks all declared amounts and their positions.
+        # A rating on a known non-load is a contradiction. Keep every valid assignment.
+        if (not guards.disjoint(list(ratings), [k for k in labels if k not in loads])
+                or len(ratings) != len(values)
+                or not all(type(v) in (int, float) for v in ratings.values())
+                or not _same_numbers(sorted(values), sorted(ratings.values()))
+                or any(k in ratings and not _same_numbers([v], [ratings[k]]) for k,v in zip(order,values))):
+            return
+    elif not _same_numbers(values, ratings):
+        return
+    gaps.add(("study","args","ohms"),
+             dict(type="array", items=dict(type="string", enum=order),
+                  description="For this correction only, give the rated device IDs in the order of "
+                              "pageContract.ohms along the route, from positive to negative. "
+                              "Trace the route, ignoring dictionary order. Only IDs, no numbers or map. "
+                              "Return null if any amount or assignment conflicts."))
+    return order
+
+
 def _opening_circuit(raw, data, contract, trace):
     """Normalize a new circuit only. Never rewrite a previously established ID."""
     study = raw.get("study")
@@ -482,12 +560,12 @@ def _constrained_study(raw, data, gaps, contract, trace):
     if expected != "free" and (not isinstance(change,dict) or change.get("op") != expected):
         gaps.add(("study",), f"Only the required {expected} study with base, op, args. "
                  "Follow pageContract. Supply language for measurements and reason for a new diagram.")
-        return expected in ("approach","secant","circuit",*QUANTITIES)
+        return expected in ("approach", *MEASURED)
     if isinstance(change,dict) and isinstance(change.get("op"),str):
         if _unchanged_update(change, prior, contract):
             gaps.add(("study","args"),"Only the changed inputs for this page. The draft repeated "
                      "the previous state. Preserve established IDs and include every path when adding a branch.")
-            return expected in ("secant","circuit",*QUANTITIES)
+            return expected in MEASURED
         switching = (contract.get("action") == "switch" or prior and prior["op"] != change["op"]
                      or not prior and data.get("pastSteps") and change["op"] != "sketch")
         if ("reason" in change or data["index"] and switching) and not _usable(change.get("reason"),110):
@@ -530,6 +608,38 @@ def _constrained_study(raw, data, gaps, contract, trace):
     return _study(raw, data, gaps)
 
 
+def _check_study_request(raw, data, contract, request, complete, trace):
+    """Check sufficiency before completing an incomplete worksheet or accepting an open drawing."""
+    from ..engine.intent_verification import review_client
+    from ..engine.response_review import clarify_missing, source_decision
+    from .calculation import MissingInputs
+
+    if data.get("priorStudy"):
+        return  # Continuations inherit quantities from the validated snapshot.
+    change = raw.get("study", {})
+    if not isinstance(change, dict):
+        return  # Leave malformed structures to the schema boundary.
+    op = change.get("op", contract["op"] if contract else "sketch")
+    if not isinstance(op, str):
+        raise SlideError("Invalid study operation.")
+    if op in QUANTITIES:
+        args = change.get("args", {})
+        if not isinstance(args, dict):
+            return
+        present = [k for k, v in args.items() if v is not None]
+        if guards.selection(present, list(QUANTITIES[op])):
+            return  # Every named quantity still goes through the tool and both reviews.
+    elif not contract or contract["op"] != "free" or op in ("approach", *MEASURED):
+        return
+    read = review_client(request, complete)
+    topic = data["topic"]
+    decision = source_decision(topic, read, trace)
+    if decision["calculation"] == "missing":
+        raise MissingInputs(clarify_missing(topic, read, trace))
+    if decision["calculation"] == "required" and op not in QUANTITIES:
+        raise SlideError("A calculation requires a measured diagram with checked inputs.")
+
+
 def prepare(raw, data, title, need_title, detailed, request, complete, trace, *, contract=None):
     """Collect addressable gaps together. A new diagram can expose previously unknown captions."""
     gaps = Missing()
@@ -542,7 +652,12 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
     _opening_circuit(raw, data, contract, trace)
     measured = (_constrained_study(raw,data,gaps,contract,trace) if contract
                 else data.get("svg") and _study(raw, data, gaps))
-    count = _steps(raw,gaps,measured,repair_schedule=bool(contract))
+    if data.get("svg"):
+        _check_study_request(raw, data, contract, request, complete, trace)
+    rating_order = _rating_order(raw, data, contract, gaps)
+    # A supplied schedule follows the same checks with or without a page contract.
+    repair_schedule = bool(contract) or (measured and "steps" in raw and complete is not None)
+    count = _steps(raw, gaps, measured, repair_schedule=repair_schedule, shorten=not data.get("svg"))
     if data.get("svg") and not measured and "study" not in gaps.fields:
         _sketch_gaps(raw, gaps)
     rows = raw.get("steps")
@@ -575,6 +690,10 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
     if gaps:
         context = dict(topic=data["topic"], layout=data["layout"], heading=title,
                        previous=data["outline"], draft=raw)
+        if measured and "steps" in gaps.fields:
+            # The model chooses positions from the topic, without the invalid mask.
+            context["draft"] = {k:v for k,v in raw.items() if k != "steps"}
+            context["stepCount"] = count
         if contract:
             context["pageContract"] = contract
         if data.get("priorStudy"):
@@ -585,15 +704,19 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
                 "Available icon names: " + ", ".join(ART))
         initial = raw.get("study")
         raw = gaps.fill(raw,request,complete,context)
+        if rating_order:
+            args = raw["study"]["args"]
+            keys = args["ohms"]
+            if (not isinstance(keys, list) or len(keys) != len(rating_order)
+                    or not all(isinstance(k, str) and len(k) <= 32 for k in keys)
+                    or not guards.ordered_rows(rating_order, keys)):
+                raise SlideError("Confirm each rated component in path order.")
+            args["ohms"] = dict(zip(keys, contract["ohms"], strict=True))
         _opening_circuit(raw, data, contract, trace)
         if framed and contract:
             _bind_initial_view(raw,trace)
         if measured and "steps" in gaps.fields:
-            schedule = raw["steps"]
-            if (not isinstance(schedule,list) or len(schedule)!=count or
-                    not all(type(x) is bool for x in schedule) or sum(schedule)<2
-                    or raw["layout"] == "compare" and sum(schedule)!=2):
-                raise SlideError("Invalid corrected card schedule.")
+            raw["steps"] = _card_mask(raw["layout"], raw["steps"], count)
         for path, _ in gaps.fields.values():
             if path[0] == "steps" and path[-1] == "add" and not _usable(raw["steps"][path[1]]["add"],SLIDE_CHARS):
                 raise SlideError("A corrected drawing step must include its commands.")

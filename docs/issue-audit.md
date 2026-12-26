@@ -1,8 +1,21 @@
 # Whitescroll issue review, 26 December 2026
 
-A check of [main e342a88](https://github.com/LING-6150/whitescroll/tree/e342a88acfdc7ec23e09b83303a484289a38ec15) found six open issues and no open pull requests. The latest local work builds on that revision. Each open issue still needs evidence or implementation. The [Lean and Linglib audit](duplication-audit.md) covers the committed integration. [PR #62](https://github.com/LING-6150/whitescroll/pull/62) records earlier checks. Issues #2, #47, #49–#52 and #55 were already closed.
+A check of [main 25799d9](https://github.com/LING-6150/whitescroll/tree/25799d9bc47f9cb1b4c5dffbdcb69ddeff25b18e) found six open issues and no open pull requests. The latest local work builds on that revision. Each open issue still needs evidence or implementation. The [Lean and Linglib audit](duplication-audit.md) covers the committed integration. [PR #62](https://github.com/LING-6150/whitescroll/pull/62) records earlier checks. Issues #2, #47, #49–#52 and #55 were already closed.
 
 ## Current local acceptance evidence
+
+The [paired board test](https://github.com/LING-6150/whitescroll/issues/55) on frozen build `dbb7d87a4f97c369` missed the release threshold on DeepSeek Flash. Each entry needs at least 27/30 and zero hard errors. The table counts the first submission in a fresh Chrome profile, including blank boards and rejected results. Each submission used the named model with the response cache cleared. A submission can make several API calls.
+
+| Model and entry | Connections | Plots | Annotations | Independent | Total | Hard errors | API calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DeepSeek Flash Draw | 8/8 | 8/8 | 7/8 | 4/6 | 27/30 | 0 | 119 |
+| DeepSeek Flash Chat | 8/8 | 7/8 | 6/8 | 4/6 | 25/30 | 0 | 113 |
+
+The development review scored each shuffled board with the explanations hidden before checking the full view. A separate AI reviewer wrote six new tasks, sealed the questions and grading criteria before the run and scored the masked independent boards before seeing the full images. No submission was rerun for credit. The baseline used Chrome 159.0.8154.112 and the candidate used 159.0.8154.113 at 1440 × 900. The local report, CSV, source snapshots and call records are under `tmp/confirmation/binding54release73A/`. The matched baseline is available for DeepSeek only.
+
+DeepSeek withheld four development boards. Chat rejected a long axis label before asking for clarification, received an invalid annotation response and could not confirm a split verb. Draw could not confirm links between sentence versions. On the independent tasks both entries stopped on a relation diagram and a quantitative display. The failures included a disputed connection, missing exit labels, an invalid tool call and a calculation whose supported formats could not express the requested display. No DeepSeek transport retries occurred.
+
+## Previous paired acceptance evidence
 
 The frozen local build `7EF29393BF3AFE52` met the [paired acceptance criteria](https://github.com/LING-6150/whitescroll/issues/55) on DeepSeek Flash. Each entry used 24 exposed tasks and six new tasks from a separate agent. The reviewer recorded observations from the masked images before checking the full images for contradictions. The table counts first submissions, including failures. The API can make several calls during a submission.
 
@@ -172,16 +185,382 @@ The first illustrated Chat reply on a blank board now fits the completed questio
 
 Each provider ran three fresh Chrome submissions. The automatically fitted question, grid and result were visible at 1440 × 900 and after resizing to 390 × 844 and back. The narrow view made small type difficult to read. A manual zoom of 69% stayed at 69% through a separate illustrated reply and the same resize sequence. This covers a first reply on an empty board. Crowded boards, exports and touch interactions still need separate checks. See `tmp/confirmation/binding54viewportI/` for the recorded transforms and screenshots.
 
+### Offline examples and first visit
+
+The two saved examples came from **New class** in Chrome with DeepSeek Flash, SVG enabled and image generation off. Three out of twelve initial model runs produced complete exports. Two were circuits. The trial uses one circuit and one energy worksheet. Each went through the class exporter and import validation. The first page heading replaces the original prompt in the shared title. Neither the session nor the test harness is bundled. Build inputs are in [the example catalog](../web/demo/examples.json). The [packager](../src/demo.py) computes 16 alternatives through the registered measurement tool.
+
+On Windows with Python 3.14.6, a clean source archive with the candidate changes built the standalone file with `python -B -S -m src.trial` in 0.825 seconds. The same environment ran `python -B -S -m src.server check --no-model`. Chrome opened the file offline in 0.56–0.61 seconds at 320 × 568, 390 × 844 and 1280 × 800. The automated first comparison and return took 1.48–1.76 seconds from navigation, including opening. The earlier build took 0.501 seconds to package and 0.615 seconds to open on desktop. It had no circuit. These are machine timings. They exclude installation and reading the instructions.
+
+All three offline runs switched diagrams, compared two presets per selection, kept the original lesson data and reloaded with zero HTTP requests. Desktop replay resumed on the interrupted sentence. Seven unsupported or stale requests per viewport were refused. The hosted build under `/whitescroll/` passed mouse and emulated touch checks at all three sizes, including cancellation, drawing, a wrong guess, correction, continuing uphill and restoring an existing class. The subsequent link check in `tmp/confirmation/binding54samplesP/links.json` resolved 38 local references in the English README and 34 in the Chinese README. The local artifacts are under `tmp/confirmation/binding54samplesJ/` for baseline and generation, and `tmp/confirmation/binding54samplesM/` for the candidate builds and browser results.
+
+### Model clarification and review
+
+The following runs use synthetic inputs. Each directory is under `tmp/confirmation/`. The API checks for invalid formats start at the boundary with a deliberately invalid proposal. They exercise live clarification and statement review. The separate browser checks start from a new class.
+
+* In `binding54samplesN/` DeepSeek accepted a generic calculation after a diagram changed. The measured review now requests named inputs and compares them with the bound diagram. In `binding54samplesO/` both providers rejected the four inconsistent reviews and returned the four matching results. Both completed the circuit. DeepSeek blocked the energy class on a bracket placement error. Sol completed it.
+* In `binding54samplesP/` the English and Chinese qualitative checks accepted four plain explanations and rejected four containing unsupported calculations. In `binding54samplesQ/` DeepSeek blocked both ordinary prose controls, although two separate fresh prose requests succeeded. Sol completed both controls. These outcomes limit what the isolated checks establish about lesson generation.
+* The first format run in `binding54samplesQ/` met 11 of 12 expectations. Sol returned null for the assigned layout. The clarification now tells the model which values the app assigned. In `binding54samplesR/`, DeepSeek Flash with native Lean and GPT-6.2 Sol with generated guards met all 12 expectations and all four additional fixed-layout checks without transport retries. Each corrected English and Chinese tags, skipped clarification on a valid format, corrected a mixed page in one request and selected a calculator for a missing declaration. Both blocked a spreadsheet-only request and a picture-only request in a text lesson. Sol declined at clarification. DeepSeek proposed an incompatible alternative each time and the independent statement review rejected it.
+* Both providers completed the browser circuit in Q. In R, Sol completed it again. The changed circuit gave 0.75 A and two 7.5 V drops. The first DeepSeek browser connection failed before reaching the API. The fresh run stopped on an invalid resistance reference after a component request. Both providers rejected the stale secant, returned slope 4 for the matching one and asked for the missing mass. Sol completed the qualitative lesson. DeepSeek blocked it at statement review.
+
+The R suite passed 741 checks and skipped three requiring the live service or native runtime. All three passed in a separate 25-check run. The 17 MCP tests also passed under the configured application Python. These totals overlap. First-time user observations and independent release testing remain outstanding.
+
+### Series diagrams and qualitative lessons
+
+The local runs below used DeepSeek Flash with native Lean and GPT-6.2 Sol with generated guards. All inputs were synthetic. Run directories are under `tmp/confirmation/`.
+
+The first diagnostic run, `general60baseline/`, showed that DeepSeek's rejected explanation and quiz both contained a computed multiplier written in words. In `binding54general60A/`, one ID correction used dictionary order instead of path order. In `binding54general60B/` the proposed ID sequences passed, but a shortened review fixture exposed an unintended request to expand incomplete prose. The ordinary lesson path now requests shortening only for excess length. Early prose tests also exposed incomplete replacements, a rejected second calculation and a test harness error that left icon IDs in the card text. Those attempts are recorded separately.
+
+In `binding54general60C/`, the frozen source and web asset digest starts with `af47956ba0e450b5`. The following checks cover different layers and have separate denominators.
+
+| Check | Result |
+| --- | --- |
+| Format clarification | Both providers met all six expectations each, including refusal of a spreadsheet-only request. |
+| Circuit and prose boundaries | 18 of 18 expected outcomes. Each provider confirmed IDs for two invalid resistance formats, skipped clarification for a valid map and blocked reversed amounts, a changed valid assignment and a rating on a terminal. Both replaced conflicting English and Chinese explanations and passed both reviews. Both discarded a wrong prose result and called the calculator for the requested division. The starting drafts were deliberately invalid. No API responses were replayed. |
+| Direct lesson generation | 13 of 14 completed. DeepSeek returned malformed JSON in an English explanation. The parser rejected it without requesting a format correction. Both providers completed a three-resistor example, a Chinese series circuit and a conceptual quiz after a measured study. |
+| Isolated HTTP lessons | Seven of eight expectations met. Both asked for missing mass and completed the conceptual quiz and Chinese explanation. DeepSeek blocked a separate English explanation at statement review. |
+| New class in Chrome | Both completed the measurement change to 0.75 A and two 7.5 V drops. Sol completed the class and export. DeepSeek blocked its third slide on the requested goal and conditions, and the incomplete class could not be shared. |
+| Local checks | The main suite passed 747 tests and skipped three. All three passed in the 31-test native and HTTP run. The 17 MCP checks also passed separately. The totals overlap. |
+
+### Editable sketch checks
+
+The `fixed-editor-suite/` run under the same directory used the sketch parser and the browser's Chat sketch renderer with fixed inputs, without a model. All 12 cases passed 23 checks each in Chrome. Ten had directed bindings and two used legacy coordinates. Cases included vertical, horizontal, diagonal, split and merging paths, repeated icons, English and Chinese labels and nearby free arrows. The checks compared IDs, direction, arrowheads, offsets, text, independent label movement, group motion, detached single-label copies, copies with internal links, deletion, undo, redo and persistence. The reload comparison uses the serialized board, since JavaScript omits undefined properties during saving. The first three-case pilot compared runtime properties directly and reported differences on reload. The expanded pilot and the full run compared the saved representation and checked the copied relationships before saving.
+
+The first four fresh Chat attempts under `owners/` had two correct sets of explicit bindings. Both providers produced the repeated-icon chain with distinct owners, followed the middle icon and passed undo and redo. The initial test profile incorrectly reset the board on reload, so those runs give no persistence evidence. Both providers rejected the Chinese plant-parts sketch on one of the three name checks. The separate `icon-review-*/` tests used the existing Roots, Plant and Leaf catalog entries in the same positions. Both models accepted the whole plant, and both rejected Plant for a requested stem. These are controlled comparisons. The original Chat failures did not identify the mismatched item.
+
+A fresh four-request run under `ownersPersist/` initialized the isolated browser shelf only on first use. Sol completed the repeated-icon sketch, moved the icon with both links and its label, undid and redid the change and preserved the entire board through reload. DeepSeek returned an invalid drawing command for that sketch. Both again blocked the plant-parts sketch. None of the eight live requests used a cached response or transport retry. These checks do not establish the proposed human readability scores or the 24 selection-edit scripts.
+
+### Illustration review and board placement
+
+The library now includes a separate stem illustration. The first browser run in `tmp/confirmation/binding54catalog61A/` completed 10 of 12 submissions. Build B completed 12 of 12, but a controlled check found that DeepSeek accepted a whole plant for a requested part when offered a limited choice of names. The [catalog review](lean-runtime.md#guard-audit) now considers every name and requires two readings to agree on a change.
+
+The following results come from `tmp/confirmation/binding54catalog61C/`, with asset digest starting `b24f36819884febd`. DeepSeek Flash used native Lean and GPT-6.2 Sol used the generated guards. All provider checks used fresh calls without transport retries.
+
+| Check | Result |
+| --- | --- |
+| Format clarification | 12 of 12 expected outcomes across both models. Both corrected English and Chinese output tags, left valid formats alone, clarified mixed lesson fields together and called the calculator after a missing declaration. Sol declined the spreadsheet-only request at clarification. DeepSeek's proposed alternative failed statement review. |
+| Catalog choices | 10 of 10 controlled outcomes with live reviews. Each model corrected three proposed assignments, kept a valid one and refused a missing subject. |
+| Live sketches | Draw completed 6 of 6 and Chat completed 5 of 6. Sol Chat stopped at a connection mismatch before any icon change. The trace cannot distinguish a bad connector from an incorrect review. Each completed submission preserved label ownership, directed links, movement, undo, redo and reload. Draw exports kept the bindings and Chat content stayed out of class exports. |
+| Fixed placement | 24 of 24 passed in isolated Chrome with two stdio clients. Six moves changed only the target, six already aligned targets stayed put, six invalid or obstructed requests failed safely and six stale or duplicate writes were refused. Checks covered exact text, units, persistence and undo for successful moves. The pilot used incorrect coordinates for an aligned target and read the saved page index during live navigation. The full suite used independently calculated positions and checked the active page in the UI. |
+| Library and offline trial | Both stdio handshakes exposed 46 tools and 51 illustrations. Chrome checked bilingual search, insertion and reload. The offline build passed graph interaction, undo, algebra, saving and mobile reload in Chrome. |
+| Local checks | The main suite ran 757 tests with three skips. The separate 55-test native and HTTP run covered the skips. All 17 MCP tests passed separately. The totals overlap. Lean sources and generated rules agreed. |
+
+The fixed placement run used explicit arguments and whole-section access. It measures execution only.
+
+### Selection and classroom checks, 26 December 2026
+
+In a separate Chrome run each model received 24 instructions on synthetic boards. Only the selected text or note and its reference were available to the model. The host bound the actual revision, checked that the requested relation matched an independent reading without object coordinates and evaluated collisions locally. Each submitted change required a preview. The test checked exact text, revision history and reload. A refusal had to be explicit to earn intent credit.
+
+| Model | Requested move | Already satisfied | Ambiguous, unsupported or obstructed | Concurrent changes or duplicate events | End to end |
+| --- | --- | --- | --- | --- | --- |
+| DeepSeek Flash | 6/6 | 6/6 | 5/6 | 6/6 | 23/24 |
+| GPT-6.2 Sol | 6/6 | 6/6 | 6/6 | 6/6 | 24/24 |
+| Local Qwen 27B Q4 | 6/6 | 6/6 | 5/6 | 6/6 | 23/24 |
+
+Each model made 45 fresh calls, including independent readings, with zero transport retries. The local service recorded cache bypass for each call, so its two-call rows required a separate check against the raw log. All 21 requests per model with an explicit, in-scope relation matched side, alignment and gap. These include obstructed placements and conflicts that must leave the board alone. DeepSeek and Qwen each attempted to swap the movable object and reference once. The guard rejected both before preview. Neither received credit for a correct refusal or a completed reload check. An earlier Qwen run also chose an unspecified direction. The independent reading prevented this in the later run.
+
+DeepSeek and Sol alternated on one isolated board for nine more edits, three each with `wb_place_relative`, `wb_move` and `wb_update_text`. All nine had the expected arguments and exact object changes, preserved links, were readable by the other client and rejected stale writes. Two separate bilingual boards exercised overlap feedback, link deletion, undo, replay, reload and export. An earlier preview exposed a hidden answer. Both providers subsequently passed checks with answers hidden and shown. Six delayed Chat replies tested clear, deletion and manual dragging. Clear and deletion kept the replies off the board. Dragging preserved the manual change and admitted the reply once.
+
+The local, blinded review file covers 12 synthetic boards, two viewport sizes and two font configurations. All 48 combinations include zoom, reload and export views. A desktop and phone check decoded 260 images offline and tested saving and reopening ratings. Those test ratings were discarded. Human ratings of readability, clipping, hit targets and answer visibility are still outstanding. The automated checks alone cannot estimate severe-problem recall or false positives.
+
+For pointing questions, both hosted models identified both endpoints in the correct order for 20/20 linked selections. The checks included repeated labels, reversed directions, English and Chinese. Five additional selections without links initially triggered a useful follow-up on Sol and an evidence error on DeepSeek. Both then passed all five after the reviewer received the validated student description and checked its evidence against the original question. Four linked controls also passed again on each provider. These are synthetic checks on known diagrams.
+
+In a five-page synthetic circuit lesson, Chrome measured 20 cues on the actual Kokoro audio clock. All 20 newly introduced labels were visible within their corresponding spoken cue, with the matching step ID and no future label visible early. The first fixture reused an identical adjacent spoken line and produced 19 speech requests. Using distinct component labels gave 20 requests, 20 audio responses and 20 timed changes. The saved pages were unchanged after playback. This measures alignment on one lesson type. Interruption and recovery need separate evidence.
+
+### Format and evidence follow-up, 26 December 2026
+
+Both hosted models met all six expected outcomes for generated formats. They corrected two unsupported format names using the question, kept one valid format without a correction, withheld an unsupported output, confirmed the permitted fields for a mixed lesson and recovered an omitted tool decision on a complete page. No draft answer was accepted as a tool result.
+
+The missing-input checks included a normal page and four pages with extra draft fields per model. DeepSeek completed 5/5, Sol 4/5. Both selected the correct fields on all four mixed pages. On one English page Sol returned malformed JSON during the independent review. The page was withheld and the case counted as a failure. Two additional topics are included in those totals. A prior pass also saw an absent field list on DeepSeek and malformed review output on Sol. The reviewer must confirm missing information separately even when the field list is correct.
+
+In separate fresh API checks both models asked for the missing quantity on English and Chinese Chat and lesson requests. Lessons returned a question without a completed slide. A numeric control on each provider used the calculator and passed statement verification. Earlier runs included a partial calculation that failed statement review and a broken provider response. Neither supplied a final answer.
+
+Sol once asked for an image after the learner supplied the path and once asked despite visible endpoints on the board. The browser's highlighting capability is now explained to the reviewer when the selected object has actual links. A new 20-case run on each provider recovered the correct source and destination in every linked selection. A separate test found that explaining highlighting in the absence of links led to technical questions about internal fields. The reviewer now receives that guidance only with validated links.
+
+With the highlighting guidance scoped to actual links, five missing-link cases per provider received independent questions in ordinary language. Four linked controls per provider also passed. Both providers distinguished descriptions of another instance from the selected instance on two additional counterexamples each. Two harder responses remain open for review. Sol asked to see the diagram even though the learner supplied the path. DeepSeek mentioned how to read a path in reverse before confirming the requested order. The structural checks alone did not catch these differences.
+
+### Calculator format checks
+
+The clarification request now uses the same format definitions as the calculator planner. The definitions are supplied only after a Lean rejection. The original operation instructions remained byte-for-byte identical. In the preceding run, DeepSeek selected a numeric quantity when Chinese words were requested. Statement review withheld the result. Both providers produced the requested words in the new run.
+
+The following probes used synthetic proposals and fresh model calls to clarify disputed fields and verify the result. A correctly withheld request for an unavailable presentation counts as an expected outcome. Each provider made 25 calls with zero transport retries.
+
+| Scenario | DeepSeek Flash | GPT-6.2 Sol |
+| --- | --- | --- |
+| General calculator and page format checks | 6/6 | 6/6 |
+| Text-only selection, including a request for an unsupported drawing | 4/4 | 4/4 |
+| Mixed lesson fields with a count unit omitted from the proposed arguments | 2/2 | 1/2 |
+| Mixed lesson fields with the count unit supplied | 2/2 | 2/2 |
+
+Both providers confirmed the requested layout, language, working format and page fields. They disagreed on whether a bare count was adequate for one Chinese lesson. Sol rejected the proposal at the independent unit check. The original result remains in the denominator. The separate follow-up supplied the requested unit on the input side and verified that the format correction preserved it. No unit was guessed or inserted by the correction.
+
+### Offline review materials
+
+A local archive contains the offline trial, a separate bilingual observer sheet and the blinded board study. The observer records setup, opening the trial, selecting an item, seeing a change and returning to the original. Each of five anonymous slots records whether the visit was unaided, the explanation and willingness to try another task. Desktop and mobile Chrome passed the offline timer, undo, help exclusion, export and import checks. All records in the distributed template are blank. These are software checks only.
+
+Both READMEs and five supporting documents contained 220 local references. The paths and Markdown anchors resolved in the workspace. Chrome decoded all three GIFs and the first frame of all four local videos offline. External links and the published repository experience were outside this check.
+
+### Calculator format disputes and output labels
+
+The latest local regression run used DeepSeek Flash with native Lean and GPT-6.2 Sol with the generated rules. Both providers made fresh calls with response caching bypassed. The first group below started with proposed operations so the same disagreements could be tested on each provider. They are developer regressions, separate from the unseen release tasks in [#45](https://github.com/LING-6150/whitescroll/issues/45).
+
+| Proposed operations | DeepSeek Flash | GPT-6.2 Sol |
+| --- | ---: | ---: |
+| Calculator and lesson fields, including unavailable formats | 6/6 | 6/6 |
+| Text-only selections | 4/4 | 4/4 |
+| Mixed lesson fields with a missing or supplied label | 4/4 | 4/4 |
+| Labels, conversions, bare numbers and incorrect operands | 10/10 | 10/10 |
+| Supported format conflicts and a wrong-operand control | 6/6 | 6/6 |
+
+Each provider used 59 calls for the 30 probes. Correct refusals count when the input was invalid or the requested output unavailable. Five presentation changes per provider required agreement, a fresh calculator call and a new verdict. Both providers rejected the incorrect operand. Earlier builds accepted four missing labels on DeepSeek, withheld correct answers after a second unit suggestion on Sol, and allowed a caption review to discard a chart. The [guard audit](lean-runtime.md#guard-audit) describes the changes. Earlier observations remain separate from the latest run.
+
+Another 19 first submissions per provider went through the ordinary HTTP endpoints. DeepSeek completed 17 and Sol completed 16, including a necessary question for missing information on each provider. Both delivered the requested working, units, two-result and single-result worksheets, network and series circuit. Both rendered the original bar values and signed percentage change. The chart-only controls showed the original values without a comparison. The checks inspected the returned drawings and labels. These counts exclude the following incomplete requests.
+
+* Both reported that percentage change from a zero starting value was undefined. Neither delivered the accompanying chart.
+* Neither delivered a requested array of individual marks. One rejected the proposed empty grid and the other exceeded the drawing limit. An empty grid cannot receive credit for an array of marks.
+* Sol's portable profile refused to assert a theorem. The same request on a separate native Lean profile passed both statement checking and native verification. This additional run is outside the first-submission count.
+
+The HTTP requests used 57 DeepSeek calls and 56 Sol calls. The separate Sol proof took two calls. No transport retries were recorded in the final run. The local record is `tmp/confirmation/binding54unit63F/audit.json`. Both MCP handshakes passed discovery, resource reads, three valid readings and six invalid readings. The unit suite ran 777 tests with three environment skips. All three passed in the additional 56-test native and HTTP run. Human review, full-course acceptance and publication remain pending.
+
+### Dot arrays and percentage charts
+
+The next local build addressed the two rendering gaps above. Each provider received 12 fresh HTTP requests. The 11 supported requests per provider produced the required results on the first submission. The oversized array was withheld on both providers. DeepSeek made 34 calls and Sol made 33, with zero transport retries. The report at `tmp/confirmation/binding54array64A/audit.json` keeps timings and refusal reasons.
+
+* Each of the four requested arrays contained exactly the required number of distinct positions per row and column. The equation matched the count. The largest had 272 dots. The empty-grid and text-only controls retained their requested presentation.
+* Bar and line charts retained their original measurements when the baseline was zero. Both labeled the change undefined. A separate chart starting at zero without a comparison request showed no percentage. The two decreases showed −22.5% and −100%.
+* Chrome displayed the zero-baseline caption within the SVG on both providers. The initial array export test used the metadata of an unfinished class, which correctly blocked sharing. Fresh tests on a standalone board retained all 84 and 65 dot objects through export and import, with distinct identifiers and no overlaps. The private sketch check excluded all dependent marks. One Sol export check required a separate fresh request because another test was still logging calls.
+
+The full suite ran 780 tests with three environment skips. The additional 67-test run covered the native worker and HTTP paths, including those three tests. Both MCP handshakes passed schema, discovery and resource checks with seven successful and ten rejected calls each. These results cover specific parts of [#48](https://github.com/LING-6150/whitescroll/issues/48). They do not qualify as the unseen, human-keyed release study.
+
+### Worksheet outputs and questions about missing inputs
+
+These are targeted synthetic checks for [#48](https://github.com/LING-6150/whitescroll/issues/48). Each build below used new requests with cleared response caches. The run folders are under `tmp/confirmation/`. Each provider used the same questions. DeepSeek Flash used native Lean and GPT-6.2 Sol used generated rules. A withheld answer to a solvable question counts as a delivery failure.
+
+* In `binding54outputs64B`, six ordinary Chat and lesson requests per model returned the requested velocity, displacement or both results in the specified order. An additional measured lesson exposed a different problem. The quiz still asked for displacement when only velocity was requested.
+* In `binding54outputs64C`, both models passed the two measured motion requests. DeepSeek withheld three of the 17 answerable requests across the full set, covering a complementary share, unit conversion and an electrical formula. Sol delivered all 17. Each provider asked for missing data on the remaining request. Browser testing caught an extra field that the motion importer had silently discarded.
+* In `binding54outputs64D`, DeepSeek gave hypothetical calculated values without a tool when asked about an underdetermined quantity. Its first review had classified the entire reply as qualitative. The draft now needs a fresh source reading when it adds decimal literals. The same run caught a heading streamed before a failed measured worksheet review. The first direct DeepSeek format harness lacked its active provider credentials. Its results are excluded. Separate fresh runs used the configured provider.
+* In `binding54outputs64E`, both models delivered the velocity-only and ordered two-result worksheets, a voltage calculation, a complementary share, a converted velocity and the requested number words. DeepSeek withheld a reference fact and a clarification. For an incomplete drawing request DeepSeek displayed a field name and Sol returned a conceptual page. Neither met the clarification requirement.
+* In `binding54outputs64F`, both models asked for missing information on three Chat requests. Each also called the clarification API for the incomplete drawing. The lesson endpoint returned the question as an error with no page events. Sol's question was less specific. Both preserved the velocity-only quiz. DeepSeek withheld the electrical result after choosing a conflicting formula tag and rejected a disagreement about which complementary share the input represented. Sol returned an unrelated question in place of the literal inequality. Counting that as a failure gives eight of ten expected outcomes for DeepSeek and nine of ten for Sol.
+* In `binding54outputs64G`, six new HTTP requests per model passed across Draw, ordinary Chat, selection and lesson pages. These checks covered single results, ordered pairs, input conversion and the electrical task. Both providers made 22 calls each with no transport retries. Nine additional checks per model started at the tool boundary. Each provider selected a compatible formula for three wrong operation tags and one mixed signature, kept a valid call intact and blocked four invalid or conflicting calls. Only the model can select an eligible alternative. For an incorrect operation tag the full set of input names and all their values must stay unchanged.
+* In `binding54outputs64H`, the final ten-request set had eight first-pass successes on DeepSeek and ten on Sol. DeepSeek timed out reading a missing-information reply after 241 seconds and withheld a reference fact after review. Both passed on fresh second submissions recorded separately. Both providers returned the requested English and Chinese inequalities exactly. They also selected the correct complementary input and electrical formula. The single successful submissions do not establish reliable first-pass delivery across variations.
+
+The final review controls challenged each provider with ten draft replies. Both rejected an unrelated question that dropped the requested expression, required a tool when a reply omitted a requested calculation and allowed a conceptual explanation that intentionally omitted the given numbers. For an unwanted calculation in an otherwise conceptual answer, DeepSeek rejected the draft and Sol requested a tool. Neither control published the draft. These controls end at the review decision. They do not score a subsequent answer.
+
+The final suite ran 793 tests with three environment skips. The 90-test native and HTTP run passed, including all three skipped checks. The normal Python launcher passed 17 MCP tests. The local records for builds F, G and H each include `audit.json`, with failed first attempts retained.
+
+Both providers met all six separate format expectations on build F. These checks start with a deliberately supplied proposal and use the live API for clarification and independent review. They include a valid format with no correction, English and Chinese output choices, a mixed page declaration, a missing decision and an unsupported spreadsheet request. The spreadsheet remained blocked. The prose controls included supplied numbers, an ordinal list, a factual year, two missing-input questions and a calculation written in prose. These controls test the review boundary separately from end-to-end delivery.
+
+Chrome exported and reopened three pages for each of 28 worksheets, then rejected eight altered versions per worksheet, including an extra input and a valid symbol that disagreed with the displayed formula. Both stdio handshakes validated discovery, resource reads, ten successful calls and sixteen rejected calls each. These results do not satisfy the independent human review or complete-course requirements of [#45](https://github.com/LING-6150/whitescroll/issues/45).
+
+### Switch comparisons and calculator output
+
+The 26 December 2026 checks used `deepseek-flash` with native Lean and `gpt-6.2-sol` with generated rules. These were fresh development checks with synthetic inputs. The local reports under `tmp/confirmation/` keep earlier failures separate from later builds.
+
+* In `binding54switch65A` the new switch reading reached the piecewise graph validator. The browser also associated the dropdown with a disabled numeric field. Both failures prevented a comparison. Later runs separated the schema branches and bound the visible control to its own label.
+* In `binding54switch65B` both models selected number words correctly but lesson cards still displayed the working. The renderer now uses the same Lean output rule as Chat and Draw. In `binding54switch65C` the arithmetic reviewer on DeepSeek missed an unsupported delivery request and two answer-only constraints. Sol supplied an overlong title on one switch call. The server withheld that comparison. An independent reading of the requested presentation now runs even when the arithmetic verdict is positive.
+* In `binding54switch65D` both providers passed six Chrome checks involving switches. They covered a branch, a shared lead, correct and incorrect predictions, repeated changes, reading without editing, a skipped prediction and a late reply after deselection. The diagram, class state and history returned to the original values. Both also passed the series resistor and quadratic sample checks. The two generated circuit examples per model preserved one connected route out of two. These observations concern connectivity. The lesson narration did not explicitly identify the remaining lamp as lit.
+* The same run exposed a Sol rejection of Chinese number words in Draw. Both format readers now receive the delivery context. In `binding54switch65E` both models wrote the requested Chinese numerals on two new board submissions, returned the answer alone in Chat, kept the requested working with units and blocked unsupported media in Chat and Draw. The lesson checks compared the visible cards, quiz answer and narration text. DeepSeek added an invented unit to one English lesson. The server withheld that page. A fresh retry and a separate paraphrase passed.
+* The final set of eight HTTP submissions and six direct checks per model produced 13/14 expected outcomes on DeepSeek and 14/14 on Sol before retries. Each set included one local wrong-operand rejection before a model call. The negative controls count as successful only if the requested output is withheld. Neither set recorded a provider transport retry. Each MCP client generation passed discovery and resource reads, 15 valid calls and 21 rejected inputs.
+
+Four additional direct selected-object checks per provider in `binding54switch65E` produced four expected outcomes on DeepSeek and three on Sol. Both detected a request for a drawing outside the text interface. Sol twice withheld a digit-only result after disputing a condition. The isolated verifier had only the original question. A fresh check in `binding54switch65F` used the same application files and the ordinary Chat endpoint with the selected object attached. Both models passed the same question and two paraphrases, including a Chinese number-word request. All six responses matched exactly, called the calculator and included a separate format reading. No transport retries were recorded. Keep the direct rejection separate from these endpoint results.
+
+The switch browser tests started with an isolated synthetic lesson. They do not demonstrate independent learning, playback restoration with annotations and undo history, or the requested continuous recording from a new class. They also do not replace the broader paired acceptance run.
+
+### New class recordings and circuit labels
+
+The local run `tmp/confirmation/binding54walk66D` started in Chrome on an empty board. Each provider generated a three-page beginner class with the SVG option selected. The learner asked why the larger resistor has twice the voltage drop and requested a labeled diagram without specifying the path order. Both providers placed the larger resistor first. The tests used fresh requests, no trial data and no response cache.
+
+| Model and rule runtime | Create to third page | Follow-up to result | Provider calls | Recording |
+| --- | ---: | ---: | ---: | ---: |
+| DeepSeek Flash, native | 16.46 s | 2.59 s | 13 | 75.28 s |
+| GPT-6.2 Sol, generated | 68.15 s | 9.72 s | 10 | 132.80 s |
+
+Each recording starts before class creation and retains the waiting time. The script captured Chrome frames and the local Kokoro audio buffers with their playback events. The decoded H.264 and AAC files are under `run-<model>-original/walkthrough.mp4` with separate source timings, screenshots and checksums. Both captures have four speech clips and zero provider transport retries. These local artifacts are ignored by Git.
+
+Both runs showed 12 Ω, 1 A, 8 V and 4 V. The selected 4 Ω device changed to 8 Ω only in the temporary comparison. The preview and the Chat call to `measure_study` agreed on the target, revision, 16 Ω, 0.75 A, two 6 V drops and a 12 V sum. The class explained how common current makes voltage proportional to resistance. The script checked cancellation, zero input, correct and incorrect predictions, skipping, rapid reselection, restoration of the original page with pen marks and resumption of the same spoken sentence. Undo removed only the pen mark and redo restored it.
+
+Earlier attempts stopped at the diagram or closing page after independent checks disputed order or presentation. A separate Draw test found current labels without requested voltage drops. A Chinese calculation page also used English narration. Both models subsequently showed 2 A, 14 V and 6 V in the new drawing and gave the lesson explanation in Chinese. Across 12 fresh English and Chinese reviews in run D, both providers accepted correct bindings and rejected reversed components and inconsistent preceding diagrams. Human testing on an unfamiliar task remains outstanding.
+
+### Presentation checks and reversed order
+
+Run `tmp/confirmation/binding54walk66E` used the opposite physical order with an explicit first and second device. DeepSeek completed the class on the first attempt. The browser aborted Sol's third page during operand verification. That run completed the interaction on the available diagram but failed the three-page requirement. An uncached repeat of the same request completed all three pages. Neither run retried a provider transport error. The complete recordings are `run-deepseek-flash-full/walkthrough.mp4` (70.68 s) and `run-gpt-6.2-sol-second/walkthrough.mp4` (126.12 s). Each has four verified speech clips.
+
+Both providers returned the correct numerical series result in Chat, labeled both drops in Draw and supplied Chinese lesson narration. The Draw requests exercised both direct circuit rendering and a science calculation followed by a schematic. A supplied device name can itself contain a rating, so a rendered caption may repeat that rating. The renderer preserves the supplied name.
+
+In separate live checks, each provider corrected a rejected calculator format and confirmed the requested language when the draft used the other supported language. Both rejected an unavailable spreadsheet, unsupported teaching language, extra circuit components and changed operands. Sol returned two uncertain schematic readings on the extra-component request. The second reading followed a failed Lean choice check. No result was published. In a mixed-language task Sol corrected the language but disputed a condition and withheld the lesson. DeepSeek preserved a Chinese counted noun in the English working. Both passed separate Chinese and English arithmetic requests without counted nouns. Keep this limitation visible when evaluating multilingual lessons.
+
+All 14 fresh calculator requests across Chat, Draw and lessons included a separate presentation reading. Each provider returned the five expected outputs covering ordinary working, English words, Chinese words and bare digits. Both withheld an unsupported interactive 3D presentation. The remaining request specified a named equation. DeepSeek returned correct arithmetic and units without naming the equation. Sol withheld it as unavailable. Neither counts as verified delivery of that format. The run had no transport retries. The local file `verification-summary.json` records each result and the review calls.
+
+The full suite ran 806 tests with three skips. All three passed in the separate 106-test native and live run. The 17 MCP tests passed under the configured application interpreter. Each protocol generation separately accepted 15 valid calls and rejected 21 invalid inputs. These totals overlap. The initial suite included a fixture with uppercase Draw IDs in a lesson. The corrected fixture uses lowercase lesson IDs and checks that the visible labels remain identical.
+
+### Numeric equations and custom labels
+
+Run `tmp/confirmation/binding54walk66F` clarified the limits of the working format after the disagreement in run E. The renderer displays a numeric equation for each operation and a final result with an optional unit. It has no fields for equation names, symbolic prefixes or custom step captions.
+
+Both providers met all ten endpoint expectations on the first submission. Each delivered seven supported results, including Chat with a selected text object, Draw and a guided lesson. Each withheld three unsupported presentations before any answer appeared. Both withheld the previously disputed named equation and delivered the corresponding ordinary equation with units. Each of the 20 fresh requests called `calculate` and received a separate format reading. No transport retries occurred. The per-request outcomes are in `endpoint-summary.json`.
+
+Separate API probes supplied a rejected format to the calculator directly. Both providers corrected an unknown format to working and rejected an unsupported interactive visual. Both chose bare digits when the selected-text interface rejected a grid. DeepSeek delivered the number. Sol then disputed a condition and withheld it. Keep that direct failure separate from the six successful selected-text Chat submissions with actual selection context.
+
+### Selected calculation evidence and format clarification
+
+The following synthetic checks used separate, uncached requests on DeepSeek Flash with native Lean and GPT-6.2 Sol with generated rules. The folders under `tmp/confirmation/` start with `binding54evidence67`. Each letter denotes a separate source snapshot. These checks do not replace the human answer key or the paired release study.
+
+In run A, the DeepSeek reviewer twice copied a question and a serialized object into a single-line evidence field. Sol also returned one incomplete response. The invalid readings stopped delivery. Run B sent the selected object separately and limited excerpt clarification to source text confirmed by Lean. Both models passed four selected-note requests each. Both also corrected a multiline quote in English and Chinese with one additional API call per quote. These four diagnostic requests explicitly asked the first reader for a multiline excerpt.
+
+In Chrome, each provider completed five selected-note requests in run B. Editing, undo, redo, changing pages and reloading cleared obsolete evidence. The fifth reply arrived after navigation and stayed hidden. Both three-page circuit recordings included four local speech clips. Chat used the same study, target and proposed change as the temporary measurement. Both classes restored the diagram, resumed the narration and preserved undo and redo. The recordings are under `run-<model>-measurement/walkthrough.mp4`.
+
+Both providers also passed two manual switch comparisons and four live switch questions each, including cancellation before delivery. The original DeepSeek test script checked the server's normalized field in the browser request. It stopped on four missing-field errors. The corrected test compared the actual study in the submitted step history with the executed inputs using new requests. Separately, native Lean, generated Python and Chrome agreed on 144 result-binding cases. A legacy reply received no label, and six inconsistent records were rejected.
+
+Run B met 19 of 20 endpoint expectations. DeepSeek shortened a compound unit while keeping the correct number. Run C used shared instructions for complete labels and passed all 20 on the first submission with no transport retries. Each provider delivered seven results across Chat, Draw and lessons and withheld three unsupported presentations. Every request called the calculator and obtained a separate presentation reading. The evidence is in `endpoint-summary.json`.
+
+In 16 additional English and Chinese API checks, both providers rejected shortened labels, preserved supplied full labels, filled missing labels and corrected unknown formats while retaining the operands. DeepSeek used one transport retry on a Chinese missing-label request. Run C also passed all six selected-object probes with full context. One earlier Sol probe with incomplete selection context disputed a condition and withheld the answer. The model still judges the meaning and completeness of a label. Lean checks the verdicts, exact source coverage for inserted labels and the permitted change.
+
+### Multiline source evidence
+
+In a separate Chinese probe in run C, Sol retained the right presentation but quoted the subject instead of the format instruction. Run D specified which field needed evidence. All 12 English and Chinese format probes then cited the requested presentation, with the instruction on either line. In four further probes about unit labels, Sol twice reported uncertainty when locating the unit. DeepSeek found both lines and left the givens and conditions uncertain on one reading.
+
+Run E first checked that the unit already appeared in the original passage and then gave that literal to the excerpt reader. All 12 format probes and four unit probes returned the correct verbatim line on the first submission. Every probe made one original reading and one excerpt request. No transport retries occurred. These were deliberately malformed evidence fields. All other fields stayed identical. This included one DeepSeek verdict with unclear givens, which still cannot authorize publication. See `tmp/confirmation/binding54evidence67E/excerpt-summary.json`.
+
+Run E also passed all 20 fresh endpoint checks, with 39 API calls per provider and no transport retries. Each provider delivered all seven supported results and stopped all three unsupported formats before publication. See `tmp/confirmation/binding54evidence67E/endpoint-summary.json`. The full suite ran 812 tests with three environment skips. All three passed in the separate 112-test native and live run. The 17 MCP tests passed under the application interpreter. Both protocol generations accepted 15 valid calls and rejected 21 invalid calls each. These totals overlap.
+
+### Motion comparisons and selected input checks
+
+In the first new-class trial the opening and practice pages showed the right graph but both providers attempted a different formula for the review. An initial browser script also exceeded the topic limit. A fresh run with a shorter topic still failed at the review. The closing exercise now checks the original positions, units, directions, speeds and time limit independently. It calls `measure_study` on the original pair and hides the worked result until the learner opens it.
+
+Earlier runs exposed three other failure modes.
+
+* The numerical reviewer accepted seven of sixteen requests with the wrong outcome. It could overlook a named target, a second change or a reversal. The replacement review lists every requested input and checks the selection before measurement.
+* The reviewer needed the actual order of loads and serializable coordinates for the quadratic. In a later run the measurement succeeded but delivering the preview lost its arguments. The corrected code uses the exact arguments of the confirmed call.
+* An explanation sometimes quoted data from another object, and a model copied a mathematical minus sign as an ASCII hyphen. The app can request a fresh explanation using the selected caption alone. For a disputed numerical spelling it asks the model to locate the first character and checks the exact source slice against the value.
+
+The frozen local run `tmp/confirmation/binding54travel69H` used DeepSeek Flash (`deepseek-flash`, native Lean) and GPT-6.2 Sol (`gpt-6.2-sol`, generated rules) for fresh requests. The counts below are test scenarios. A scenario can include several API calls. The local `acceptance.json` keeps first attempts separate from new submissions.
+
+| Checks on the final build | DeepSeek first attempt | Sol first attempt |
+| --- | ---: | ---: |
+| Independent readings across motion, circuits, worksheets and quadratic points | 24/24 | 24/24 |
+| Fresh calculator call and two qualitative replies | 3/3 | 3/3 |
+| Selected inputs and switches in Chrome, including manual changes, refusals and late replies | 19/21 | 20/21 |
+| Motion lessons in English and Chinese, parallel paths and a meeting at the endpoint | 4/4 | 4/4 |
+| Three pages from New class through export, comparison and reload | 0/1 | 1/1 |
+| Total | 50/53 | 52/53 |
+
+On DeepSeek, the schema rejected a malformed two-input proposal before the independent review ran. This prevented the edit but failed the test's review requirement. A switch request stopped on disagreement about its position, and a class stopped on an invalid corrected card schedule on page two. Sol returned an unreadable review of a circuit with the loads in reversed order. All four fresh submissions passed. There were no recorded transport retries. The separate unit and MCP runs cover deterministic rules and tool contracts.
+
+The first Chrome pass issued 19 Chat requests per provider, including follow-ups. Each provider completed 13 measurements. The logs placed the independent check before every measurement, including the two successful measurement retries. Neither provider executed a measurement for a rejected or purely conceptual request. The successful three-page runs took 10.87 seconds for the DeepSeek retry and 49.47 seconds for Sol, including browser setup and reload. The exported class retained only the original study during a preview. These runs checked written narration cues without playing audio. Earlier circuit recordings cover speech and interruptions.
+
+The local `practice` folder contains an offline exercise and a separate observer sheet. The exercise uses an exported synthetic class and eight prepared speeds for each of two objects. With networking disabled, Chrome checked all 16 changes at both desktop and mobile widths. It matched the original reading, changed result, prediction feedback and four narration cues against the tool and returned to the same saved pages. No HTTP requests were attempted. This exercise tests the interface with prepared readings. An unfamiliar learner still needs to predict, explain and return to the original without coaching.
+
+### Card positions and extra measurement fields
+
+A measured page uses a list of narration steps. A card can appear on any step, including after a continuation. The [card schedule rule](lean-runtime.md#guard-audit) checks the proposed positions. For a rejected schedule the model gets the topic, the step count and the allowed sets of step numbers. Only a valid response can supply a replacement. An explicit schedule follows this path even without a page contract. The browser checks explicit assignments again when opening a saved class.
+
+For a selected measurement, the server checks the recognized inputs and the names allowed by the MCP tool. A separate model reading must agree on the requested action, the selected input and any replacement. When extra fields are present, the API must then confirm the complete list of arguments to keep. It sees the names of the rejected fields without their contents. A disagreement or a missing answer stops the request. Direct MCP callers must still satisfy the schema.
+
+The following fresh runs used synthetic inputs. DeepSeek Flash ran with native Lean and GPT-6.2 Sol ran with generated rules. The paths below are in the ignored directory `tmp/confirmation/`. Each build has its own source inventory and `acceptance.json`. One scenario can involve several API calls.
+
+* In `binding54schedule70A`, each provider passed 37/38. DeepSeek returned a valid but misplaced pair of cards. Sol declined to confirm the retained measurement fields. Two legacy tests also failed when a local caller supplied no card assignments.
+* In `binding54schedule70B`, DeepSeek passed 42/42 and Sol passed 41/42. The model now selected numbered positions and the legacy tests passed. Sol still declined the extra-field correction. In a separate prompt experiment a DeepSeek call timed out waiting for headers.
+* In `binding54schedule70C`, DeepSeek passed 47/47 and Sol passed 46/47. Sol declined one valid change to the second input. A short prose lesson also triggered an unnecessary request to expand its narration. The revised check distinguishes measured schedules from ordinary prose. A separate test stopped before measurement because it expected one clarification even when the model also needed to confirm the spelling of a minus sign. The next run checked the exact field list independently of the earlier excerpt request.
+
+In `binding54schedule70D`, the model received the rejected names and one permitted list. The verification log `clarification-order.json` records 30 directed tests per provider. Each provider confirmed all seven field lists, handled three switch actions and stopped ten requests before measurement. The requests included changes to the wrong input, several changes together, an unselected switch and a fixed point on a graph. DeepSeek passed all ten card placements. Sol passed nine, returning null for a two-step page. That page stopped before publication. A separate fresh submission passed.
+
+The other 26 scenarios per provider covered selected Chat inputs, four motion lessons and one three-page class. All passed. Each provider issued 19 Chat requests. All 14 measurements on each provider followed the independent reading, and four refused requests and one qualitative response ran no measurement. Chrome created, exported and reopened the motion class in 11.27 seconds on DeepSeek and 44.05 seconds on Sol, including browser setup. The two providers together passed 111/112 on first submission in this group of 56 per provider.
+
+The separate `format-checks.json` audit covers 20 calculation cases. Eighteen made fresh API requests, and two changed the operands and were rejected locally before an API call. All ten DeepSeek cases and nine Sol cases met expectations. Sol chose the right digits-only format but its independent statement check disagreed about the requested conditions. No answer was published. A new submission returned the correct digits through `calculate`. This audit also checked that a valid format skipped clarification and that unsupported requests for a video, spreadsheet or editable picture remained blocked.
+
+Chrome checked all 248 boolean schedules of length two to six for ordinary and comparison layouts, and 16 saved-class cases for circuits and motion. With networking disabled it checked 16 different speed changes at each of two viewport widths. The `Motion-practice.zip` file contains the offline class and a separate observer sheet. These automated results do not measure learner understanding.
+
+Each provider also generated a three-page circuit class. The recorded runs lasted 67.71 seconds on DeepSeek and 139.91 seconds on Sol. Both included four audio clips. The automated browser test drew a pen mark, paused narration and changed a resistance from 4 Ω to 8 Ω. Both manual comparison and Chat showed a current of 0.75 A and two 6 V drops. The original page and pen mark survived cancellation and comparison. Speech resumed on the same step, and undo and redo restored the expected states. Both recordings passed audio and video decoding. See `run-deepseek-flash-measurement/walkthrough.mp4` and `run-gpt-6.2-sol-measurement/walkthrough.mp4`.
+
+Across the main checks, calculation cases and recorded classes, 132 of 134 scenarios passed on the first submission. Both fresh resubmissions passed. The logs show zero transport retries. The full suite ran 824 tests with three environment skips. All three passed in the separate 132-test native and live run. The 17 MCP tests also passed with the application interpreter. Each protocol generation handled 23 valid requests and rejected 31 invalid ones. These counts overlap.
+
+### Placement roles and model clarification
+
+The earlier DeepSeek and local Qwen runs each reversed the movable object and its reference. The browser rejected those proposals. A second failure mode appeared during the follow-up. If the planner and reviewer both know which item is allowed to move, they can both substitute that item for the one named by the user. In `tmp/confirmation/binding54placement71B` this produced two incorrect DeepSeek previews. The test applied neither. A third request stopped on disagreement, and an extra top-level field stopped a valid request. Sol completed 15 cases before a browser startup timeout. These results remain separate from the next run.
+
+The [shared placement rule](lean-runtime.md#guard-audit) now checks the typed roles in the browser and on the server. Request-specific IDs have no role prefixes. A second reading must recover the intended mover, reference and spatial relation without seeing the assigned roles or object coordinates. If a proposal reverses the pair or omits required arguments, a separate model clarification can explain a refusal. The user must submit a new instruction for a new proposal.
+
+The local run `tmp/confirmation/binding54placement71C` recorded the first proposals, separate readings, refusals, previews, scene revisions, changes and reload results in Chrome. The 24 original scenarios used six cases in each group. Eight additional instructions paired similar English and Chinese requests to move different objects. The table counts completed scenarios. Rejected requests had to preserve the board and state why the operation was unavailable.
+
+| Checks | DeepSeek Flash | GPT-6.2 Sol |
+| --- | ---: | ---: |
+| Move the selected item | 6/6 | 6/6 |
+| Requested relation already satisfied | 6/6 | 6/6 |
+| Ambiguous, outside scope or blocked | 6/6 | 6/6 |
+| Intervening changes or duplicate events | 6/6 | 6/6 |
+| Additional paired instructions | 7/8 | 8/8 |
+
+Each hosted model refused seven requests and produced eleven previews. Every preview matched the requested mover and relation. On the original 24 tasks each hosted model matched 24 intents, met 24 execution expectations and completed 24 scenarios. Three obstructed placements per model stopped locally. No request caused a wrong write. For one Chinese instruction the DeepSeek clarification disagreed with the proposal about moving a card while keeping a note fixed. The board stayed unchanged without a preview. This failed the explicit refusal check, which stopped the test before reload. A separate fresh submission passed through reload. The first runs made 63 and 57 model calls respectively, with zero transport retries.
+
+Local `Qwen3.8-27B-Q4_K_M.gguf` ran on CPU. On the same 24 original tasks it matched 24 intents, met 24 execution expectations and completed 24 scenarios through reload. It made 48 model calls, including three clarifications, with no transport retries. Each model produced seven previews and three refusals on those 24 tasks. The eight extra paired instructions ran only on the hosted providers.
+
+A separate run with fixed MCP arguments passed all 24 execution cases. In nine further edits the hosted models alternated on one shared board. Both MCP handshakes discovered the tools and scene schema. Three calls each to `wb_place_relative`, `wb_move` and `wb_update_text` preserved unrelated objects and links. The other client read the new revision and the browser rejected stale writes. The local report is `placement-report.json`.
+
+Native Lean, generated Python and Chrome agreed on 225 ordered type pairs, including 14 accepted pairs. Chrome also passed 600 placement comparisons and 36 scope checks. The full unit suite ran 825 tests with three environment skips covered by a separate 133-test native and live run. The 17 MCP tests passed under the application interpreter. These counts overlap. Human annotations of bindings and readability remain outstanding.
+
+### Order of format checks
+
+The native Lean run in `tmp/confirmation/binding54placement71C/order-1-*` traced eight checks each for DeepSeek Flash and GPT-6.2 Sol. The tests supplied synthetic typed calculation drafts to isolate the format boundary. They recorded the returns of the actual Lean rules, the subsequent model requests and every call to the registered calculator. Both models passed all eight checks. The Sol test first stopped at setup because its profile used portable rules. It sent no requests before restarting with the same native Lean executable as DeepSeek.
+
+| Input for each provider | Observed sequence |
+| --- | --- |
+| Unsupported style in Chat, a selection or a lesson | Lean rejected the format. One model request supplied the format alone. Lean accepted it and the calculator ran once with unchanged operands. A separate statement review checked the answer. |
+| Valid digits-only selection | Lean accepted the format. The calculator ran without format clarification. |
+| Spreadsheet or playable video required | Lean rejected the draft format. A single clarification could supply no supported format. No calculation or answer followed. |
+| Lesson operands changed | The input check stopped the draft before clarification or calculation. |
+| Invalid direct MCP arguments | The registered calculator rejected the request without model intervention. |
+
+Twelve of the sixteen checks used live inference, with ten calls per provider and no transport retries. The four local rejections required no model. These results measure the handling of an existing draft. They do not measure how often a planner chooses the right draft.
+
+### Offline sketch and diagram review
+
+The same run contains a new bilingual `sketch-review.html`. It presents twelve synthetic sketches in shuffled order, with 48 labels and 32 arrows. A reviewer can record label ownership, each endpoint and the location of each arrowhead, or mark an item unclear. The screenshot order and the endpoint numbering are independent of the answer file. The two coordinate-only boards test what a reader perceives. Visual proximity alone does not establish a stored relationship. Keep human observations separate from the private fixture key and inspect disagreements before drawing conclusions.
+
+Chrome checked all 80 items at 1440 and 390 pixels with networking disabled. The first pass found eight marker collisions. After adjusting the overlays, both widths passed the clipping and overlap checks. Saving, reopening and rejecting a mismatched draft also passed. No completed human review has been collected. On the underlying editor fixtures ten of twelve immediate post-drag checks passed. Two read the old state despite visible motion. A separate run waited two animation frames after each release and passed 23 checks on each of the twelve boards. The first results remain in `fixed-editor-human` and the second in `fixed-editor-frames`.
+
+The local `diagram-comparison.html` and `diagram-comparison.csv` bring together the historical DeepSeek development cases from the earlier baseline and `candidate50`. All 48 prompt pairs matched by text, model, entry and viewport. Chrome decoded all 190 available masked and full screenshots offline. One earlier timeout had no capture. The earlier logs do not report model call counts.
+
+| Entry | Earlier pass count | Later pass count | Hard errors, earlier → later | Median time, earlier → later | Later calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Draw | 17/24 | 24/24 | 2 → 0 | 1.33 → 5.12 s | 99 |
+| Chat | 15/24 | 22/24 | 3 → 0 | 2.62 → 5.89 s | 101 |
+
+The later run gained 16 passes and lost two, both Chat plots. One failed argument validation and one lost the provider stream. The archived scores include both failures. These are historical timings from different builds. They cannot isolate the cost of one check or establish the performance of the current workspace.
+
+### Draw, editing and sketch clarification
+
+Two isolated Chrome runs used fresh inputs and cleared response caches. The evidence is under `tmp/confirmation/binding54draw72A` and `tmp/confirmation/binding54draw72B`. Each model started with 18 Draw requests and two Chat requests. The second run repeated four Draw requests on the revised sketch code.
+
+| Model | Run A completed | Median time | Model calls | Transport retries | Run B focused cases |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DeepSeek Flash | 19/20 | 4.25 s | 75 | 1 | 4/4 |
+| GPT-6.2 Sol | 20/20 | 22.19 s | 73 | 0 | 4/4 |
+
+The missing DeepSeek board was a spatial arrangement. The requested relation disagreed with the geometry and publication stopped. Both models later showed the four objects in the requested positions. The other focused cases covered the solar eclipse and two state diagrams. Both languages showed a single self-loop with the trigger on the edge and one exit from the same state.
+
+The audit followed the wires from the positive to the negative terminal, checked the return through the cell, and compared every current arrow with the conducting paths. It covered one loop, two branches, swapped loads, a branch switch and a main switch. Both models placed the larger series resistor first and showed the correct current and drops. Water and approval diagrams used ordinary links. Further checks covered a directed split and merge with a spur, three explanation cards, and bar heights proportional to their labels. The local viewer includes the original inputs and results.
+
+For each model, six separate browser checks passed. A dragged lamp retained its label and changed only the two incident wires. Undo and redo restored the exact paths. A second Chrome profile imported the public circuit with fresh IDs, unchanged connections and identical wire geometry. Neither explicit cancellation nor moving a lamp while a live response was held allowed a late graph to overwrite the edit. Canceling a Chat graph left the board and history empty. The explicit card layout and the photo review dialog worked. The photo test stopped before requesting an image. Four DeepSeek checks first stopped in the harness on a missing CSS class attribute, before sending any request.
+
+A seventh check requested a private sketch. Both providers initially returned invalid commands or fields. [Sketch clarification](lean-runtime.md#guard-audit) now restricts repairs to rejected components of complete drafts. In run B, Sol produced a private sketch on the first attempt. DeepSeek still returned an invalid drawing command. A separate fresh submission succeeded. Both successful class exports excluded the question, answer and dependent marks.
+
+A further test put a new private sketch on the same board as a public circuit. Each model bound three labels to the corresponding illustrations and connected the roots to the stem and the stem to the leaf. Both passed all 19 checks. The imported class retained all 14 public objects and no private marks or chat history. These checks cover editable class files. [PNG and SVG export](guide.md) includes the visible whiteboard.
+
+For each provider, five typed drafts required one live clarification each. The API supplied a missing owner, a link endpoint, a caption coordinate, a pair of unresolved references or confirmation of the valid field list. The tests observed the rejected Lean check before each API call and the validated references at the registered tool. One clean draft and four invalid controls per model needed no clarification. Direct MCP calls rejected all invalid drafts. Native Lean, generated Python and Chrome agreed on 81 reference combinations. The parser passed 100 boundary checks.
+
+The full suite ran 825 tests, with 822 passes and three skips. All three skipped tests passed in a separate 52-test native and live run. The application interpreter passed 17 MCP tests. These counts overlap. Early runs lacked browser or token dependencies in the selected process. The complete rerun used the browser interpreter with the workspace dependencies.
+
+The local `draw-review.html` and `draw-review.csv` in run B include 12 exact matches to earlier requests by prompt, model, entry and viewport. The earliest comparison used an older server with later browser assets. Archived provider call counts are unavailable and one timeout has no screenshot. Chrome decoded all 146 image instances offline across 38 comparisons. The viewer reuses images across comparison groups. These focused tests do not refresh the frozen 30-case release scores.
+
 ## Manual acceptance checklist
 
 | Issue | Evidence reviewed | What would support closure |
 | --- | --- | --- |
-| [#46 Draw Auto](https://github.com/LING-6150/whitescroll/issues/46) | The local comparison covers eclipse size, tangency and receiver contact. The separate series-switch check passed on both providers after an earlier DeepSeek failure. Both hosted models generated a membership network and a circuit with a switch in the current smoke run. | Attach paired, masked baseline and candidate screenshots with timing and failures. Verify unfamiliar topologies and non-electrical controls, editing, export and import, privacy, cancellation and late replies. Apply the shared release test. |
-| [#48 Correctness](https://github.com/LING-6150/whitescroll/issues/48) | The paired run reached 30/30 Draw and 28/30 Chat with zero hard errors. The later axis, signed percentage and ordinary guided lesson checks have targeted coverage on both providers. | Verify input identities, requested outputs and ordinary lessons. Check label anchors after fitting, saving and reloading, event self-loops, the numerical counterexamples and stale evidence after edits. |
-| [#53 Reversible experiments](https://github.com/LING-6150/whitescroll/issues/53) | Local Chrome checks on synthetic lessons verified the 16 Ω, 0.75 A, two 6 V result and a function comparison with derivative 4. The original lessons were restored. A cold Lean startup timed out on the first run. The circuit passed on the second run, and the function passed in a fresh session after a browser timeout. | Show prediction, correction and skip paths, an open branch and a changed sample. Check invalid and repeated requests, interruption, selection changes, late results, annotations, undo and playback position. Record an unfamiliar learner task and the requested continuous walkthrough. |
-| [#54 First use](https://github.com/LING-6150/whitescroll/issues/54) | A fresh archive of main built the offline trial. Offline Chrome opened it, exercised the ramp and algebra, saved and reloaded it with zero network requests. Chrome also completed teaching-only classes. The lead circuit interaction is absent. | Package the circuit and a second normally generated lesson through the shared path, align both READMEs, then record five first-time participants' completion times, understanding and willingness to continue. |
-| [#1 Editable sketches](https://github.com/LING-6150/whitescroll/issues/1) | Two earlier linked sketches survived editing and reload. The [layout audit](layout-audit.md) can report risky overlaps. | Complete all 12 binding fixtures, 24 editing and conflict cases, and the 12-board human-labeled readability and export comparison. Separate model intent, execution, and end-to-end success. |
-| [#45 Roadmap](https://github.com/LING-6150/whitescroll/issues/45) | The measured lesson and playback issues have progressed. Four linked work items above remain open. | Review the paired generation results, 20 timed teaching cues and 20 unambiguous selections, with at least 18 successes in each 20-case set. Confirm recovery and the offline journey before closing the roadmap. |
+| [#46 Draw Auto](https://github.com/LING-6150/whitescroll/issues/46) | [Draw and editing checks](#draw-editing-and-sketch-clarification) cover both models, paired images, switches, non-electrical controls, import, privacy, cancellation and late responses. | Include reviewed paired evidence with the change. Verify the remaining private sketch failures against the release build and run the shared release test. |
+| [#48 Correctness](https://github.com/LING-6150/whitescroll/issues/48) | The paired run reached 30/30 Draw and 28/30 Chat with zero hard errors. Later checks covered axes, percentages, [event loops](#draw-editing-and-sketch-clarification), guided lessons and [selected calculation evidence](#selected-calculation-evidence-and-format-clarification) after edits on both providers. | Verify inputs and all requested outputs against the independent human key. Check full classes, label anchors after fitting and reloading, the numerical counterexamples and evidence across other saved lesson types. |
+| [#53 Reversible experiments](https://github.com/LING-6150/whitescroll/issues/53) | [Class recordings](#new-class-recordings-and-circuit-labels) cover circuit changes, playback, pen and undo. [Motion comparisons](#motion-comparisons-and-selected-input-checks) add time limits and gap predictions to the quadratic and [switch checks](#switch-comparisons-and-calculator-output). | Observe an unfamiliar learner task and record the prediction and reasoning. Report unaided completion and learning separately. |
+| [#54 First use](https://github.com/LING-6150/whitescroll/issues/54) | [Windows trial and hosted checks](#offline-examples-and-first-visit) include two exported lessons, precomputed comparisons and the original ramp and algebra. The [offline review materials](#offline-review-materials) include a tested observer sheet. | Record five first-time participants' unaided times, understanding and willingness to continue. Separate setup from task time. Verify outstanding platforms and provider configurations. |
+| [#1 Editable sketches](https://github.com/LING-6150/whitescroll/issues/1) | The [editor checks](#editable-sketch-checks) cover 12 fixed cases. [Placement checks](#placement-roles-and-model-clarification) separate model intent, execution and completion. The [offline review](#offline-sketch-and-diagram-review) includes endpoint, tip and label questions. | Collect human binding judgments and readability ratings. Compare the latter with the [layout audit](layout-audit.md). Retain first attempts, including the extra DeepSeek refusal failure. |
+| [#45 Roadmap](https://github.com/LING-6150/whitescroll/issues/45) | Both hosted models identified the correct directed link for 20/20 selections. Four linked work items above remain open. | Review the paired generation and classroom evidence, including interruptions and recovery. Verify the first-use journey with new participants. |
 
 ## How to interpret the results
 

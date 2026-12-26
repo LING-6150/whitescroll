@@ -521,15 +521,18 @@ def _change_labels(graph):
     readings = [Fraction(str(v)) for v in ys]
     if query["kind"] == "percent":
         try:
-            value = rules.percent_change(readings[0], readings[-1])
+            value = rules.percent_change(readings[0], readings[-1], allow_undefined=True)
         except ValueError as exc:
             raise GraphError(str(exc)) from None
+        yield _label(f"{_format(xs[0])} → {_format(xs[-1])}", 110)
+        if value is None:
+            yield "Δ% undefined (start = 0) · 起始值为 0，变化率无定义"
+            return
         shown = Decimal(value.numerator) / value.denominator
         sign = "+" if value > 0 else ""
         first, last = _format(ys[0]), _format(ys[-1])
         if readings[-1] < 0:
             last = f"({last})"
-        yield _label(f"{_format(xs[0])} → {_format(xs[-1])}", 110)
         relation = "=" if Fraction(shown) == value else "≈"
         yield _label(f"({last} − {first}) / {first} {relation} {sign}{_format(shown)}%", 110)
         return

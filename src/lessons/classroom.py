@@ -71,6 +71,20 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
     from . import calculation
     ordinary = calculation.uses_call(data)
     contract = presentation = None
+    if remote and ordinary and calculation.review_diagram(data):
+        presentation = calculation.plan_review(data, request, complete, trace)
+        if presentation is None:
+            # The independent source reading chose a conceptual quiz. Previous
+            # measurements remain bound for verification but are not new givens.
+            system = request["messages"][0]
+            context = json.loads(request["messages"][-1]["content"])
+            for key in ("priorStudy", "pastSteps"):
+                context.pop(key, None)
+            instruction = ("\nThe original task calls for a qualitative review. Use calculation=null. "
+                           "Ask about causes and relationships without numerical examples or computed results.")
+            request = dict(request, messages=[
+                dict(system, content=system["content"] + instruction),
+                dict(role="user", content=as_text(context))])
     if remote and data.get("sceneVersion") and data.get("svg") and not data.get("ramp"):
         from . import lesson_evidence, lesson_reader, page_requirements
         contract, presentation = lesson_reader.read_page(data, complete, trace)
@@ -104,7 +118,7 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
             except ValueError:
                 title = ""  # Request only the unresolved heading during preparation.
         pending_scene = None
-        if title and not ordinary:
+        if title and not (ordinary or checked_preview):
             yield {"event": "title", "text": title, "layout": data["layout"]}
         invalid = False
         with nullcontext(()) if presentation is not None else closing(complete(request)) as stream:
@@ -164,7 +178,8 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                             pass  # Try the next label.
                         else:
                             needs_label = False
-                            yield {"event": "title", "text": title, "layout": data["layout"]}
+                            if not checked_preview:
+                                yield {"event": "title", "text": title, "layout": data["layout"]}
                     if not title and not checked_preview:
                         invalid = True
                         break
@@ -176,11 +191,11 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                         yield dict(event="drawing", index=index, drawing=list(chain.from_iterable(measured)))
                         if len(measured) == len(groups) and not data.get("guided"):
                             yield dict(event="narrative", text=" ".join(detail for _, detail in cues))
-                    elif ordinary:
+                    elif ordinary or checked_preview:
                         # Do not stream an unreviewed calculation heading or image cue.
                         if event["event"] == "scene":
                             pending_scene = event
-                    elif not checked_preview or event["event"] in ("title","scene"):
+                    else:
                         yield event
                 if invalid:
                     break
@@ -196,6 +211,8 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                 raise SlideError(f"Invalid slide JSON at line {exc.lineno}, column {exc.colno}.") from None
             except ValueError:
                 raise SlideError("The slide JSON was incomplete or malformed.") from None
+            if checked_preview:
+                raw = calculation.clarify_page(raw, data, request, complete, trace)
             try:
                 call = calculation.take_call(raw) if ordinary else None
             except calculation.MissingInputs as missing:
@@ -232,15 +249,13 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                         raw, title, measured_count = prepare(raw, data, title, need_title, require_example,
                                                              request, complete, trace, contract=contract)
                         if ordinary:
-                            call = calculation.check_draft(raw, title, data["topic"], request, complete, trace)
+                            call = calculation.review_page(raw, title, data, request, complete, trace)
                             if call is not None:
                                 computed = require_example = True
                     if computed:
                         calculation.bind(raw, call, data, title, request, complete, trace)
                 except (ValueError, TypeError, RecursionError) as exc:
                     raise SlideError(str(exc) if isinstance(exc, ValueError) else "Invalid slide components.") from None
-                if need_title and not ordinary:
-                    yield dict(event="title", text=title, layout=data["layout"])
                 if data.get("svg"):
                     views = raw.pop("views", None)
             if data["slide_count"] == "auto":
@@ -305,15 +320,24 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                 if data.get("svg") and "study" in raw:
                     from .study import transition
                     from .readings import bind
-                    from ..subjects.science import QUANTITIES
+                    from ..subjects.science import MEASURED
                     change = raw.pop("study")
                     language = change.pop("language", "en") if isinstance(change, dict) else "en"
+
+                    def check_worksheet(op, args):
+                        call = dict(op=op, args=args, language=language)
+                        return calculation.checked_call(call, data, title, request, complete, trace, measured=True)
+
                     try:
-                        study, drawing, facts = transition(change, data.get("priorStudy"), data["index"], steps)
+                        study, drawing, facts = transition(change, data.get("priorStudy"), data["index"], steps,
+                                                           check_worksheet=check_worksheet)
                         if "reason" in change:
                             reason = clean(change["reason"], 110)
-                        if study["op"] in ("secant", "circuit", *QUANTITIES):
-                            bind(raw, study, drawing, steps, language)
+                        if study["op"] in MEASURED:
+                            reading = None
+                            if study["op"] == "trajectories":
+                                reading = calculation.track_reading(study, title, language, trace)
+                            bind(raw, study, drawing, steps, language, reading=reading)
                             require_example = True
                     except (ValueError, TypeError, ArithmeticError) as exc:
                         raise SlideError("Invalid study. " + str(exc)) from None
@@ -330,9 +354,6 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                             trace["pathChecks"] = len(contract["waypoints"])
                     except ValueError as exc:
                         raise SlideError(str(exc)) from None
-                if not study and data["layout"] == "recall" and data.get("priorStudy", {}).get("op") == "secant":
-                    from ..drawing.figures import secant
-                    raw["example"], require_example = secant(data["priorStudy"]["args"])[1], True
                 if data["illustrate"] and "imageCue" in raw:
                     cue = raw.pop("imageCue")
                     if (not isinstance(cue, dict) or set(cue) != {"first", "containsAnswer"}
@@ -382,7 +403,7 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                 page["drawing"] = drawing
             page["slide_count"] = count
             page["icons"] = [c[2] if c[2] != "-" else None for c in cards]
-            if ordinary:
+            if ordinary or checked_preview:
                 yield dict(event="title", text=title, layout=data["layout"])
                 if pending_scene is not None:
                     yield pending_scene

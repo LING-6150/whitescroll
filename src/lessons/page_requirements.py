@@ -5,7 +5,8 @@ from unicodedata import category
 
 from ..drawing.figures import array, fields, flag, number, passage, require
 from ..engine.completeness import local_defaults
-from ..lean import lesson as rules
+from ..lean import guards, lesson as rules
+from ..subjects import trajectories
 from ..planner import verbatim
 from .lesson_prompts import STUDY_OPS
 
@@ -70,7 +71,7 @@ def _operand(value, topic, *, previous=None, slot=0, size=1):
     return value
 
 
-OPTIONAL_FIELDS = {"annotate":"source ranges", "secant":"anchor samples tangent coefficients",
+OPTIONAL_FIELDS = {"annotate":"source ranges", "secant":"anchor samples tangent coefficients", "trajectories":"motion",
                    "flow":"paths", "circuit":"paths volts ohms", "workflow":"stages"}
 
 
@@ -90,6 +91,14 @@ def validate(contract, data):
                 (action=="switch" or prior["op"]==op), "Invalid continuity instruction.")
         if op == "secant" and action in ("keep", "update"):
             inherited = previous_secant(data)
+    if op == "trajectories" and (contract.get("action") != "keep" or "motion" in contract):
+        motion = contract.get("motion")
+        trajectories.operands(motion)
+        _operand(motion["duration"], topic)
+        for row in motion["tracks"]:
+            require(guards.quoted(topic, row["name"]), "A trajectory name lacks source evidence.")
+            _operand(row["initial"], topic)
+            _operand(row["speed"], topic)
     if "coefficients" in contract:
         for coefficient in array(contract["coefficients"],3,3):
             number(coefficient)
@@ -229,6 +238,12 @@ def align(change, contract, prior, trace):
         trace["boundInputs"] = bound
 
 
+def verify_motion(contract, args):
+    require("motion" in contract and rules.operands(trajectories.operands(contract["motion"]),
+                                                   trajectories.operands(args)),
+            "The independent readings disagree on the time window, axes or moving objects.")
+
+
 def verify(contract, state, reason, data):
     """Check the actual versioned state after all corrections, inheritance and expansions."""
     op = state["op"] if state else "sketch"
@@ -245,6 +260,8 @@ def verify(contract, state, reason, data):
                        expected,op,continuing and contract.get("action") != "switch",bool(reason)),
             "Wrong page, diagram or missing change reason.")
     args = state["args"] if state else {}
+    if op == "trajectories" and contract.get("action") != "keep":
+        verify_motion(contract, args)
     if contract.get("action") in ("keep","update"):
         require(not reason and previous == op, "An existing diagram cannot be reset during an update.")
         if contract["action"] == "keep":

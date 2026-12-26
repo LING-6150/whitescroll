@@ -35,6 +35,11 @@ BAR_CHECKS = {
 
 
 GRID_LIMIT = 28
+DOT_LIMIT = 508
+
+
+def dot_capacity(total):
+    return ((total < DOT_LIMIT) or (total == DOT_LIMIT))
 
 
 def counted_grid(rows, cols, total):
@@ -42,7 +47,7 @@ def counted_grid(rows, cols, total):
 
 
 def percent_change(start, finish):
-    return ((100 * (finish - start)) / start if (0 < start) else None)
+    return ((100 * (finish - start)) / start if (0 < start) else 'undefined' if (start == 0) else None)
 
 
 def axis_cut(k, c, t, other):

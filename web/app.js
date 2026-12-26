@@ -1,4 +1,4 @@
-import {apiFetch, demo} from './shared/runtime.js';
+import {apiFetch, demo, examples} from './shared/runtime.js';
 import {withShelfLock, saveRecoveryCopy} from './storage/shelf.js';
 import {startStroke, moveStroke, finishStroke, strokeObject, dragRect} from './board/stroke.js';
 import {icon} from './shared/icons.js';
@@ -9,9 +9,9 @@ import {inspectLayers, objectFocus, sameFocus, traceSelection, hitObject, marque
 import {beginPinch, capturePointer, isDoubleTap, moveGesture, wheelZoom} from './board/gestures.js';
 import {exploreSquare, graphNotes} from './labs/square-lab.js';
 import {predictFriction} from './labs/ramp-prediction.js';
-import {dependents, editTarget, localInstruction, localProposal, propose, scene, shareSection, withoutObjects} from './board/board.js';
+import {dependents, editScope, localInstruction, localProposal, placementRequest, propose, scene, shareSection, withoutObjects} from './board/board.js';
 import {draftDialog} from './storage/draft-transfer.js';
-import {SECTION_NAME_LIMIT, sectionName, lessonText, boardText, draftOutline} from './storage/class-file.js';
+import {SECTION_NAME_LIMIT, sectionName, lessonText, boardText, draftOutline, decodeClass} from './storage/class-file.js';
 import {capacityError, checkFileStatus, showExportResult} from './storage/class-capacity.js';
 import {classPicker, downloadClass, checkClassEdit} from './storage/class-transfer.js';
 import {library} from './library/library.js';
@@ -267,6 +267,8 @@ function isAlgebra(owner){
 function navigation(){
   if(demo){
     const algebra=isAlgebra(book());
+    $('demoSamples').value=book().exampleId??'';
+    document.documentElement.toggleAttribute('data-example',!!book().exampleId);
     $('demoSwitch').textContent=algebra?'Try ramp':'Try algebra';
     $('demoSwitch').title=algebra?'Explore friction on a ramp':'Complete the square';
   }
@@ -555,7 +557,9 @@ function askHere(target){
   if(target.object){
     if(!sameFocus(target,book(),current(),state.pages))return;
     target.visibleSteps=visibleSteps(activeView.section,current());
-    $('tryReading').hidden=!measuredTarget(target);
+    const measurement=measuredTarget(target);
+    $('tryReading').hidden=!measurement;
+    $('tryReading').textContent=measurement?.switches?'Try switch':'Try value';
     target.epoch=++focusEpoch;
     $('askHere').classList.add('objectFocus');
     $('forceName').title=target.label;
@@ -569,6 +573,7 @@ function askHere(target){
   $('askDirection').setAttribute('aria-label',target.concept?'Explain this term in general':target.object?'Explain this object':target.shortcut||'Why does it point this way?');
   $('askHere').hidden=false;
   setMode('chat');
+  if(demo&&target.object&&!$('tryReading').hidden)$('tryReading').click();
 }
 function questionSelection({page,stepId,objects}){
   return {pageId:page.id,stepId,selectedIds:[objects[0].id],revision:boardRevision(),requestId:uid(),objects};
@@ -1260,7 +1265,9 @@ function questionFocus(hit){
   const node=hit.closest('[data-part-id],[data-id],[data-link]');
   if(activeTarget?.object&&node===activeTarget.nodes[0]&&sameFocus(activeTarget,book(),current(),state.pages))
     return activeTarget;
-  return objectFocus(book(),current(),state.pages,hit,world);
+  const focus=objectFocus(book(),current(),state.pages,hit,world);
+  if(demo&&(!book().exampleId||visibleSteps(activeView.section,current())!==undefined||!measuredTarget(focus)))return;
+  return focus;
 }
 function startGesture(e){
   if(e.button===2)return;
@@ -1280,7 +1287,7 @@ function startGesture(e){
     const target=pointerTarget(e,world);
     editEpoch++;
     const question=!e.shiftKey&&(questionHits.get(target.closest('[data-force],[data-formula-part]'))||
-      (mode==='chat'&&!demo&&!book().inclineDemo&&questionFocus(target)));
+      (mode==='chat'&&!book().inclineDemo&&questionFocus(target)));
     const o=hit(target,p);
     // A blank tap deselects board handles without closing an object chat.
     const blankTap=!o&&!question&&!e.shiftKey&&activeTarget?.object;
@@ -1651,8 +1658,11 @@ function download(blob,ext,name=current().name){
   a.download=(name.replace(/[^\p{L}\d _-]/gu,'').trim().slice(0,80)||'Whitescroll')+'.'+ext;
   a.href=URL.createObjectURL(blob);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
+function questionsOnlyView(list,revealed){
+  return list.map(o=>o.layout==='recall'&&!revealed?.has(o.id)?{...o,questionsOnly:true}:o);
+}
 async function exportPage(format,questionsOnly=false,source=current()){
-  const list=questionsOnly?source.objects.map(o=>o.layout==='recall'?{...o,questionsOnly:true}:o):source.objects;
+  const list=questionsOnly?questionsOnlyView(source.objects):source.objects;
   const {x,y,w,h}=bounds(list),width=w+80,height=h+80;
   const scale=Math.min(2,4096/Math.max(width,height));
   const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+Math.ceil(width*scale)+'" height="'+Math.ceil(height*scale)+
@@ -1861,8 +1871,10 @@ function drawProgress(signal){
 let mode='chat';
 function promptHint(){
   if(mode==='edit'){
-    $('hint').textContent=localEdit?(selected.size===1?'Selected object only':'Select one object'):'Whole section';
-    $('prompt').placeholder=localEdit?'Describe a change to one object…':'Describe an edit to this section…';
+    const pair=selected.size===2;
+    $('hint').textContent=pair?'Place text by reference':localEdit?(selected.size===1?'Selected object only':'Select an object'):'Whole section';
+    $('prompt').placeholder=pair?'Where should the text go relative to the reference?':
+      localEdit?'Describe a change to one object…':'Describe an edit to this section…';
     return;
   }
   $('hint').textContent=mode==='draw'?(includeContext?'Using section text':''):
@@ -1930,45 +1942,65 @@ function captureEdit(){
     throw Error('Finish the current interaction first.');
   const owner=book(),page=current(),epoch=editEpoch,revision=boardRevision();
   const ownerId=owner.id,pageId=page.id,source=JSON.stringify(page);
-  const target=selected.size?editTarget(page,selected):null;
+  const model=JSON.stringify(modelHeaders());
+  const {target,anchor}=selected.size?editScope(page,selected):{};
   if(!target&&linkEpoch===epoch)throw Error('Connections cannot be edited here. Select an independent object.');
-  if(!target&&localEdit)throw Error('Select one object again, or tap Edit with nothing selected for a section edit.');
+  if(!target&&localEdit)throw Error('Select an object again, or tap Edit with nothing selected for a section edit.');
   if(target&&(!ownerId||!pageId||state.pages.filter(p=>p.id===pageId).length!==1))
     throw Error('Cannot identify a unique section.');
   function check(){
+    if(JSON.stringify(modelHeaders())!==model)throw Error('The model changed. Request the edit again.');
+    const scope=selected.size?editScope(current(),selected):{};
     if(epoch!==editEpoch||mode!=='edit'||owner!==book()||ownerId!==owner.id||
        page!==current()||pageId!==page.id||revision!==boardRevision()||drag||activeView.preview||
        document.querySelector('dialog[open]')||JSON.stringify(page)!==source||
-       (target?editTarget(page,selected)!==target:selected.size))
+       scope.target!==target||scope.anchor!==anchor)
       throw Error('The section or selection changed. Request the edit again.');
   }
+  if(anchor)return {target,anchor,check,...placementRequest(target,anchor,revision)};
   const snapshot=scene(target?{...page,objects:[target]}:page,revision,world,selected);
   snapshot.objects=snapshot.objects.map(({render,diagramId,sketch,vectorSource,...o})=>o);
   if(target)snapshot.name='';
-  return {target,snapshot,check};
+  return {target,scene:snapshot,check};
 }
 async function editBoard(prompt,signal){
-  const {target,snapshot,check}=captureEdit();
-  const instruction=target?localInstruction(target,prompt):prompt;
+  const {target,anchor,scene:snapshot,placement,check}=captureEdit();
+  const instruction=target&&!anchor?localInstruction(target,prompt):prompt;
   $('progress').hidden=false;$('progress').textContent='Preparing an edit with '+(apiProvider()?.name||'Qwen')+'…';
   const response=await apiFetch('/api/board/edit',{method:'POST',signal,
-    headers:{'Content-Type':'application/json',...modelHeaders()},body:JSON.stringify({prompt:instruction,scene:snapshot})});
+    headers:{'Content-Type':'application/json',...modelHeaders()},body:JSON.stringify({prompt:instruction,scene:snapshot,placement})});
   const call=await response.json();
   if(!response.ok)throw Error(call.error);
   signal.throwIfAborted();
   check();
   const {revision,...args}=call.arguments;
   if(revision!==snapshot.revision)throw Error('The section changed. Request the edit again.');
+  if(placement){
+    if(args.target!==placement.target||args.anchor!==placement.anchor)
+      throw Error('The proposed placement does not match this selection.');
+    args.target=target.id;args.anchor=anchor.id;
+    call.arguments={...args,revision};
+  }
   const prepare=()=>target?localProposal(current(),selected,{...call,arguments:args}):
     {proposal:propose(objects(),call.name,call.arguments)};
   const review=prepare();
   if(!review?.proposal.changed.length)return toast('No changes needed.');
   const preview=review.proposal,after=review.after??JSON.stringify(preview.objects);
   const dialog=$('boardEdit');
-  const area=bounds(preview.objects);
+  const area=bounds(anchor?[...preview.objects,target]:preview.objects);
   const svg=$('editPreview');
   svg.setAttribute('viewBox',[area.x-18,area.y-18,area.w+36,area.h+36].join(' '));
-  svg.innerHTML=markup(preview.objects,false,false);
+  svg.innerHTML=markup(questionsOnlyView(preview.objects,revealedCards(current())));
+  if(anchor){
+    for(const o of [target,preview.objects.find(v=>v.id===target.id)]){
+      const rect=document.createElementNS(svg.namespaceURI,'rect');
+      for(const [key,value] of Object.entries({x:o.x,y:o.y,width:o.w,height:o.h,fill:'none',
+        stroke:o===target?'#995421':'#087560','stroke-width':2,'vector-effect':'non-scaling-stroke'}))
+        rect.setAttribute(key,value);
+      if(o===target)rect.setAttribute('stroke-dasharray','6 4');
+      svg.append(rect);
+    }
+  }
   const n=preview.changed.length;
   $('editSummary').textContent=review.summary??(n+(n===1?' object':' objects')+' affected'+
     (preview.movement?' · Total movement '+Number(preview.movement.toFixed(2))+' board units':''));
@@ -2163,7 +2195,28 @@ layoutButton();openBook(state);ping();
 if(resumeIndex>=0)jump(lastView.offset);
 if(shelfError)saveFailure(shelfError);
 if(demo){
-  $('demoLabel').textContent='Local rules · No AI';
+  $('demoLabel').textContent='No AI';
+  $('readingSource').hidden=false;
+  $('listenReading').hidden=true;
+  const samples=$('demoSamples');
+  const sampleId=sample=>sample.file.book.state.pages[0].id;
+  for(const sample of examples)samples.add(new Option(sample.label,sampleId(sample)));
+  samples.hidden=!examples.length;
+  samples.value=book().exampleId??'';
+  samples.onchange=async()=>{
+    const sample=examples.find(entry=>sampleId(entry)===samples.value);
+    try{
+      if(!sample)return;
+      const index=shelf.books.findIndex(owner=>owner.exampleId===samples.value);
+      if(index!==-1)await teacher.switchBook(index);
+      else{
+        const owner=decodeClass(JSON.stringify(sample.file));
+        owner.exampleId=sampleId(sample);
+        await teacher.openTrial(owner);
+      }
+    }catch(error){toast(error.message);}
+    finally{samples.value=book().exampleId??'';}
+  };
   // The mobile answer view hides chat and its motion shortcut.
   const predict=document.createElement('button');
   predict.id='demoPredict';
@@ -2206,7 +2259,8 @@ if(demo){
       };
     }
     if(!shelfError)persist();
-    if(!document.hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+    if(!document.getElementById('demoData'))predict.click();
+    else if(!document.hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
       teacher.storyControl($('scroll').querySelector('.replay'));
   }
 }

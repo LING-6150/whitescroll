@@ -3,9 +3,32 @@ import json
 from collections import Counter
 from copy import deepcopy
 from itertools import combinations
+from unicodedata import decimal
 
 from ..drawing.graphics import GraphError
 from ..lean import guards
+
+
+def decimal_literals(text):
+    """Lex decimal literals for provenance only. Never infer a task or an operation."""
+    token = ""
+    for i, c in enumerate(text):
+        if c.isdecimal():
+            token += str(decimal(c))
+        elif c in ".．٫" and token and "." not in token and text[i+1:i+2].isdecimal():
+            token += "."
+        elif token:
+            yield token
+            token = ""
+    if token:
+        yield token
+
+
+def supplied_literals(source, fields, *, require_all=False):
+    """Dispute additions and, for direct replies, omissions. A reader decides their meaning."""
+    supplied = sorted(set(decimal_literals(source)))
+    displayed = sorted({n for field in fields if isinstance(field, str) for n in decimal_literals(field)})
+    return guards.same_rows(displayed, supplied) if require_all else guards.selection(supplied, displayed)
 
 
 def _rows(values):

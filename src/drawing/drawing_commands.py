@@ -131,6 +131,16 @@ SKETCH_REF = re.compile(r"[a-z][a-z0-9]{0,7}")
 
 def sketch_stroke(line, *, width=900, references=False):
     """Accept only bounded primitives. Never send model markup to the renderer."""
+    stroke = sketch_draft(line, width=width, references=references)
+    if stroke and stroke["type"] == "text":
+        x, y = stroke["points"]
+        if x > width or y > 400:
+            return None
+    return stroke
+
+
+def sketch_draft(line, *, width=900, references=False):
+    """Parse a whole command for review. Caption positions still need bounds checks."""
     if not isinstance(line, str) or len(line) > 12 + 8 * MAX_LINE_POINTS:
         return None
     # split() would silently turn control characters into coordinate separators.
@@ -162,7 +172,7 @@ def sketch_stroke(line, *, width=900, references=False):
         return None
     points = list(map(int, values))
     x, y = points[:2]
-    if x > width or y > 400:
+    if kind != "text" and (x > width or y > 400):
         return None
     if kind == "icon":
         if style not in ART or len(points) != 3 or not 16 <= points[2] <= min(width, 400):

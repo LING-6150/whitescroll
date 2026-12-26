@@ -21,9 +21,9 @@ python -B -m src.demo
 python -B -m http.server --bind 127.0.0.1 --directory tmp/demo
 ```
 
-Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). On your first visit, look for **Guided demo · No model** and a block on a ramp. Leave the terminal open while browsing. Press Ctrl+C to stop the server.
+Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). On the first visit the block slides uphill. Draw a friction arrow or choose a direction and check your prediction. **Continue** applies the change. **Cancel** leaves the downhill lesson intact. Reloading restores the saved class. Leave the terminal open while browsing. Press Ctrl+C to stop the server.
 
-The demo bundles English and Chinese explanations. After the first load, you can explore both lessons offline in the open tab. To host the demo for others, publish only `tmp/demo/` on a static HTTPS site.
+The demo bundles the ramp and algebra lessons with English and Chinese shortcuts. **Examples** opens saved English classes. Select a measured label in a fully revealed diagram, choose a listed value and press **Compare**. **Close** restores the original view. Choose **Resume** if playback was paused. The build uses the same measurement tool as the full app to precompute these choices. Free-form questions require a teaching model. To host the demo for others, publish only `tmp/demo/` on a static HTTPS site.
 
 ### Share a single offline file
 
@@ -31,7 +31,7 @@ If you received **whitescroll.html**, open it directly in desktop Chrome. You ca
 
 For a Python-only alternative, run `python -B -m src.trial` and open `tmp/whitescroll-trial.html` in desktop Chrome. This file uses browser import maps.
 
-For a smaller file, put the optional `esbuild` CLI on your PATH (tested with 0.27.7) and run `python -B -m src.demo --single-file`. Share `tmp/whitescroll.html`. It contains the two guided lessons and built-in resources. It does not include your class library. The regular static build above only needs Python.
+For a smaller file, put the optional `esbuild` CLI on your PATH (tested with 0.27.7) and run `python -B -m src.demo --single-file`. Share `tmp/whitescroll.html`. It contains the guided lessons, saved examples and built-in resources. It does not include your class library. The regular static build above only needs Python.
 
 ## Try the 30° ramp
 
@@ -429,7 +429,9 @@ For HTTP previews, send `Accept: application/x-ndjson`. Each `preview` event con
 
 ## Draw and edit
 
-- **Edit** sends the instruction and the current section's object descriptions, IDs, text, selection and geometry to the selected instruction model. A cloud model receives that data. Review the proposed section and tool arguments before choosing **Apply edit**. Try selecting a card, then asking “Move the selected card 60 units to the right.” One request proposes one tool call. Cancel leaves the page unchanged.
+- **Edit** uses the selected instruction model. With no selection, the model receives object descriptions, IDs, text and geometry for the section. Select a single independent object to limit the request to that object. A cloud provider receives the instruction and the data in scope.
+- To place text beside a reference, choose **Select** and Shift-click an independent text box or sticky note and a card or shape. Choose **Edit** and specify a side, for example “Center the note 12 units below the card.” The model receives temporary IDs, types, bounds and text for this pair. The browser keeps the other objects local and looks for a clear position without moving the reference. The requested gap is a minimum. If there is no room, choose a different side or make space.
+- Review the proposed section and tool arguments before choosing **Apply edit**. For relative placement the dashed outline marks the original position and the solid outline marks the proposal. Hidden flashcard answers stay hidden. Cancel leaves the board unchanged. If you change the selection or edit the board while waiting, submit a fresh request.
 - Right-click an object to **Lock position** or **Unlock object**. Right-click a selection and choose **Repair selection** to try moving just those objects clear of surrounding rectangles without a model. A lock prevents automated edits and dragging. Use **Undo** to revert a whole edit.
 - **Draw** creates a separate diagram using an automatic or chosen layout. For example, try **Explain how rain forms in three steps**. Enable **Use current page text** for a diagram based on the current section. Chat uses section context automatically.
 - With **Select** (V), drag from empty space to select objects whose bounds touch the box. **Shift-click** an object to add or remove it, or **Shift-drag** from empty space to add more. Click empty space to clear the selection.

@@ -236,8 +236,8 @@ def normalize_request(kind, data):
         if i >= len(marks):
             raise ValueError("Selected mark is outside the current study.")
         target = marks[i].get("owner") or marks[i].get("id")
-        from ..subjects.science import QUANTITIES
-        if target and state["op"] in ("secant", "circuit", *QUANTITIES):
+        from ..subjects.science import MEASURED
+        if target and state["op"] in MEASURED:
             base["selection"]["target"] = target
     if kind == "outline":
         return base

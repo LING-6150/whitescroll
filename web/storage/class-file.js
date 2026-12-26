@@ -5,6 +5,7 @@ import {dependents} from '../board/board.js';
 import {inclineLesson} from '../lessons/classroom.js';
 import * as guards from './guard-rules.js';
 import {libraryInputs} from './library-rules.js';
+import {worksheetInputs,worksheetOutputs} from './worksheet-outputs.js';
 
 export const CLASS_FILE_LIMIT=2*1024*1024;
 export const RECOVERY_FILE_LIMIT=16*1024*1024;
@@ -551,14 +552,19 @@ function graphData(source,title){
 
 // Only typed public operands belong in a file. Never copy a study, selection,
 // prediction, conversation, or temporary comparison wholesale.
-const worksheetInputs=new Map([
-  ['amount',['massG','molarMassGPerMol']],['molarity',['moles','volumeL']],
-  ['dilution',['initialMolPerL','initialML','finalML']],['net_force',['massKg','accelerationMps2']],
-  ['kinetic_energy',['massKg','velocityMps']],['motion_1d',['initialMps','accelerationMps2','seconds']],
-  ['linear_equation',['a','b','c']]
-]);
 function measuredInputs(op,source){
   const a=record(source),nums=(v,max,min=max)=>list(v,max,min).map(x=>number(x));
+  if(op==='trajectories'){
+    check(guards.permutation(['duration','units','tracks'],Object.keys(a)));
+    const duration=number(a.duration),units=list(a.units,2,2).map(u=>text(u,4));
+    const tracks=list(a.tracks,2,2).map(row=>{
+      check(guards.permutation(['name','initial','speed','direction'],Object.keys(record(row))));
+      return {name:text(row.name,8),initial:number(row.initial),speed:number(row.speed,0),
+              direction:choice(row.direction,['+','-'])};
+    });
+    check(duration>0&&guards.distinct_ids(tracks.map(row=>row.name)));
+    return {args:{duration,units,tracks},type:'text',names:['v0','v1']};
+  }
   if(op==='secant'){
     const args={coefficients:nums(a.coefficients,3),anchor:number(a.anchor),samples:nums(a.samples,4,1),
       tangent:flag(a.tangent)};
@@ -583,6 +589,7 @@ function measuredInputs(op,source){
   }
   if(worksheetInputs.has(op)){
     const keys=worksheetInputs.get(op);
+    check(guards.permutation(keys,Object.keys(a)),'Invalid quantities for this worksheet.');
     const args=Object.fromEntries(keys.map(k=>[k,number(a[k])]));
     for(const k of ['massKg','volumeL','molarMassGPerMol','initialML','finalML'])if(k in args)check(args[k]>0);
     for(const k of ['massG','moles','initialMolPerL','seconds'])if(k in args)check(args[k]>=0);
@@ -639,6 +646,13 @@ function studyData(page,source,budget){
   check(attached,'The study needs one complete lesson diagram.');
   check(version===lesson.index+1,'Stale study version.');
   const {args,type,names}=measuredInputs(op,inputs);
+  if((op!=='workflow'&&op!=='flow')&&lesson.steps.some(s=>s.card!==undefined)){
+    const positions=lesson.steps.map((_,i)=>String(i+1));
+    const cards=positions.filter((_,i)=>lesson.steps[i].card!==null);
+    const cardLayouts=new Set(objects.filter(o=>o.type==='card'&&o.diagramId===heading.id).map(o=>o.layout));
+    check(lesson.steps.every(s=>s.card!==undefined)&&cardLayouts.size<=1&&
+      guards.card_schedule([cardLayouts.values().next().value??''],positions,cards),'Invalid measured card schedule.');
+  }
   const parts=vectors[0].parts,subjects=parts.filter(o=>o.entityId);
   check(subjects.length===names.length&&subjects.every(o=>o.type===type),'Study objects do not match the diagram.');
   const byId=new Map(subjects.map(o=>[o.entityId,o.id])),bound=new Map(),used=new Set();
@@ -668,6 +682,16 @@ function studyData(page,source,budget){
     check(links.length===expected.size);
   }else check(names.every((k,i)=>bound.get(k)===subjects[i].entityId),'Study targets are out of order.');
   lesson.study={op,version,args};
+  if(source.study.outputs!==undefined){
+    const formulas=worksheetOutputs.get(op);
+    check(formulas&&type==='text','This study has no selectable outputs.');
+    const names=Object.keys(formulas);
+    const selected=list(source.study.outputs,names.length,1).map(s=>text(s,48));
+    check(guards.selection(names,selected)&&parts.length===subjects.length+2*selected.length&&
+      guards.ordered_rows(selected.map((_,i)=>parts[subjects.length+2*i].text),selected.map(s=>formulas[s])),
+      'Worksheet results do not match the selected outputs.');
+    lesson.study.outputs=selected;
+  }
   lesson.entities=names.map(k=>[k,bound.get(k)]);
 }
 

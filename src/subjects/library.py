@@ -5,12 +5,15 @@ from math import isfinite, isqrt
 from ..drawing.figures import fields, number, require
 from ..lean import runtime
 from ..lean.generated.library_rules import LIBRARY
+from ..lean.generated.science_rules import SCIENCE_OUTPUTS
 from ..planner import verbatim
 from .calculations import display
 from .numerical import WORKSHEETS, KERNELS, NUMERICAL
 
 
 QUANTITIES = {op: tuple(p[0] for p in spec["inputs"]) for op, spec in WORKSHEETS.items()}
+OUTPUTS = {**{op: spec["outputs"] for op, spec in WORKSHEETS.items()}, **SCIENCE_OUTPUTS}
+OUTPUT_CHOICES = {op: [row[0] for row in rows] for op, rows in OUTPUTS.items() if len(rows) > 1}
 
 
 def _by_subject(entries):
@@ -83,24 +86,30 @@ def evaluate(op, args):
             value = exact_text(factor, root)
             reading = dict(factor=str(factor), radicand=str(root))
         readings.append(dict(symbol=symbol, unit=unit, value=value, **reading))
-    return readings, _working(op, readings)
+    return readings, working(op, readings)
 
 
-def _working(op, readings):
-    formulas = {symbol: formula for symbol, _, formula in WORKSHEETS[op]["outputs"]}
+def formulas(op):
+    """The exact formula labels used in diagrams, narration and saved worksheets."""
+    return {symbol: f"{symbol} = {formula}" for symbol, _, formula in OUTPUTS[op]}
+
+
+def working(op, readings):
+    labels = formulas(op)
     sign = "≈" if op in NUMERICAL else "="
     lines = []
     for row in readings:
         symbol, unit, value = row["symbol"], row["unit"], row["value"]
-        lines.extend([f"{symbol} = {formulas[symbol]}", f"{symbol} {sign} {value}" + (" " + unit if unit else "")])
+        lines.extend([labels[symbol], f"{symbol} {sign} {value}" + (" " + unit if unit else "")])
     return dict(answer=lines[-1], steps=lines[:-1])
 
 
 def _givens(op, args):
     # The lesson renderer already creates a selectable mark per given.
+    from .science import QUANTITIES as inputs, input_label
     givens = []
-    for key in QUANTITIES[op]:
-        item = f"{label(op, key)} = {display(number(args[key]))}"
+    for key in inputs[op]:
+        item = f"{input_label(op, key)} = {display(number(args[key]))}"
         if givens and len(givens[-1]) + len(item) + 3 <= 48:
             givens[-1] += "   " + item
         else:
@@ -108,15 +117,16 @@ def _givens(op, args):
     return givens
 
 
-def select_outputs(result, args, requested):
+def select_outputs(result, args, requested, *, include_givens=True):
     """Project verified worksheet readings by symbol. Never parse or recompute a displayed value."""
     from ..lean import guards
     op = result["op"]
     rows = {row["symbol"]: row for row in result["readings"]}
     require(requested and guards.selection(list(rows), requested), "Choose existing output symbols once.")
     readings = [rows[symbol] for symbol in requested]
-    working = _working(op, readings)
-    return dict(result, readings=readings, steps=_givens(op, args) + working["steps"], answer=working["answer"])
+    lines = working(op, readings)
+    givens = _givens(op, args) if include_givens else []
+    return dict(result, readings=readings, steps=givens + lines["steps"], answer=lines["answer"])
 
 
 def _call(value, catalogue):

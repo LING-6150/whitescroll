@@ -104,6 +104,13 @@ theorem crossing (a b u v x y t : R)
   simp only [project, affine, ops] at *
   grind
 
+-- Two constant velocities meet precisely when relative motion closes the
+-- initial gap. This equivalence also covers zero and equal velocities.
+theorem meeting_iff (x y v w t : R) :
+    affine ops x v t = affine ops y w t ↔ (v-w)*t = y-x := by
+  simp only [affine, ops]
+  constructor <;> intro <;> grind
+
 theorem scale (x v t k : R) :
     affine ops x v t - affine ops x v k = v * (t-k) := by
   simp only [affine, ops]
@@ -245,6 +252,20 @@ theorem counted_grid_spec (whole : Int → Bool) (r c n : Int) :
 theorem grid_mark_budget (r c : Nat) (hr : r ≤ gridLimit) (hc : c ≤ gridLimit) :
     (r+1) + (c+1) + 3 ≤ 64 := by
   unfold gridLimit at *
+  omega
+
+-- One transport mark per row. On the board each dot is a separate object.
+-- Reserve the three labels and the section title or reply on a new page.
+def dotLimit : Nat := 512 - 4
+
+def dotCapacity {A B} (ord : Order A B) (limit total : A) :=
+  ord.either (ord.lt total limit) (ord.eq total limit)
+
+theorem dot_budget (r c n : Nat) (hr : r ≤ gridLimit) (count : r * c = n)
+    (fits : dotCapacity intOrder dotLimit n = true) :
+    r + 3 ≤ 64 ∧ r * c + 4 ≤ 512 := by
+  simp [dotCapacity, intOrder, dotLimit] at fits
+  unfold gridLimit at hr
   omega
 
 -- Both axis intersections reduce to k*t = c. The other coordinate is
@@ -410,6 +431,19 @@ def comparisonBars {A} (o : Ops A) (ord : Order A Bool) (initial : Option A)
 def percentNumerator {A} (o : Ops A) (hundred start finish : A) :=
   o.mul hundred (o.sub finish start)
 
+-- A zero baseline is a defined chart input with no relative rate. A
+-- negative baseline remains outside the supported percentage convention.
+def percentBasis {A B} (ord : Order A B) (zero start : A) :=
+  (ord.lt zero start, ord.eq start zero)
+
+theorem percent_basis_spec (start : Int) :
+    (percentBasis intOrder 0 start).1 = true ↔ 0 < start := by
+  simp [percentBasis, intOrder]
+
+theorem zero_basis_spec (start : Int) :
+    (percentBasis intOrder 0 start).2 = true ↔ start = 0 := by
+  simp [percentBasis, intOrder]
+
 theorem percent_spec (start finish p : R) :
     p * start = percentNumerator ops 100 start finish ↔
     (100 + p) * start = 100 * finish := by
@@ -420,6 +454,7 @@ theorem percent_spec (start finish p : R) :
 def python : String :=
   let o := Ops.mk (bin "+") (bin "-") (bin "*")
   let ord := Order.mk (bin "<") (bin "==") (bin "or") (bin "and")
+  let (positive, zero) := percentBasis ord "0" "start"
   let bars := barChecks o ord "0" "100" "a" "b" "value"
   let pairs := bars.map fun (key, _) =>
     "    '" ++ key ++ "': lambda a, b, p, q: " ++ barOperands ord key "a" "b" "p" "q" ++ ","
@@ -438,12 +473,15 @@ def python : String :=
   "UNITS = {\n" ++ String.intercalate "\n" factors ++ "\n}\n\n\n" ++
   "BAR_OPERANDS = {\n" ++ String.intercalate "\n" pairs ++ "\n}\n\n\n" ++
   "BAR_CHECKS = {\n" ++ String.intercalate "\n" checks ++ "\n}\n\n\n" ++
-  "GRID_LIMIT = " ++ toString gridLimit ++ "\n\n\n" ++
+  "GRID_LIMIT = " ++ toString gridLimit ++ "\n" ++
+  "DOT_LIMIT = " ++ toString dotLimit ++ "\n\n\n" ++
+  "def dot_capacity(total):\n    return " ++ dotCapacity ord "DOT_LIMIT" "total" ++ "\n\n\n" ++
   "def counted_grid(rows, cols, total):\n    return " ++
     countedGrid o ord (fun n => ord.eq n ("int(" ++ n ++ ")"))
       "0" "GRID_LIMIT" "rows" "cols" "total" ++ "\n\n\n" ++
   "def percent_change(start, finish):\n    return (" ++
-    percentNumerator o "100" "start" "finish" ++ " / start if " ++ ord.lt "0" "start" ++ " else None)\n\n\n" ++
+    percentNumerator o "100" "start" "finish" ++ " / start if " ++ positive ++
+    " else 'undefined' if " ++ zero ++ " else None)\n\n\n" ++
   "def axis_cut(k, c, t, other):\n    return " ++ axisCut o ord "0" "k" "c" "t" "other" ++
   "\n\n\ndef same_line(a, b, c, d, e, f):\n    return " ++
     sameLine o ord "0" "a" "b" "c" "d" "e" "f" ++ "\n\n\n" ++

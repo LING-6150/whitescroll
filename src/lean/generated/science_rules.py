@@ -4,6 +4,10 @@ from fractions import Fraction
 
 EXPONENT_LIMIT = 12
 
+SCIENCE_OUTPUTS = {
+    'motion_1d': (('v', 'm/s', 'u + a t'), ('Δx', 'm', 'u t + a t² / 2')),
+}
+
 
 def add(a, b):
     return (Fraction(a) + b)

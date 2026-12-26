@@ -189,13 +189,35 @@ Pass `op`, `title` and `args` to `solve_science`. Supply all listed quantities a
 
 For `series_dc`, supply `ohms` as an array. Optionally include `"change":{"index":0,"ohms":8}` in `args` to compare the circuit with an 8 Ω first resistor. Guided lessons use a `circuit` study with component IDs for this case.
 
-For `measure_study`, set `op` to `study_reading`. Include the original `study` and a `target` in `args`. Omit `value` to read the current result. Supply a new numeric `value` for a comparison with `before` readings and a `preview`. Each preview cue gives the spoken text and cumulative drawing count in `strokes`. Set `language` to `en` (default) or `zh`.
+For `measure_study`, set `op` to `study_reading`. Include the original `study` and a `target` in `args`. Omit both `open` and `value` to read the current result. Supply a new numeric `value` for a comparison with `before` readings and a `preview`. Each preview cue gives the spoken text and cumulative drawing count in `strokes`. Set `language` to `en` (default) or `zh`.
+
+Measured worksheets can carry an ordered `outputs` list alongside `version`, `op` and `args`. Copy it unchanged from the page. For example, this call changes the initial velocity and compares final velocities only.
+
+```json
+{
+  "op": "study_reading",
+  "title": "Compare final velocities",
+  "args": {
+    "study": {
+      "version": 1,
+      "op": "motion_1d",
+      "args": {"initialMps": 7, "accelerationMps2": -2, "seconds": 5},
+      "outputs": ["v"]
+    },
+    "target": "q0",
+    "value": 12
+  }
+}
+```
+
+The original reading is `v = -3 m/s` and the new reading is `v = 2 m/s`. Both the preview and its cues use that selection. Older studies without `outputs` retain the complete working. A direct `solve_science` call takes the original motion arguments and returns both readings. The output list belongs to the two independent reviews and the saved study.
 
 - On a worksheet, `q0`, `q1` and so on identify inputs in the table's order or the subject resource's `inputs` order, starting at zero. Changing a selected input rechecks the complete set of conditions. For a normalized state, changing just one component can make the new state invalid.
 - On a quadratic, use `anchor` or a sample such as `p0` in displayed order. Specify an x coordinate within the domain. A secant needs two distinct points.
 - In a closed series `circuit`, use the resistor's ID and its proposed resistance in ohms. The source voltage and every load resistance must be known.
+- For [two trajectories](#position-and-time), use the selected speed ID and keep the units, directions, starting positions and time window fixed.
 
-When a replacement changes a circuit or quadratic study, `trend` gives the original and proposed readings as exact strings in `before` and `after`. The `metric` is `current` in amperes for a series resistor, `secant` for the slope at a sample or `tangent` for the slope at the anchor. The server compares the exact values before formatting and returns `lower`, `same` or `higher` in `direction`. Read-only requests and worksheet changes omit `trend`. The browser keeps an optional prediction local to the open comparison.
+For comparisons with a prediction, `trend` gives exact strings in `before` and `after`. The server compares those values before formatting and returns `lower`, `same` or `higher` in `direction`. Read-only requests and worksheet changes omit `trend`. The browser keeps the prediction local to the open comparison.
 
 The [Lean specification](../src/lean/Science.lean) checks algebraic identities used by these calculations. Run `python -B -m src.lean check` at the repository root to check the proofs and compare the generated Python rules with the specification. The model still chooses the operation and supplies the quantities. Check that the inputs match the question.
 
@@ -270,6 +292,12 @@ Earlier clients after initialization
 Use `attached_to` and `moves_with` to preserve relative positions. For a nested group, attach the wheels and velocity arrow to the car, then attach its label to the arrow. A `points_to` arrow aims at a rectangular target's boundary. The `inside`, `below` and `aligned_with` checks enforce containment, vertical order and equal center y respectively. A contained child follows its container on group moves. Links update from endpoint IDs. For old drawings without explicit relationships, supply `members` or set the relationships first. Template rearrangement is unavailable when locks or explicit relations involve the diagram.
 
 To move an annotation below a table, use its last row as the anchor. `wb_place_relative` starts at the requested minimum gap (default 0) and scans away from the anchor to the first clear position. It holds the perpendicular alignment fixed. For above and below, `start`, `center` (default) and `end` align the left edges, centers and right edges respectively. For left and right they align the top edges, centers and bottom edges. The operation preserves text and sizes and creates no lasting relation. A placement that violates a relation or hides a link is rejected.
+
+The browser's **Edit** action also supports selecting an independent text item or note and a reference card or shape, in either order. This authorizes only `wb_place_relative` with the text as the target. The client sends request-specific IDs, the revision and the two selected objects' visible text, type and bounds. The page title, saved IDs, answer fields and other objects stay local.
+
+Before a preview, a second model call receives the same instruction with the objects in neutral ID order. It receives no proposed move, assigned roles or object coordinates. Both calls must agree on the target and reference, side, alignment and gap. The host supplies the revision and rejects a model-supplied canvas. For a reversed pair or missing arguments the app can ask for a clarification through `validate_component`. This only determines how to explain the refusal. Submitting a new edit still requires a current scene.
+
+Preview checks the position against the full board. Apply rechecks the selection and revision and records a single undoable change. If the selection, page or model has changed, start again from a fresh scene. The normal MCP call for clients supplying explicit placement arguments is unchanged.
 
 Placement and repair accept a `{x,y,w,h}` canvas, defaulting to 1050 × 640 at the origin. Their clearance checks include timeline circles and stems, plus horizontal or vertical timeline connections with two fixed endpoints. Other links and explicit containment pairs are excluded from rectangle checks. Existing overlaps between fixed objects are left alone. The four boolean safeguards in the repair example are always on. A positive repair `gap` adds clearance around movable objects. Optional `minFontSize` allows a movable card to grow in height using Chrome's SVG measurements. The bounded repair search tries translations at conflicting edges, preferring smaller total Manhattan displacement. It can fail to find a feasible solution and gives no global optimality guarantee.
 
@@ -475,7 +503,7 @@ An independent API reading can establish that a sketch requires another represen
 
 If a chart uses numeric coordinates and the independent reading uses fully written tick labels, the API can clarify the axis through `validate_component`. The `coordinateAxis` reading includes `axis` and ordered `ticks`. Each tick supplies the original `label`, numeric `value`, exact whitespace `gap` and `axisFirst` flag. The renderer retains all original points. A change to a name, coordinate, order or reading fails verification.
 
-For a bar or line chart with the signed percentage change from the first reading to the last, call `render_plot` with `{"op":"chart","title":"Output","args":{"type":"line","points":[["First",60],["Last",45]],"change":{"kind":"percent","unit":""}}}`. Supply the original measurements. The renderer computes the relative change with exact fractions, rejects a nonpositive baseline and marks rounded values with ≈. The chart, board marks and SVG all use the same comparison. The corresponding `validate_operands` reading includes the same `change` object. This operation compares endpoints only.
+For a bar or line chart with the signed percentage change from the first reading to the last, call `render_plot` with `{"op":"chart","title":"Output","args":{"type":"line","points":[["First",60],["Last",45]],"change":{"kind":"percent","unit":""}}}`. Supply the original measurements. For a positive baseline the renderer computes the relative change with exact fractions and marks rounded values with ≈. A zero baseline preserves the chart and labels the change undefined, including when the final value is also zero. Negative baselines are unsupported. The chart, board marks and SVG all use the same comparison. The corresponding `validate_operands` reading includes the same `change` object. This operation compares endpoints only.
 
 For the greatest rise or fall between adjacent readings, call `render_plot` with `{"op":"chart","title":"Run","args":{"type":"line","points":[["A",8],["B",6],["C",4]],"change":{"kind":"fall","unit":"m"}}}`. Use `rise` for the greatest positive increase. Use 2–12 ordered readings on a line or bar chart and an empty unit for unitless data. The renderer computes all tied intervals from the measurements. If there is no change in the requested direction the operation returns an error. Omit `change` on ordinary charts.
 
@@ -675,6 +703,24 @@ Read `whitescroll://schema/statement` and call `validate_statement` to validate 
 {"reading":{"goal":"match","givens":"match","conditions":"match","units":"match","evidence":"Find the sum of 2 and 3."}}
 ```
 
+For a generated Draw or Chat calculation, a reviewer can report a presentation dispute instead of a verdict. Use this form only if a different available format would satisfy the request with the same calculation.
+
+```json
+{"reading":{"requestedFormat":"working","evidence":"Show each step."}}
+```
+
+For a presentation outside the available choices, report `{"reading":{"requestedFormat":"unavailable","evidence":"Return an editable spreadsheet."}}`. This outcome cannot run as a calculator format. A reader checks the request and allowed choices independently of the proposed calculation, even after a positive arithmetic review. An unavailable presentation or unresolved disagreement blocks publication.
+
+The host checks that the choice is supported and differs from the proposal. A second reader must independently choose the same format from the original request. Both readers supply an exact excerpt. The host checks the unchanged inputs, reruns the tool and requests a new verdict. A reviewer cannot combine a dispute with an approval or repair a wrong operand by changing the format.
+
+If a generated `calculate` proposal omits `unit` and its format can show a label, include `resultUnit` in the first review. Copy the complete requested unit or counted noun, including the denominator and its qualifier, within the 12-character limit. Judge all four dimensions with that label in place. An explicit label that drops part of the requested unit is a units mismatch. Changing a label cannot convert a quantity to another scale.
+
+```json
+{"reading":{"resultUnit":"tiles","goal":"match","givens":"match","conditions":"match","units":"match","evidence":"How many tiles are needed?"}}
+```
+
+Use an empty string when the result needs no label. Return `{"reading":{"status":"unclear"}}` if the required unit is uncertain. A nonempty label must appear verbatim in the excerpt and contain at most 12 printable characters, with no decimal digits or surrounding whitespace. The host checks the excerpt against the original question, excluding selection metadata. If all four verdicts agree and the label passes the Lean rule, the host runs `calculate` again with only `unit` added. A fresh review must approve the revised arguments. That review uses the plain four-verdict form above. An explicitly supplied `unit`, including an empty one, stays fixed. The bare-number format `value` never requests a label. Direct MCP calls to `calculate` compute only the submitted arguments.
+
 Call `calculate` with the original operands and up to eight steps. Use `r1` to reference the first result, `r2` for the second and so on. The tool returns the worked `steps` and final `answer`. This call computes a subtotal and takes a percentage of it.
 
 ```json
@@ -689,13 +735,14 @@ The optional `args.format` controls presentation. MCP retains the ordered workin
 | `value` | Show only the number, without a unit. |
 | `quantity` | Show only the answer with the supplied unit. |
 | `words_en`, `words_zh` | Spell the exact decimal in English or Chinese. The whole part can have up to 15 digits. The fractional part must terminate within 12 decimal places. |
-| `grid_en`, `grid_zh` | Draw the product as an array. Supply one multiplication with whole dimensions from 1 through 28. The left operand counts rows and the right operand counts columns. |
+| `grid_en`, `grid_zh` | Draw an array of empty cells. Supply one multiplication with whole dimensions from 1 through 28. The left operand counts rows and the right operand counts columns. |
+| `dots_en`, `dots_zh` | Draw a filled dot at each position. Use the same row and column convention and dimensions as a grid, with at most 508 dots. |
 
 ```json
 {"op":"calculate","title":"Seed trays","args":{"format":"grid_en","steps":[{"kind":"multiply","left":4,"right":6}],"unit":"cells"}}
 ```
 
-The result includes `drawing`, `steps` and `answer`. Grid drawings are available in automatic Draw and board Chat. Selected-object replies stay within the selection and use text formats. Fixed-layout cards use the working and final result.
+The result includes `drawing`, `steps` and `answer`. Each `dots` mark holds one row, with alternating x and y centers in `points`, a common `radius` and a `color`. The board turns each pair into a separate editable dot. Both array formats include dimensions and the multiplication equation. Use them in automatic Draw and board Chat. Selected-object replies stay within the selection and use text formats. Fixed-layout cards use the working and final result.
 
 To ask for missing data, `validate_response` accepts a reading with `clarification` and `evidence`. The question must fit on one line of at most 160 characters without decimal digits. The planner separately requires the evidence to appear verbatim in the request.
 
@@ -703,7 +750,7 @@ To ask for missing data, `validate_response` accepts a reading with `clarificati
 
 For a worksheet with multiple outputs, the app asks two model calls to identify the requested symbols in order. Each call receives the list of available symbols. The first reports `outputs` alongside `quantities` through `validate_operands`. The second reports `outputs` with the four checks in `validate_statement`. Both readings require a verbatim excerpt. Use the exact symbols in the subject resource, including case and subscripts.
 
-The renderer selects the agreed readings from the completed tool result and pairs each one with its formula and unit. The last requested reading becomes the final line. An unavailable symbol, a duplicate, or disagreement on order stops publication. Both library tools continue to return the full table when called directly. The same rules apply to numerical worksheets and preserve the approximation sign.
+The renderer selects the agreed readings from the completed tool result and pairs each one with its formula and unit. The last requested reading becomes the final line. An unavailable symbol, a duplicate, or disagreement on order stops publication. Both library tools continue to return the full table when called directly. The same rules apply to numerical worksheets and preserve the approximation sign. For `motion_1d`, choose `v` for final velocity and `Δx` for signed displacement. A measured quiz includes every requested result in order.
 
 For one ideal resistor, `ohm_ir(currentA, resistanceOhm)` supplies voltage and power. `ohm_vr(voltageV, resistanceOhm)` supplies current and power. `ohm_vi(voltageV, currentA)` takes positive magnitudes and supplies resistance and power. Resistance must be positive.
 
@@ -719,6 +766,16 @@ For example, these two requests use the per-request protocol. Clients that alrea
 The lab time is 10 seconds. The reply includes worked `steps`, an `answer` and all `readings`. In each reading the exact value is `factor × √(radicand)`. Both components are rational strings. The `backend` field records native `lean` or portable `generated` execution. A calculation does not establish a new theorem. See [scope and assumptions](lean-runtime.md#subject-library).
 
 For a quantum example, pass `{"op":"born_probability","title":"Qubit","args":{"alphaReal":0.6,"alphaImag":0,"betaReal":0,"betaImag":0.8}}`. This gives probabilities 0.36 and 0.64. The tool rejects an unnormalized state. Choose `qubit_weights` explicitly to normalize a nonzero pair.
+
+### Check an input boundary
+
+From the project root, use Python 3.11 or later to try collinear velocity addition without a server or a model. The two inputs are fractions of the speed of light.
+
+```sh
+python -B -S -c "from src.subjects.numerical import solve; print(solve('relativity','velocity_addition',objectBeta=0.8,frameBeta=0.8)['answer'])"
+```
+
+The result is `β_lab = 40/41 c`. Change `objectBeta` to `1.1` and run it again. The second invocation exits with `ValueError` because this operation requires `u < 1`. Both checks exercise the worksheet contract. A generated backend result does not certify a native Lean run.
 
 ### Python subject library
 
@@ -750,17 +807,85 @@ Call `solve_science` with quantities in the indicated units. Diluting 25 mL of a
 {"op":"dilution","title":"Dilution","args":{"initialMolPerL":0.6,"initialML":25,"finalML":100}}
 ```
 
-Call `measure_study` with the original study and a selected input. Direct MCP clients supply both arguments. In the board UI, the server binds them from the verified selection before invoking the same tool. The planner supplies only the optional replacement value and language. Here changing the velocity of a 3 kg mass from 2 to 4 m/s changes its kinetic energy from 6 to 24 J. The response includes the original readings, proposed calculation, diagram and narration cues. See [science and measured objects](#science-and-measured-objects) for target IDs and units.
+Call `measure_study` with the original study and a selected input. Direct MCP clients supply both arguments. In the board UI, the server binds them from the verified selection before invoking the same tool. The planner supplies only the optional change and language. Here changing the velocity of a 3 kg mass from 2 to 4 m/s changes its kinetic energy from 6 to 24 J. The response includes the original readings, proposed calculation, diagram and narration cues. See [science and measured objects](#science-and-measured-objects) for target IDs and units.
 
 On a fully revealed lesson diagram, select a measured input and ask Chat to change its value. Write the new value in digits using the displayed unit. A verified replacement opens **Try a new value** with the original and proposed readings, diagram and **Listen** cues. You can enter a different value or close the comparison to return to the unchanged lesson. Asking for the current reading alone leaves the comparison closed.
 
-To make a prediction first, open **Try a new value** on a series resistor or quadratic point. Enter a value and choose **Lower**, **Same**, **Higher** or **Skip** before pressing **Compare**. The dialog compares your prediction with the change in circuit current, secant slope or tangent slope. Your choice stays in the dialog. Direct Chat questions skip the prediction.
+To make a prediction first, open **Try a new value** on a series resistor, quadratic point or speed label. Enter a value and choose **Lower**, **Same**, **Higher** or **Skip** before pressing **Compare**. Your choice stays in the dialog. Direct Chat questions skip the prediction.
 
-MCP clients receive an optional `trend` for these changes. Its `metric` is `current`, `secant` or `tangent`. The `before` and `after` fields contain exact numbers as strings, and `direction` is `lower`, `same` or `higher`. Worksheet comparisons only include the calculation and preview.
+The comparison metric is the number of conducting paths (`paths`), series current in amperes (`current`), slope at the sample or anchor (`secant` or `tangent`), or separation at the end of the interval (`gap`).
 
 ```json
 {"op":"study_reading","title":"Change velocity","args":{"study":{"version":1,"op":"kinetic_energy","args":{"massKg":3,"velocityMps":2}},"target":"q1","value":4}}
 ```
+
+### Position and time
+
+Call `measure_study` with the original versioned study. Supply a positive duration from time zero and units in time, position order. Each object has a distinct name, an initial position, a nonnegative speed and a direction. Use `+` for increasing position and `-` for decreasing position.
+
+```json
+{
+  "op": "study_reading",
+  "title": "Compare positions",
+  "args": {
+    "study": {
+      "version": 1, "op": "trajectories",
+      "args": {
+        "duration": 6, "units": ["s", "m"],
+        "tracks": [
+          {"name": "Mira", "initial": 0, "speed": 5, "direction": "+"},
+          {"name": "Otis", "initial": 40, "speed": 3, "direction": "-"}
+        ]
+      }
+    },
+    "target": "v0", "value": 1
+  }
+}
+```
+
+The original paths meet at 5 s and 25 m. Reducing the first speed to 1 m/s moves the crossing outside the window. The preview reports no meeting and the final gap increases from 8 m to 16 m. Both ends of the time interval count. Coincident paths have no unique meeting and are rejected. Use `v1` for the second speed or `pair` without a value to read the original pair.
+
+### Checking a selected input
+
+In Chat, an extra argument on a proposed measurement triggers a check against the registered schema. After the independent reading agrees with the selection, the model must confirm the exact list of fields to retain. The clarification can only name fields. It cannot rewrite the inputs. If the proposal omits a switch state, the independent reading must establish both the state and which switch to change. Direct MCP callers must send a valid argument list on the first call.
+
+Chat asks a separate model call to identify the action and every replacement from the original request and the available inputs. For a numerical change, the corresponding `validate_operands` call can be as follows.
+
+```json
+{"reading":{"studyAction":"change","editsRequested":[{"target":"v0","literal":"1"}],"evidence":"Set Mira's speed to 1 m/s"}}
+```
+
+Use `read` for a current measurement, `explain` for a qualitative question and `unsupported` for incompatible changes. Each takes an empty list. For `change`, preserve all requested IDs in order and quote every new number without its unit. This tool checks the reading's structure and its excerpts. The host checks the excerpt against the request and the action and IDs against the selection. Only one change to the selected input may reach a preview. A format clarification has one attempt and cannot authorize a change to another input. An explicit `measure_study` call from an MCP client needs no language interpretation.
+
+### Switch comparisons
+
+Select a switch and choose **Try switch** to predict how many complete paths will remain. Use a boolean `open` on a typed switch. The `value` and `open` fields are mutually exclusive.
+
+```json
+{
+  "op": "study_reading",
+  "title": "Compare the branches",
+  "args": {
+    "study": {
+      "version": 1,
+      "op": "circuit",
+      "args": {
+        "labels": {"p":"Feed","k":"K","a":"Lamp A","b":"Lamp B","n":"Return"},
+        "components": {"p":"positive","k":"switch","a":"lamp","b":"lamp","n":"negative"},
+        "routes": [["p","k","a","n"],["p","b","n"]],
+        "blocked": [],
+        "parallel": true
+      }
+    },
+    "target": "k",
+    "open": true
+  }
+}
+```
+
+This call returns a `paths` trend from `"2"` to `"1"` with direction `lower`. Only lamp B remains on a complete path. The preview contains `"blocked":["k"]`. The original study stays unchanged. The count requires no voltage or resistance estimates.
+
+Use `validate_operands` with `{"reading":{"switchState":"open","evidence":"open this switch"}}` for an independent reading. The other choices are `closed`, `read` and `explain`. For ambiguous intent use `{"reading":{"status":"unclear"}}`. The app checks the excerpt and the requested action against the bound selection.
 
 ### Plots and geometry
 

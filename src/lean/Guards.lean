@@ -9,8 +9,11 @@ def devices := ["lamp", "resistor"]
 def nonSwitchRoles := components.erase "switch"
 def pathLabelLimit : Nat := 12
 def stageLabelLimit : Nat := 24
+def axisLabelLimit : Nat := 8
 def firstViews := ["figure", "change"]
 def views := firstViews ++ ["keep"]
+def textKinds := ["text", "note"]
+def referenceKinds := ["card", "node", "hub", "box", "circle", "picture", "art"]
 
 structure Ops (L B : Type) where
   nonSwitch : L
@@ -30,6 +33,8 @@ structure Ops (L B : Type) where
   allViews : L
   first : L → L
   frameCount : L → B
+  pairCount : L → B
+  kind : L → List String → B
 
 variable {L B : Type}
 
@@ -41,6 +46,43 @@ def permutation (o : Ops L B) (names order : L) : B :=
 
 def selection (o : Ops L B) (names selected : L) : B :=
   o.both (o.distinct selected) (o.subset selected names)
+
+-- A subject may own several labels and participate in several edges.
+-- References may repeat, but each name must have a unique declaration.
+def boundReferences (o : Ops L B) (declared refs : L) : B :=
+  o.both (o.distinct declared) (o.subset refs declared)
+
+-- Each role has one object type. The selected IDs alone do not establish
+-- which of the two objects the placement tool may move.
+def placementText (o : Ops L B) (target : L) : B :=
+  o.kind target textKinds
+
+def placementPair (o : Ops L B) (target reference : L) : B :=
+  o.both (placementText o target) (o.kind reference referenceKinds)
+
+-- The layout is a single tag. Card IDs are the positions which introduce
+-- a new card, as distinct from a continuation of the previous step.
+def cardSchedule (o : Ops L B) (layout steps cards : L) : B :=
+  o.both (o.frameCount steps)
+    (o.both (selection o steps cards)
+      (o.both (o.frameCount cards)
+        (o.either (o.negate (o.uniform layout layout "compare")) (o.pairCount cards))))
+
+-- The schema supplies one action. Preserve the full list until checking
+-- the requested IDs against the selection, including duplicate targets.
+def editList (o : Ops L B) (action edits : L) : B :=
+  let change := o.uniform action action "change"
+  let empty := o.apart edits edits
+  o.either (o.both change (o.negate empty)) (o.both (o.negate change) empty)
+
+-- A hypothetical switch state is a singleton or the empty list. Adding the
+-- target to both snapshots exposes a change to any other switch.
+def switchChange (o : Ops L B) (switches target before after requested : L) : B :=
+  o.both (o.both (o.single target) (selection o switches target))
+    (o.both (o.both (selection o switches before) (selection o switches after))
+      (o.both (sameIds o (o.append before target) (o.append after target))
+        (o.either (o.both (o.equal requested target) (o.subset target after))
+          (o.both (o.apart requested requested) (o.apart target after)))))
 
 -- A query and the graph mode are singleton tags, checked by the schema.
 def markDirection (o : Ops L B) (kind mode : L) : B :=
@@ -56,6 +98,11 @@ def sameRows (o : Ops L B) (observed expected : L) : B :=
 
 def agreement (o : Ops L B) (before after requested witness : L) : B :=
   o.both (o.equal before after) (sameRows o witness requested)
+
+-- Keep the ordered call identity and result together. An empty set of
+-- input fields cannot witness a computed answer.
+def resultBinding (o : Ops L B) (issued displayed inputs : L) : B :=
+  o.both (o.equal issued displayed) (o.both (o.single (o.first inputs)) (o.distinct inputs))
 
 def confirmation (o : Ops L B) (before after requested witness projected : L) : B :=
   o.both (agreement o before after requested witness) (permutation o requested projected)
@@ -168,14 +215,51 @@ def native : Ops Ids Bool where
   allViews := views
   first xs := xs.take 1
   frameCount xs := decide (2 ≤ xs.length ∧ xs.length ≤ 6)
+  pairCount xs := decide (xs.length = 2)
+  kind xs kinds := match xs with
+    | [x] => kinds.contains x
+    | _ => false
+
+theorem placement_roles (t a : String) :
+    placementPair native [t] [a] = true ↔ t ∈ textKinds ∧ a ∈ referenceKinds := by
+  simp [placementPair, placementText, native]
+
+theorem placement_roles_asymmetric (t a : String)
+    (h : placementPair native [t] [a] = true) :
+    placementPair native [a] [t] = false := by
+  have member := ((placement_roles t a).mp h).1
+  simp [textKinds] at member
+  rcases member with rfl | rfl <;> simp [placementPair, placementText, native, referenceKinds]
 
 theorem no_initial_keep (rest : Ids) : framing native ("keep" :: rest) = false := by
   have bad : ¬ (["keep"] : Ids) ⊆ firstViews := by decide
   simp [framing, native, bad]
 
+-- A complete uncertainty reply may be clarified once. A partial reading
+-- with other fields is never such a reply.
+def uncertainReading (o : Ops L B) (fields status : L) : B :=
+  o.both (o.kind fields ["status"]) (o.kind status ["unclear"])
+
+private theorem single_kind (xs : Ids) (k : String) :
+    native.kind xs [k] = true ↔ xs = [k] := by
+  cases xs with
+  | nil => simp [native]
+  | cons x rest => cases rest <;> simp [native]
+
+theorem uncertain_reading_exact (fields status : Ids) :
+    uncertainReading native fields status = true ↔
+      fields = ["status"] ∧ status = ["unclear"] := by
+  change (native.kind fields ["status"] && native.kind status ["unclear"]) = true ↔ _
+  simp only [Bool.and_eq_true, single_kind]
+
 theorem caption_bound (xs : Ids) (limit : Nat) :
     native.bounded limit xs = true ↔ ∀ x ∈ xs, 0 < x.length ∧ x.length ≤ limit := by
   simp [native]
+
+theorem axis_label_bound (label : String) :
+    native.bounded axisLabelLimit [label] = true ↔
+      0 < label.length ∧ label.length ≤ axisLabelLimit := by
+  simp [caption_bound]
 
 theorem exact_coverage (xs ys : Ids) :
     sameIds native xs ys = true ↔ xs ⊆ ys ∧ ys ⊆ xs := by
@@ -190,11 +274,48 @@ theorem authorized_selection (names selected : Ids) :
     selection native names selected = true ↔ selected.Nodup ∧ selected ⊆ names := by
   simp [selection, native]
 
+theorem bound_references_spec (declared refs : Ids) :
+    boundReferences native declared refs = true ↔ declared.Nodup ∧ refs ⊆ declared := by
+  simp [boundReferences, native]
+
+theorem card_schedule_spec (layout : String) (steps cards : Ids) :
+    cardSchedule native [layout] steps cards = true ↔
+      (2 ≤ steps.length ∧ steps.length ≤ 6) ∧ (cards.Nodup ∧ cards ⊆ steps) ∧
+      (2 ≤ cards.length ∧ cards.length ≤ 6) ∧ (layout = "compare" → cards.length = 2) := by
+  by_cases h : layout = "compare" <;> simp [cardSchedule, selection, native, h]
+
+theorem edit_list_spec (action : String) (edits : Ids) :
+    editList native [action] edits = true ↔ (action = "change" ↔ edits ≠ []) := by
+  cases edits <;> simp [editList, native]
+
+theorem result_binding_iff (issued displayed inputs : Ids) :
+    resultBinding native issued displayed inputs = true ↔
+      issued = displayed ∧ inputs ≠ [] ∧ inputs.Nodup := by
+  cases inputs <;> simp [resultBinding, native]
+
 -- A key identifies a source position within one scope. Claims that require
 -- separate witnesses cannot spend the same position in both roles.
 theorem separate_support (left right : Ids) :
     native.apart left right = true ↔ ∀ k ∈ left, k ∉ right := by
   simp [native]
+
+theorem switch_change_scope (switches before after : Ids) (key : String) (opened : Bool)
+    (h : switchChange native switches [key] before after (if opened then [key] else []) = true) :
+    key ∈ switches ∧ (key ∈ after ↔ opened = true) ∧
+      ∀ k, k ≠ key → (k ∈ before ↔ k ∈ after) := by
+  simp only [switchChange, show native.both = Bool.and from rfl, Bool.and_eq_true,
+    authorized_selection, exact_coverage] at h
+  obtain ⟨⟨_, _, allowed⟩, _, ⟨forward, backward⟩, state⟩ := h
+  refine ⟨allowed (by simp), ?_, ?_⟩
+  · cases opened <;> simp [native] at state ⊢ <;> exact state
+  · intro k ne
+    constructor
+    · intro member
+      have := forward (List.mem_append_left [key] member)
+      simpa [native, ne] using this
+    · intro member
+      have := backward (List.mem_append_left [key] member)
+      simpa [native, ne] using this
 
 -- Each group is encoded as one canonical row of occurrence IDs. Reordering
 -- entire groups preserves membership. Merging or splitting a group does not.
@@ -352,6 +473,17 @@ structure Rule (L B : Type) where
   apply : List L → Option B
 
 def catalogue (o : Ops L B) : List (Rule L B) := [
+  ⟨"bound_references", ["declared", "refs"],
+    fun | [d,r] => some (boundReferences o d r) | _ => none⟩,
+  ⟨"placement_text", ["target"], fun | [t] => some (placementText o t) | _ => none⟩,
+  ⟨"placement_pair", ["target", "reference"],
+    fun | [t,a] => some (placementPair o t a) | _ => none⟩,
+  ⟨"card_schedule", ["layout", "steps", "cards"],
+    fun | [l,s,c] => some (cardSchedule o l s c) | _ => none⟩,
+  ⟨"edit_list", ["action", "edits"],
+    fun | [a,e] => some (editList o a e) | _ => none⟩,
+  ⟨"result_binding", ["issued", "displayed", "inputs"],
+    fun | [i,d,a] => some (resultBinding o i d a) | _ => none⟩,
   ⟨"confirmation", ["before", "after", "requested", "witness", "projected"],
     fun | [a,b,r,w,p] => some (confirmation o a b r w p) | _ => none⟩,
   ⟨"confirmed_subset", ["candidates", "optional", "omitted", "requested", "witness", "kept"],
@@ -365,9 +497,13 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
   ⟨"distinct_ids", ["ids"], fun | [xs] => some (o.distinct xs) | _ => none⟩,
   ⟨"path_labels", ["labels"], fun | [xs] => some (o.bounded pathLabelLimit xs) | _ => none⟩,
   ⟨"stage_labels", ["labels"], fun | [xs] => some (o.bounded stageLabelLimit xs) | _ => none⟩,
+  ⟨"uncertain_reading", ["fields", "status"], fun | [fs, s] => some (uncertainReading o fs s) | _ => none⟩,
+  ⟨"axis_labels", ["labels"], fun | [xs] => some (o.bounded axisLabelLimit xs) | _ => none⟩,
   ⟨"framing", ["views"], fun | [xs] => some (framing o xs) | _ => none⟩,
   ⟨"same_ids", ["left", "right"], fun | [x,y] => some (sameIds o x y) | _ => none⟩,
   ⟨"selection", ["names", "selected"], fun | [x,y] => some (selection o x y) | _ => none⟩,
+  ⟨"switch_change", ["switches", "target", "before", "after", "requested"],
+    fun | [s,t,b,a,r] => some (switchChange o s t b a r) | _ => none⟩,
   ⟨"mark_direction", ["kind","mode"], fun | [k,m] => some (markDirection o k m) | _ => none⟩,
   ⟨"permutation", ["names", "order"], fun | [x,y] => some (permutation o x y) | _ => none⟩,
   ⟨"disjoint", ["left", "right"], fun | [x,y] => some (o.apart x y) | _ => none⟩,
@@ -422,6 +558,8 @@ def pythonOps : Ops String String where
   allViews := "STEP_VIEWS"
   first a := a ++ "[:1]"
   frameCount a := "2 <= len(" ++ a ++ ") <= 6"
+  pairCount a := "len(" ++ a ++ ") == 2"
+  kind a kinds := "len(" ++ a ++ ") == 1 and " ++ a ++ "[0] in " ++ (Lean.toJson kinds).compress
 
 def browserOps : Ops String String where
   nonSwitch := "NON_SWITCH_ROLES"
@@ -441,11 +579,14 @@ def browserOps : Ops String String where
   allViews := "STEP_VIEWS"
   first a := a ++ ".slice(0, 1)"
   frameCount a := a ++ ".length >= 2 && " ++ a ++ ".length <= 6"
+  pairCount a := a ++ ".length === 2"
+  kind a kinds := a ++ ".length === 1 && " ++ (Lean.toJson kinds).compress ++ ".includes(" ++ a ++ "[0])"
 
 def emit (browser : Bool) : Except String String := do
   let header := " Generated by src/lean/Guards.lean. Run python -B -m src.lean write.\n"
   let mut result := if browser then "// @ts-check\n//" ++ header else "#" ++ header
-  for (name, n) in [("PATH_LABEL_LIMIT", pathLabelLimit), ("STAGE_LABEL_LIMIT", stageLabelLimit)] do
+  for (name, n) in [("PATH_LABEL_LIMIT", pathLabelLimit), ("STAGE_LABEL_LIMIT", stageLabelLimit),
+                    ("AXIS_LABEL_LIMIT", axisLabelLimit)] do
     let value := name ++ " = " ++ toString n
     result := result ++ if browser then "export const " ++ value ++ ";\n" else value ++ "\n"
   for (name, values) in [("COMPONENTS", components), ("DEVICES", devices),

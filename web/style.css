@@ -177,7 +177,7 @@ dialog{width:min(400px,92%);border:none;border-radius:18px;padding:22px;color:in
 dialog::backdrop{background:#12221f30}
 #layersDialog{width:min(1120px,96vw);max-height:94dvh}
 #readingDialog{width:min(780px,96vw);max-height:94dvh;overflow:auto}
-#readingInput{width:130px;max-width:100%;margin:6px 4px;padding:8px;border-radius:8px;border:1px solid var(--line)}
+#readingInput,#readingChoices{width:130px;max-width:100%;margin:6px 4px;padding:8px;border-radius:8px;border:1px solid var(--line)}
 #readingStatus{font-size:14px;color:#496962}
 #readingPrediction{margin:10px 0 0;padding:6px 10px;border:1px solid var(--line);border-radius:10px;min-width:0}
 #readingPrediction legend{font-weight:600;padding:0 5px}

@@ -63,8 +63,8 @@ def _fraction(pair):
     return Fraction(*pair)
 
 
-def percent_change(start, finish):
-    """Signed change relative to the first reading, in percent."""
+def percent_change(start, finish, *, allow_undefined=False):
+    """Only an explicit zero-basis decision can yield an undefined chart label."""
     if not all(isinstance(v, Fraction) for v in (start, finish)):
         raise ValueError("Supply two exact chart readings.")
     if LEAN is None:
@@ -72,9 +72,13 @@ def percent_change(start, finish):
     else:
         pair = worker.call("geometry", "percent_change",
                            (start.as_integer_ratio(), finish.as_integer_ratio()))
-        value = None if pair is None else _fraction(pair)
+        value = pair if pair in (None, "undefined") else _fraction(pair)
+    if value == "undefined":
+        if allow_undefined:
+            return None
+        raise ValueError("Percentage change is undefined from zero.")
     if value is None:
-        raise ValueError("Percentage change is undefined from zero. This comparison needs a positive starting value.")
+        raise ValueError("Percentage change requires a positive starting value.")
     if not isinstance(value, Fraction):
         raise LeanError("Invalid relative change from Lean.")
     return value
@@ -229,6 +233,7 @@ sections = Rule("geometry", geometry_rules.sections, 4, 3)
 unit_normal = Rule("geometry", geometry_rules.unit_normal, 1, 3)
 aligned = Rule("geometry", geometry_rules.aligned, 4)
 counted_grid = Rule("geometry", geometry_rules.counted_grid, 3)
+dot_capacity = Rule("geometry", geometry_rules.dot_capacity, 1)
 axis_cut = Rule("geometry", geometry_rules.axis_cut, 4)
 same_line = Rule("geometry", geometry_rules.same_line, 6)
 BAR_OPERATIONS = tuple(geometry_rules.BAR_CHECKS)

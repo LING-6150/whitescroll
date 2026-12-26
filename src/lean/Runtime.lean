@@ -81,6 +81,8 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
   | "geometry", "counted_grid", [r, c, n] =>
     let limit := mkRat (Int.ofNat Geometry.gridLimit) 1
     return toJson (Geometry.countedGrid plane order (fun x => x.den == 1) 0 limit r c n)
+  | "geometry", "dot_capacity", [n] =>
+    return toJson (Geometry.dotCapacity order (mkRat (Int.ofNat Geometry.dotLimit) 1) n)
   | "geometry", "axis_cut", [k, c, t, other] =>
     return toJson (Geometry.axisCut plane order 0 k c t other)
   | "geometry", "same_line", [a, b, c, d, e, f] =>
@@ -140,7 +142,9 @@ def dispatch (subject op : String) (args : List Json) : Result := do
   | "geometry", "percent_change", [first, last] =>
     let start ← rational first
     let finish ← rational last
-    if !order.lt 0 start then return Json.null
+    let (positive, zero) := Geometry.percentBasis order 0 start
+    if zero then return toJson "undefined"
+    if !positive then return Json.null
     return number (Geometry.percentNumerator plane 100 start finish / start)
   | "geometry", "levels", [start, changes] =>
     let origin ← rational start
@@ -208,6 +212,13 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     return toJson (Intent.displayTokens (← source.getStr?) (← draft.getStr?))
   | "language", "quoted", [source, excerpt] =>
     return toJson (Intent.quoted (← source.getStr?) (← excerpt.getStr?))
+  | "language", "shows_unit", [style] =>
+    return toJson (Intent.showsUnit (← style.getStr?))
+  | "language", "answer_only", [style] =>
+    return toJson (Intent.answerOnly (← style.getStr?))
+  | "language", "omitted_unit", [supplied, style, source, excerpt, label] =>
+    return toJson (Intent.omittedUnit (← supplied.getBool?) (← style.getStr?)
+      (← source.getStr?) (← excerpt.getStr?) (← label.getStr?))
   | "language", "reflow", [left, gap, right, whole] =>
     return toJson (Intent.reflow (← left.getStr?) (← gap.getStr?) (← right.getStr?) (← whole.getStr?))
   | "language", "needs_evidence", [source, names] =>

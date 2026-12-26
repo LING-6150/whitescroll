@@ -1,7 +1,7 @@
 """Versioned, public lesson state. The only inputs are typed operations and a prior snapshot."""
 from fractions import Fraction
 
-from ..subjects import circuits, science
+from ..subjects import circuits, library, science, trajectories
 from ..drawing import graphics
 from ..drawing.figures import annotation, fields, fmt, mark, number, passage, require, secant, secant_data, text
 from ..lean.runtime import toward
@@ -55,11 +55,6 @@ def _paths(op, args, count):
     labels = {o["id"]: o["label"] for o in graph["nodes"]}
     if "circuit" in graph:
         labels = circuits.for_graph(graph).labels
-    series = science.series_readings(args) if op == "circuit" else None
-    if series:
-        labels[args["routes"][0][0]] += f" · {fmt(number(args['volts']))} V"
-        for key, drop in series[2].items():
-            labels[key] += f" · {fmt(number(args['ohms'][key]))} Ω · {fmt(drop)} V"
     require(len(ranks) <= 6 and all(len(group) <= 3 for group in ranks),
             "Use up to six stages and three branches in a slide.")
     limit, bounded = guards.caption_guard(op)
@@ -71,10 +66,11 @@ def _paths(op, args, count):
     for i, group in enumerate(ranks):
         y = 32 + 336*i/(len(ranks)-1)
         for j, key in enumerate(group):
-            x = 200+(j-(len(group)-1)/2)*130
-            # The computed current can lengthen a short component label.
-            # A single component has the entire row to itself.
-            width = 360 if op in ("workflow","circuit") and len(group) == 1 else 116
+            # Share the available row across branches. Display labels include
+            # computed currents, even when the original names are short.
+            spacing = 190 if op == "circuit" and len(group) == 2 else 130
+            x = 200+(j-(len(group)-1)/2)*spacing
+            width = 360 if op in ("workflow","circuit") and len(group) == 1 else spacing-14
             require(width > 116 or len(labels[key]) <= 12, "Shorten the parallel branch labels.")
             stopped = key in args.get("blocked", ())
             color = "red" if stopped else "blue"
@@ -102,11 +98,14 @@ def _sentence_identity(args):
     return data.source, data.breaks, data.ids, data.insertions, words
 
 
-def render(op, args, count):
+def render(op, args, count, *, outputs=None, checked=None):
     require(len(encode(args)) <= 2048, "Use a smaller study operation.")
     require(isinstance(op, str), "Choose a study operation.")
     if op in science.QUANTITIES:
-        return science.worksheet(op, args, count)
+        return science.worksheet(op, args, count, outputs=outputs, checked=checked)
+    require(outputs is None and checked is None, "Output selection requires a worksheet.")
+    if op == "trajectories":
+        return trajectories.render(args, count)
     if op == "secant":
         return _function(args, count)
     if op == "annotate":
@@ -116,9 +115,11 @@ def render(op, args, count):
 
 
 def playback(value, index, *, boundaries=None):
-    fields(value, "version op args")
+    fields(value, "version op args", "outputs")
+    require("outputs" not in value or isinstance(value["outputs"], list), "Invalid worksheet output list.")
     require(type(value["version"]) is int and value["version"] == index and index > 0, "Stale lesson snapshot.")
-    drawing, schedule, _ = render(value["op"], value["args"], len(boundaries) if boundaries is not None else 2)
+    drawing, schedule, _ = render(value["op"], value["args"], len(boundaries) if boundaries is not None else 2,
+                                  outputs=value.get("outputs"))
     require(len(drawing) <= 64, "Excessive lesson drawing.")
     if boundaries is not None:
         if value["op"] == "secant":
@@ -189,13 +190,14 @@ def fold_range(args, drawing, ordinal):
     return [marks[0], marks[-1]]
 
 
-def transition(change, previous, index, steps):
+def transition(change, previous, index, steps, *, check_worksheet=None):
     """Apply a change without mutating prior state. Only public fields survive."""
     fields(change, "base op args", "reason")
     base = change["base"]
     require(type(base) is int and base == (previous["version"] if previous else 0), "Stale lesson operation.")
     require(not previous or previous["version"] == index, "Stale lesson snapshot.")
     op, args = change["op"], change["args"]
+    require(isinstance(op, str), "Choose a study operation.")
     require(isinstance(args, dict), "Expected study arguments.")
     if op == "approach":
         op, args = "secant", _approach(args)
@@ -209,6 +211,11 @@ def transition(change, previous, index, steps):
             require(all(old.get(k) == args.get(k) for k in ("coefficients", "domain"))
                     and old.get("names", ["A", "B"]) == args.get("names", ["A", "B"]),
                     "Keep the same function and domain or explain the change.")
+        elif op == "trajectories":
+            trajectories.operands(args)
+            require(guards.ordered_rows([*old["units"], *(r["name"] for r in old["tracks"])],
+                                        [*args["units"], *(r["name"] for r in args["tracks"])]),
+                    "Keep the same units and track identities or explain the change.")
         elif op == "annotate":
             if "lines" in old:
                 if args["lines"] != old["lines"]:
@@ -234,8 +241,16 @@ def transition(change, previous, index, steps):
         secant(args)
         xs = [args["anchor"], *args["samples"]]
         args = dict(args, domain=[min(xs)-1, max(xs)+1])
-    drawing, ends, facts = render(op, args, len(steps))
+    state = dict(version=index+1, op=op, args=args)
+    checked = None
+    if op in science.QUANTITIES and check_worksheet:
+        checked = check_worksheet(op, args)
+        if op in library.OUTPUT_CHOICES:
+            state["outputs"] = [row["symbol"] for row in checked["readings"]]
+    elif previous and op == previous["op"] and "outputs" in previous:
+        state["outputs"] = list(previous["outputs"])
+    drawing, ends, facts = render(op, args, len(steps), outputs=state.get("outputs"), checked=checked)
     require(len(drawing) <= 64, "Excessive lesson drawing.")
     for step, end in zip(steps, ends):
         step["strokes"] = end
-    return dict(version=index+1, op=op, args=args), drawing, facts
+    return state, drawing, facts

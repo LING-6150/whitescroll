@@ -1,5 +1,6 @@
 """Shared automatic Draw / board Chat execution. No access to request prose here."""
 from contextlib import closing, nullcontext
+from copy import deepcopy
 import json
 
 from ..subjects import circuits, logic, optics
@@ -236,6 +237,9 @@ def validate_drawing(drawing):
         if kind == "icon":
             fields(stroke, "type name points", "id")
             require(isinstance(stroke["name"], str) and stroke["name"] in ART, "Unknown illustration.")
+        elif kind == "dots":
+            fields(stroke, "type color points radius")
+            require(stroke["color"] in INKS, "Unknown dot color.")
         else:
             require(kind in ("text", "box", "circle", "line", "arrow"), "Unknown mark.")
             fields(stroke, "type color points", "text owner id cell" if kind == "text" else "id")
@@ -256,7 +260,13 @@ def validate_drawing(drawing):
         require(all(type(v) in (int, float) and 0 <= v <= (400 if i%2 else 900)
                     for i,v in enumerate(p)), "Invalid drawing coordinates.")
         x,y = p[:2]
-        if kind == "circle":
+        if kind == "dots":
+            from ..subjects.calculations import GRID_LIMIT
+            r = number(stroke["radius"])
+            valid = (len(p) % 2 == 0 and len(p) <= 2 * GRID_LIMIT and 0 < r <= min(y,400-y)
+                     and all(r <= u <= 900-r and v == y for u,v in zip(p[::2],p[1::2]))
+                     and all(b-a >= 2*r for a,b in zip(p[::2],p[2::2])))
+        elif kind == "circle":
             valid = len(p) == 3 and 0 < p[2] <= min(x, y, 900-x, 400-y)
         elif kind == "box":
             valid = len(p) == 4 and 0 < p[2] <= 900-x and 0 < p[3] <= 400-y
@@ -285,6 +295,9 @@ def indexed_sketch(args):
             require(len(caption) <= 48 and caption.isprintable(), "Use one printable sketch caption.")
             stroke["text"] = caption
         drawing.append((i, stroke))
+    declared = [s["id"] for _, s in drawing if "id" in s]
+    refs = [s[k] for _, s in drawing for k in ("owner", "from", "to") if k in s]
+    require(guards.bound_references(declared, refs), "Duplicate or undeclared sketch reference.")
     return sorted(drawing, key=lambda pair: (pair[1]["type"] == "link", "owner" in pair[1]))
 
 
@@ -331,6 +344,27 @@ def compose_board(value):
     return _figure(title, *FIGURES[op](args))
 
 
+def _selected_measurement(value, selection):
+    args = value.get("args")
+    require(isinstance(args, dict) and args.get("target") == selection["selection"].get("target") and
+            args.get("study") == selection["lessonState"]["currentStudy"],
+            "Use the exact selected ID and the complete current study.")
+
+
+def _check_measurement_fields(proposal):
+    """Check every recognized input before review. No unconfirmed projection can run."""
+    from ..mcp_tools import TOOLS
+    from ..subjects.science import measurement_inputs
+    schema = TOOLS["measure_study"].input_schema["oneOf"][0]["properties"]["args"]
+    names, args = list(schema["properties"]), proposal["args"]
+    require(len(args) <= 24 and all(isinstance(k, str) and 0 < len(k) <= 80 for k in args),
+            "Invalid study argument names.")
+    accepted = guards.selection(names, list(args))
+    known = {k: v for k, v in args.items() if k in names}
+    measurement_inputs(dict(proposal, args=known))
+    return None if accepted else names
+
+
 def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confirm=None):
     """Both model transports call the same allowlisted MCP handlers as stdio."""
     from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS, TOOLS, planner_tools
@@ -346,10 +380,7 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confir
         require(name in planner_tools("study" if target else "object") and op != "motion",
                 "Choose an available reading or a qualitative answer for this selection.")
         if name == "measure_study":
-            args = value["args"]
-            require(isinstance(args, dict) and args.get("target") == target and
-                    args.get("study") == selection["lessonState"]["currentStudy"],
-                    "Use the exact selected ID and the complete current study.")
+            _selected_measurement(value, selection)
     else:
         require(name != "measure_study", "Select a measured object first.")
     if name == "calculate" and selection is not None:
@@ -362,6 +393,7 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confir
     if trace is not None:
         # A corrected proposal replaces all evidence from the earlier calculation.
         trace.pop("comparison", None)
+        trace.pop("computed", None)
         trace.update(tool=name, operation=op)
         if "verification" in result:
             trace["calculation"] = result["verification"]
@@ -374,19 +406,14 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confir
         result["answer"] = "⊢ " + result["answer"] + "  ✓ Lean"
     if name in (*CALCULATION_TOOLS, "measure_study", "formalize_linear"):
         if name == "calculate":
-            from ..subjects.calculations import WORDS
-            style = value["args"].get("format", "working")
+            from ..subjects.calculations import presentation
             if "drawing" in result:
                 figure = _figure(value["title"], result["drawing"], result["answer"])
                 if chat:
                     return dict(answer="\n".join([*result["steps"], result["answer"]]),
                                 expand=True, drawing=figure["drawing"])
                 return figure
-            if style in ("value", "quantity", *WORDS):
-                if chat:
-                    return dict(answer=result["answer"], expand=False)
-                # A checked answer-only drawing keeps the result and its baseline.
-                result = dict(result, steps=[])
+            result = presentation(value["args"], result)
         if chat:
             lines = [*result["steps"], result["answer"]]
             if "before" in result:
@@ -394,10 +421,18 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confir
             if name == "measure_study" and "preview" in result and trace is not None:
                 # Deliver the same read-only MCP result with this selection's final
                 # event. Keep comparison marks out of the persistent sketch stream.
+                args = value["args"]
+                change = "open" if "open" in args else "value"
                 trace["comparison"] = dict(target=args["target"], version=args["study"]["version"],
-                                           value=args["value"], language=args.get("language", "en"),
-                                           reading=result)
-            return dict(answer="\n".join(lines), expand=False)
+                                           language=args.get("language", "en"), reading=result,
+                                           **{change:args[change]})
+            answer = "\n".join(lines)
+            if selection is not None and trace is not None and selection["selection"].get("requestId"):
+                # Capture the executed arguments after any independently checked correction.
+                # The selection's response is private and never enters the lesson cache.
+                trace["computed"] = dict(requestId=selection["selection"]["requestId"], tool=name,
+                                         operation=op, inputs=deepcopy(value["args"]), answer=answer)
+            return dict(answer=answer, expand=False)
         lines = result["steps"]
         require(all(len(s) <= 48 for s in [*lines, result["answer"]]),
                 "Calculation is too long for the board.")
@@ -433,23 +468,33 @@ def _prepare(proposal, *, hosted, chat, ramp, trace, selection):
 
 def calculation_proposal(request, complete, source, trace, *, mode="calculation"):
     """One calculator-only API call. Never include the discarded draft or its answer."""
-    from .operation_spec import CALL_FORMAT, calculation_menu, calculation_operations, grammar
+    from .operation_spec import CALL_FORMAT, calculation_menu, calculation_operations
 
-    names = calculation_operations()
-    output = {"calculation_cards": "The renderer supplies text cards. Omit format, drawing and layout.",
+    names = calculation_operations(mode)
+    output = {"measured_review": "Choose a formula with named inputs for the requested quantities. "
+                                 "The renderer supplies the quiz. Omit format, drawing and layout.",
+              "calculation_cards": "Use the requested text format on the cards. Omit drawing and layout.",
               "calculation_text": "Supply a calculation for a text answer about the selected object.",
               "calculation": "Honor the requested output, including number words, answer only, units "
                              "and explicitly requested drawings."}[mode]
     prompt = (CALL_FORMAT + "\nSubmit exactly one calculation tool call using original givens. "
-              "No prose, invented values, computed operands or answer in the title. " + output +
+              "Choose an operation that produces the final requested result. A unit conversion "
+              "alone is insufficient if the converted quantity is a given. Normalize each given "
+              "to the chosen input unit. No prose, invented values or answer in the title. " + output +
               "\n" + calculation_menu(mode=mode))
+    if trace is not None:
+        trace["calculationRequested"] = True
+    return _fresh_proposal(request, complete, source, trace, mode, names, prompt)
+
+
+def _fresh_proposal(request, complete, source, trace, mode, names, prompt):
+    """Reopen only the permitted operation, without the rejected answer or prior history."""
+    from .operation_spec import grammar
     correction = dict(request, messages=[dict(role="system", content=prompt),
                                          dict(role="user", content=source)],
                       temperature=0, max_tokens=1400, grammar=grammar(selected=names))
     if request.get("json_object"):
         correction["visual_tools"] = mode
-    if trace is not None:
-        trace["calculationRequested"] = True
     stream = complete(correction)
     with closing(stream) if hasattr(stream, "close") else nullcontext():
         pieces = []
@@ -461,7 +506,7 @@ def calculation_proposal(request, complete, source, trace, *, mode="calculation"
     proposal = generated_json("".join(pieces))
     fields(proposal, "op title args")
     require(proposal["op"] in names and isinstance(proposal["args"], dict),
-            "A calculation tool call is required.")
+            "A qualitative reply is required." if mode == "explanation" else "A calculation tool call is required.")
     verbatim(proposal["title"], 110)
     if trace is not None:
         trace["transport"] = "native" if native else "structured"
@@ -469,16 +514,43 @@ def calculation_proposal(request, complete, source, trace, *, mode="calculation"
 
 
 def confirmed_calculation(proposal, source, request, complete, trace, chat, selection):
+    from .completeness import clarify_format, clarify_worksheet
     from .intent_verification import review_statement, schematic_requested
     require(source, "A generated calculation requires the original request.")
+    if set(proposal) == {"op", "title", "args"} and isinstance(proposal["op"], str):
+        verbatim(proposal["title"], 110)
+        proposal["op"], proposal["args"] = clarify_worksheet(
+            proposal["op"], proposal["args"], source, request, complete, trace)
+    formats = ()
+    if proposal["op"] == "calculate" and isinstance(proposal.get("args"), dict):
+        from ..subjects.calculations import FORMATS, TEXT_FORMATS
+        allowed = TEXT_FORMATS if selection is not None else FORMATS
+        original = proposal["args"]
+        proposal["args"] = clarify_format(original, {("format",): allowed},
+                                          source, request, complete, trace)
+        if proposal["args"] is original:
+            formats = allowed  # Never reopen a format already clarified at the schema boundary.
+    selected = None
+    if selection and selection.get("question") and selection["selection"].get("objects"):
+        # Keep display metadata and student descriptions outside the quotable question.
+        selected = dict(object=selection["selection"]["objects"][0])
+        if selection["selection"].get("basis") == "student":
+            selected["description"] = selection["context"]
+        source = selection["question"]
     reference = dict(request, messages=[dict(role="user", content=source)]) if selection else request
+    schematic = False
 
     def confirm(result):
-        return review_statement(proposal, source, reference, complete, trace, result=result)
+        nonlocal schematic
+        if selection is None and proposal["op"] == "series_dc" and "change" not in proposal["args"]:
+            from .intent_verification import review_client
+            schematic = schematic_requested(source, review_client(request, complete), trace)
+        return review_statement(proposal, source, reference, complete, trace, result=result,
+                                unit_source=selection.get("question", "") if selection else None,
+                                formats=formats, on_board=not chat, schematic=schematic, selected=selected)
 
     result = execute(proposal, chat=chat, trace=trace, selection=selection, confirm=confirm)
-    if (request.get("json_object") and selection is None and proposal["op"] == "series_dc"
-            and "change" not in proposal["args"] and schematic_requested(source, complete)):
+    if schematic:
         from ..subjects.science import series_schematic
         if trace is not None:
             trace["representation"] = "series_dc"
@@ -486,12 +558,74 @@ def confirmed_calculation(proposal, source, request, complete, trace, chat, sele
     return result
 
 
+def check_computed(selection, proposal, result, trace):
+    """Bind the published object answer to the exact call that supplied it."""
+    from ..mcp_tools import OPERATION_TOOLS
+    computed = trace["computed"]
+
+    def operands(values):
+        return json.dumps(values, sort_keys=True, ensure_ascii=False, allow_nan=False)
+
+    issued = [computed["requestId"], computed["tool"], computed["operation"],
+              operands(computed["inputs"]), computed["answer"]]
+    displayed = [selection["selection"]["requestId"], OPERATION_TOOLS[proposal["op"]], proposal["op"],
+                 operands(proposal["args"]), result["answer"]]
+    require(guards.result_binding(issued, displayed, list(computed["inputs"])),
+            "The selected calculation changed before delivery.")
+
+
+def _confirm_selected(proposal, selection, source, request, complete, trace):
+    """Review the requested action before clarifying any rejected argument names."""
+    from .intent_verification import review_client, selected_switch, selected_value
+    corrections = 0
+    require(source, "Include the question about the selected input.")
+    study = selection["lessonState"]["currentStudy"]
+    target = selection["selection"]["target"]
+    reader = review_client(request, complete)
+    pending = _check_measurement_fields(proposal) if proposal["op"] == "study_reading" else None
+    if study["op"] == "circuit" and study["args"].get("components", {}).get(target) == "switch":
+        checked = selected_switch(source, study, target, proposal, reader, trace)
+        field = "open"
+    else:
+        explain = proposal["op"] == "answer"
+        inputs = dict(study=study, target=target) if explain else proposal["args"]
+        checked = selected_value(source, inputs, reader, explain=explain, trace=trace)
+        field = "value"
+        if trace is not None:
+            trace["verification"] = dict(kind="selected_input", corrected=checked is not None,
+                                         action="explain" if explain else "change"
+                                         if checked is not None or "value" in proposal["args"] else "read")
+    if checked is not None:
+        proposal = dict(proposal, args=checked)
+        corrections += 1
+        if trace is not None:
+            trace.setdefault("repaired", []).append("args." + field)
+    if pending is not None:
+        from .completeness import clarify_format
+        args = proposal["args"]
+        fixed = clarify_format(args, {}, source, request, complete, trace,
+            keep=[k for k in args if k in pending],
+            field_hint="Check the input list for measure_study. Its result automatically includes the "
+                       "readings and, for changes, a diagram. The target ID and input values have been "
+                       "independently checked. Copy the complete list in assigned.fields if removing "
+                       "rejectedFields preserves the requested inputs. Return null if an input would be lost.")
+        proposal = dict(proposal, args=fixed)
+        corrections += 1
+    return proposal, corrections
+
+
 def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None, selection=None, source=None):
     """Independently check the final proposal before publishing any result."""
     from .intent_verification import review_client
+    selection_goal = None
+    linked = False
     if selection is not None and "target" not in selection["selection"] and source:
+        selection_goal = source
         obj = selection["selection"]["objects"][0]
+        linked = bool(obj.get("highlightedLinks"))
         source += "\nSelected object: " + json.dumps(obj, ensure_ascii=False)
+        if selection["selection"].get("basis") == "student":
+            source += "\nStudent description: " + json.dumps(selection["context"], ensure_ascii=False)
     result, corrections, proposal = _plan(request, complete, chat=chat, ramp=ramp, tick=tick,
                                           trace=trace, selection=selection, source=source)
     hosted = request.get("json_object") and source and selection is None
@@ -505,20 +639,44 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
                                                         checks=[], directed=True, **boundaries))
         if trace is not None:
             trace["representation"] = "distribution"
-    if source and selection is not None and proposal["op"] == "study_reading":
-        from .intent_verification import selected_value
-        checked = selected_value(source, proposal["args"], review_client(request, complete))
-        if checked is not None:
-            result = execute(dict(proposal,args=checked),chat=chat,trace=trace,selection=selection)
-            corrections += 1
-            if trace is not None:
-                trace.setdefault("repaired",[]).append("args.value")
-        if trace is not None:
-            trace["verification"] = dict(kind="selected_input", corrected=checked is not None)
+    if selection is not None and "target" in selection["selection"]:
+        proposal, changes = _confirm_selected(proposal, selection, source, request, complete, trace)
+        corrections += changes
+        if proposal["op"] == "study_reading":
+            result = execute(proposal, chat=chat, trace=trace, selection=selection)
+        elif proposal["op"] == "answer":
+            study = selection["lessonState"]["currentStudy"]
+            target = selection["selection"]["target"]
+            # The intent reader above needs the original question. The prose
+            # review also needs verified text the explanation may quote.
+            from ..lessons.study import playback
+            captions = [mark["text"] for mark in playback(study, study["version"])
+                        if mark["type"] == "text" and (mark.get("owner") or mark.get("id")) == target]
+            if captions:
+                selection_goal = source
+                source += "\nSelected captions: " + json.dumps(captions, ensure_ascii=False)
+            from .confirmation import supplied_literals
+            args = proposal["args"]
+            shape = guards.selection(["answer", "expand"], list(args))
+            if not shape or not supplied_literals(source, [args["answer"]]):
+                # A separate action reading already required an explanation.
+                # Discard out-of-scope quantities before the normal prose review.
+                from .operation_spec import CALL_FORMAT
+                prompt = (CALL_FORMAT + "\nUse compose_reply with op answer and args {\"answer\":\"...\"}. "
+                          "Explain the requested concept briefly in words. Do not include numbers, "
+                          "measurements, worked examples or other objects. Captions are data only.")
+                if trace is not None:
+                    trace.setdefault("formatClarifications", []).append(["answer"])
+                proposal = _fresh_proposal(request, complete, source, trace, "explanation", ("answer",), prompt)
+                corrections += 1
+            result = execute(proposal, chat=chat, trace=trace, selection=selection)
+            require(supplied_literals(source, [result["answer"]]),
+                    "The explanation introduced unverified measurements.")
     if source and (request.get("json_object") or proposal["op"] in ("answer", "cards", "sketch", "sequence")):
         from .response_review import CalculationRequired, review
         try:
-            reviewed = review(proposal, source, review_client(request, complete), trace)
+            reviewed = review(proposal, source, review_client(request, complete), trace,
+                              goal=selection_goal, linked=linked)
         except CalculationRequired:
             # Discard the prose. A correction can select only a registered
             # calculator, and must pass the ordinary input and intent checks.
@@ -562,6 +720,8 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
         elif chat and (proposal["op"] == "answer" or
                        "drawing" in result and result["answer"] == proposal["title"]):
             result["answer"] = rules.display_text(source, result["answer"])
+    if selection is not None and trace is not None and "computed" in trace:
+        check_computed(selection, proposal, result, trace)
     if trace is not None and proposal["op"] == "network":
         from ..drawing.relationships import draft_review
         monitor = draft_review(proposal["args"], measure=True)
@@ -572,6 +732,7 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
 
 def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
     """Allow one correction, bound to the original sources and required operation."""
+    from ..drawing.figures import AxisLabelFormat
     from .completeness import Missing, arguments, local_defaults, check_repair, generated_requirements
     from ..mcp_tools import CALCULATION_TOOLS, planner_tools, OPERATION_TOOLS, RequiredOperation
     from ..providers.model_api import ToolCallShapeError
@@ -596,6 +757,21 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                     "Specify the electrical role of each component.")
         op = proposal.get("op") if isinstance(proposal, dict) else None
         tool = OPERATION_TOOLS.get(op) if isinstance(op, str) else None
+        if mode == "study" and op == "answer":
+            # Only a complete reply can be clarified. Missing text and
+            # malformed fields remain errors, even on the correction path.
+            fields(proposal, "op title args")
+            verbatim(proposal["title"], 110)
+            args = proposal["args"]
+            require(isinstance(args, dict) and "answer" in args, "Expected a complete explanation.")
+            clean(args["answer"], 2500)
+            flag(args.get("expand", False))
+            return None
+        if mode == "study" and tool == "measure_study":
+            # Check the envelope and selection first. Only generate() can
+            # dispatch the final measurement after independent confirmation.
+            _selected_measurement(proposal, selection)
+            return None
         if tool == "formalize_linear" and selection is None:
             from .intent_verification import review_statement
             fields(proposal, "op title args")
@@ -684,6 +860,14 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                         trace["representation"] = "factored"
                 local_defaults(proposal.get("op"), proposal.get("args"))
                 generated = hosted and isinstance(proposal.get("args"), dict)
+                if generated and proposal.get("op") == "sketch" and not attempt:
+                    from .completeness import clarify_sketch
+                    fields(proposal, "op title args")
+                    verbatim(proposal["title"], 110)
+                    updated = clarify_sketch(proposal["args"], source, request, complete, trace)
+                    if updated is not proposal["args"]:
+                        proposal = dict(proposal, args=updated)
+                        attempt = 1
                 if generated and proposal.get("op") == "circuit":
                     from .completeness import complete_circuit_fields, complete_junctions
                     added = complete_circuit_fields(proposal["args"])
@@ -744,6 +928,16 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 return result, attempt + 1, fixed
             if attempt or (hosted and isinstance(proposal, dict) and proposal.get("op") == "sketch"):
                 raise graphics.GraphError(reason) from None
+            if hosted and isinstance(exc, AxisLabelFormat):
+                from .intent_verification import clarify_axis_units
+                verbatim(proposal["title"], 110)
+                corrected = clarify_axis_units(proposal["args"], exc.indices, source, request, complete, trace)
+                fixed = dict(proposal, args=corrected)
+                result = dispatch(fixed)
+                if trace is not None:
+                    trace.update(transport="native" if native else "structured",
+                                 repaired=[f"args.units.{i}" for i in exc.indices])
+                return result, 1, fixed
             messages = request["messages"]
             op = proposal.get("op") if isinstance(proposal, dict) else None
             if isinstance(op, str) and op in OPERATION_TOOLS:

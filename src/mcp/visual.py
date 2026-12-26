@@ -3,8 +3,9 @@ from ..drawing import constructions, data_plots, figures, graphics, polygons
 from ..drawing.locations import MAX_NOTES
 from ..drawing.plots import MAX_LINE_POINTS
 from ..engine import text_verification
+from ..engine.operation_spec import OUTPUT_UNIT
 from ..engine.operations import MAX_MARKS
-from ..lean import runtime
+from ..lean import guards, runtime
 from ..lessons.classroom import INKS
 from ..planner import STRING, VISUAL_CARDS, obj
 from ..subjects import calculations, library, logic, optics, science
@@ -22,6 +23,11 @@ SKETCH = {"type": "array", "minItems": 1, "maxItems": MAX_MARKS,
           "items": {"oneOf": [optional(STROKE, id=SKETCH_ID, owner=SKETCH_ID,
                                       cell={"type":"number", "exclusiveMinimum":0, "maximum":900}), SKETCH_LINK]},
           "description": "Local IDs bind links (from, to) and labels (owner) on a 900 by 400 board."}
+DOT_ROW = obj(type={"const":"dots"}, color=STROKE["properties"]["color"],
+              points={**STROKE["properties"]["points"], "maxItems":2 * calculations.GRID_LIMIT,
+                      "description":"Ordered x,y center pairs for one row of individually editable dots."},
+              radius={"type":"number", "exclusiveMinimum":0, "maximum":200})
+ARRAY_DRAWING = {**SKETCH, "items":{"oneOf":[*SKETCH["items"]["oneOf"], DOT_ROW]}}
 
 LITERAL = dict(source={**text(256), "description": "Exact sentence without enclosing quotation marks."},
                delimiters={**text(2, 0), "pattern": "^(..)?$",
@@ -46,7 +52,8 @@ def calculation_schema():
     operand = {"oneOf": [{"type": "number", "minimum": -calculations.LIMIT, "maximum": calculations.LIMIT},
                          {"type": "string", "enum": list(calculations.REFERENCES[:-1])}]}
     step = obj(kind={"type": "string", "enum": list(calculations.SYMBOLS)}, left=operand, right=operand)
-    args = optional(obj(steps=sequence(step, 1, calculations.MAX_STEPS)), unit=text(12, 0),
+    args = optional(obj(steps=sequence(step, 1, calculations.MAX_STEPS)),
+                    unit={**text(12, 0), "description": OUTPUT_UNIT},
                     format={"type": "string", "enum": list(calculations.FORMATS)})
     return obj(op={"type": "string", "enum": ["calculate"]}, title=text(110), args=args)
 
@@ -67,6 +74,10 @@ def science_schema():
 
 
 READING = optional(obj(answer=STRING, steps=sequence(STRING,1,8)), before=sequence(STRING,1,8))
+EXACT_READINGS = sequence(obj(symbol=STRING, unit=STRING, value=STRING, factor=STRING, radicand=STRING), 1, 3)
+SCIENCE_RESULT = {"type":"object", "oneOf":[READING,
+    obj(op={"enum":list(library.SCIENCE_OUTPUTS)}, answer=STRING, steps=sequence(STRING,1,8),
+        readings=EXACT_READINGS)]}
 
 
 def library_schema(entries):
@@ -90,8 +101,7 @@ def library_schema(entries):
 
 LIBRARY_RESULT = obj(op={"enum": list(library.LIBRARY)}, subject={"enum": list(library.SUBJECTS)},
                      backend={"enum": ["lean", "generated"]}, answer=STRING, steps=sequence(STRING, 1, 13),
-                     readings=sequence(obj(symbol=STRING, unit=STRING, value=STRING,
-                                           factor=STRING, radicand=STRING), 1, 3))
+                     readings=EXACT_READINGS)
 PYTHON_RESULT = obj(op={"enum": list(library.NUMERICAL)}, subject={"enum": list(library.PYTHON_SUBJECTS)},
                     backend={"const": "python"}, guardBackend={"enum": ["lean", "generated"]},
                     approximate={"const": True}, answer=STRING, steps=sequence(STRING, 1, 13),
@@ -286,7 +296,7 @@ def geometry_schema():
     n = OPERAND
     ratio = {"oneOf":[{"enum":list(constructions.POSITIONS)}, {"type":"number","minimum":0,"maximum":1}]}
     point, name, switch = sequence(n,2,2), text(8), {"type":"boolean"}
-    units = sequence(name,2,2)
+    units = sequence(text(guards.AXIS_LABEL_LIMIT),2,2)
     line = {"oneOf": [obj(name=text(16),points=sequence(point,2,16)),
                       obj(name=text(16),initial=n,speed={**n,"exclusiveMinimum":0},target=n),
                       obj(name=text(16),initial=n,rate=n,target=n)]}
@@ -340,7 +350,7 @@ def shadow_schema():
 
 
 VISUAL_PLAN = {"type": "object", "oneOf": [
-    VISUAL_CARDS, obj(title=text(110), drawing=SKETCH), obj(graphic=graphics.OUTPUT), obj(image={"type": "boolean", "const": True})]}
+    VISUAL_CARDS, obj(title=text(110), drawing=ARRAY_DRAWING), obj(graphic=graphics.OUTPUT), obj(image={"type": "boolean", "const": True})]}
 MEASURED = optional(obj(title=text(110), drawing=SKETCH), answer=STRING)
 CHECKED = obj(title=text(110), drawing=SKETCH, answer=STRING,
               verification=obj(rule={"type":"string","enum":["axis_cut","bar_checks"]},

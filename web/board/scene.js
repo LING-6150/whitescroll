@@ -553,6 +553,17 @@ function sketchParts(strokes,width,scale,entities){
     }
     const p=points.map(n=>n*scale);
     const [x,y,a,b]=p;
+    if(type==='dots'){
+      const r=stroke.radius*scale;
+      if(!Number.isFinite(stroke.radius)||r<=0||!p.length||p.length%2||!points.every(Number.isFinite))
+        throw Error('Invalid dot row.');
+      for(let i=0;i<p.length;i+=2){
+        if(p[i]<r||p[i]+r>width*scale||p[i+1]!==y||y<r||y+r>400*scale||i&&p[i]-p[i-2]<2*r)
+          throw Error('Invalid dot position.');
+        objects.push(make('dot',p[i]-r,y-r,2*r,2*r,{color:tint}));
+      }
+      continue;
+    }
     let o;
     if(type==='icon'&&Object.hasOwn(art,name)){
       const r=a/2;

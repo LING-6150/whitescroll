@@ -3,7 +3,7 @@ from fractions import Fraction
 from itertools import accumulate, combinations
 from math import cos, isfinite, sin, tau
 from typing import NamedTuple
-from ..planner import clean
+from ..planner import clean, verbatim
 from .drawing_commands import SKETCH_REF
 from .locations import PassageText
 from ..subjects import geometry
@@ -222,6 +222,22 @@ def series_points(row):
     return [(0,start),(duration,rules.affine(start,rate,duration))]
 
 
+class AxisLabelFormat(InvalidFigure):
+    """Only the rejected display slots can be offered for clarification."""
+
+    def __init__(self, indices):
+        self.indices = indices
+        super().__init__(f"Use axis units of at most {guards.AXIS_LABEL_LIMIT} characters.")
+
+
+def axis_units(units):
+    labels = [verbatim(s, 80) for s in array(units, 2, 2)]
+    rejected = [i for i, label in enumerate(labels) if not guards.axis_labels([label])]
+    if rejected:
+        raise AxisLabelFormat(rejected)
+    return [clean(s, guards.AXIS_LABEL_LIMIT) for s in labels]
+
+
 def series(args):
     fields(args, "lines", "intersection units")
     data = []
@@ -241,8 +257,8 @@ def series(args):
            text(99, 368, fmt(xmin)), text(780, 368, fmt(xmax)), text(43, 103, fmt(ymax)),
            text(43, 314, fmt(ymin))]
     if "units" in args:
-        ux, uy = array(args["units"], 2, 2)
-        out += [text(845, 368, clean(ux, 8)), text(45, 50, clean(uy, 8))]
+        ux, uy = axis_units(args["units"])
+        out += [text(845, 368, ux), text(45, 50, uy)]
     wires = [((100,327),(826,327)),((100,327),(100,72))]
     wires += [(xy(a),xy(b)) for _,pairs in data for a,b in zip(pairs,pairs[1:])]
     occupied = [(m["points"][0],m["points"][1],min(100,9*len(m["text"])),16)
@@ -898,16 +914,15 @@ def piecewise(args):
         require((number(low), number(high), flag(left), flag(right)) == (lo, hi, rows[0][3], rows[-1][4]),
                 "Endpoint membership must agree with the supplied domain.")
     minimum, maximum = min(0, *(v for _, _, v, _, _ in rows)), max(0, *(v for _, _, v, _, _ in rows))
-    units = array(args.get("units", ["x", "y"]), 2, 2)
+    x_unit, caption = axis_units(args["units"]) if "units" in args else ("x", "y")
     # Reserve the arrowhead and a full-width glyph per character at the
     # board's 27 px text size. The top band is clear of all step markers.
-    caption = clean(units[1], 8)
     width = 27 * len(caption) + 16
     axis = ((100, 342), (100, 30))
     x, y = geometry.label_position([(55, 30), (118 + width/2, 30)], width, [axis],
                                    [(100, 30, 14, 14)])
     out = [mark("arrow", "ink", 100, 342, 825, 342), mark("arrow", "ink", 100, 342, 100, 30),
-           text(825, 378, clean(units[0], 8)), text(x, y, caption)]
+           text(825, 378, x_unit), text(x, y, caption)]
     labels, heights = set(), set()
     for a, b, v, start, end in rows:
         left, right = (rules.affine(130,600,(k-lo)/(hi-lo)) for k in (a,b))

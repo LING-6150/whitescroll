@@ -4,13 +4,15 @@ from copy import deepcopy
 from ..drawing.figures import array, fields, number, passage, require
 from ..engine.completeness import Missing, local_defaults, preserved_branches
 from ..lean import guards, lesson as rules
-from ..subjects.science import QUANTITIES
+from ..subjects.science import MEASURED
+from ..subjects import trajectories
 from . import page_requirements
 
 
 # The generator gets the operation and format, but must independently locate
 # these inputs. An absent field is not an instruction to invent a value.
 PRIVATE = {
+    "trajectories": ("motion",),
     "secant": ("anchor", "samples", "coefficients", "tangent"),
     "annotate": ("ranges",),
     "circuit": ("volts", "ohms"),
@@ -56,6 +58,8 @@ def _marks(args, source):
 
 
 def _facts(key, value):
+    if key == "motion":
+        return trajectories.operands(value)
     if key == "ranges":
         return [s for r in value for s in (r["text"],str(r["occurrence"]))]
     if key == "tangent":
@@ -70,6 +74,8 @@ def _draft_values(contract, change):
     if not isinstance(change,dict) or change.get("op") != op or not isinstance(change.get("args"),dict):
         return {}
     args = change["args"]
+    if op == "trajectories" and "motion" in contract:
+        return {"motion": args}
     values = {k:args[k] for k in PRIVATE.get(op,()) if k in contract and k in args
               and k not in ("ranges","ohms","waypoints")}
     if op == "annotate" and "ranges" in contract and "lines" in args and "spans" in args:
@@ -86,6 +92,7 @@ def _draft_values(contract, change):
 
 
 DESCRIPTIONS = {
+    "motion": trajectories.SPEC + " Return only {duration, units, tracks}.",
     "anchor": "The explicitly fixed x-coordinate for this page.",
     "samples": "The complete ordered array of moving x values for this page.",
     "coefficients": "The three quadratic coefficients in descending powers of x.",
@@ -151,7 +158,7 @@ def resolve(contract, values, reviewed, data):
 
 
 def reconcile(contract, change, data, complete, trace):
-    if contract["op"] not in ("secant","annotate","circuit"):
+    if contract["op"] not in ("secant","annotate","circuit","trajectories"):
         return contract
     try:
         values = _draft_values(contract,change)
@@ -171,7 +178,7 @@ def reconcile(contract, change, data, complete, trace):
 
 
 def measured_prior(data):
-    return data.get("priorStudy",{}).get("op") in ("secant","circuit",*QUANTITIES)
+    return data.get("priorStudy",{}).get("op") in MEASURED
 
 
 def continuation(contract, controls, data):

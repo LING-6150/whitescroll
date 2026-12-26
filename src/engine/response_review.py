@@ -6,7 +6,8 @@ from ..drawing.drawing_commands import sketch_stroke
 from ..drawing.graphics import GraphError, render
 from ..drawing.relationships import draft_review
 from ..lean import guards, runtime
-from .intent_verification import _read, clarified_read
+from .confirmation import supplied_literals
+from .intent_verification import _read, clarified_read, confirm_qualitative
 
 
 INSTRUCTIONS = """Return one reading with language, edits and loops.
@@ -84,37 +85,79 @@ class CalculationRequired(GraphError):
         self.language = language
 
 
-def clarify_missing(source, complete, trace=None):
+LINK_EVIDENCE = """
+The board highlights the selected object's highlightedLinks with the reply. Each
+from and to pair gives the visible endpoints in order. Tracing such a link requires
+no image. """
+
+DESCRIPTION_EVIDENCE = """A student's description of the selected instance also supplies facts that
+can be reported with attribution. Only use relationships it actually gives for that
+instance. A shared name or a link on another object cannot establish a connection.
+"""
+
+
+def source_decision(source, complete, trace=None):
+    """Classify sufficiency without showing the proposed answer or earlier verdict."""
+    from ..mcp_tools import RESPONSE_TOOL
+    decision = clarified_read("response",
+        "Read only the original task. Choose calculation=required if it asks for a computed "
+        "result and supplies the necessary inputs, missing for essential absent inputs, "
+        "or qualitative for concepts, drawings or reference facts requiring no calculation. "
+        "Do not assume sample values for missing inputs. Include the requested language code. "
+        "Give edits=[] and loops=[]. Do not calculate. Return status unclear if the goal is ambiguous.",
+        dict(request=source), complete, verification_tool=RESPONSE_TOOL, component="calculation",
+        evidence=trace, clarification="Separate supplied data from requested results and check sufficiency.")
+    if decision.get("edits") != [] or decision.get("loops") != [] or not decision.get("calculation"):
+        raise GraphError("Could not confirm the review task.")
+    if trace is not None:
+        trace["reviewTask"] = decision["calculation"]
+    return decision
+
+
+def clarify_missing(source, complete, trace=None, *, goal=None):
     """Ask independently from the source. Never publish examples from a rejected draft."""
     from ..mcp_tools import RESPONSE_TOOL
-    question = _read("response",
-        "The source may be underdetermined. Identify the essential unknown givens independently. "
-        "Return clarification, a single concise question asking only for missing inputs, in the "
-        "language of the original request. Include evidence, a short verbatim excerpt from the "
-        "request establishing the goal. Do not state any values, calculations, examples or answer. "
-        "If the givens already suffice or the question is ambiguous, return status unclear.",
-        dict(request=source), complete, verification_tool=RESPONSE_TOOL, component="clarification")
-    if not guards.quoted(source, question.get("evidence")):
+    # The selection can supply facts. Only the original question establishes the goal.
+    quote_source = source if goal is None else goal
+    question = clarified_read("response",
+        "Read the goal independently. A clear goal can lack essential inputs such as quantities, "
+        "relationships or source material. Use any student description only for facts it states. "
+        "Do not guess or ask for supplied information. If a necessary input is absent, return "
+        "clarification and evidence. Ask one concise question for the missing information in the "
+        "original language. Prefer asking for the source material over asking for the answer. "
+        "Omit all numbers from the question, even supplied ones. Do not state calculations, "
+        "examples or an answer. For evidence copy a short, "
+        "exact substring of the original question establishing the goal. Preserve punctuation "
+        "and spaces. Use status unclear if the goal itself is unclear or the givens suffice."
+        + (" Ask in ordinary language for the missing source or observation. Never request "
+           "internal fields or implementation details." if goal is not None else ""),
+        dict(request=source), complete, verification_tool=RESPONSE_TOOL, component="clarification",
+        evidence=trace, quote_source=quote_source,
+        clarification="Check which inputs are unavailable. Copy evidence directly from the "
+                      "original question, without added quotation marks or selection metadata.")
+    if not guards.quoted(quote_source, question.get("evidence")):
         raise GraphError("The independent reading could not confirm which inputs were missing.")
     if trace is not None:
         trace["missingInputs"] = True
     return question["clarification"]
 
 
-def _reading(source, proposal, fields, loops, complete, *, language=None, trace=None):
+def _reading(source, proposal, fields, loops, complete, *, language=None, trace=None, context=""):
     from ..mcp_tools import RESPONSE_TOOL
     data = dict(request=source,
                 fields={k: dict(text=value, limit=limit) for k, (_, value, limit) in fields.items()},
                 candidates={k: dict(state=proposal["args"]["labels"][node], event=event)
                             for k, (_, node, event) in loops.items()})
-    instructions = INSTRUCTIONS
+    instructions = INSTRUCTIONS + context
     if not fields and not loops:
         instructions += "\nIdentify only the requested language. Return empty edits and loops."
     if language:
         data["requestedLanguage"] = language
         instructions += ("\nUse requestedLanguage from the separate source reading as the output language. "
                          "Do not choose the language of a draft field. Keep literal labels unchanged.")
-    component = None
+    # A renderer's captions omit the structured data and computed marks.
+    # Its own operand reader checks those. Prose must declare calculation needs.
+    component = "language"
     if proposal["op"] == "missing_inputs":
         component = "calculation"
         instructions += """
@@ -127,9 +170,12 @@ unclear for an irrelevant question, an asserted answer or an ambiguous request."
     elif proposal["op"] in ("answer", "cards", "sketch", "sequence", "lesson"):
         component = "calculation"
         instructions += """
-Also give calculation. First check sufficiency. Return missing if the draft only asks
-for essential missing information and makes no computed assertion. Otherwise return
-required if the request asks for a computed result
+Also give calculation. Check sufficiency first, including for non-numerical questions.
+Return missing when the draft asks for essential information absent from the source,
+such as a relationship, a document or a quantity. Also return missing if the requested
+result lacks an essential input and the draft substitutes an assumption or partial
+calculation. The entire draft will be discarded and the missing facts requested
+separately. Otherwise return required if the request asks for a computed result
 or the draft provides one, even if the result appears correct, is written in words
 or is only an intermediate result. Return qualitative for a purely
 conceptual explanation, verbatim data or reference facts. Inspect captions, quiz answers
@@ -141,6 +187,23 @@ and all intermediate reasoning. If uncertain return status unclear."""
                            "the supplied information already determines the requested quantities.")
     if "clarification" in reply:
         raise GraphError("Expected a complete response review.")
+    # A full lesson has its own mandatory statement and input checks in check_draft.
+    if (reply.get("calculation") == "qualitative" and fields and not language
+            and proposal["op"] != "lesson"):
+        visible = [value for _, value, _ in fields.values()]
+        # Selection metadata may supply many unrelated coordinates. Only a
+        # standalone answer has a source consisting of the question alone.
+        direct = proposal["op"] == "answer" and not context
+        if not supplied_literals(source, visible, require_all=direct):
+            # Classify the request in isolation. If the task is qualitative, a
+            # separate reading must still rule out worked examples in the draft.
+            if trace is not None:
+                trace.setdefault("clarifications", []).append("quantities")
+            decision = source_decision(source, complete, trace)
+            if decision["calculation"] == "qualitative":
+                confirm_qualitative(source, visible, complete, trace)
+            else:
+                reply = decision
     if reply.get("calculation") == "required":
         raise CalculationRequired(reply["language"])
     if reply == {"status": "unclear"}:
@@ -150,13 +213,13 @@ and all intermediate reasoning. If uncertain return status unclear."""
     return reply
 
 
-def review_prose(source, texts, complete, trace=None, *, missing=False):
+def review_prose(source, texts, complete, trace=None, *, missing=False, lesson=False):
     """Read all visible text together, without granting permission to rewrite it."""
     fields = {f"f{i}": ((), text, len(text)) for i, text in enumerate(texts, 1)
               if isinstance(text, str) and text.strip()}
     if not fields:
         raise GraphError("Expected visible text for review.")
-    intent = "missing_inputs" if missing else "lesson"
+    intent = "missing_inputs" if missing else "lesson" if lesson else "answer"
     verdict = _reading(source, {"op": intent}, fields, {}, complete, trace=trace)
     if verdict["loops"] or (verdict["edits"] and verdict["calculation"] != "missing"):
         raise GraphError("The draft did not pass the independent language check.")
@@ -321,7 +384,15 @@ def confirm_incomplete(args, source, complete, trace=None):
     return proposal["args"]
 
 
-def review(proposal, source, complete, trace=None):
+def requested_language(source, proposal, complete):
+    """Read the requested language without exposing draft text or calculation inputs."""
+    blind = _reading(source, proposal, {}, {}, complete)
+    if blind["edits"] or blind["loops"]:
+        raise GraphError("Only the requested language was supplied for review.")
+    return blind["language"]
+
+
+def review(proposal, source, complete, trace=None, *, goal=None, linked=False):
     """Review a validated proposal. Recheck language corrections in a fresh context."""
     fields = {f"f{i}": item for i, item in enumerate(_fields(proposal), 1)}
     if not fields:
@@ -331,13 +402,18 @@ def review(proposal, source, complete, trace=None):
     if proposal["op"] == "circuit":
         # Very short component labels can dominate a multilingual draft. Read
         # the requested language independently before exposing the captions.
-        blind = _reading(source, proposal, {}, {}, complete)
-        if blind["edits"] or blind["loops"]:
-            raise GraphError("Only the requested language was supplied for review.")
-        language = blind["language"]
-    first = _reading(source, proposal, fields, loops, complete, language=language, trace=trace)
+        language = requested_language(source, proposal, complete)
+    context = ""
+    if goal is not None:
+        context = (LINK_EVIDENCE if linked else "\n") + DESCRIPTION_EVIDENCE
+        if not linked:
+            context += ("Use missing when the selected instance lacks a requested fact, even if "
+                        "another instance is described. A fact explicitly supplied for the selected "
+                        "instance needs no further visual confirmation.\n")
+    first = _reading(source, proposal, fields, loops, complete, language=language, trace=trace,
+                     context=context)
     if first.get("calculation") == "missing":
-        question = clarify_missing(source, complete, trace)
+        question = clarify_missing(source, complete, trace, goal=goal)
         if proposal["op"] != "answer":
             raise GraphError(question)
         if trace is not None:
@@ -351,9 +427,10 @@ def review(proposal, source, complete, trace=None):
     if changed:
         updated = {f"f{i}": item for i, item in enumerate(_fields(fixed), 1)}
         remaining = _loops(fixed["args"]) if loops else {}
-        checked = _reading(source, fixed, updated, remaining, complete, language=language)
+        checked = _reading(source, fixed, updated, remaining, complete, language=language,
+                           context=context)
         if checked.get("calculation") == "missing":
-            raise GraphError(clarify_missing(source, complete, trace))
+            raise GraphError(clarify_missing(source, complete, trace, goal=goal))
         if checked["edits"] or checked["language"] != first["language"]:
             raise GraphError("The corrected response did not pass the language check.")
         confirmed, absent = _confirmed(remaining, checked["loops"], source)

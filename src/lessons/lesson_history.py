@@ -36,6 +36,10 @@ def _events(state, drawing):
             labels.append("tangent")
         ends = secant_ends(len(drawing), "tangent" in readings)
         yield from zip(ends, labels, strict=True)
+    elif op == "trajectories":
+        for i, mark in enumerate(drawing, 1):
+            if mark["type"] == "text":
+                yield i, mark["text"]
     elif op in QUANTITIES:
         for i, mark in enumerate(drawing, 1):
             yield i, mark["text"]

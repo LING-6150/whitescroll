@@ -42,6 +42,7 @@ APP = (
     "storage/draft-transfer.js",
     "storage/guard-rules.js",
     "storage/library-rules.js",
+    "storage/worksheet-outputs.js",
     "storage/shelf.js",
     "models/krea.js",
     "models/model-settings.js",

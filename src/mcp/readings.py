@@ -1,10 +1,11 @@
 """Schemas and validation for independent readings of a source request."""
 from ..drawing import constructions, data_plots, figures, graphics, measurements, polygons, routes
 from ..engine import occurrences, spatial, text_verification
+from ..engine.confirmation import supplied_literals
 from ..engine.operations import MAX_MARKS
 from ..lean import guards, linear
 from ..planner import encode, obj
-from ..subjects import logic, optics
+from ..subjects import calculations, logic, optics
 from .core import Tool, sequence, text
 from .visual import (
     BARS, BAR_DISPLAY, COMPUTED_BARS, COPY_ENDPOINT, COPY_FIELDS, CURVE, DIMENSION_READINGS,
@@ -51,10 +52,16 @@ OUTPUT_SYMBOLS = dict(sequence(text(48), 1, 16), description=(
     "For a single target give one symbol even when the worksheet computes more."))
 CALCULATION_REVIEW = dict(goal=REVIEW_AXIS, givens=REVIEW_AXIS, conditions=REVIEW_AXIS,
                           units=REVIEW_AXIS, evidence=text(600))
-STATEMENT_READING = obj(reading={"anyOf":[
-    obj(statement=LINEAR_STATEMENT, evidence=text(600)),
-    obj(**CALCULATION_REVIEW), obj(outputs=OUTPUT_SYMBOLS, **CALCULATION_REVIEW),
-    UNCLEAR]})
+STATEMENT_FORMS = {
+    "statement": obj(statement=LINEAR_STATEMENT, evidence=text(600)),
+    "verdict": obj(**CALCULATION_REVIEW),
+    "outputs": obj(outputs=OUTPUT_SYMBOLS, **CALCULATION_REVIEW),
+    "resultUnit": obj(resultUnit={**text(12,0), "description": "Exact requested output unit or counted noun "
+                                 "from evidence. Use an empty string for an unlabeled result."}, **CALCULATION_REVIEW),
+    "requestedFormat": obj(requestedFormat={"type":"string", "enum":[*calculations.FORMATS, "unavailable"]},
+                           evidence=text(600)),
+}
+STATEMENT_READING = obj(reading={"anyOf":[*STATEMENT_FORMS.values(), UNCLEAR]})
 CLAIM_ROW = obj(
     **LITERAL,
     requestedTruth={"type": "boolean", "description": "Requested truth of the whole sentence including negation."},
@@ -146,6 +153,9 @@ CHART_READING = dict(chartType={"type":"string","enum":[*graphics.CHARTS,"unspec
                                      1,graphics.MAX_POINTS), evidence=text(1024))
 NAMED_INPUTS = dict(quantities=sequence(obj(field=text(80), value=OPERAND), 1, 32), evidence=text(1024))
 OPERAND_READING = obj(reading={"anyOf":[
+    obj(studyAction={"enum":["change","read","explain","unsupported"], "type":"string"},
+        editsRequested=sequence(obj(target=text(8), literal=text(48)), 0, 8), evidence=text(1024)),
+    obj(switchState={"enum":["open","closed","read","explain"], "type":"string"}, evidence=text(1024)),
     obj(**NAMED_INPUTS), obj(outputs=OUTPUT_SYMBOLS, **NAMED_INPUTS),
     obj(**INTERCEPTS, evidence=text(1024)), obj(**COMPUTED_BARS, evidence=text(1024)),
     obj(point=sequence(OPERAND,2,2),axis=GUIDE["properties"]["axis"],value=OPERAND,
@@ -240,6 +250,22 @@ def _conforms(value, spec):
             and (value > spec["exclusiveMinimum"] if "exclusiveMinimum" in spec else value >= spec["minimum"]))
 
 
+class QuestionFormat(graphics.GraphError):
+    """A complete clarification question violates the no-quantity format."""
+
+
+class EditListFormat(graphics.GraphError):
+    """A typed edit list has inconsistent presence or unquoted values."""
+
+    def __init__(self, reading):
+        super().__init__("For a change, quote every replacement from the original excerpt.")
+        self.reading = reading
+
+
+class ExcerptFormat(graphics.GraphError):
+    """A well-shaped reading supplied a multi-line source excerpt."""
+
+
 def reading_tool(description, schema, *, contract=None, relations=None):
     """Apply the declared contract before checking the referenced objects and facts."""
     if schema is NETWORK_READING and relations is None:
@@ -249,6 +275,13 @@ def reading_tool(description, schema, *, contract=None, relations=None):
 
     def validate(args):
         if not _conforms(args, contract):
+            reading = args.get("reading")
+            quote = reading.get("evidence") if isinstance(reading, dict) else None
+            if isinstance(quote, str) and ("\n" in quote or "\r" in quote):
+                # Diagnose only the format. Never publish a joined or trimmed excerpt.
+                line = quote.replace("\n", " ").replace("\r", " ")
+                if _conforms(dict(args, reading=dict(reading, evidence=line)), contract):
+                    raise ExcerptFormat("Quote a single line of the source.")
             raise ValueError("Invalid reading. Check fields, types, bounds and references.")
         data = args["reading"]
         if data == {"status":"unclear"}:
@@ -270,9 +303,10 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             occurrences.Reading.parse(data)
         elif schema is RESPONSE_READING and "clarification" in data:
             question = data["clarification"]
-            if (not question.strip() or not data["evidence"].strip() or len(question.splitlines()) != 1
-                    or any(c.isdecimal() for c in question)):
+            if not question.strip() or not data["evidence"].strip() or len(question.splitlines()) != 1:
                 raise ValueError("Ask one short clarification question without numerical assertions.")
+            if not supplied_literals("", [question]):
+                raise QuestionFormat("Ask for the missing information without numbers.")
         elif schema is RESPONSE_READING:
             if not data["language"].strip():
                 raise ValueError("Specify the requested response language.")
@@ -371,6 +405,20 @@ def reading_tool(description, schema, *, contract=None, relations=None):
         elif schema is STATEMENT_READING:
             if "statement" in data:
                 linear.Statement.parse(data["statement"])
+            if label := data.get("resultUnit"):
+                if (label != label.strip() or not label.isprintable() or any(c.isdecimal() for c in label)
+                        or not guards.quoted(data["evidence"], label)):
+                    raise ValueError("Copy a short result unit without numbers from its exact excerpt.")
+        elif schema is OPERAND_READING and "studyAction" in data:
+            edits = data["editsRequested"]
+            if not guards.edit_list([data["studyAction"]], [row["target"] for row in edits]):
+                raise EditListFormat(data)
+            for edit in edits:
+                literal = edit["literal"]
+                if not edit["target"].strip() or literal != literal.strip():
+                    raise ValueError("Supply an input ID and an exact replacement.")
+                if not guards.quoted(data["evidence"], literal):
+                    raise EditListFormat(data)
         elif schema is OPERAND_READING and "quantities" in data:
             fields = [row["field"] for row in data["quantities"]]
             if not all(name.strip() for name in fields) or not guards.distinct(fields):
@@ -426,7 +474,9 @@ def reading_tool(description, schema, *, contract=None, relations=None):
                 raise ValueError("Use a positive speed between distinct endpoints.")
         elif "groups" in data:
             figures.shares(dict(groups=[[r["name"],r["part"],r["total"]] for r in data["groups"]]))
-        else:
+        elif "segments" in data:
             figures.piecewise(dict(segments=figures.step_segments(data)))
+        elif schema is not OPERAND_READING or "switchState" not in data:
+            raise ValueError("Unrecognized reading.")
         return args
     return Tool(description, contract, contract, validate)

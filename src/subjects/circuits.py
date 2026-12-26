@@ -32,6 +32,41 @@ def load_ids(args):
     return args.get("loads", list(args.get("ohms", {})))
 
 
+def conducting(paths, blocked):
+    """A complete supply-to-return path must clear every switch, including common leads."""
+    return [guards.disjoint(path, blocked) for path in paths]
+
+
+def switch_snapshot(args, target, opened):
+    """Create a temporary state. The old graph must already have passed solve."""
+    switches = [k for k, role in args["components"].items() if role == "switch"]
+    before = args["blocked"]
+    requested = [target] if flag(opened) else []
+    after = [k for k in before if k != target] + requested
+    require(guards.switch_change(switches, [target], before, after, requested),
+            "Change only the selected switch.")
+    # The original caption may itself state the old position. A temporary
+    # branch uses the stable ID instead of trying to edit natural language.
+    return dict(args, blocked=after, labels={**args["labels"], target: target})
+
+
+def switch_reading(args, target, zh):
+    paths = args["routes"]
+    states = conducting(paths, args["blocked"])
+    connected = {k for path, live in zip(paths, states, strict=True) if live for k in path}
+    devices = load_ids(args)
+    position = ("Open", "断开") if target in args["blocked"] else ("Closed", "闭合")
+    rows = [f"{target} · {position[int(zh)]}"]
+    for active, label in [(True, ("On complete paths", "通路上的负载")),
+                          (False, ("Disconnected", "未接通的负载"))]:
+        names = [args["labels"][k] for k in devices if (k in connected) == active]
+        if names:
+            rows.append(label[int(zh)] + " · " + ("、" if zh else ", ").join(names))
+    total = sum(states)
+    rows.append(("接通的路径" if zh else "Complete paths") + f" = {total} / {len(paths)}")
+    return rows, total
+
+
 def common_lead(paths):
     """Longest initial segment shared by every branch, in traversal order."""
     shared = []
@@ -208,9 +243,18 @@ def solve(args, paths, names, blocked):
     labels[negative] = _terminal("−", labels[negative])
     for ids in branches:
         require(guards.loaded_branch(list(ids), loads), "Each branch needs a load. Short circuits are unsupported.")
-    active = [ids for ids in branches if guards.disjoint(list(ids | leads), blocked)]
+    active = [ids for ids, live in zip(branches, conducting(paths, blocked), strict=True) if live]
     connected = leads.union(*active) if active else set()
     known = volts and connected.intersection(loads) <= resistance.keys()
+    if known and active and len(paths) == 1:
+        from .science import series_readings
+        measured = series_readings(dict(args, routes=paths, blocked=blocked))
+        require(measured is not None, "The series readings require one complete rated path.")
+        _, current, drops = measured
+        labels[positive] += f" · {fmt(volts)} V"
+        for key, drop in drops.items():
+            labels[key] += f" · {fmt(current)} A · {fmt(resistance[key])} Ω · {fmt(drop)} V"
+        return State(labels, types, prefix, suffix)
     current = {}
     if active and known:
         series = sum(resistance.get(k, 0) for k in leads)

@@ -1,7 +1,7 @@
 import {apiFetch} from '../shared/runtime.js';
 // The browser owns object identity, history and the actual SVG text metrics.
 import {draw, linkPath, resizeFollowUp, uid} from './scene.js';
-import {placeRelative, repair} from './repair.js';
+import {isEditText, placementPair, placeRelative, repair} from './repair.js';
 
 export const canvas={x:0,y:0,w:1050,h:640};
 const rigid=new Set(['moves_with','attached_to']);
@@ -178,8 +178,7 @@ function checkRelations(before,next){
 
 // Local Edit is a narrower capability than whole-section Edit or MCP.
 // Keep the allowlist here alongside propose(), including in the offline bundle.
-const editableText=new Set(['text','note']);
-const movable=new Set([...editableText,'box','circle','arrow','pen','marker','picture','art']);
+const movable=new Set(['box','circle','arrow','pen','marker','picture','art']);
 export function editTarget(page,selected){
   if(selected.size!==1)fail('Select one independent object to edit.');
   const [id]=selected,items=page.objects.filter(o=>o.id===id);
@@ -188,7 +187,7 @@ export function editTarget(page,selected){
   const [o]=items;
   if(o.locked)fail('Unlock this object before editing it.');
   const legacyArt=o.type==='art'&&page.objects[page.objects.indexOf(o)-1]?.type==='title';
-  if(!movable.has(o.type)||legacyArt||o.layout||o.gridColumns!=null||o.parts||o.vectorSource!=null||o.vectorStep!=null||
+  if(!(isEditText(o.type)||movable.has(o.type))||legacyArt||o.layout||o.gridColumns!=null||o.parts||o.vectorSource!=null||o.vectorStep!=null||
      o.diagramId!=null||o.step!=null||o.group!=null||o.groupId!=null||o.sketch!=null||
      o.privateSketch||o.labelFor!=null||o.relations?.length||page.graphic?.ids?.includes(id)||
      page.objects.some(v=>v.a===id||v.b===id||v.labelFor===id||v.sketch===id||
@@ -198,8 +197,33 @@ export function editTarget(page,selected){
   return o;
 }
 
+export function editScope(page,selected){
+  if(selected.size!==2)return {target:editTarget(page,selected)};
+  const pair=page.objects.filter(o=>selected.has(o.id));
+  if(pair.length!==2||pair[0].id===pair[1].id)fail('Choose two distinct objects with unique IDs.');
+  const [text,anchor]=placementPair(pair[0].type,pair[1].type)?pair:[pair[1],pair[0]];
+  if(!placementPair(text.type,anchor.type))
+    fail('Select one independent text or note and one reference card or shape.');
+  const target=editTarget(page,new Set([text.id]));
+  if(typeof anchor.id!=='string'||!anchor.id.trim()||anchor.id.length>128||
+     anchor.vectorSource!=null||anchor.vectorStep!=null||page.graphic?.ids?.includes(anchor.id)||
+     ![target,anchor].every(o=>[o.x,o.y,o.w,o.h].every(Number.isFinite)&&o.w>0&&o.h>0))
+    fail('Choose a reference with fixed bounds outside the source graphic.');
+  return {target,anchor};
+}
+
+// Projection for one request. Page IDs, dependencies, answer fields and
+// unselected obstacles stay local. The revision is an opaque board token.
+export function placementRequest(target,anchor,revision){
+  // Neither alias should tell the independent reader which item can move.
+  const placement={target:uid().slice(0,8),anchor:uid().slice(0,8)};
+  const item=({type,x,y,w,h,text},id)=>({id,type,x,y,w,h,text,selected:true});
+  const objects=[item(target,placement.target),item(anchor,placement.anchor)];
+  return {placement,scene:{page:'selection',name:'',revision,canvas,objects}};
+}
+
 export function localInstruction(o,prompt){
-  const tools=editableText.has(o.type)?'wb_update_text(target,text) or wb_move(target,dx,dy)':'wb_move(target,dx,dy)';
+  const tools=isEditText(o.type)?'wb_update_text(target,text) or wb_move(target,dx,dy)':'wb_move(target,dx,dy)';
   const instruction='Only edit selected target '+JSON.stringify(o.id)+'. Use only '+tools+'. Request: '+prompt;
   if(instruction.length>600)fail('Shorten the edit request and try again.');
   return instruction;
@@ -211,12 +235,23 @@ function exact(value,keys){
 }
 
 export function localProposal(page,selected,call){
-  const o=editTarget(page,selected);
+  const {target:o,anchor}=editScope(page,selected);
   if(!exact(call,['name','arguments'])||call.arguments?.target!==o.id)
     fail('The proposed edit does not match your selection.');
   const {name,arguments:args}=call;
-  let patch,difference;
-  if(name==='wb_update_text'&&editableText.has(o.type)&&exact(args,['target','text'])){
+  let patch,difference,proposal;
+  if(anchor){
+    if(name!=='wb_place_relative'||args.anchor!==anchor.id||
+       Object.keys(args).some(k=>!['target','anchor','side','align','gap'].includes(k))||
+       !['above','below','left','right'].includes(args.side)||
+       ('align' in args&&!['start','center','end'].includes(args.align))||
+       ('gap' in args&&(!Number.isFinite(args.gap)||args.gap<0||args.gap>1e6)))
+      fail('Only relative placement of the selected text is allowed.');
+    proposal=propose(page.objects,name,args);
+    const {x,y}=proposal.objects[page.objects.indexOf(o)];
+    patch={x,y};
+    difference='('+o.x+', '+o.y+') → ('+x+', '+y+') · Dashed outline shows the original position.';
+  }else if(name==='wb_update_text'&&isEditText(o.type)&&exact(args,['target','text'])){
     if(typeof args.text!=='string'||!args.text.trim()||args.text.length>200)
       fail('Use non-empty text of up to 200 characters.');
     // Keep new text portable under the existing class-file restrictions.
@@ -238,7 +273,7 @@ export function localProposal(page,selected,call){
   // unrelated items must be identical, even for large pictures and pen paths.
   if(Object.keys(patch).every(k=>o[k]===patch[k]))return null;
   const expected={...o,...patch},after=JSON.stringify(patch);
-  const proposal=propose(page.objects,name,args);
+  proposal??=propose(page.objects,name,args);
   const matches=page.objects.every((item,i)=>{
     const next=proposal.objects[i];
     if(item!==o)return next===item;
@@ -249,7 +284,7 @@ export function localProposal(page,selected,call){
     fail('This edit would affect more than the selected object.');
   // Legacy tutor frames derive illustrations from any overlapping shape.
   // Their stored objects and link lists can stay unchanged as the SVG changes.
-  if(name==='wb_move'&&o.type!=='text'){
+  if((anchor||name==='wb_move')&&o.type!=='text'){
     const frames=page.objects.filter(v=>v.type==='box'&&v.sketch);
     if(frames.length){
       const from=index(page.objects),to=index(proposal.objects);
@@ -257,7 +292,8 @@ export function localProposal(page,selected,call){
         fail('This move would change a tutor illustration.');
     }
   }
-  return {proposal,after,summary:'1 object affected · '+o.type+' '+o.id+' · '+difference};
+  const subject=anchor?'Move '+o.type+' '+args.side+' '+anchor.type:'1 object affected · '+o.type+' '+o.id;
+  return {proposal,after,summary:subject+' · '+difference};
 }
 
 // Produce a complete proposal before touching the application or its undo stack.
