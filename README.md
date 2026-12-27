@@ -1,147 +1,61 @@
 # Whitescroll
 
-**An interactive AI whiteboard with Lean 4 verification.** Interrupt a lesson, ask about a word or change a measurement. A large language model (LLM) interprets your question. Whitescroll uses Lean rules to check details such as which word the model marked, which values it used and which result it displayed.
+**An AI whiteboard that checks its math.** Ask about a step, change a value and compare results. In the full app, Lean 4 rules check the inputs and results of supported calculations.
 
-[Natural-language annotation](#natural-language-annotation) · [Physics calculations](#physics-calculations) · [Try it offline](#try-it-offline) · [Set up the full app](#set-up-the-full-app) · [Full guide](docs/guide.md) · [简体中文](README.zh-CN.md)
+**[Try it in your browser →](https://ling-6150.github.io/whitescroll/)** · [30-second trailer](docs/whitescroll-trailer.mp4) · [Connect a model](#set-up-the-full-app) · [简体中文](README.zh-CN.md)
 
-[![The block slides uphill. A student draws a friction arrow, checks it and sees the correct downhill direction. Watch the full trailer.](docs/whitescroll-trailer.gif)](docs/whitescroll-trailer.mp4)
+**A block slides uphill. Which way does friction point?** Draw your arrow or pick a direction, then select **Check prediction**. No installation or API key needed.
 
-*The ramp and parabola are built-in lessons. The circuit uses a pre-generated AI reply. The Calculated mark is a preview feature.* [Watch the 30-second trailer](docs/whitescroll-trailer.mp4) · [Bilingual walkthrough](docs/demo.md#whitescroll-trailer)
+[![Try the ramp lesson. Compare your prediction with the red friction arrow.](docs/whitescroll-trailer.gif)](https://ling-6150.github.io/whitescroll/)
 
-## How Lean checks LLM inputs and outputs
+*The [trailer](docs/demo.md#whitescroll-trailer) uses a pre-generated circuit reply. The Calculated mark is a preview feature.*
 
-In the [full app](#set-up-the-full-app), the model proposes a tool call. For supported tasks, a separate call asks the model to read the original request without seeing the proposed answer. Whitescroll uses [rules defined in Lean](src/lean/Guards.lean) to compare specific details from both readings. If they disagree, Whitescroll requires fresh confirmation before applying a correction, then checks the result again. Unresolved disagreements block the result.
+## Try three more experiments
 
-### Natural-language annotation
+Select **Continue** after checking your prediction. The demo runs without a live model. The ramp and parabola are built in. The two saved classes offer precomputed comparisons for the listed values.
 
-> Label both uses of “fish” by part of speech in the sentence “We fish for fish.”
-
-The first **fish** is a verb and the second is a noun. Whitescroll tracks each occurrence by its character positions in the original sentence, counting spaces. The marks must cover **4–7** and **13–16**, and each label must match the independent review of that occurrence.
-
-Suppose the draft labels both words “verb” but an independent reading assigns `VERB` and `NOUN`. Whitescroll rejects the shared label. [Lean checks](src/lean/Annotation.lean) that the tags belong to the [Linglib vocabulary](docs/lean-runtime.md#linglib-vocabularies). The model still makes the grammatical judgment.
-
-### Physics calculations
-
-> A cart has an initial velocity of 7 m/s and a constant acceleration of −2 m/s². Find only its displacement after 5 s.
-
-1. An independent reading extracts the **initial velocity, acceleration and duration** without seeing the proposed values. A proposal using +2 m/s² fails the comparison with −2 m/s².
-2. The `motion_1d` operation computes both final velocity and displacement. Both reviews must select **displacement alone**. A correct velocity of −3 m/s would answer a different question.
-3. The board shows `Δx = u t + a t² / 2` and the tool’s result, **Δx = 10 m**. [Lean proves](src/lean/Science.lean) that this formula agrees with the tool’s average-velocity calculation for constant acceleration.
-
-These checks establish consistency between structured readings. Two model calls can still share a misreading. [See what else gets checked](#what-gets-checked).
-
-## Try it offline
-
-The trial includes two saved English classes with precomputed comparisons and two built-in lessons with English and Chinese shortcuts. You only need Python 3.11+ to build it. It runs offline in desktop Chrome without a model, API key or extra packages.
-
-From the repository root, run the following command. Use `python3` if needed.
-
-```sh
-python -B -m src.trial
-```
-
-Open **`tmp/whitescroll-trial.html`** in Chrome.
-
-- **How does the current change?** In **Examples → Series circuit**, tap the **4 Ω** label, choose **8** and press **Compare**. Current falls from 1 A to 0.75 A. Each resistor now drops 6 V. Select **Close** to return. To try it during replay, jump to the final step of the first diagram, wait for the full diagram, compare, then choose **Resume**.
-- **How does speed affect energy?** Switch to **Kinetic energy** in the same menu. Tap **v (m/s) = 4**, choose **6** and compare. The energy changes from 48 J to 108 J. On narrow screens use the arrows beside the thumbnail to see more labels.
-- **Which way does friction point?** Choose **Switch to uphill**, draw your prediction and select **Check prediction** to compare arrows. [Try the ramp](docs/guide.md#try-the-30-ramp)
-- **Why add 4 and then subtract it?** Choose **Try algebra**, tap **+ 4** on line 2, then open **Explore graph**. Drag the vertex to see both equations change. [Explore the parabola](docs/guide.md#explore-the-parabola)
-
-Saved classes offer only the listed changes. Live questions, new topics and voice narration require the full app.
-
-[Watch the offline demo](docs/whitescroll.mp4) · [Demo transcript](docs/demo.md#offline-demo) · [Host the static demo](docs/guide.md#try-the-static-demo) · [Share an editable class](docs/guide.md#share-an-editable-class)
+| In the demo | Try this | Watch what changes |
+| --- | --- | --- |
+| **Try algebra** | Open **Explore graph** and drag the vertex | Both forms of the quadratic update together |
+| **Examples → Series circuit** | Tap **4 Ω**, choose **8**, then **Compare** | Current falls from 1 A to 0.75 A |
+| **Examples → Kinetic energy** | Tap **v (m/s) = 4**, choose **6**, then **Compare** | Energy rises from 48 J to 108 J |
 
 ## Set up the full app
 
-To teach your own topic with a hosted model, start the server without loading local Qwen.
+To generate lessons and ask your own questions, run these commands from the repository root with Python 3.11+ (use `python3` if needed).
 
 ```sh
 python -B -m src.server check --no-model
 python -B -m src.server --no-model
 ```
 
-The `check --no-model` command skips local model and image hardware checks. If no image provider is available, **New class** starts with illustrations off.
+`--no-model` skips loading local Qwen. Open the printed address, connect a teaching model in [Model settings](docs/guide.md#model-settings) and choose **New class**. You can leave illustrations off.
 
-Open the address printed in the terminal and choose a teaching provider in **Model settings**. Select **New class** and try a different problem with illustrations off.
+Choose **Replay** for silent playback, or set up [Kokoro](docs/guide.md#take-a-class) and choose **Listen** for narration. Tap a label to ask about it. **Resume** restarts the interrupted sentence.
 
-> A 3 kg cart travels at 5 m/s. Explain how speed affects kinetic energy and calculate the energy in joules.
-
-Choose **Replay** for silent playback or **Listen** for [Kokoro narration](docs/guide.md#take-a-class). Tap a label to ask about it. **Resume** restarts the interrupted sentence.
-
-Classes stay in your browser. [Export a copy](docs/guide.md#share-an-editable-class) before clearing site data. Hosted tutors receive your questions and relevant lesson content. Cloud image services receive scene descriptions. Charges may apply.
-
-For a local session, use local Qwen and disable cloud images or use local Krea2. Choosing a cloud image service sends the scene description even with a local teaching model.
+Classes stay in your browser. [Export a copy](docs/guide.md#share-an-editable-class) before clearing site data. Hosted models receive questions and relevant lesson content. Cloud image services receive scene descriptions, even with a local tutor. Charges may apply.
 
 ## What gets checked
 
-| Task | What the rules check |
-| --- | --- |
-| [Text annotations](docs/mcp.md#text-annotations) | Brackets stay on one line and can nest. A speaker arrow must start at the declared speaker and point to the opening of the quotation. |
-| [Calculations and lessons](docs/lean-runtime.md#guard-audit) | The reviewer must confirm the goal, givens, conditions and units. A guided calculation uses the same tool result for the worked example and quiz answer. |
-| [Circuit comparisons](docs/mcp.md#switch-comparisons) | Changing one switch must leave every other switch in its original state. |
-| [Directed graphs](docs/mcp.md#networks-and-routes) | Duplicate directed edges are rejected. Missing branches are checked when the corresponding checks are enabled. |
-| [Charts](docs/lean-runtime.md#checked-charts-and-axis-crossings) | A percentage change from zero must appear as undefined. |
-| [Linear proofs](docs/lean-runtime.md#linear-theorems) | Both readings must agree on the domain, variables, assumptions and conclusion. Native Lean must prove the formal implication before Draw or Chat presents it as verified. |
+Ask for **displacement only** after 5 s at an initial velocity of 7 m/s and a constant acceleration of −2 m/s². The tool computes both displacement and final velocity. The board should show **10 m**. Even a correct **−3 m/s** would answer the wrong question.
 
-The [subject library](docs/mcp.md#python-subject-library) has 83 exact and 36 floating-point operations. Both use input constraints defined in Lean. **Ordinary prose and floating-point estimates have no formal proof.** [Try one accepted and one rejected input](docs/mcp.md#check-an-input-boundary).
+For supported tasks, a second model call reads the prompt without seeing the proposed answer. [Lean rules](src/lean/Guards.lean) compare details such as the target quantity, sign and units. Unresolved disagreements block the result. Both readings can still be wrong. Ordinary prose and floating-point estimates have no formal proof.
 
-The startup check reports `"lean": "lean"` for native Lean or `"lean": "generated"` for portable execution with generated rules. Only native Lean can verify a new proof. [Choose a backend](docs/lean-runtime.md#choose-a-backend).
+[Worked examples and limits](docs/verification.md) · [Native Lean and generated rules](docs/lean-runtime.md#choose-a-backend)
 
-## Machine settings
+## Try it offline
 
-See [model settings](docs/guide.md#model-settings) for hosted providers or [local setup](docs/guide.md#local-runtime) for Qwen. The [machine settings guide](docs/guide.md#machine-settings) covers runtime paths, optional Krea2 images and startup checks.
+Run `python -B -m src.trial` from the repository root with Python 3.11+ and open `tmp/whitescroll-trial.html` in desktop Chrome. No extra packages required. [Walkthrough](docs/demo.md#offline-demo) · [Host the demo](docs/guide.md#try-the-static-demo)
 
 ## Reuse from an MCP client
 
-In the full app, Shift-click an independent note and a reference card, choose **Edit** and specify where the note should go. Review the outline and [apply the move](docs/guide.md#draw-and-edit) to keep the card fixed and the text intact. This uses the same `wb_place_relative` command as MCP clients.
-
 MCP clients can draw diagrams, run calculations and edit a section you share through **Allow MCP edits**. Direct tool calls use the same domain checks. They take your arguments as supplied and skip the model’s natural-language review.
 
-For [text annotations](docs/mcp.md#annotation-spans-and-references), use `compose_board` with `op` set to `annotate`. Give each occurrence its own ID, even when two words have identical spelling. [`validate_text_marks`](docs/mcp.md#text-marks-and-quotations) accepts character positions for an independent reading.
+[Connect a client](docs/mcp.md#setup) · [Examples](docs/mcp-examples.md) · [Tool reference](docs/mcp.md#tools-and-resources)
 
-For a labeled array, call `calculate` with `{"op":"calculate","title":"Array","args":{"format":"grid_en","steps":[{"kind":"multiply","left":4,"right":6}]}}`. The first factor counts rows. The second counts columns. The response includes an editable drawing and the same exact result used in the working. For [other arithmetic formats](docs/mcp.md#arithmetic-and-plots), use `words_en`, `words_zh`, `value` or `quantity`.
+## Machine settings
 
-Choose `dots_en` or `dots_zh` to draw one filled dot per item. The same factors give four rows of six editable dots. For a chart with a percentage change, pass the original values to `render_plot` with `"change":{"kind":"percent","unit":""}` inside `args`. Put any measurement unit on `yLabel`. The chart displays the signed difference and rate. At a zero baseline the difference remains visible and the rate is undefined. Omit `change` for a chart alone.
-
-With `validate_relations`, first report where branches split and merge. For example, `{"reading":{"flowTopology":{"inlet":"splitAfterSource","outlet":"mergeAtSink"}}}` describes a separate fork and a direct arrival. Use [`flowStops` and `flowSections`](docs/mcp.md) to identify a separate stop and check the routes. Keep internal object IDs local.
-
-Use separate [`validate_relations` readings](docs/mcp.md) for physical ownership and drawing instructions. For example, `{"reading":{"flowOwnership":"individual","kind":"segment","evidence":"each branch has its own pipe"}}` and `{"reading":{"flowDisplay":"showPart","evidence":"label each pipe"}}` keep the physical connection and its requested label distinct. Quote each instruction from the original request.
-
-Choose `args.format` of `diagram` in `calculate` for an editable diagram of every arithmetic step. The inputs, operator, result and final unit come from the tool. A custom scene or graph needs its own supported renderer.
-
-When calling [`validate_sketch`](docs/mcp.md#sketch-objects-and-pointers), give each subject one main `mark`. Put any additional shape IDs in `parts`. Use `pointer` for a connector between a caption and its own shape and `arrow` between two shapes. Keep the connector ID in `via`.
-
-Use `validate_component` with [`captionRoles` or `explanation`](docs/mcp.md#sketch-objects-and-pointers) to identify unassigned text or cite the visible text that explains the drawing.
-
-For a calculation with the wrong presentation, a reviewer can call `validate_statement` with `{"reading":{"requestedFormat":"working","evidence":"Show each step."}}`. This reports a disagreement. Whitescroll checks the format in Lean before asking the model for independent clarification. Only an agreed change can proceed to recalculation and review.
-
-An independent reader checks presentation even when the arithmetic passes. Use `requestedFormat` set to `unavailable` with a supporting excerpt if none of the formats can fulfill the request. Answer-only formats hide intermediate steps in Chat, Draw and lessons. Direct `calculate` results retain those steps.
-
-To preview a switch with `measure_study`, use `study_reading` with the original study, the switch ID as `target` and `"open":true` or `"open":false`. Omit both `open` and `value` to read its current position. See the [switch example](docs/mcp.md#switch-comparisons).
-
-For a [two-object position graph](docs/mcp.md#position-and-time), send the original `trajectories` study to `measure_study`. Use `target` set to `pair` for a reading, or `v0` or `v1` with a new speed in `value` for a preview. In Chat, a separate `validate_operands` reading identifies every requested change before the app can show a comparison.
-
-The exact library includes three resistor operations. Use `ohm_ir` for current and resistance, `ohm_vr` for voltage and resistance, or `ohm_vi` for positive voltage and current magnitudes. Each returns the remaining quantity and power. For a series circuit with a known source voltage use `solve_science` with `series_dc` to keep the individual voltage drops in circuit order.
-
-To validate an independent reading of formula inputs, call `validate_operands` with a `reading` object containing `quantities` and `evidence`. Give each quantity a unique `field` path and a numeric `value` in the operation's unit. Array positions start at zero, as in `ohms[0]`. Quote the source in `evidence`. Use `{"reading":{"status":"unclear"}}` for missing inputs. The tool validates the reading's shape. Whitescroll separately checks the quote against the original request and compares the input values before displaying a calculation.
-
-For a labeled result, put the complete label in `args.unit` (up to 12 characters). Keep any denominator, as in `"km/h"`. This field labels the answer without converting the value.
-
-When a generated calculation can show a label and omits `args.unit`, call `validate_statement` with the four verdicts and the requested label. For example, send `{"reading":{"resultUnit":"kg","goal":"match","givens":"match","conditions":"match","units":"match","evidence":"Give the total mass in kg."}}`. Use `""` for a unitless result and `{"reading":{"status":"unclear"}}` for uncertainty. Whitescroll checks the excerpt, reruns `calculate` with the label and reviews the revised request before showing it. See the [MCP guide](docs/mcp.md) for the verification steps.
-
-For a [worksheet with several results](docs/mcp.md#lean-subject-library), add `outputs` to both the operand and statement readings. List only the requested symbols, in order. For instance, `"outputs":["U"]` selects voltage from `ohm_ir`. Direct library calls still return all the readings.
-
-For constant acceleration, call `solve_science` with `{"op":"motion_1d","title":"Motion","args":{"initialMps":7,"accelerationMps2":-2,"seconds":5}}`. The tool returns both velocity and displacement. To show velocity alone, both readings must select `"outputs":["v"]`. A measured lesson records that choice in its study. Pass the entire study to [`measure_study`](docs/mcp.md#science-and-measured-objects) to keep the same result in a comparison.
-
-If an essential input is missing, `validate_response` accepts a reading such as `{"reading":{"clarification":"What duration was measured?","evidence":"average speed"}}`. The planner checks the excerpt against the original request before displaying the question. The question alone cannot authorize a calculation.
-
-[Connect a client](docs/mcp.md#setup) · [Browse tools](docs/mcp.md#tools-and-resources) · [Try a local example](docs/mcp.md#try-a-local-call)
-
-## Documentation
-
-- [Full guide](docs/guide.md) · [Draw and edit](docs/guide.md#draw-and-edit) · [Inspect layers](docs/guide.md#inspect-layers-and-connections)
-- [Calculation rules and limits](docs/lean-runtime.md) · [Board layout checks](docs/layout-audit.md) · [Development checks](docs/guide.md#development-and-checks)
-- [Ramp walkthrough](docs/ramp.md) · [Design and measurements](RESEARCH.md)
+[Local Qwen](docs/guide.md#local-runtime) · [Machine settings](docs/guide.md#machine-settings) · [Full guide](docs/guide.md) · [Development checks](docs/guide.md#development-and-checks) · [Research](RESEARCH.md)
 
 ## License
 

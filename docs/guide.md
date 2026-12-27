@@ -14,6 +14,8 @@ Run commands from the repository root.
 
 ## Try the static demo
 
+[Open the hosted demo](https://ling-6150.github.io/whitescroll/) without installing anything. GitHub Pages serves a snapshot from the root of the `gh-pages` branch. To refresh it, rebuild from the intended revision and publish only the contents of `tmp/demo/` with an empty `.nojekyll` file. Changes to `main` do not update the site automatically.
+
 Run these commands from the repository root with Python 3.11 or newer. If your system uses `python3`, substitute it in both commands. The demo needs no extra packages, model weights or API keys.
 
 ```sh
