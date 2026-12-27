@@ -71,9 +71,17 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
     from . import calculation
     ordinary = calculation.uses_call(data)
     contract = presentation = None
-    if remote and ordinary and calculation.review_diagram(data):
-        presentation = calculation.plan_review(data, request, complete, trace)
-        if presentation is None:
+    source_language = None
+    if remote and ordinary:
+        diagram = calculation.review_diagram(data)
+        # Assigned, unillustrated pages need no slide envelope for a worksheet.
+        # Request a source-only decision, then the registered tool arguments.
+        standalone = not data.get("priorStudy") and not calculation.pending_header(data)
+        if diagram or standalone:
+            presentation = calculation.plan_review(data, request, complete, trace, standalone=standalone)
+        if standalone and presentation is not None:
+            source_language = presentation["calculation"]["language"]
+        if diagram and presentation is None:
             # The independent source reading chose a conceptual quiz. Previous
             # measurements remain bound for verification but are not new givens.
             system = request["messages"][0]
@@ -212,7 +220,8 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
             except ValueError:
                 raise SlideError("The slide JSON was incomplete or malformed.") from None
             if checked_preview:
-                raw = calculation.clarify_page(raw, data, request, complete, trace)
+                raw = calculation.clarify_page(raw, data, request, complete, trace,
+                                               source_language=source_language)
             try:
                 call = calculation.take_call(raw) if ordinary else None
             except calculation.MissingInputs as missing:
@@ -253,7 +262,7 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                             if call is not None:
                                 computed = require_example = True
                     if computed:
-                        calculation.bind(raw, call, data, title, request, complete, trace)
+                        title, require_example = calculation.bind(raw, call, data, title, request, complete, trace)
                 except (ValueError, TypeError, RecursionError) as exc:
                     raise SlideError(str(exc) if isinstance(exc, ValueError) else "Invalid slide components.") from None
                 if data.get("svg"):

@@ -1,16 +1,16 @@
 """Schemas and validation for independent readings of a source request."""
-from ..drawing import constructions, data_plots, figures, graphics, measurements, polygons, routes
+from ..drawing import constructions, data_plots, figures, graphics, linear_plot, measurements, plane_work, polygons, routes
 from ..engine import occurrences, spatial, text_verification
 from ..engine.confirmation import supplied_literals
 from ..engine.operations import MAX_MARKS
-from ..lean import guards, linear
+from ..lean import guards, linear, runtime
 from ..planner import encode, obj
-from ..subjects import calculations, logic, optics
+from ..subjects import calculations, logic, optics, reporting
 from .core import Tool, sequence, text
 from .visual import (
-    BARS, BAR_DISPLAY, COMPUTED_BARS, COPY_ENDPOINT, COPY_FIELDS, CURVE, DIMENSION_READINGS,
-    GUIDE, GUIDES, INTERCEPTS, LEVEL_BARS, LITERAL, LOCATION, LOGIC, MIRROR_LINE, OPERAND, PIE,
-    PLANE_PATHS, POLYGON, POSITION, RANGES, REFERENCE_NOTES, ROUTES, SCATTER, SPAN_STYLE,
+    BARS, BAR_DISPLAY, COMPUTED_BARS, COPY_ENDPOINT, COPY_FIELDS, CURVE, CURVE_WORK, DIMENSION_READINGS, POINT_WORK,
+    GUIDE, GUIDES, INTERCEPTS, LINEAR_PLOT, LEVEL_BARS, LITERAL, LOCATION, LOGIC, MIRROR_LINE, OPERAND, PIE,
+    PLANE_PATHS, POLYGON, POSITION, RANGES, REFERENCE_NOTES, ROUTES, SCATTER, SPAN_STYLE, report_schema,
 )
 
 UNCLEAR = obj(status={"type": "string", "enum": ["unclear"]})
@@ -145,6 +145,7 @@ FLOW_SECTIONS = obj(
 RELATION_READING = obj(reading={"anyOf":[
     obj(networkOwners=obj(sources=sequence(text(64), 0, graphics.MAX_NODES),
                           sinks=sequence(text(64), 0, graphics.MAX_NODES))),
+    obj(flowCaption=text(48), evidence=text(600)),
     obj(flowSections=FLOW_SECTIONS),
     obj(flowOwnership={"type":"string","enum":["individual","shared"]},
         kind={"type":"string","enum":["port","segment","stop"]}, evidence=text(600)),
@@ -187,6 +188,8 @@ OPERAND_READING = obj(reading={"anyOf":[
         editsRequested=sequence(obj(target=text(8), literal=text(48)), 0, 8), evidence=text(1024)),
     obj(switchState={"enum":["open","closed","read","explain"], "type":"string"}, evidence=text(1024)),
     obj(**NAMED_INPUTS), obj(outputs=OUTPUT_SYMBOLS, **NAMED_INPUTS),
+    obj(requestedResults=sequence(text(80), 1, 16), **NAMED_INPUTS),
+    obj(**LINEAR_PLOT, evidence=text(1024)),
     obj(**INTERCEPTS, evidence=text(1024)), obj(**COMPUTED_BARS, evidence=text(1024)),
     obj(point=sequence(OPERAND,2,2),axis=GUIDE["properties"]["axis"],value=OPERAND,
         name=text(8,0),footName=text(8,0),evidence=text(1024)),
@@ -198,6 +201,16 @@ OPERAND_READING = obj(reading={"anyOf":[
     obj(**CHART_READING, change=graphics.CHANGE, categorySpan=text(256,0)), obj(**CHART_READING),
     obj(**RANGES,evidence=text(1024)),
     obj(curve=CURVE,evidence=text(1024)),
+    obj(curveWork=CURVE_WORK,evidence=text(1024)),
+    *(obj(chartWork=graphics.work_schema(reading=True,detailed="scales" in extra),
+          chartView={"type":"string","enum":["sample","bar","line","scatter","unspecified"]},
+          observations=sequence(graphics.NUMBER,0,graphics.MAX_POINTS), evidence=text(1024), **extra)
+      for extra in ({},dict(rateUnit=text(28,0)),dict(scales=graphics.SCALES,
+          rateUnit={**text(28,0),"description":
+          "Quote a literal requested slope unit, otherwise use an empty string."}))),
+    obj(numericalReport=report_schema(), lengthWord=text(24,0), evidence=text(1024)),
+    obj(pointWork=POINT_WORK,lengthUnit=text(12,0),coordinates=sequence(obj(name=text(8),xy=sequence(OPERAND,2,2)),1,8),
+        evidence=text(1024)),
     obj(traces=sequence({"anyOf":[obj(name=text(guards.SERIES_NAME_LIMIT),initial=OPERAND,rate=OPERAND,target=OPERAND),
                                   obj(name=text(guards.SERIES_NAME_LIMIT),samples=sequence(obj(x=OPERAND,y=OPERAND),2,16))]},1,3),
         intersection={"type":"boolean"},evidence=text(1024)),
@@ -219,11 +232,21 @@ CATEGORY_ROW = {"anyOf":[obj(id=CATEGORY_ID,category=text(36)),
     *(obj(id=CATEGORY_ID, **{field:{"type":"string","enum":list(labels)}})
       for field, labels in guards.VOCABULARIES.items())]}
 COMPONENT_READING = obj(reading={"anyOf":[obj(at=text(4)),
+    obj(ports=sequence(obj(owner=MARK_NUMBER, peer=MARK_NUMBER, name=text(48),
+        direction={"type":"string","enum":["in","out"]}, evidence=text(600)),0,MAX_MARKS)),
+    obj(spatialOrder=sequence(obj(first=text(80), second=text(80),
+        axis={"type":"string","enum":["x","y"]}, evidence=text(600)),1,graphics.MAX_EDGES)),
+    obj(alignments=sequence(obj(first=text(80), second=text(80),
+        axis={"type":"string","enum":["sameX","sameY"]}, evidence=text(600)),0,graphics.MAX_EDGES)),
     obj(requestedMark=obj(include={"type":"boolean"}, evidence=text(256))),
-    obj(shadowScene=obj(lightOrder=sequence(text(optics.LABEL_LIMIT), 3, 3),
-                        surface={"type":"string", "enum":list(optics.SURFACES)},
-                        receiverSize={"type":"string", "enum":list(optics.RECEIVER_SIZES)},
-                        partial={"type":"boolean"})),
+    obj(shadowScene={"anyOf":[
+        obj(lightOrder=sequence(text(optics.LABEL_LIMIT), 3, 3),
+            surface={"type":"string", "enum":list(optics.SURFACES)},
+            receiverSize={"type":"string", "enum":list(optics.RECEIVER_SIZES)},
+            partial={"type":"boolean"}, **extra)
+        for extra in (dict(wholeReceiver={"type":"boolean"},
+                           projection={"type":"string","enum":list(optics.PROJECTIONS)}),
+                      dict(wholeReceiver={"type":"boolean"}), {})]}),
     obj(coordinateAxis=obj(axis=text(48), ticks=sequence(obj(label=text(32), value=graphics.NUMBER,
         gap=text(12,0), axisFirst={"type":"boolean"}), 1, graphics.MAX_CATEGORIES))),
     obj(heading=obj(verdict={"type":"string","enum":["supported","relation","style","quantity"]},
@@ -296,8 +319,16 @@ class FlowEvidenceFormat(graphics.GraphError):
     """A complete flow decision needs its own correctly formatted citation."""
 
     def __init__(self, reading):
-        super().__init__("Quote the relevant instruction. Only unspecified display has empty evidence.")
+        super().__init__("Provide the exact source excerpt for this decision. Only unspecified display has empty evidence.")
         self.reading = reading
+
+
+class PlanePathsFormat(graphics.GraphError):
+    """An isolated vertex cannot stand for a segment."""
+
+    def __init__(self, reading, singles):
+        super().__init__("Each Cartesian path must contain at least two names.")
+        self.reading, self.singles = reading, singles
 
 
 class ConnectorFormat(graphics.GraphError):
@@ -319,6 +350,15 @@ class JunctionFormat(graphics.GraphError):
 
 class QuestionFormat(graphics.GraphError):
     """A complete clarification question violates the no-quantity format."""
+
+
+class ChartWorkFormat(graphics.GraphError):
+    """Only a complete typed reading can ask to clarify its measurement roles."""
+
+    def __init__(self, reading, field):
+        super().__init__("Check the plotted observations and distinguish measured units from rate units.")
+        self.reading = reading
+        self.field = field
 
 
 class EditListFormat(graphics.GraphError):
@@ -343,6 +383,14 @@ def reading_tool(description, schema, *, contract=None, relations=None):
     def validate(args):
         if not _conforms(args, contract):
             reading = args.get("reading")
+            if schema is OPERAND_READING and isinstance(reading,dict) and isinstance(reading.get("paths"),list):
+                paths = reading["paths"]
+                singles = [p[0] for p in paths if isinstance(p,list) and len(p)==1]
+                valid = dict(reading,paths=[p for p in paths if not isinstance(p,list) or len(p)!=1])
+                if (singles and len(paths) <= PLANE_PATHS["maxItems"]
+                        and all(isinstance(s,str) and s.strip() and len(s)<=8 for s in singles)
+                        and _conforms(dict(args,reading=valid),contract)):
+                    raise PlanePathsFormat(valid,singles)
             quote = reading.get("evidence") if isinstance(reading, dict) else None
             if isinstance(quote, str) and ("\n" in quote or "\r" in quote):
                 # Diagnose only the format. Never publish a joined or trimmed excerpt.
@@ -387,6 +435,10 @@ def reading_tool(description, schema, *, contract=None, relations=None):
                 if (not row["evidence"].strip() if row["support"] == "explicit" else row["evidence"] != ""):
                     raise ValueError("Only confirmed self-loops require a verbatim excerpt.")
         elif schema is COMPONENT_READING:
+            for row in data.get("ports", []):
+                if (row["owner"] == row["peer"] or not row["name"].strip()
+                        or not guards.quoted(row["evidence"], row["name"])):
+                    raise ValueError("Identify two subjects and quote the supplied port name.")
             if "captionRoles" in data:
                 rows = data["captionRoles"]
                 if (not guards.distinct([str(r["mark"]) for r in rows]) or
@@ -444,6 +496,10 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             if data["legend"] and not all(e[2] for e in edges):
                 raise ValueError("A key to edge types requires a caption on each edge.")
         elif schema is RELATION_READING:
+            if "flowCaption" in data:
+                if not guards.quoted(data["evidence"], data["flowCaption"]):
+                    raise FlowEvidenceFormat(data)
+                return args
             if "networkOwners" in data:
                 owners = data["networkOwners"]
                 names = owners["sources"] + owners["sinks"]
@@ -579,6 +635,10 @@ def reading_tool(description, schema, *, contract=None, relations=None):
                 if not guards.quoted(data["evidence"], literal):
                     raise EditListFormat(data)
         elif schema is OPERAND_READING and "quantities" in data:
+            if "requestedResults" in data:
+                targets = data["requestedResults"]
+                if not all(name.strip() for name in targets) or not guards.distinct(targets):
+                    raise ValueError("Identify each requested result once.")
             fields = [row["field"] for row in data["quantities"]]
             if not all(name.strip() for name in fields) or not guards.distinct(fields):
                 raise ValueError("Give each named input once.")
@@ -614,6 +674,48 @@ def reading_tool(description, schema, *, contract=None, relations=None):
                 raise ValueError("Use distinct series names and two series for an intersection.")
             for row in rows:
                 figures.series_points(figures.measurements(row))
+        elif "chartWork" in data:
+            from ..subjects import samples as stats
+            queries = stats.validate(data["chartWork"],allow_empty=True)
+            if data.get("scales"):
+                if data["chartView"] == "sample":
+                    raise ValueError("A sample without a plot has no axes.")
+                graphics.axis_ticks(data["scales"],{"x":[],"y":[]})
+            if bool(queries) != bool(data["observations"]):
+                raise ChartWorkFormat(data,"observations")
+            unit = data.get("rateUnit")
+            if unit:
+                work = data["chartWork"]
+                if not {"rates","decreaseRates","averageRate"}.intersection(queries):
+                    raise ValueError("A requested rate unit requires a rate calculation.")
+                derived = stats.derived_unit(work["xUnit"],work["yUnit"],True)
+                if not guards.ordered_rows([derived],[unit]):
+                    # A single word or denominator cannot bind a complete
+                    # compound rate. Require the full ratio or an empty field.
+                    if "/" not in unit and "/" in derived:
+                        raise ChartWorkFormat(data,"rateUnit")
+                    if guards.ordered_rows([work["yUnit"]],[unit]):
+                        raise ChartWorkFormat(data,"yUnit")
+                    if work["xUnit"] and work["xUnit"] not in runtime.WORKSHEET_SCALES:
+                        raise ChartWorkFormat(data,"xUnit")
+                    raise ValueError("The slope unit differs from the requested scale.")
+        elif "numericalReport" in data:
+            report = data["numericalReport"]
+            names = [r["symbol"] for r in report["rounding"]]
+            if not (reporting.unit_binding(data["lengthWord"],report["lengthUnit"])
+                    and guards.distinct(names) and all(s.strip() for s in names)):
+                raise ValueError("Supply a supported length scale and one precision per symbol.")
+        elif schema is OPERAND_READING and "lineGiven" in data:
+            linear_plot.inputs({k:data[k] for k in LINEAR_PLOT})
+        elif "curveWork" in data:
+            plane_work.curve_fields(data["curveWork"])
+        elif "pointWork" in data:
+            names = [r["name"] for r in data["coordinates"]]
+            if not guards.distinct(names) or not all(k.strip() for k in names):
+                raise ValueError("Supply each given point exactly once.")
+            plane_work.point_fields(data["pointWork"], names)
+            if not plane_work.unit_binding(data["lengthUnit"],data["pointWork"]["unit"]):
+                raise ValueError("The plotted length unit and its scale disagree.")
         elif "curve" in data:
             constructions.curve_data(data["curve"])
         elif "guides" in data:

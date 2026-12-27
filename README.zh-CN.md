@@ -121,13 +121,21 @@ python -B -m src.server --no-model
 | [图表](docs/lean-runtime.md#checked-charts-and-axis-crossings) | 初始值为零时，图中须注明百分比变化无定义。 |
 | [线性命题证明](docs/lean-runtime.md#linear-theorems) | 两次解读中的数域、变量、假设和结论须一致。只有原生 Lean 证明了形式化命题，Draw 或 Chat 才会将其标为已验证。 |
 
-[学科库](docs/mcp.md#python-subject-library)包含 83 个精确运算和 36 个浮点运算。两类运算都按 Lean 定义的规则检查输入约束。**普通讲解和浮点近似值没有形式化证明。** [试试一个正常输入和一个被拒绝的输入](docs/mcp.md#check-an-input-boundary)。
+[学科库](docs/mcp.md#python-subject-library)包含 84 个精确运算和 36 个浮点运算。两类运算都按 Lean 定义的规则检查输入约束。**普通讲解和浮点近似值没有形式化证明。** [试试一个正常输入和一个被拒绝的输入](docs/mcp.md#check-an-input-boundary)。
 
 ## Lean 运行时
 
 [Lean 运行时](docs/lean-runtime.md#choose-a-backend)默认从 PATH 查找 Lean，也可以在 `paths.lean` 或 `WHITESCROLL_LEAN` 中指定 Lean 4.22.0 可执行文件。启动检查显示 `"lean": "lean"` 时使用原生 Lean，显示 `"lean": "generated"` 时使用由 Lean 生成的本地规则。只有原生 Lean 能核验新的证明。
 
+调用 [MCP 课程工具](docs/mcp.md) 时，`plan_outline`、`generate_lesson` 和 `ask_tutor` 共用同一个 `topic`。主题最多可包含 600 个 Unicode 码点，保留原文空格。生成提纲时可以传入 `{"topic":"地图怎样表示弯曲的小路？","level":"Beginner"}`。
+
 直接调用 MCP 工具时，系统按相同的规则检查传入的参数，跳过模型读题环节。做[文本标注](docs/mcp.md#annotation-spans-and-references)时，调用 `compose_board`，将 `op` 设为 `annotate`。同一个词每出现一次都要分配独立的 ID。用 [`validate_text_marks`](docs/mcp.md#text-marks-and-quotations) 提交独立解读时，可以用字符位置指定每一处。
+
+需要多个结果时，调用 `calculate` 并按顺序填写 [`args.results`](docs/mcp.md#arithmetic-and-plots)。例如，`{"op":"calculate","title":"长度","args":{"steps":[{"kind":"add","left":35,"right":45},{"kind":"multiply","left":"r1","right":2}],"results":[{"step":"r1","name":"单边","unit":"cm"},{"step":"r2","name":"双边合计","unit":"cm"}]}}` 会返回 80 cm 和 160 cm。每项单独填写单位，数值由工具计算。
+
+要[画直线并显示计算过程](docs/mcp.md#straight-line-graphs)，调用 `render_algebra`，把 `op` 设为 `linear_plot`。传入题目中的两个点，或初始值和带正负号的变化率。工具会推导解析式、标注指定的交点，还能核对在闭区间内首次达到指定条件的时刻。
+
+要在[坐标图上显示计算过程](docs/mcp.md#cartesian-working)，调用 `render_geometry`，把 `op` 设为 `plane`，并在 `args.work` 中指定计算任务。工具可以根据已知点计算线段长度和三角形面积，也可以在闭区间上求二次函数的最值和零点。图中的步骤与文字答案使用同一组计算结果。
 
 用 MCP 调用 `calculate` 时，可以把 `args.format` 设为 `grid_zh`，用一次乘法画出带标注的方格图。第一个因数为行数，第二个为列数。工具返回运算步骤、结果和可编辑的图形。要用中文数字显示结果，选 `words_zh`。只需要数值时选 `value`，需要保留单位时选 `quantity`。
 
@@ -139,7 +147,11 @@ python -B -m src.server --no-model
 
 用两次 [`validate_relations` 调用](docs/mcp.md) 分别核对实际归属和绘图要求。例如，`{"reading":{"flowOwnership":"individual","kind":"segment","evidence":"每条支路各有一根管道"}}` 表示管道各自独立，`{"reading":{"flowDisplay":"showPart","evidence":"标明每根管道的名称"}}` 表示需要单独标注。两次调用分别引用请求原文。
 
-已知电阻的电流和阻值，用 `lean_library` 的 `ohm_ir`。已知电压和阻值，用 `ohm_vr`。已知电压和电流的正值，用 `ohm_vi`。这三种运算都会给出剩余的物理量和功率。已知电源电压、需要按顺序核对各电阻分压时，用 `solve_science` 的 `series_dc`。
+遇到压缩后的名称，可以调用 `validate_relations`，例如 `{"reading":{"flowCaption":"进水阀","evidence":"打开上方的进水阀"}}`。独立复核时仅提供原文和相邻节点，保留内部编号和草稿名称。几何条件与计算结果的检查见[复核示例](docs/mcp.md#source-and-geometry-checks)。
+
+已知电阻的电流和阻值，用 `lean_library` 的 `ohm_ir`。已知电压和阻值，用 `ohm_vr`。已知电压和电流的正值，用 `ohm_vi`。这三种运算都会给出剩余的物理量和功率。已知电源电压、需要按顺序核对各电阻分压时，用 `solve_science` 的 `series_dc`。如果每条并联支路上只有一个电阻，可向同一工具传入 `{"op":"parallel_dc","title":"支路电流","args":{"volts":12,"ohms":[4,6,6]}}`。结果依次为 3 A、2 A 和 2 A，干路总电流为 7 A。电源电压应为正值（伏），按顺序传入二至六个正电阻值（欧姆）。
+
+使用 `validate_component` 的 `spatialOrder` 确认严格相对位置。`x` 轴先列左侧物体，`y` 轴先列上方物体。中心对齐要求单独写在 `alignments` 中。
 
 调用 [`validate_sketch`](docs/mcp.md#sketch-objects-and-pointers) 时，每个物体用一个 `mark` 标明主体，其余组成图形的编号放在 `parts` 中。图注与所属图形之间的指示箭头用 `pointer`，两个物体之间的箭头用 `arrow`。连接线编号单独填在 `via` 中。
 
@@ -154,6 +166,16 @@ python -B -m src.server --no-model
 需要标注单位时，在 `args.unit` 中填写完整的标签，最多 12 个字符。复合单位须保留分母，例如 `"千米/小时"`。这个字段只标注结果，不会换算数值。
 
 如果模型生成的计算请求缺少 `args.unit`，且显示格式允许标注单位，调用 `validate_statement` 时须同时给出四项判断和题目所要求的单位。例如 `{"reading":{"resultUnit":"千克","goal":"match","givens":"match","conditions":"match","units":"match","evidence":"总质量是多少千克？"}}`。无单位时填 `""`，无法确定时返回 `{"reading":{"status":"unclear"}}`。Whitescroll 核对原文后，会用补全的单位重新调用 `calculate`，再次独立核验通过后才显示结果。
+
+需要指定单位和小数位数时，先检查该操作是否支持 [`args.report`](docs/mcp.md#worksheet-units-and-precision)。例如，调用 `lean_library` 时传入 `{"op":"vector_magnitude","title":"位移","args":{"x":2,"y":3,"report":{"lengthUnit":"cm","rounding":[{"symbol":"r","places":2}]}}}`，结果会同时显示精确值和近似值 `r = √(13) cm ≈ 3.61 cm`。
+
+[等概率抽取](docs/mcp.md#uniform-draws)可调用 `solve_sampling`，传入 `{"op":"finite_draws","title":"连续抽两次","args":{"sizes":[4,2],"replacement":false,"events":[{"name":"各抽一个","sequence":[1,2],"order":"any","complement":false}]}}`。两组各抽一个且顺序不限的概率为 8/15。把顺序改为 `"order":"fixed"`，只计算先抽第 1 组再抽第 2 组的情况，概率为 4/15。
+
+从[连续整数编号](docs/mcp.md#uniform-draws)中等可能地抽取一个号码时，可调用 `solve_sampling`，传入 `{"op":"integer_draw","title":"中奖号码","args":{"first":5,"last":16,"conditions":[{"kind":"remainder","divisor":3,"remainder":0},{"kind":"ending","digits":"6"}],"match":"any","language":"zh"}}`。号码 6 同时满足两个条件，只计一次。中奖号码为 6、9、12、15 和 16，中奖概率为 5/12。
+
+要求整段折线的净变化量和平均变化率，可调用 `render_plot` 并传入 `{"op":"chart","title":"水位","args":{"type":"line","points":[[2,5],[4,5],[8,14]],"work":{"queries":["netChange","averageRate"],"language":"zh","xUnit":"h","yUnit":"cm"}}}`。水位在 6 h 内升高了 9 cm，全程平均变化率为 1.5 cm/h，包含水位保持不变的时段。若要求每一段的斜率，请用 `rates`。
+
+要[给读数排序并计算统计量](docs/mcp.md#calculations-on-measurements)，可调用 `solve_science`，传入 `{"op":"statistics","title":"长度","args":{"values":[5,2,2,7],"work":{"queries":["ascending","median","range"],"language":"zh","xUnit":"","yUnit":"cm"}}}`。按原顺序保留所有读数，包括重复值。用 `render_plot` 画图或用 `render_geometry` 绘制实测值的条形图时，也可传入同样的 `work` 对象。
 
 [公式有多个结果时](docs/mcp.md#lean-subject-library)，在 `validate_operands` 和 `validate_statement` 的两次独立解读中都加上 `outputs`，按题目要求的顺序列出所求量的符号。例如，`"outputs":["U"]` 表示只取 `ohm_ir` 的电压结果。两次解读的符号及顺序须一致。直接调用公式库仍会返回所有读数。
 

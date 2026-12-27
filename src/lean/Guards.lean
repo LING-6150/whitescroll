@@ -6,7 +6,15 @@ namespace Guards
 
 def components := ["lamp", "resistor", "switch", "junction", "wire", "positive", "negative"]
 def devices := ["lamp", "resistor"]
+-- Only exact multiplication admits the factor permutation in Geometry.
+def productOperations := ["multiply"]
+-- Bound the expanded source leaves independently of the calculator step limit.
+def productLimit : Nat := 16
+def repetitions := (List.range (productLimit - 1)).map fun i => toString (i + 2)
 def nonSwitchRoles := components.erase "switch"
+-- Class topics share the input budget of Draw and Chat. Count Unicode
+-- scalar values in the complete source before sending or saving it.
+def classTopicLimit : Nat := 600
 def pathLabelLimit : Nat := 12
 def stageLabelLimit : Nat := 24
 def sketchCaptionLimit : Nat := 48
@@ -47,6 +55,18 @@ structure Ops (L B : Type) where
 
 variable {L B : Type}
 
+-- A calculation can expose its solution in a teaching example or a
+-- deliberately opened answer. During recall, every public cue is a prompt.
+def solutionVisible (o : Ops L B) (layout channel : L) : B :=
+  o.either (o.kind channel ["answer"])
+    (o.both (o.kind channel ["example", "narration"])
+      (o.negate (o.kind layout ["recall"])))
+
+-- Only whole confirmed result names may identify quantities in a
+-- generated worksheet heading. A role without quantities remains possible.
+def worksheetHeading (o : Ops L B) (bound shown heading : L) : B :=
+  o.both (o.bounded 90 heading) (o.equal bound shown)
+
 def sameIds (o : Ops L B) (xs ys : L) : B :=
   o.both (o.subset xs ys) (o.subset ys xs)
 
@@ -55,6 +75,48 @@ def permutation (o : Ops L B) (names order : L) : B :=
 
 def selection (o : Ops L B) (names selected : L) : B :=
   o.both (o.distinct selected) (o.subset selected names)
+
+-- A displayed port must have its own caption and a directed connection
+-- at that subject. In particular two ports cannot reuse one endpoint.
+-- Faces are the perpendicular projections of a caption onto its device.
+-- A contact must coincide with one projection without covering the caption.
+def portAnchor (o : Ops L B) (faces endpoint caption : L) : B :=
+  o.both (o.subset endpoint faces) (o.apart endpoint caption)
+
+-- A repeated caption must lie in exactly its specified device. If the
+-- renderer already declares an owner, it must identify that device too.
+def portOccurrence (o : Ops L B) (owner containers assigned : L) : B :=
+  o.both (o.equal owner containers) (selection o owner assigned)
+
+def portBindings (o : Ops L B) (contacts required notes captions : L) : B :=
+  o.both (selection o contacts required) (selection o notes captions)
+
+-- The host projects straight strokes onto the rectangle's four sides.
+-- One side may be interrupted by an opening between its two corners.
+def frameOutline (o : Ops L B) (corners visited sides traced : L) : B :=
+  o.both (permutation o corners visited) (permutation o sides traced)
+
+-- Every intermediate must feed a later step or be a named output. A
+-- requested intermediate can do both. References already point backwards.
+def resultCoverage (o : Ops L B) (steps used names outputs : L) : B :=
+  o.both (o.distinct names)
+    (o.both (selection o steps outputs)
+      (sameIds o steps (o.append used outputs)))
+
+-- References point strictly backwards, so the dependency closure is the
+-- unique subset containing exactly the outputs and their transitive inputs.
+-- The host restores the original IDs before comparing retained instructions.
+def projectedPlan (o : Ops L B) (available kept deps outputs witness before after : L) : B :=
+  o.both (selection o available kept)
+    (o.both (selection o kept outputs)
+      (o.both (sameIds o kept (o.append deps outputs))
+        (o.both (o.equal outputs witness) (o.equal before after))))
+
+-- One optional display unit may be omitted in a generated named plan
+-- only when empty or already represented by a per-output unit.
+def coveredUnit (o : Ops L B) (shared units : L) : B :=
+  o.both (o.both (o.single shared) (o.distinct shared))
+    (o.either (o.kind shared [""]) (o.subset shared units))
 
 -- A subject may own several labels and participate in several edges.
 -- References may repeat, but each name must have a unique declaration.
@@ -181,6 +243,15 @@ def resultBinding (o : Ops L B) (issued displayed inputs : L) : B :=
 def confirmation (o : Ops L B) (before after requested witness projected : L) : B :=
   o.both (agreement o before after requested witness) (permutation o requested projected)
 
+-- A system row includes the two (variable, coefficient) pairs and its
+-- right-hand side. Equations may be reordered, requested answers may not.
+def systemBinding (o : Ops L B) (names wanted checked rows witness issued : L) : B :=
+  o.both (o.pairCount names)
+    (o.both (o.distinct names)
+      (o.both (o.negate (o.apart wanted wanted))
+        (o.both (selection o names wanted)
+          (o.both (o.pairCount rows) (confirmation o wanted checked rows witness issued)))))
+
 -- A correction by omission partitions the candidate keys without duplicates.
 -- The two independent readings must name exactly the keys that remain.
 def confirmedSubset (o : Ops L B) (candidates optional omitted requested witness kept : L) : B :=
@@ -294,6 +365,57 @@ def native : Ops Ids Bool where
     | [x] => kinds.contains x
     | _ => false
 
+theorem solution_visible_spec (layout channel : String) :
+    solutionVisible native [layout] [channel] = true ↔
+      channel = "answer" ∨ (channel = "example" ∨ channel = "narration") ∧ layout ≠ "recall" := by
+  simp [solutionVisible, native]
+
+theorem recall_no_solution (channel : String) (closed : channel ≠ "answer") :
+    solutionVisible native ["recall"] [channel] = false := by
+  simp [solutionVisible, native, closed]
+
+theorem worksheet_heading_spec (bound shown : Ids) (heading : String) :
+    worksheetHeading native bound shown [heading] = true ↔
+      (0 < heading.length ∧ heading.length ≤ 90) ∧ bound = shown := by
+  simp [worksheetHeading, native]
+
+theorem port_anchor_spec (faces : Ids) (point label : String) :
+    portAnchor native faces [point] [label] = true ↔ point ∈ faces ∧ point ≠ label := by
+  simp [portAnchor, native]
+
+theorem port_occurrence_spec (owner : String) (containers assigned : Ids) :
+    portOccurrence native [owner] containers assigned = true ↔
+      [owner] = containers ∧ assigned.Nodup ∧ assigned ⊆ [owner] := by
+  simp only [portOccurrence, selection, native, Bool.and_eq_true, decide_eq_true_eq]
+
+theorem port_bindings_spec (contacts required notes captions : Ids) :
+    portBindings native contacts required notes captions = true ↔
+      (required.Nodup ∧ required ⊆ contacts) ∧ (captions.Nodup ∧ captions ⊆ notes) := by
+  simp only [portBindings, selection, native, Bool.and_eq_true, decide_eq_true_eq]
+
+theorem frame_outline_spec (corners visited sides traced : Ids) :
+    frameOutline native corners visited sides traced = true ↔
+      (visited.Nodup ∧ corners ⊆ visited ∧ visited ⊆ corners) ∧
+      (traced.Nodup ∧ sides ⊆ traced ∧ traced ⊆ sides) := by
+  simp only [frameOutline, permutation, sameIds, native, Bool.and_eq_true, decide_eq_true_eq]
+
+theorem result_coverage_spec (steps used names outputs : Ids) :
+    resultCoverage native steps used names outputs = true ↔
+      names.Nodup ∧ (outputs.Nodup ∧ outputs ⊆ steps) ∧
+      steps ⊆ used ++ outputs ∧ used ++ outputs ⊆ steps := by
+  simp only [resultCoverage, selection, sameIds, native, Bool.and_eq_true, decide_eq_true_eq]
+
+theorem projected_plan_spec (available kept deps outputs witness before after : Ids) :
+    projectedPlan native available kept deps outputs witness before after = true ↔
+      (kept.Nodup ∧ kept ⊆ available) ∧ (outputs.Nodup ∧ outputs ⊆ kept) ∧
+      (kept ⊆ deps ++ outputs ∧ deps ++ outputs ⊆ kept) ∧
+      outputs = witness ∧ before = after := by
+  simp only [projectedPlan, selection, sameIds, native, Bool.and_eq_true, decide_eq_true_eq]
+
+theorem covered_unit_spec (label : String) (units : Ids) :
+    coveredUnit native [label] units = true ↔ label = "" ∨ label ∈ units := by
+  simp [coveredUnit, native]
+
 theorem placement_roles (t a : String) :
     placementPair native [t] [a] = true ↔ t ∈ textKinds ∧ a ∈ referenceKinds := by
   simp [placementPair, placementText, native]
@@ -378,7 +500,99 @@ theorem caption_bound (xs : Ids) (limit : Nat) :
     native.bounded limit xs = true ↔ ∀ x ∈ xs, 0 < x.length ∧ x.length ≤ limit := by
   simp [native]
 
+def classTopic (o : Ops L B) (topic : L) : B :=
+  o.both (oneTarget o topic) (o.bounded classTopicLimit topic)
+
+theorem class_topic_spec (xs : Ids) :
+    classTopic native xs = true ↔
+      xs.length = 1 ∧ ∀ x ∈ xs, 0 < x.length ∧ x.length ≤ classTopicLimit := by
+  change (oneTarget native xs && native.bounded classTopicLimit xs) = true ↔ _
+  simp only [Bool.and_eq_true, one_target_exact, caption_bound]
+
 def quotePairs := ["\"\"", "''", "“”", "‘’", "「」", "『』"]
+
+-- An omitted frame can only be recovered from adjacent quotation marks.
+-- Brackets and title marks require an explicit declaration by the reader.
+def passageQuotes := quotePairs ++ ["«»", "‹›", "„“", "‚‘", "„”", "‚’", "»«", "›‹", "〝〞", "〝〟"]
+def passageBrackets := ["()", "[]", "{}", "（）", "［］", "｛｝", "【】", "〔〕", "〖〗",
+                        "〘〙", "〚〛", "〈〉", "《》", "｢｣", "⟨⟩", "⟪⟫"]
+
+def passageFrame (o : Ops L B) (pair mode : L) : B :=
+  o.either (o.both (o.kind mode ["adjacent"]) (o.kind pair passageQuotes))
+    (o.both (o.kind mode ["declared"]) (o.kind pair (passageQuotes ++ passageBrackets)))
+
+theorem passage_frame_spec (pair mode : String) :
+    passageFrame native [pair] [mode] = true ↔
+      (mode = "adjacent" ∧ pair ∈ passageQuotes) ∨
+      (mode = "declared" ∧ (pair ∈ passageQuotes ∨ pair ∈ passageBrackets)) := by
+  simp [passageFrame, native]
+
+-- A point difference is defined only on the same affine axis.
+def coordinateDifference (o : Ops L B) (kind left right : L) : B :=
+  o.both (o.kind kind ["subtract"]) (o.both (oneTarget o left) (o.equal left right))
+
+theorem coordinate_difference_spec (kind : String) (left right : Ids) :
+    coordinateDifference native [kind] left right = true ↔
+      kind = "subtract" ∧ left.length = 1 ∧ left = right := by
+  cases left with
+  | nil => simp [coordinateDifference, oneTarget, native]
+  | cons x tail =>
+    cases tail <;> simp [coordinateDifference, oneTarget, native]
+
+-- An empty sequence places no constraint on evaluation. Otherwise both
+-- readers must identify the same distinct output positions in the same
+-- order, and the subsequence of work for those outputs must agree.
+def workingOrder (o : Ops L B) (outputs first second actual : L) : B :=
+  o.both (selection o outputs first) (o.both (o.negate (oneTarget o first))
+    (o.both (o.equal first second) (o.equal first actual)))
+
+theorem working_order_spec (os a b xs : Ids) :
+    workingOrder native os a b xs = true ↔
+      (a.Nodup ∧ a ⊆ os) ∧ a.length ≠ 1 ∧ a = b ∧ a = xs := by
+  cases a with
+  | nil => simp [workingOrder, selection, oneTarget, native]
+  | cons x xs =>
+    cases xs <;> simp [workingOrder, selection, oneTarget, native]
+
+-- A scale may be checked at each complete product if its intermediate
+-- is private and every use is once in a named multiplication.
+def scaleProducts (o : Ops L B) (prior visible uses kinds : L) : B :=
+  o.both (o.apart prior visible) (o.both (o.single (o.first uses))
+    (o.both (selection o visible uses) (o.uniform uses kinds "multiply")))
+
+theorem scale_products_spec (prior : String) (visible uses kinds : Ids) :
+    scaleProducts native [prior] visible uses kinds = true ↔
+      prior ∉ visible ∧ uses ≠ [] ∧ (uses.Nodup ∧ uses ⊆ visible) ∧
+      (uses.length = kinds.length ∧ ∀ k ∈ kinds, k = "multiply") := by
+  cases uses <;> simp [scaleProducts, selection, native]
+
+-- A private product or quotient can feed the reciprocal operation.
+-- The sole use must be the specified operand. A published intermediate
+-- has its own unit obligations and cannot carry an implicit factor.
+def reciprocalPair (o : Ops L B) (first second prior visible uses target : L) : B :=
+  o.both (o.either
+    (o.both (o.kind first ["multiply"]) (o.kind second ["divide"]))
+    (o.both (o.kind first ["divide"]) (o.kind second ["multiply"])))
+    (o.both (o.apart prior visible) (o.equal uses target))
+
+theorem reciprocal_pair_spec (a b prior target : String) (visible uses : Ids) :
+    reciprocalPair native [a] [b] [prior] visible uses [target] = true ↔
+      ((a = "multiply" ∧ b = "divide") ∨ (a = "divide" ∧ b = "multiply")) ∧
+      prior ∉ visible ∧ uses = [target] := by
+  simp [reciprocalPair, native]
+
+-- Unicode categories come from the host. An automatic break cannot
+-- strand an opening mark or detach a closing mark from its base.
+def opensLinePair := ["Ps", "Pi"]
+def followsBase := ["Pe", "Pf", "Po", "Mn", "Mc", "Me"]
+
+def wrapBoundary (o : Ops L B) (left right : L) : B :=
+  o.both (o.negate (o.kind left opensLinePair)) (o.negate (o.kind right followsBase))
+
+theorem wrap_boundary_spec (left right : String) :
+    wrapBoundary native [left] [right] = true ↔
+      left ∉ opensLinePair ∧ right ∉ followsBase := by
+  simp [wrapBoundary, native]
 
 -- The host supplies the first and last character and the untouched interior.
 def captionFrame (o : Ops L B) (pair body confirmed : L) : B :=
@@ -565,6 +779,19 @@ theorem confirmation_spec (before after requested witness projected : Ids) :
       (projected.Nodup ∧ requested ⊆ projected ∧ projected ⊆ requested) := by
   simp [confirmation, agreement, sameRows, permutation, sameIds, native, and_assoc]
 
+theorem system_binding_spec (names wanted checked rows witness issued : Ids) :
+    systemBinding native names wanted checked rows witness issued = true ↔
+      names.length = 2 ∧ names.Nodup ∧ wanted ≠ [] ∧
+      (wanted.Nodup ∧ wanted ⊆ names) ∧ rows.length = 2 ∧
+      wanted = checked ∧ rows.Nodup ∧
+      (witness.Nodup ∧ rows ⊆ witness ∧ witness ⊆ rows) ∧
+      (issued.Nodup ∧ rows ⊆ issued ∧ issued ⊆ rows) := by
+  have nonempty : native.negate (native.apart wanted wanted) = true ↔ wanted ≠ [] := by
+    cases wanted <;> simp [native]
+  simp only [systemBinding, show native.both = Bool.and from rfl, Bool.and_eq_true,
+    nonempty, authorized_selection, confirmation_spec]
+  simp [native]
+
 theorem confirmed_coverage {before after requested witness projected : Ids}
     (h : confirmation native before after requested witness projected = true) (k : String) :
     (k ∈ projected ↔ k ∈ requested) ∧ (k ∈ projected ↔ k ∈ witness) := by
@@ -705,12 +932,250 @@ theorem no_inference_with_switch (nodes typed roles : Ids)
     simpa [native] using (Bool.and_eq_true_iff.mp valid).2
   exact fun h => (by decide : "switch" ∉ nonSwitchRoles) (allowed h)
 
+-- A source-only decision can authorize a tool to supply the whole page
+-- only when there are no unsatisfied header or illustration obligations.
+def worksheetPage (o : Ops L B) (task language operation allowed pending : L) : B :=
+  o.both (o.kind task ["required"]) (o.both (o.kind language ["en", "zh"])
+    (o.both (o.both (oneTarget o operation) (o.subset operation allowed))
+      (o.negate (o.single (o.first pending)))))
+
+theorem worksheet_page_spec (task lang : String) (ops allowed pending : Ids) :
+    worksheetPage native [task] [lang] ops allowed pending = true ↔
+      task = "required" ∧ (lang = "en" ∨ lang = "zh") ∧ (ops.length = 1 ∧ ops ⊆ allowed) ∧ pending = [] := by
+  cases ops <;> cases pending <;> simp [worksheetPage, oneTarget, native]
+
+-- A completed response can be discarded for a format clarification
+-- only before dispatch, once, and only for a recognized envelope.
+-- The stream adapter checks termination and validates any call framing.
+def clarifyEnvelope (o : Ops L B) (body finish published attempts : L) : B :=
+  let shape := o.either (o.both (o.kind body ["text"]) (o.kind finish ["stop"]))
+                        (o.both (o.kind body ["mixed"]) (o.kind finish ["tool_calls"]))
+  o.both shape (o.negate (o.single (o.first (o.append published attempts))))
+
+theorem clarify_envelope_spec (b f : String) (p a : Ids) :
+    clarifyEnvelope native [b] [f] p a = true ↔
+      ((b = "text" ∧ f = "stop") ∨ (b = "mixed" ∧ f = "tool_calls")) ∧ p = [] ∧ a = [] := by
+  cases p <;> cases a <;> simp [clarifyEnvelope, native] <;> grind
+
+-- A directed polyline has at least one segment. Both endpoints and every
+-- joint must coincide exactly. An internal cycle cannot witness a connection.
+def directedChain (o : Ops L B) (start tails heads finish : L) : B :=
+  let vertices := o.append start heads
+  o.both (o.single start) (o.both (o.single finish)
+    (o.both (o.single (o.first tails))
+      (o.both (o.distinct vertices) (o.equal vertices (o.append tails finish)))))
+
+theorem directed_chain_spec (a b : String) (ts hs : Ids) :
+    directedChain native [a] ts hs [b] = true ↔
+      ts ≠ [] ∧ (a :: hs).Nodup ∧ a :: hs = ts ++ [b] := by
+  cases ts <;> simp [directedChain, native]
+
+-- A shared conversion can reach a group of named products only if
+-- the outputs have one common physical scale attainable by the factor.
+def productScaleAllowed (o : Ops L B) (targets attainable : L) : B :=
+  o.both (o.single targets) (o.subset targets attainable)
+
+theorem product_scale_allowed_spec (ts allowed : Ids) :
+    productScaleAllowed native ts allowed = true ↔
+      (ts ≠ [] ∧ ∀ t ∈ ts, t = ts.headD "") ∧ ts ⊆ allowed := by
+  cases ts <;> simp [productScaleAllowed, native]
+
+-- Each connected count must have its own source identity. Both readings
+-- must preserve the ordered excerpts and the exact intervening text.
+def linkedCounts (o : Ops L B) (names units first second projected : L) : B :=
+  o.both (o.pairCount names) (o.both (o.distinct names)
+    (o.both (o.uniform names units "ratio")
+      (o.both (o.equal first second) (o.equal first projected))))
+
+theorem linked_counts_spec (ns us a b xs : Ids) :
+    linkedCounts native ns us a b xs = true ↔
+      ns.length = 2 ∧ ns.Nodup ∧ (ns.length = us.length ∧ ∀ u ∈ us, u = "ratio") ∧
+        a = b ∧ a = xs := by
+  unfold linkedCounts
+  change (decide (ns.length = 2) && (decide ns.Nodup &&
+      (decide (ns.length = us.length ∧ ∀ u ∈ us, u = "ratio") &&
+       (decide (a = b) && decide (a = xs))))) = true ↔ _
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+
+-- Compare canonical addend lists without erasing duplicate occurrences.
+-- The host expands additions up to named results and sorts the IDs.
+def repeatedTerms (o : Ops L B) (kind count names first second projected : L) : B :=
+  o.both (o.kind kind ["multiply"]) (o.both (o.kind count repetitions)
+    (o.both (o.branches projected) (o.both (o.subset projected names)
+      (o.both (o.equal first second) (o.equal first projected)))))
+
+theorem repeated_terms_spec (k c : String) (ns a b xs : Ids) :
+    repeatedTerms native [k] [c] ns a b xs = true ↔
+      k = "multiply" ∧ c ∈ repetitions ∧ native.branches xs = true ∧
+        xs ⊆ ns ∧ a = b ∧ a = xs := by
+  unfold repeatedTerms
+  change (native.kind [k] ["multiply"] && (native.kind [c] repetitions &&
+          (native.branches xs && (decide (xs ⊆ ns) && (decide (a = b) && decide (a = xs)))))) = true ↔ _
+  simp only [Bool.and_eq_true, single_kind, decide_eq_true_eq]
+  change (_ ∧ repetitions.contains c = true ∧ _) ↔ _
+  simp
+
+-- Only an integral multiplicity on the exponent side of a power can
+-- stand for a repeated source factor. It has no physical scale of its own.
+def factorExponent (o : Ops L B) (kind side count : L) : B :=
+  o.both (o.kind kind ["power"]) (o.both (o.kind side ["right"]) (o.kind count repetitions))
+
+theorem factor_exponent_spec (k s c : String) :
+    factorExponent native [k] [s] [c] = true ↔
+      k = "power" ∧ s = "right" ∧ ∃ i < productLimit - 1, toString (i + 2) = c := by
+  change (native.kind [k] ["power"] && (native.kind [s] ["right"] &&
+          repetitions.contains c)) = true ↔ _
+  simp only [Bool.and_eq_true, single_kind, List.contains_iff_mem, repetitions,
+    List.mem_map, List.mem_range]
+  simp
+
+-- A direct sum or difference can be reconstructed only from two
+-- available source quantities. The host checks signed evidence separately.
+def sourcePair (o : Ops L B) (kind operands givens : L) : B :=
+  o.both (o.kind kind ["add","subtract"]) (o.both (o.pairCount operands) (o.subset operands givens))
+
+theorem source_pair_spec (k : String) (xs gs : Ids) :
+    sourcePair native [k] xs gs = true ↔
+      (k = "add" ∨ k = "subtract") ∧ xs.length = 2 ∧ xs ⊆ gs := by
+  simp [sourcePair, native]
+
+-- A missing magnitude must be unique in the proposed operands. Replacing
+-- it must preserve every ordered expression read independently.
+def expandOperand (o : Ops L B) (slots projected witness : L) : B :=
+  o.both (oneTarget o slots) (o.both (o.single (o.first projected)) (o.equal projected witness))
+
+theorem expand_operand_spec (ss ps ws : Ids) :
+    expandOperand native ss ps ws = true ↔ ss.length = 1 ∧ ps ≠ [] ∧ ps = ws := by
+  unfold expandOperand
+  change (oneTarget native ss && (native.single (native.first ps) && decide (ps = ws))) = true ↔ _
+  simp only [Bool.and_eq_true, one_target_exact]
+  cases ps <;> simp [native]
+
+-- Equivalent products do not establish permission to change an explicit method.
+def regroupProducts (o : Ops L B) (first second : L) : B :=
+  o.both (o.kind first ["unspecified"]) (o.equal first second)
+
+theorem regroup_products_spec (a b : Ids) :
+    regroupProducts native a b = true ↔ a = ["unspecified"] ∧ a = b := by
+  change (native.kind a ["unspecified"] && decide (a = b)) = true ↔ _
+  simp only [Bool.and_eq_true, single_kind, decide_eq_true_eq]
+
+-- The reader binds the written spelling and a same-scale standard symbol
+-- to a single output. Empty symbols cannot license a different count label.
+def translatedUnit (o : Ops L B) (spelling symbol shown : L) : B :=
+  o.both (oneTarget o shown) (o.both (o.negate (o.kind shown [""]))
+    (o.either (o.equal spelling shown) (o.equal symbol shown)))
+
+theorem translated_unit_spec (a b c : Ids) :
+    translatedUnit native a b c = true ↔
+      c.length = 1 ∧ c ≠ [""] ∧ (a = c ∨ b = c) := by
+  change (oneTarget native c && (!native.kind c [""] && (decide (a = c) || decide (b = c)))) = true ↔ _
+  simp only [Bool.and_eq_true, Bool.or_eq_true, one_target_exact, decide_eq_true_eq,
+             Bool.not_eq_true', Bool.eq_false_iff, single_kind, ne_eq]
+
+-- A discrepancy in one output can ask for a common unit only if a
+-- single explicit change of scale connects identical operand trees.
+def scaleWitness (o : Ops L B) (differences kind input other : L) : B :=
+  o.both (oneTarget o differences) (o.both (o.kind kind ["multiply","divide"])
+    (o.both (oneTarget o input) (o.equal input other)))
+
+theorem scale_witness_spec (ds : Ids) (k : String) (a b : Ids) :
+    scaleWitness native ds [k] a b = true ↔
+      ds.length = 1 ∧ (k = "multiply" ∨ k = "divide") ∧ a.length = 1 ∧ a = b := by
+  unfold scaleWitness
+  change (oneTarget native ds && (native.kind [k] ["multiply","divide"] &&
+    (oneTarget native a && decide (a = b)))) = true ↔ _
+  simp only [Bool.and_eq_true, one_target_exact, decide_eq_true_eq]
+  simp [native]
+
+-- Percent-of and the percentage represented by a share have different
+-- operations. Only one terminal output may request this clarification.
+def shareReading (o : Ops L B) (disputed terminal kind unit quotient display : L) : B :=
+  o.both (oneTarget o disputed) (o.both (o.equal disputed terminal)
+    (o.both (o.kind kind ["percent"]) (o.both (o.kind unit ["%"])
+      (o.both (o.kind quotient ["divide"]) (o.kind display ["multiply"])))))
+
+theorem share_reading_spec (ds ts op u q d : Ids) :
+    shareReading native ds ts op u q d = true ↔
+      ds.length = 1 ∧ ds = ts ∧ op = ["percent"] ∧ u = ["%"] ∧
+      q = ["divide"] ∧ d = ["multiply"] := by
+  unfold shareReading
+  change (oneTarget native ds && (decide (ds = ts) && (native.kind op ["percent"] &&
+    (native.kind u ["%"] && (native.kind q ["divide"] && native.kind d ["multiply"]))))) = true ↔ _
+  simp only [Bool.and_eq_true, one_target_exact, single_kind, decide_eq_true_eq]
+
+-- A record in place of an array can trigger one fresh reading only.
+-- JSON decoding rejects duplicate keys. Compare the complete field sets
+-- before validating the typed record and binding its facts across readings.
+def completeRecord (o : Ops L B) (required supplied attempts : L) : B :=
+  o.both (o.single (o.first required))
+    (o.both (permutation o required supplied) (o.negate (o.single (o.first attempts))))
+
+def clarifyCollection (o : Ops L B) (expected actual required supplied attempts : L) : B :=
+  o.both (o.both (o.kind expected ["array"]) (o.kind actual ["object"]))
+    (completeRecord o required supplied attempts)
+
+theorem clarify_collection_spec (e a : String) (r s t : Ids) :
+    clarifyCollection native [e] [a] r s t = true ↔
+      (e = "array" ∧ a = "object") ∧ r ≠ [] ∧
+        (s.Nodup ∧ r ⊆ s ∧ s ⊆ r) ∧ t = [] := by
+  cases r <;> cases t <;> simp [clarifyCollection, completeRecord, permutation, sameIds, native]
+
+-- A bare object can identify exactly one requested component, only when
+-- its complete schema leaves no ambiguity with the enclosing field name.
+def clarifyRecord (o : Ops L B) (wrapper required supplied attempts : L) : B :=
+  o.both (oneTarget o wrapper) (o.both (o.negate (o.subset wrapper supplied))
+    (completeRecord o required supplied attempts))
+
+theorem clarify_record_spec (w r s t : Ids) :
+    clarifyRecord native w r s t = true ↔
+      w.length = 1 ∧ (¬ w ⊆ s) ∧ r ≠ [] ∧ (s.Nodup ∧ r ⊆ s ∧ s ⊆ r) ∧ t = [] := by
+  unfold clarifyRecord
+  change (oneTarget native w && (!decide (w ⊆ s) && completeRecord native r s t)) = true ↔ _
+  simp only [Bool.and_eq_true, one_target_exact]
+  cases r <;> cases t <;> simp [completeRecord, permutation, sameIds, native]
+
 structure Rule (L B : Type) where
   name : String
   params : List String
   apply : List L → Option B
 
 def catalogue (o : Ops L B) : List (Rule L B) := [
+  ⟨"worksheet_page", ["task", "language", "operation", "allowed", "pending"],
+    fun | [t,l,c,a,p] => some (worksheetPage o t l c a p) | _ => none⟩,
+  ⟨"directed_chain", ["start", "tails", "heads", "finish"],
+    fun | [a,t,h,b] => some (directedChain o a t h b) | _ => none⟩,
+  ⟨"regroup_products", ["first", "second"],
+    fun | [a,b] => some (regroupProducts o a b) | _ => none⟩,
+  ⟨"translated_unit", ["spelling", "symbol", "shown"],
+    fun | [a,b,c] => some (translatedUnit o a b c) | _ => none⟩,
+  ⟨"scale_witness", ["differences", "operation", "operand", "other"],
+    fun | [d,k,a,b] => some (scaleWitness o d k a b) | _ => none⟩,
+  ⟨"share_reading", ["disputed", "terminal", "kind", "unit", "quotient", "display"],
+    fun | [ds,ts,k,u,q,d] => some (shareReading o ds ts k u q d) | _ => none⟩,
+  ⟨"class_topic", ["topic"], fun | [t] => some (classTopic o t) | _ => none⟩,
+  ⟨"working_order", ["outputs", "first", "second", "actual"],
+    fun | [os,a,b,xs] => some (workingOrder o os a b xs) | _ => none⟩,
+  ⟨"scale_products", ["prior", "visible", "uses", "kinds"],
+    fun | [p,v,u,k] => some (scaleProducts o p v u k) | _ => none⟩,
+  ⟨"product_scale_allowed", ["targets", "attainable"],
+    fun | [ts,allowed] => some (productScaleAllowed o ts allowed) | _ => none⟩,
+  ⟨"linked_counts", ["names", "units", "first", "second", "projected"],
+    fun | [ns,us,a,b,xs] => some (linkedCounts o ns us a b xs) | _ => none⟩,
+  ⟨"repeated_terms", ["kind", "count", "names", "first", "second", "projected"],
+    fun | [k,c,ns,a,b,xs] => some (repeatedTerms o k c ns a b xs) | _ => none⟩,
+  ⟨"factor_exponent", ["kind", "side", "count"],
+    fun | [k,s,c] => some (factorExponent o k s c) | _ => none⟩,
+  ⟨"source_pair", ["kind", "operands", "givens"],
+    fun | [k,xs,gs] => some (sourcePair o k xs gs) | _ => none⟩,
+  ⟨"expand_operand", ["slots", "projected", "witness"],
+    fun | [ss,ps,ws] => some (expandOperand o ss ps ws) | _ => none⟩,
+  ⟨"clarify_record", ["wrapper", "required", "supplied", "attempts"],
+    fun | [w,r,s,t] => some (clarifyRecord o w r s t) | _ => none⟩,
+  ⟨"clarify_collection", ["expected", "actual", "required", "supplied", "attempts"],
+    fun | [e,a,r,s,t] => some (clarifyCollection o e a r s t) | _ => none⟩,
+  ⟨"clarify_envelope", ["body", "finish", "published", "attempts"],
+    fun | [b,f,p,a] => some (clarifyEnvelope o b f p a) | _ => none⟩,
   ⟨"object_kind", ["scope", "tag"], fun | [s,t] => some (objectKind o s t) | _ => none⟩,
   ⟨"recognized_marks", ["shapes", "texts", "edges", "bodies", "captions", "connectors"],
     fun | [s,t,e,b,c,k] => some (recognizedMarks o s t e b c k) | _ => none⟩,
@@ -736,6 +1201,24 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
     fun | [n,i,j,k] => some (inlineStop o n i j k) | _ => none⟩,
   ⟨"scoped_partition", ["scope", "direct", "shared"],
     fun | [s,d,h] => some (scopedPartition o s d h) | _ => none⟩,
+  ⟨"port_anchor", ["faces", "endpoint", "caption"],
+    fun | [f,e,c] => some (portAnchor o f e c) | _ => none⟩,
+  ⟨"port_occurrence", ["owner", "containers", "assigned"],
+    fun | [t,c,a] => some (portOccurrence o t c a) | _ => none⟩,
+  ⟨"port_bindings", ["contacts", "required", "notes", "captions"],
+    fun | [c,r,n,l] => some (portBindings o c r n l) | _ => none⟩,
+  ⟨"frame_outline", ["corners", "visited", "sides", "traced"],
+    fun | [c,v,s,t] => some (frameOutline o c v s t) | _ => none⟩,
+  ⟨"projected_plan", ["available", "kept", "deps", "outputs", "witness", "before", "after"],
+    fun | [a,k,d,r,w,b,p] => some (projectedPlan o a k d r w b p) | _ => none⟩,
+  ⟨"solution_visible", ["layout", "channel"],
+    fun | [l,c] => some (solutionVisible o l c) | _ => none⟩,
+  ⟨"worksheet_heading", ["bound", "shown", "heading"],
+    fun | [b,s,h] => some (worksheetHeading o b s h) | _ => none⟩,
+  ⟨"covered_unit", ["shared", "units"],
+    fun | [s,u] => some (coveredUnit o s u) | _ => none⟩,
+  ⟨"result_coverage", ["steps", "used", "names", "outputs"],
+    fun | [s,u,n,r] => some (resultCoverage o s u n r) | _ => none⟩,
   ⟨"bound_references", ["declared", "refs"],
     fun | [d,r] => some (boundReferences o d r) | _ => none⟩,
   ⟨"placement_text", ["target"], fun | [t] => some (placementText o t) | _ => none⟩,
@@ -769,10 +1252,18 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
   ⟨"series_names", ["names"], fun | [xs] => some (o.bounded seriesNameLimit xs) | _ => none⟩,
   ⟨"caption_frame", ["pair", "body", "confirmed"],
     fun | [p,b,c] => some (captionFrame o p b c) | _ => none⟩,
+  ⟨"coordinate_difference", ["kind", "left", "right"],
+    fun | [k,l,r] => some (coordinateDifference o k l r) | _ => none⟩,
+  ⟨"reciprocal_pair", ["first", "second", "prior", "visible", "uses", "target"],
+    fun | [a,b,k,v,u,t] => some (reciprocalPair o a b k v u t) | _ => none⟩,
+  ⟨"wrap_boundary", ["left", "right"], fun | [l,r] => some (wrapBoundary o l r) | _ => none⟩,
+  ⟨"passage_frame", ["pair", "mode"], fun | [p,m] => some (passageFrame o p m) | _ => none⟩,
   ⟨"sketch_captions", ["captions"], fun | [xs] => some (o.bounded sketchCaptionLimit xs) | _ => none⟩,
   ⟨"axis_labels", ["labels"], fun | [xs] => some (o.bounded axisLabelLimit xs) | _ => none⟩,
   ⟨"framing", ["views"], fun | [xs] => some (framing o xs) | _ => none⟩,
   ⟨"same_ids", ["left", "right"], fun | [x,y] => some (sameIds o x y) | _ => none⟩,
+  ⟨"system_binding", ["names", "wanted", "checked", "rows", "witness", "issued"],
+    fun | [a,b,c,d,e,f] => some (systemBinding o a b c d e f) | _ => none⟩,
   ⟨"selection", ["names", "selected"], fun | [x,y] => some (selection o x y) | _ => none⟩,
   ⟨"switch_change", ["switches", "target", "before", "after", "requested"],
     fun | [s,t,b,a,r] => some (switchChange o s t b a r) | _ => none⟩,
@@ -857,18 +1348,20 @@ def browserOps : Ops String String where
 def emit (browser : Bool) : Except String String := do
   let header := " Generated by src/lean/Guards.lean. Run python -B -m src.lean write.\n"
   let mut result := if browser then "// @ts-check\n//" ++ header else "#" ++ header
-  for (name, n) in [("PATH_LABEL_LIMIT", pathLabelLimit), ("STAGE_LABEL_LIMIT", stageLabelLimit),
+  for (name, n) in [("CLASS_TOPIC_LIMIT", classTopicLimit), ("PRODUCT_LIMIT", productLimit),
+                     ("PATH_LABEL_LIMIT", pathLabelLimit), ("STAGE_LABEL_LIMIT", stageLabelLimit),
                     ("SKETCH_CAPTION_LIMIT", sketchCaptionLimit),
                     ("AXIS_LABEL_LIMIT", axisLabelLimit), ("SERIES_NAME_LIMIT", seriesNameLimit)] do
     let value := name ++ " = " ++ toString n
     result := result ++ if browser then "export const " ++ value ++ ";\n" else value ++ "\n"
   for (name, values) in [("COMPONENTS", components), ("DEVICES", devices),
+      ("PRODUCT_OPERATIONS", productOperations),
       ("SELECTABLE_KINDS", selectableKinds),
       ("NON_SWITCH_ROLES", nonSwitchRoles), ("FIRST_VIEWS", firstViews), ("STEP_VIEWS", views)] do
     let items := String.intercalate ", " (values.map fun v => "\"" ++ v ++ "\"")
     result := result ++ if browser then
       "export const " ++ name ++ " = Object.freeze([" ++ items ++ "]);\n"
-    else name ++ " = (" ++ items ++ ")\n"
+    else name ++ " = (" ++ items ++ (if values.length = 1 then "," else "") ++ ")\n"
   for rule in catalogue (if browser then browserOps else pythonOps) do
     let some body := rule.apply rule.params | throw ("Invalid parameters of " ++ rule.name)
     let signature := rule.name ++ "(" ++ String.intercalate ", " rule.params ++ ")"

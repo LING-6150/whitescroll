@@ -703,7 +703,7 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
                 "Use icon NAME cx cy size id, label COLOR id cx cy text or link COLOR fromID toID. "
                 "Available icon names: " + ", ".join(ART))
         initial = raw.get("study")
-        raw = gaps.fill(raw,request,complete,context)
+        raw = gaps.fill(raw,request,complete,context,source=data["topic"])
         if rating_order:
             args = raw["study"]["args"]
             keys = args["ohms"]

@@ -107,10 +107,12 @@ structure Law where
   inputs : List Input
   outputs : List Reading
   assumptions : List Check
+  lengths : List String
+  powers : List Nat
 
 def law (name description : String) (inputs : List Input) (outputs : List Reading)
-    (assumptions : List Check := []) : Law :=
-  ⟨name, description, inputs, outputs, assumptions⟩
+    (assumptions : List Check := []) (lengths : List String := []) (powers : List Nat := []) : Law :=
+  ⟨name, description, inputs, outputs, assumptions, lengths, powers⟩
 
 -- A numerical kernel and an exact expression can share input predicates
 -- without treating a floating-point evaluation as a rational identity.
@@ -118,13 +120,20 @@ structure Contract where
   name : String
   inputs : List Input
   checks : List Check
+  -- A homogeneous geometry formula can use a shared, caller-supplied
+  -- length unit. Output exponents follow the declared worksheet order.
+  lengths : List String
+  powers : List Nat
+  interchangeable : List String
 
-def contract (name : String) (inputs : List Input) (conditions : List Check := []) : Contract :=
+def contract (name : String) (inputs : List Input) (conditions : List Check := [])
+    (lengths : List String := []) (powers : List Nat := [])
+    (interchangeable : List String := []) : Contract :=
   ⟨name, inputs, ((inputs.zipIdx.flatMap fun (p,i) => p.domain.checks (.slot i)) ++
-    conditions).eraseDups⟩
+    conditions).eraseDups, lengths, powers, interchangeable⟩
 
 def Law.contract (l : Law) :=
-  Formulas.contract l.name l.inputs (l.assumptions ++ l.outputs.flatMap Reading.checks)
+  Formulas.contract l.name l.inputs (l.assumptions ++ l.outputs.flatMap Reading.checks) l.lengths l.powers
 
 def Law.checks (l : Law) := l.contract.checks
 
@@ -181,6 +190,10 @@ def validate (db : Database) : Except String Unit := do
     let symbols := l.inputs.map Input.symbol
     let refs := l.outputs.flatMap fun r =>
       r.numerator.slots ++ r.divisor.slots ++ r.root.slots ++ r.rootDivisor.slots
+    unless l.lengths.eraseDups == l.lengths && l.lengths.isEmpty == l.powers.isEmpty &&
+        (l.powers.isEmpty || l.powers.length == l.outputs.length) &&
+        l.lengths.all (fun key => l.inputs.any (fun i => i.name == key && i.unit == "")) &&
+        l.powers.all (· ≤ 2) do throw ("Invalid shared length scale " ++ l.name)
     unless names.length > 0 && names.length ≤ 8 && names.eraseDups == names &&
         symbols.eraseDups == symbols && l.outputs.length > 0 && l.outputs.length ≤ 3 &&
         (refs ++ l.checks.flatMap Check.slots).all (· < names.length) &&
@@ -235,7 +248,10 @@ def Contract.metadata (subject : String) (c : Contract) : List (String × Json) 
   [("subject", toJson subject),
     ("inputs", toJson (c.inputs.map fun p =>
       [p.name, p.symbol, p.unit, p.domain.label])),
-    ("checks", toJson (c.checks.map (Check.render (c.inputs.map Input.symbol) false)))]
+    ("checks", toJson (c.checks.map (Check.render (c.inputs.map Input.symbol) false)))] ++
+    (if c.lengths.isEmpty then [] else
+      [("lengthInputs", toJson c.lengths), ("lengthPowers", toJson c.powers)]) ++
+    (if c.interchangeable.isEmpty then [] else [("interchangeable", toJson c.interchangeable)])
 
 def Law.metadata (subject : String) (l : Law) : Json :=
   let symbols := l.inputs.map Input.symbol

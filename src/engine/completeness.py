@@ -76,11 +76,16 @@ class Missing:
     def __init__(self, *, instruction=""):
         self.fields = {}
         self.instruction = instruction
+        self.shortenable = set()
 
-    def add(self, path, description):
+    def add(self, path, description, *, shorten=False):
         key = ".".join(map(str, path))
         require(key not in self.fields and len(self.fields) < 24, "Too many incomplete fields.")
         self.fields[key] = (path, description)
+        if shorten:
+            # Only explicitly writable display text can be rephrased. A
+            # length bound alone also occurs on evidence, IDs and exact text.
+            self.shortenable.add(key)
 
     def __bool__(self):
         return bool(self.fields)
@@ -122,14 +127,14 @@ class Missing:
             raise InvalidFigure("Invalid component JSON.") from None
         return self._apply(document, values)
 
-    def _apply(self, document, values):
+    def _apply(self, document, values, *, absent=()):
         keys = [f"value{i}" for i in range(1,len(self.fields)+1)]
         require(isinstance(values, dict) and values.keys() == set(keys),
                 "The correction must supply only the requested components.")
         result = deepcopy(document)
         for key,(name,(path,_)) in zip(keys,self.fields.items()):
             value = values[key]
-            require(value is not None, "Missing input for " + name + ".")
+            require(value is not None or key in absent, "Missing input for " + name + ".")
             target = result
             for key in path[:-1]:
                 target = target[key]
@@ -139,10 +144,190 @@ class Missing:
                 target[path[-1]] = value
         return result
 
-    def fill(self, document, original, complete, context):
-        values = structured_reply(self.request(original, context), complete,
-                                  InvalidFigure("Invalid component JSON."))
-        return self._apply(document, values)
+    def _absence(self, values, source, original, complete, trace):
+        """A null completion is ambiguous even for a field that accepts null.
+
+        Only schema-declared nullable components can be explicitly absent.
+        Require two blind readings of the original task, before merging any
+        values. A missing fact, malformed reply or uncertain reading fails.
+        """
+        if not isinstance(values,dict) or not isinstance(source,str) or not source:
+            return ()
+        declared = {f"value{i}":(name,spec) for i,(name,(_,spec)) in enumerate(self.fields.items(),1)}
+        if values.keys() != declared.keys():
+            return ()
+        missing = [key for key in declared if values[key] is None]
+        if not missing:
+            return ()
+        allowed = [key for key,(_,spec) in declared.items() if isinstance(spec,dict)
+                   and any(item.get("type") == "null" for item in spec.get("anyOf",()))]
+        if not guards.selection(allowed,missing):
+            return ()
+        from .confirmation import agree
+        probe = Missing(instruction=(
+            "Read only the original task. For each field return {state,evidence}. "
+            "Classify the meaning of the value, independently of whether the JSON key is mandatory. "
+            "Choose absent if the schema specifically calls for null in the situation described. "
+            "Choose required for a non-null value and unclear for insufficient information. "
+            "Quote the exact source passage establishing your decision in evidence."))
+        for key in missing:
+            probe.add((key,),dict(type="object",additionalProperties=False,required=["state","evidence"],
+                      description=encode(dict(field=declared[key][0],contract=declared[key][1])).decode(),
+                      properties=dict(state=dict(type="string",enum=["absent","required","unclear"]),
+                                      evidence=dict(type="string",minLength=1))))
+        def read():
+            reply = probe.fill({},original,complete,dict(request=source))
+            for key in missing:
+                row = reply[key]
+                require(isinstance(row,dict) and row.keys()=={"state","evidence"}
+                        and isinstance(row["state"],str) and guards.quoted(source,row["evidence"]),
+                        "The source must establish whether the component applies.")
+            return [(key,reply[key]["state"]) for key in missing]
+        wanted = [(k,"absent") for k in missing]
+        first = read()
+        require(agree([],[],wanted,first,first),"The required inputs are incomplete.")
+        require(agree([declared],[declared],first,read(),wanted),
+                "The source readings disagree on which inputs apply.")
+        if trace is not None:
+            trace["confirmedAbsent"] = [declared[k][0] for k in missing]
+        return missing
+
+    def _confirm_record(self, values, request, complete):
+        """A complete but unwrapped record can request a fresh source reading."""
+        from .confirmation import same_facts
+        if not isinstance(values, dict) or len(self.fields) != 1 or "value1" in values:
+            return values
+        (_, spec), = self.fields.values()
+        if (not isinstance(spec, dict) or spec.get("type") != "object"
+                or spec.get("additionalProperties") is not False
+                or set(spec["required"]) != spec["properties"].keys()
+                or not guards.clarify_record(["value1"], spec["required"], list(values), [])):
+            return values
+        system, *rest = request["messages"]
+        instruction = system["content"] + (
+            " Read the original data again. The previous response omitted the outer key. "
+            "Use exactly one top-level key, value1. Its value must be the entire requested "
+            "object with every required field inside it. Return null for uncertain data.")
+        fixed = structured_reply(dict(request, messages=[dict(system, content=instruction), *rest]),
+                                 complete, InvalidFigure("Invalid component JSON."))
+        require(isinstance(fixed, dict) and fixed.keys() == {"value1"}
+                and same_facts([values], [fixed["value1"]]),
+                "The clarified record changed the supplied facts.")
+        return fixed
+
+    def fill(self, document, original, complete, context, *, trace=None, source=None,
+             confirm_record=False):
+        request = self.request(original, context)
+        values = structured_reply(request, complete, InvalidFigure("Invalid component JSON."))
+        if confirm_record:
+            values = self._confirm_record(values, request, complete)
+        absent = self._absence(values,source,original,complete,trace)
+        result = self._apply(document, values, absent=absent)
+        if not self.shortenable:
+            return result
+        return self._shorten(result, original, complete, context, trace)
+
+    def optional_record(self, original, complete, context, project, *, trace=None):
+        """Read zero or one typed record. A bare record cannot be accepted as a list."""
+        from .confirmation import same_facts
+        ((path, spec),) = self.fields.values()
+        key, = path
+        item = spec["items"]
+        require(spec["type"] == "array" and spec["maxItems"] == 1 and
+                item["type"] == "object" and item["additionalProperties"] is False and
+                set(item["required"]) == item["properties"].keys(), "Expected a closed record list.")
+        rows = self.fill({}, original, complete, context)[key]
+        pending = None
+        if isinstance(rows, dict):
+            require(guards.clarify_collection([spec["type"]], ["object"], item["required"],
+                                              list(rows), []), "Invalid record fields.")
+            pending = project(rows)
+            retry = Missing(instruction=self.instruction + (
+                " Read the source again. The previous reply used the wrong container. "
+                "The value of value1 MUST be a JSON array with square brackets, even for "
+                "a single record. Never put a bare object in value1."))
+            retry.add(path, spec)
+            if trace is not None:
+                trace.setdefault("formatClarifications", []).append([key])
+            rows = retry.fill({}, original, complete, context)[key]
+        require(isinstance(rows, list) and len(rows) <= 1, "Expected at most one record.")
+        record = project(rows[0]) if rows else None
+        if pending is not None:
+            require(record is not None and same_facts([pending], [record]),
+                    "The clarified record changed the source facts.")
+        return record
+
+    def _shorten(self, result, original, complete, context, trace):
+        """Request one smaller patch only for valid strings still over their bound."""
+        retry = Missing(instruction=(
+            "The previous wording exceeded the display limit. Give two shorter alternatives "
+            "for each field as an array of strings, in preference order. The first should be "
+            "a concise phrase. In the second use shorter synonyms and compact punctuation. "
+            "Preserve each action and what it acts on. Avoid figurative language. "
+            "Aim for targetLength, counting spaces and punctuation. Do not repeat the rejected "
+            "wording. Keep facts, distinctions, requested names, numbers, units and the original "
+            "language. If only one faithful alternative fits, supply just that string. "
+            "Return null if none fits. " + self.instruction))
+
+
+        def field_value(document, path):
+            for key in path:
+                document = document[key]
+            return document
+
+        rejected = {}
+        for name, (path, spec) in self.fields.items():
+            if name not in self.shortenable:
+                continue
+            value = field_value(result, path)
+            limit = spec["maxLength"]
+            require(isinstance(value, str) and value.strip() and value.isprintable(),
+                    "Expected printable text for " + name + ".")
+            if rules.contains(1, limit, True, True, len(value)):
+                continue
+            rejected[name] = dict(text=value, length=len(value), targetLength=max(1, 9*limit//10))
+            retry.add(path, dict(anyOf=[
+                dict(type="array", minItems=1, maxItems=2, items=spec), spec]))
+        if not rejected:
+            return result
+        if trace is not None:
+            trace.setdefault("lengthClarifications", []).append(
+                {name:item["length"] for name,item in rejected.items()})
+        # Do not send other repaired values or let the model edit their paths.
+        data = dict(request=context.get("request", context.get("input")), overlength=rejected)
+        values = structured_reply(retry.request(original, data), complete,
+                                  InvalidFigure("Invalid shortening JSON."))
+        fixed = retry._apply(result, values)
+        review = Missing(instruction=(
+            "Independently compare each candidate with the original text and the user request. "
+            "Choose the ID of the most faithful candidate only if it retains every required "
+            "fact, action, object, quantity, unit and distinction, in the same language. "
+            "Check what each subject does and to what. Reject vagueness, invented facts, "
+            "metaphors replacing technical facts and omissions. The candidate must stand alone. "
+            "Choose reject if none preserves the meaning or if uncertain."))
+        for name, (path, _) in retry.fields.items():
+            value = field_value(fixed, path)
+            options = value if isinstance(value, list) else [value]
+            require(1 <= len(options) <= 2 and all(isinstance(s, str) and s.strip()
+                    and s.isprintable() for s in options), "Invalid shortening for " + name + ".")
+            limit = self.fields[name][1]["maxLength"]
+            valid = dict.fromkeys(s for s in options if rules.contains(1, limit, True, True, len(s)))
+            require(valid, "No shorter wording fits the limit for " + name + ".")
+            choices = {str(i):s for i,s in enumerate(valid, 1)}
+            rejected[name]["candidates"] = choices
+            review.add(path, dict(type="string", enum=["reject", *choices]))
+        # Bind the independent decision to a checked literal. The reviewer
+        # cannot propose another rewrite or change any other field.
+        selected = review.fill(result, original, complete, data)
+        for name, (path, _) in review.fields.items():
+            key = field_value(selected, path)
+            choices = rejected[name]["candidates"]
+            require(isinstance(key, str) and guards.selection(list(choices), [key]),
+                    "Could not confirm the meaning of the shortened text for " + name + ".")
+            field_value(fixed, path[:-1])[path[-1]] = choices[key]
+        if trace is not None:
+            trace.setdefault("confirmedShortenings", []).extend(review.fields)
+        return fixed
 
 
 def clarify_format(document, domains, source, request, complete, trace=None, *, keep=None, field_hint=None):
@@ -285,8 +470,8 @@ def clarify_ratings(args, source, request, complete, trace):
 
 
 def clarify_sketch_format(proposal, source, request, complete, trace):
-    """Scope clarification to an overlong generated title and missing label references."""
-    from ..drawing.drawing_commands import sketch_draft
+    """Clarify generated titles, discretionary ink and missing label references."""
+    from ..drawing.drawing_commands import INKS, sketch_draft
     from ..drawing.figures import array
     from ..planner import verbatim
     from .operations import MAX_MARKS
@@ -303,12 +488,21 @@ def clarify_sketch_format(proposal, source, request, complete, trace):
                 "An explicit or invalid sketch title cannot be shortened.")
         gaps.add(("title",), dict(type="string", minLength=1, maxLength=110,
                  description="Write a concise title in the original language. Preserve any requested "
-                             "explanation in one short sentence, without a heading or extra facts."))
+                             "explanation in one short sentence, without a heading or extra facts."), shorten=True)
     # Only a complete text primitive with a missing owner slot is eligible.
     # The explicit MCP parser still rejects a malformed label command.
     missing = {}
+    inks = []
     for i, command in enumerate(commands):
-        if sketch_draft(command, pending_caption=True):
+        draft = sketch_draft(command, pending_caption=True, pending_ink=True)
+        if draft:
+            if "color" in draft and not guards.selection(list(INKS), [draft["color"]]):
+                require(not guards.quoted(source, command.split()[1]),
+                        "A requested color is outside the available palette.")
+                gaps.add(("commands", i, "color"), dict(type="string", enum=list(INKS),
+                         description="Choose an available ink only for a discretionary color. "
+                                     "Return null for any required color or color-coded meaning."))
+                inks.append(i)
             continue
         fields = command.split(None, 1) if isinstance(command, str) else []
         require(len(fields) == 2 and fields[0].lower() == "label", "Invalid sketch command.")
@@ -323,10 +517,17 @@ def clarify_sketch_format(proposal, source, request, complete, trace):
     if trace is not None:
         trace.setdefault("formatClarifications", []).append(list(gaps.fields))
     patch = gaps.fill(dict(commands=[{} for _ in commands]), request, complete,
-                      dict(request=source, title=title, commands=commands))
+                      dict(request=source, title=title, commands=commands), trace=trace)
     if "title" in patch:
         title = verbatim(patch["title"], 110)
     fixed = commands.copy()
+    for i in inks:
+        color = patch["commands"][i]["color"]
+        require(isinstance(color, str) and guards.selection(list(INKS), [color]),
+                "Choose a supported ink.")
+        kind, _, rest = commands[i].split(None, 2)
+        fixed[i] = f"{kind} {color} {rest}"
+        require(sketch_draft(fixed[i], pending_caption=True), "Invalid revised sketch command.")
     for i, command in missing.items():
         require(guards.ordered_rows(["text"], [patch["commands"][i]["kind"]]),
                 "Unconfirmed sketch label type.")
@@ -350,7 +551,9 @@ def clarify_sketch(args, source, request, complete, trace):
     declared = [m["id"] for m in marks if "id" in m]
     require(guards.distinct(declared), "Duplicate drawing ID.")
     gaps = Missing(instruction="Use only the declared IDs. Reposition only the listed out-of-bounds "
-                   "coordinates. Shorten a caption only when specifically listed. "
+                   "coordinates. Each rejected coordinate must change to an integer inside its "
+                   "own inclusive minimum and maximum. The old value is outside this range. "
+                   "Shorten a caption only when specifically listed. "
                    "Use centres for circles and text, top-left corners for boxes. "
                    "Preserve all requested positions, alignments and connections. Return null for "
                    "an ambiguous owner, endpoint or position, or if the request cannot be satisfied.")
@@ -378,7 +581,7 @@ def clarify_sketch(args, source, request, complete, trace):
                          maxLength=guards.SKETCH_CAPTION_LIMIT,
                          description="Use a brief phrase of about 4 to 6 words in the original language. "
                                      "Shorten only generated prose. Preserve facts and exact names. "
-                                     "Return null if any requested wording would change."))
+                                     "Return null if any requested wording would change."), shorten=True)
                 slots[i, "caption"] = offset + 2
         for j, lo, hi in rejected_positions(mark):
             axis = ("x", "y")[j]
@@ -408,7 +611,7 @@ def clarify_sketch(args, source, request, complete, trace):
             " For a listed caption use a short phrase, ideally under 30 characters including spaces. "
             "You may rephrase a generated explanation. Never alter an exact requested label.")
     patch = gaps.fill(dict(commands=[{} for _ in commands]), request, complete,
-                      dict(request=source, commands=commands, declared=declared))["commands"]
+                      dict(request=source, commands=commands, declared=declared), trace=trace)["commands"]
     fixed = commands.copy()
     for i, changes in enumerate(patch):
         if not changes:
@@ -542,11 +745,138 @@ def check_continuation(original, revised, source, missing, conversions):
 
 def scalar_targets(args, source, request, complete, trace):
     """Read goals without showing any operands, steps or proposed result."""
-    if not args.get("unit") or not guards.branching([str(i) for i in range(len(args["steps"]))]):
+    if ("results" not in args
+            and not guards.branching([str(i) for i in range(len(args["steps"]))])):
+        # One scalar still receives the full statement and presentation review.
         return []
-    gaps = Missing(instruction="Identify the final quantities requested in the original task. "
-                   "Give one distinct name per requested quantity or object, including its unit "
-                   "if specified. Expand requests for each object separately. A single quantity "
+    return read_targets(source, request, complete, trace, disputed="results" in args)
+
+
+def _split_scope(source, request, complete, *, positions=(), count=None):
+    """Disambiguate a collective goal using independently quoted object identities."""
+    from .confirmation import same_facts
+    gap = Missing(instruction=(
+        "Read the full problem. Does a single final quantity apply separately to several "
+        "explicitly identified objects or situations? If so return the shortest distinct "
+        "verbatim identifier of each, in request order. Include no quantities, units or "
+        "explanations. Exclude input components of an aggregate result. Return [] for "
+        "a single answer, null for ambiguity."))
+    gap.add(("subjects",), dict(type="array", maxItems=16,
+                               items=dict(type="string", minLength=1, maxLength=80)))
+
+    context = dict(request=source)
+    if positions:
+        gap.instruction = (
+            "Count the final numerical answers requested in order, excluding intermediate values. "
+            "Count separately requested measurements separately. Are all listed one-based "
+            "positions the same quantity for distinct subjects? For each of those positions "
+            "only, copy the shortest distinguishing subject identifier in that order. "
+            "Preserve case and spelling. If a name alone is unique, omit any shared category. If the "
+            "subjects have no separate names use their distinct original measurements, "
+            "including units, exactly as written. Never calculate, invent a label or quote "
+            "a shared group name. Return null for ambiguity, a repeated answer or a single "
+            "aggregate result.")
+        context["positions"] = list(positions)
+        gap.add(("count",), dict(type="integer", minimum=1, maximum=16))
+
+    def subjects():
+        reply = gap.fill({}, request, complete, context)
+        names = reply["subjects"]
+        require(isinstance(names, list) and len(names) <= 16 and
+                all(isinstance(n, str) and 0 < len(n) <= 80 and n.isprintable()
+                    and guards.quoted(source, n) for n in names) and guards.distinct(names),
+                "Unverified identities in the requested results.")
+        if positions:
+            require(type(reply["count"]) is int and reply["count"] == count
+                    and len(names) == len(positions)
+                    and all(source.count(name) == 1 for name in names),
+                    "The repeated targets need distinct, unambiguous source excerpts.")
+            spans = sorted((source.index(name), source.index(name) + len(name)) for name in names)
+            require(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])),
+                    "The repeated targets have overlapping source excerpts.")
+        return names
+
+    first = subjects()
+    if not guards.branching(first):
+        return []
+    gap.instruction += " Confirm that the task demands a distinct answer for each subject."
+    require(same_facts(list(enumerate(first)), list(enumerate(subjects()))),
+            "The independent readings disagree on the requested subjects.")
+    return first
+
+
+def confirm_target_evidence(reading, source, request, complete, trace, *, scope=None):
+    """Replace a miscopied goal span only. No target, quantity or unit is writable."""
+    from .confirmation import confirm
+    from .response_review import _quantities
+    quote = reading["evidence"]
+    if guards.quoted(source, quote):
+        return reading
+    error = "Could not establish the requested quantities."
+    require(isinstance(quote, str) and quote.strip() and len(quote) <= len(source), error)
+    probe = Missing(instruction=(
+        "Read the original request alone. Copy the complete sentence asking for the final "
+        "numerical results, including its original punctuation and spacing. If several "
+        "sentences ask for values, give one continuous excerpt covering them all. "
+        "Count the individual numerical results in order, excluding inputs, intermediate "
+        "steps, symbolic expressions and illustrations. Count separately requested units "
+        "separately. Do not paraphrase, translate, solve or give any answers. Return null "
+        "for an unclear goal."))
+    # A reader sometimes quotes the entire task with spaces omitted. A
+    # shorter goal sentence would drop protected givens from that evidence.
+    whole = guards.space_omission(source, quote)
+    if whole:
+        from .confirmation import decimal_literals
+        require(guards.ordered_rows(list(decimal_literals(source)), list(decimal_literals(quote))), error)
+        probe.instruction = (
+            "In excerpt copy the ENTIRE original request verbatim, from first to last "
+            "character, including all givens, units, punctuation and original spaces. "
+            "In count give the number of final numerical results explicitly requested. "
+            "Count separately requested units separately. Exclude givens, intermediate "
+            "steps, symbolic formulas and illustrations. Do not solve or paraphrase. "
+            "Return null if the goal is unclear.")
+    probe.add(("excerpt",), dict(type="string", minLength=1))
+    probe.add(("count",), dict(type="integer", minimum=1, maximum=16))
+
+    if scope is not None:
+        probe.instruction += (" Independently determine the presentation as well. "
+                              "Keep the requested excerpt unchanged. " + scope.instruction)
+        probe.add(("presentation",), scope.fields["presentation"][1])
+
+    def read():
+        row = probe.fill({}, request, complete, dict(request=source))
+        if scope is not None:
+            require(isinstance(row["presentation"], str) and
+                    guards.ordered_rows([reading["presentation"]], [row["presentation"]]), error)
+        literal = row["excerpt"]
+        require(type(row["count"]) is int and row["count"] == len(reading["targets"])
+                and guards.quoted(source, literal) and source.count(literal) == 1
+                and (not whole or guards.ordered_rows([literal], [source])), error)
+        return [literal]
+
+    wanted = read()
+    probe.instruction += " Check the exact source characters and the number of final results again."
+    fixed = confirm("target evidence", reading, wanted, project=lambda r: [r["evidence"]],
+                    protected=lambda r: [source, {k:v for k,v in r.items() if k != "evidence"},
+                                         _quantities(r["evidence"])],
+                    reread=read, revise=lambda r: dict(r, evidence=wanted[0]), evidence=trace)
+    require(guards.quoted(source, fixed["evidence"]), error)
+    return fixed
+
+
+def read_targets(source, request, complete, trace, *, disputed=False):
+    """Read ordered targets without assuming a particular tool can supply them."""
+    gaps = Missing(instruction="Identify only final NUMERICAL answers requested in the original task. "
+                   "Give one distinct name per requested value, including the object and unit "
+                   "if specified, in the original request order. For unknown variables list their "
+                   "values by name. Exclude equations, formulas and solution methods used to obtain "
+                   "them. These are working requirements checked separately. Also exclude graphs, "
+                   "explanations and layouts. A chart alone is not an additional number. "
+                   "For a repeated measurement identify every individual subject by name or "
+                   "its distinguishing given in its own array item. Use distinct descriptions. "
+                   "Never group separate answers under one collective name. "
+                   "If asked for the same quantity in different "
+                   "units, give a separate target per requested unit. A single quantity "
                    "with a compound unit is one target. Exclude intermediate steps and givens. "
                    "Do not solve the problem. If ambiguous return null.")
     gaps.add(("targets",), dict(type="array", minItems=1, maxItems=16,
@@ -555,18 +885,274 @@ def scalar_targets(args, source, request, complete, trace):
     reading = gaps.fill({}, request, complete, dict(request=source))
     names = reading["targets"]
     require(isinstance(names, list) and 1 <= len(names) <= 16 and
-            all(isinstance(k, str) and k.strip() and len(k) <= 80 and k.isprintable() for k in names)
-            and guards.distinct(names) and guards.quoted(source, reading["evidence"]),
+            all(isinstance(k, str) and k.strip() and len(k) <= 80 and k.isprintable() for k in names),
             "Could not establish the requested quantities.")
+    reading = confirm_target_evidence(reading, source, request, complete, trace)
+    names = reading["targets"]
+    if not guards.distinct(names):
+        # Preserve the exact requested name and slot. Only an independently
+        # verified subject may disambiguate equal names for internal binding.
+        fixed = list(names)
+        for name in dict.fromkeys(names):
+            indices = [i for i, label in enumerate(names) if label == name]
+            if len(indices) < 2:
+                continue
+            ids = _split_scope(source, request, complete, positions=[i+1 for i in indices],
+                               count=len(names))
+            for i, subject in zip(indices, ids, strict=True):
+                fixed[i] = f"{name} ({subject})"
+        require(guards.distinct(fixed) and all(len(n) <= 80 for n in fixed),
+                "Could not establish the requested quantities.")
+        names = fixed
+        if trace is not None:
+            trace.setdefault("repaired", []).append("targets.subjects")
+    if disputed and guards.one_target(names):
+        names = _split_scope(source, request, complete) or names
     if trace is not None:
         trace["targetCount"] = len(names)
     return [] if guards.one_target(names) else names
 
 
-def bind_targets(targets, proposal, result, source, request, complete, trace):
-    """Each requested quantity needs its own checked worksheet output."""
+def _result_labels(args, source, request, complete, trace):
+    """Clarify generated display fields without reopening steps or exact user wording."""
+    from ..drawing.figures import array, fields
+    from ..mcp.visual import result_binding
+    from ..subjects.calculations import MAX_STEPS
+
+    rows = array(args["results"], 1, MAX_STEPS)
+    limits = result_binding()["properties"]
+    labels = Missing(instruction=(
+        "Use concise quantity names and compact units. Preserve the exact object, scale, "
+        "dimension and denominator. A unit field must contain only the unit or counting "
+        "noun. Return null if the requested exact text cannot be preserved."))
+    for i, row in enumerate(rows):
+        fields(row, "step name unit")
+        for key in ("name", "unit"):
+            value = row[key]
+            require(isinstance(value, str) and value.isprintable() and len(value) <= 256,
+                    "Supply short printable result labels.")
+            if not rules.contains(0, limits[key]["maxLength"], True, True, len(value)):
+                labels.add(("results", i, key), limits[key], shorten=True)
+    if labels:
+        args = labels._shorten(args, request, complete, dict(request=source), trace)
+    if "unit" in args:
+        # A duplicate shared label has no separate display slot. Require explicit
+        # confirmation before removing it from the generated draft.
+        unit = args["unit"]
+        require(isinstance(unit, str) and guards.covered_unit([unit], [r["unit"] for r in args["results"]]),
+                "A shared unit conflicts with the named output units.")
+        gap = Missing(instruction=(
+            "Check the requested units from the original task. An empty shared label is "
+            "a placeholder. Return true only if each named row gives its own full unit and "
+            "the separate shared field adds no requirement. Otherwise return null."))
+        gap.add(("redundant",), dict(type="boolean", enum=[True]))
+        reviewed = gap.fill({}, request, complete, dict(request=source, unit=unit, results=args["results"]))
+        require(reviewed["redundant"] is True, "Unresolved shared unit for named results.")
+        args = {k:v for k,v in args.items() if k != "unit"}
+        if trace is not None:
+            trace.setdefault("repaired", []).append("args.unit")
+    return args
+
+
+def plan_arithmetic(args, source, request, complete, trace, *, language=None):
+    """Review generated results before executing the registered calculator."""
+    from .response_review import result_captions
+    planned, targets = _plan_arithmetic(args, source, request, complete, trace)
+    if targets:
+        planned = result_captions(planned, source, complete, trace, language=language)
+    return planned, targets
+
+
+def _plan_arithmetic(args, source, request, complete, trace):
+    """Establish requested results before executing any generated arithmetic."""
+    from .arithmetic_review import finish_plan
+    from ..subjects.calculations import MAX_STEPS, validate_plan
+    from ..mcp.visual import calculation_schema, result_binding
+
+    if not request.get("json_object"):
+        validate_plan(args)
+        return args, []
+    if isinstance(args, dict) and "results" in args:
+        args = _result_labels(args, source, request, complete, trace)
+    validate_plan(args, partial=True, unbound=True)
+    targets = scalar_targets(args, source, request, complete, trace)
+    prior = args.get("results", [])
+    subset = len(prior) > len(targets)
+    if subset and not targets:
+        from .arithmetic_review import scalar_plan
+        return scalar_plan(args, source, request, complete, trace)
+    if subset:
+        gap = Missing(instruction=(
+            "The draft lists additional results. Select only the requested output step IDs, "
+            "in target order. Exclude unrequested working. Preserve each name and unit. "
+            "Return null if any requested answer is missing or uncertain."))
+        slots = {r["step"]: r for r in prior}
+        gap.add(("outputs",), dict(type="array", minItems=len(targets), maxItems=len(targets),
+                                   items=dict(type="string", enum=list(slots))))
+        chosen = gap.fill({}, request, complete, dict(request=source, targets=targets,
+                                                     results=prior, steps=args["steps"]))["outputs"]
+        require(isinstance(chosen, list) and len(chosen) == len(targets)
+                and all(isinstance(k, str) for k in chosen) and guards.selection(list(slots), chosen),
+                "Choose only the original result rows for the requested targets.")
+        prior = [slots[k] for k in chosen]
+        args = dict(args, results=prior)
+        if trace is not None:
+            trace.setdefault("repaired", []).append("args.results")
+    if len(prior) == len(targets):
+        return finish_plan(args, targets, source, request, complete, trace, changed=subset)
+    require(len(targets) <= MAX_STEPS and args.get("format", "working") == "working",
+            "Several quantities require a separate working result for each target.")
+    steps = args["steps"]
+    remaining = MAX_STEPS - len(steps)
+    gaps = Missing(instruction=(
+        "Bind every requested quantity to its existing arithmetic step in target order. "
+        "Step IDs start at r1. Each row has step, name (short quantity or object in the "
+        "original language without an equation), unit (complete label, empty if dimensionless). "
+        "Use each step at most once as an output. It can still feed other steps. "
+        "If an answer is missing and extra is offered, append only necessary steps using "
+        "original given numbers and earlier references. Continue the same numbering. "
+        "Use [] for extra if the calculation already covers the request. Do not repeat "
+        "steps, compute answers, replace givens or invent quantities. Return null if "
+        "the existing arithmetic is incorrect or the requested results cannot be bound."))
+    count = len(targets) - len(prior)
+    binding = result_binding()
+    context = dict(request=source, targets=targets, steps=steps)
+    if prior:
+        gaps.instruction += (
+            " Existing results are fixed and in relative order. Return ONLY missing rows. "
+            "Include position on each new row, numbered from 1 in the full target list.")
+        context["existingResults"] = prior
+        binding["properties"]["position"] = dict(type="integer", minimum=1, maximum=len(targets))
+        binding["required"] = [*binding["required"], "position"]
+    gaps.add(("results",), dict(type="array", minItems=count, maxItems=count, items=binding))
+    if remaining:
+        schema = calculation_schema()["properties"]["args"]["properties"]["steps"]
+        gaps.add(("extra",), dict(schema, minItems=0, maxItems=remaining))
+    patch = gaps.fill({}, request, complete, context)
+    extra, rows = patch.get("extra", []), patch["results"]
+    require(isinstance(extra, list) and len(extra) <= remaining and
+            isinstance(rows, list) and len(rows) == count,
+            "Provide only the missing results and steps.")
+    if prior:
+        positions = [row.get("position") for row in rows if isinstance(row, dict)]
+        require(len(positions) == count and all(type(i) is int for i in positions)
+                and guards.selection([str(i+1) for i in range(len(targets))], list(map(str, positions))),
+                "Each missing result needs its own valid target position.")
+        additions = {row.pop("position"): row for row in rows}
+        fixed = iter(prior)
+        rows = [additions[i] if i in additions else next(fixed) for i in range(1, len(targets)+1)]
+    updated = dict(args, steps=steps + extra, results=rows)
+    updated.pop("unit", None)
+    reviewed = finish_plan(updated, targets, source, request, complete, trace)
+    if trace is not None:
+        trace.setdefault("repaired", []).append("args.results")
+        if extra:
+            trace["appendedSteps"] = len(extra)
+    return reviewed
+
+
+def _confirm_dependencies(targets, result, source, request, complete, trace, *, args=None):
+    """Ask for a separate plan in a local namespace. Never send the draft or answers."""
+    from ..subjects.calculations import MAX_STEPS, SYMBOLS, LIMIT
+    from ..mcp_tools import TOOLS
+    from .arithmetic_review import compile_reading
+    from .operation_spec import PERCENT_RULE
+
+    goals = {f"q{i}": text for i,text in enumerate(targets, 1)}
+    names = [*goals, *(f"t{i}" for i in range(1, MAX_STEPS - len(goals) + 1))]
+    gaps = Missing(instruction=(
+        "Build an independent calculation for the original question. Supply one ordered "
+        "array of steps. Each step has a unique id, kind, left and right. Use each target "
+        "ID exactly once as the id of the operation producing that answer in its requested "
+        "unit. Preserve any required calculation sequence independently of answer order. "
+        "For working use the other available IDs. An operand is a given JSON number "
+        "or the exact ID of an EARLIER step. A target may also feed another target. "
+        "Never refer to a step by its position. Never supply computed values. Distinguish "
+        "per-item, group and total amounts. Use exact division for fractions. Convert an "
+        "amount by applying the scale to that amount. Bring units to a common scale before "
+        "combining quantities. " + PERCENT_RULE + " Every step must contribute to an answer. "
+        "For an uncertain task return null."))
+    ids = dict(type="string", enum=names)
+    operand = dict(oneOf=[dict(type="number", minimum=-LIMIT, maximum=LIMIT), ids])
+    fields = dict(id=ids, kind=dict(type="string", enum=list(SYMBOLS)), left=operand, right=operand)
+    step = dict(type="object", properties=fields, required=list(fields), additionalProperties=False)
+    gaps.add(("plan",), dict(type="array", minItems=len(goals), maxItems=MAX_STEPS, items=step))
+    values = [row["value"] for row in result["results"]]
+
+    def calculate(context):
+        reading = gaps.fill({}, request, complete, context)
+        plan = compile_reading(reading["plan"], names, list(goals))
+        witness = TOOLS["calculate"].call(dict(op="calculate", title="Independent calculation", args=plan))
+        return plan, [row["value"] for row in witness["results"]]
+
+    plan, answers = calculate(dict(request=source, targets=goals))
+    agreed = guards.ordered_rows(values, answers)
+    dispute = None
+    if not agreed and args is not None:
+        from .arithmetic_review import common_scale
+        dispute = common_scale(args, plan, values, answers, source, request, complete)
+        if dispute is not None:
+            index, symbol = dispute
+            output = list(goals)[index]
+            # The source reader sees the requested display scale, never the
+            # disputed values or the proposed calculation. Recheck every result.
+            gaps.instruction += (
+                " For the output in displayUnits use exactly that scale. Check the original "
+                "question first. Return null if the scale conflicts with any required unit, "
+                "dimension, scope or method. Keep every other answer in its requested unit. "
+                "Use explicit conversion steps for any necessary change of scale.")
+            plan, answers = calculate(dict(request=source, targets=goals, displayUnits={output:symbol}))
+            agreed = guards.ordered_rows(values, answers)
+            if trace is not None:
+                trace["scaleComparison"] = dict(output=output, unit=symbol, agreed=agreed)
+    corrected, repair = None, "args.steps.operand"
+    if not agreed and args is not None and dispute is None:
+        from .arithmetic_review import _expressions, reference_plan, share_plan
+        from .confirmation import agree
+        candidate = reference_plan(args, plan, values, answers)
+        reference = candidate is not None
+        if not reference:
+            candidate = share_plan(args, plan, values, answers, source)
+        if candidate is not None:
+            repair = "args.steps.reference" if reference else "args.steps.share"
+            gaps.instruction += (
+                " Verify which earlier quantity each operand refers to. Preserve direction "
+                "and match the physical role and dimension of every input." if reference else
+                " Recheck each percentage operation and operand direction from the original "
+                "task. Show conversions of individual givens explicitly before forming a ratio.")
+            fresh, repeated = calculate(dict(request=source, targets=goals))
+            confirmed = (reference_plan(args, fresh, values, repeated) if reference else
+                         share_plan(args, fresh, values, repeated, source))
+
+            def protected(plan):
+                # The reference projection already checks every step and result
+                # binding except the one edge. A share replaces the final operation.
+                context = ([r["step"] for r in plan["results"]] if reference else
+                           plan["steps"][:len(args["steps"])-1])
+                return [context, plan.get("format")] + [
+                    (j,row["name"],row["unit"]) for j,row in enumerate(plan["results"])]
+
+            def facts(plan):
+                if reference:
+                    return [plan["steps"], [r["step"] for r in plan["results"]]]
+                return list(enumerate(_expressions(plan, regroup=False)))
+
+            require(confirmed is not None and agree(protected(args), protected(candidate),
+                                                    facts(plan), facts(fresh), facts(confirmed)),
+                    "The independent readings disagree on the proposed calculation change.")
+            corrected = candidate
+            agreed = guards.ordered_rows(answers, repeated)
+    if trace is not None:
+        trace["dependencyCheck"] = dict(steps=len(plan["steps"]),
+                                        outputs=[r["step"] for r in plan["results"]], agreed=agreed)
+    require(agreed, "The independent calculation disagrees on the requested results.")
+    return plan, corrected, answers, repair
+
+
+def bind_targets(targets, proposal, result, source, request, complete, trace, *, exact_order=False):
+    """Return the verified result, preserving each requested quantity and its output ID."""
     if not targets:
-        return
+        return result
     from ..subjects.science import output_slots
     slots = output_slots(proposal, result)
     require(len(slots) >= len(targets), "The worksheet does not supply every requested result.")
@@ -580,8 +1166,49 @@ def bind_targets(targets, proposal, result, source, request, complete, trace):
     ids = [labels[str(i)] for i in range(len(targets))]
     require(all(isinstance(k, str) and len(k) <= 32 for k in ids) and guards.selection(list(slots), ids),
             "Use a distinct worksheet output for each requested quantity.")
+    fixed = None
+    if (exact_order or proposal["op"] == "calculate") and not guards.ordered_rows(list(slots), ids):
+        require(not exact_order and request.get("json_object") and source,
+                "The independently requested outputs do not match the ordered calculation steps.")
+        from .arithmetic_review import reorder_results
+        fixed, result = reorder_results(proposal, result, targets, ids, source, request, complete)
+    updated = fixed
+    if proposal["op"] == "calculate":
+        args = fixed if fixed is not None else proposal["args"]
+        clarify = not exact_order and request.get("json_object")
+        plan, correction, answers, repair = _confirm_dependencies(
+            targets, result, source, request, complete, trace, args=args if clarify else None)
+
+        def recheck(revised, field):
+            nonlocal result, updated, ids
+            from ..mcp_tools import TOOLS
+            checked = TOOLS["calculate"].call(dict(proposal, args=revised))
+            require(guards.ordered_rows(answers, [r["value"] for r in checked["results"]]),
+                    "The revised calculation disagrees with the confirmed results.")
+            result, updated = checked, revised
+            ids = [row["step"] for row in revised["results"]]
+            if trace is not None:
+                trace.setdefault("repaired", []).append(field)
+
+        if clarify:
+            from .arithmetic_review import expand_operand
+            revised = correction or expand_operand(args, plan, source, request, complete)
+            if revised is not args:
+                recheck(revised, repair)
+        if request and request.get("json_object"):
+            from .arithmetic_review import confirm_working_order
+            current = updated if updated is not None else args
+            scheduled = confirm_working_order(current, plan, targets, source, request, complete, trace,
+                                              change=clarify)
+            if scheduled is not current:
+                recheck(scheduled, "args.steps.order")
+    if updated is not None:
+        proposal["args"] = updated
+    if fixed is not None and trace is not None:
+        trace.setdefault("repaired", []).append("args.results.order")
     if trace is not None:
         trace["targetBindings"] = ids
+    return result
 
 
 def clarify_numeric_types(args, source, request, complete, trace):
@@ -590,7 +1217,7 @@ def clarify_numeric_types(args, source, request, complete, trace):
     from ..drawing.figures import array, fields
     from ..subjects.calculations import MAX_STEPS, REFERENCES, SYMBOLS, operand
 
-    fields(args, "steps", "unit format")
+    fields(args, "steps", "unit format results")
     gaps = Missing(instruction="Return JSON numbers for the indicated operands only. Match the "
                    "original task and the exact signed value. Keep all references unchanged. "
                    "Return null for an absent, conflicting or ambiguous quantity.")
@@ -629,6 +1256,63 @@ def clarify_numeric_types(args, source, request, complete, trace):
     return fixed
 
 
+def _display_slots(rows, slots):
+    from ..drawing.figures import array, fields
+    require(slots, "This worksheet has no declared output list.")
+    names = []
+    for row in array(rows, 1, len(slots)):
+        fields(row, "step name unit")
+        step, name, unit = row["step"], row["name"], row["unit"]
+        require(isinstance(step, str) and step in slots and isinstance(name, str)
+                and name.isprintable() and name.strip() and len(name) <= 32
+                and isinstance(unit, str) and unit.isprintable() and len(unit) <= 12,
+                "Invalid worksheet output declaration.")
+        names.append(step)
+    require(guards.selection(list(slots), names), "Each worksheet output must be unique.")
+    return names
+
+
+def _worksheet_outputs(op, rows):
+    """A redundant display declaration must enumerate every fixed output exactly once."""
+    from ..subjects.library import OUTPUT_CHOICES
+    slots = OUTPUT_CHOICES.get(op, ())
+    names = _display_slots(rows, slots)
+    require(guards.ordered_rows(list(slots), names), "The worksheet output slots changed.")
+
+
+def _dc_declaration(op, args, source, request, complete, trace):
+    """Confirm a generated display list against the physical positions and the original goal."""
+    from ..drawing.figures import array
+    from ..subjects.science import BRANCH_INDICES, dc_outputs, quantity
+    from .operation_spec import OPERATIONS
+
+    inputs = ["volts", "ohms"]
+    require(guards.permutation([*inputs, "results"], list(args)), "Unexpected circuit worksheet fields.")
+    quantity("volts", args["volts"])
+    resistors = array(args["ohms"], 2 if op == "parallel_dc" else 1, len(BRANCH_INDICES))
+    for resistance in resistors:
+        quantity("ohms", resistance)
+    slots = dc_outputs(op, resistors)
+    names = _display_slots(args["results"], slots)
+    require(guards.ordered_rows([slots[k][1] for k in names], [r["unit"] for r in args["results"]]),
+            "The declared circuit outputs have inconsistent units.")
+    gap = Missing(instruction=(
+        "Read the original task alone. List each explicitly requested electrical result by slot ID "
+        "in requested order, preserving branch or resistor position. Exclude intermediate working. "
+        "If the circuit, ratings, units or outputs conflict with the contract or require additional "
+        "labels or quantities, return null. Never calculate."))
+    gap.add(("outputs",), dict(type="array", items=dict(type="string", enum=list(slots))))
+    gap.add(("evidence",), "One verbatim excerpt requesting those quantities.")
+    reply = gap.fill({}, request, complete, dict(request=source, contract=OPERATIONS[op], slots=slots))
+    observed = reply["outputs"]
+    require(guards.quoted(source, reply["evidence"]) and isinstance(observed, list)
+            and len(observed) == len(names) and all(isinstance(s, str) and s in slots for s in observed)
+            and guards.ordered_rows(names, observed), "Unconfirmed circuit output declaration.")
+    if trace is not None:
+        trace.setdefault("formatClarifications", []).append(["args.results"])
+    return {key: args[key] for key in inputs}
+
+
 def clarify_worksheet(op, args, source, request, complete, trace, *, selected=False):
     """Resolve a complete draft mixing input signatures of one registered tool."""
     from ..drawing.figures import number
@@ -638,8 +1322,16 @@ def clarify_worksheet(op, args, source, request, complete, trace, *, selected=Fa
 
     if op == "calculate" and not selected and request.get("json_object") and isinstance(args, dict):
         return op, clarify_numeric_types(args, source, request, complete, trace)
+    if (op in ("series_dc", "parallel_dc") and not selected and request.get("json_object")
+            and isinstance(args, dict) and "results" in args):
+        return op, _dc_declaration(op, args, source, request, complete, trace)
     if op not in QUANTITIES or not isinstance(args, dict):
         return op, args
+    if "report" in args:
+        # Decimal places are never operands. Require a complete, unchanged
+        # worksheet signature before clarifying its display options.
+        from .numerical_review import clarify_report
+        return op, args if selected else clarify_report(op,args,source,request,complete,trace)
     required, supplied = list(QUANTITIES[op]), list(args)
     require(len(supplied) <= 8 and all(isinstance(k, str) and len(k) <= 64 for k in supplied),
             "Invalid worksheet fields.")
@@ -655,9 +1347,21 @@ def clarify_worksheet(op, args, source, request, complete, trace, *, selected=Fa
                and not guards.disjoint(required, list(inputs)) and guards.selection(supplied, list(inputs))}
     if not choices:
         return op, args  # The normal tool boundary still rejects incomplete arguments.
-    for value in args.values():
-        number(value)
     known = sorted({field for inputs in choices.values() for field in inputs})
+    numeric_fields = supplied
+    if "results" in args and "results" not in required:
+        # A generated worksheet can inherit the arithmetic display field.
+        # Freeze its operation and every numeric input. Never copy draft
+        # labels into public output or treat them as evidence of a target.
+        require(not selected and request.get("json_object")
+                and guards.permutation([*required, "results"], supplied),
+                "Unexpected worksheet output fields.")
+        _worksheet_outputs(op, args["results"])
+        choices = {op: required}
+        known = [*required, "results"]
+        numeric_fields = required
+    for field in numeric_fields:
+        number(args[field])
     require(source and guards.permutation(known, supplied), "Unexpected worksheet fields.")
     gaps = Missing(instruction="Read the original request alone. Distinguish quantities given from "
                    "quantities sought. Select one operation using exactly the givens. Return null "
@@ -1545,7 +2249,8 @@ def annotation_gaps(gaps, args, prefix, *, generated=False):
                     for name in absent:
                         expected = {"label": {"type": "string", "minLength": 1, "maxLength": 10},
                                     "exact": "Exact requested text"}
-                        gaps.add((*prefix,key,i,name), expected.get(name, "Visible part ID"))
+                        gaps.add((*prefix,key,i,name), expected.get(name, "Visible part ID"),
+                                 shorten=generated and name == "label")
                     continue
             if not complete_lines:
                 continue

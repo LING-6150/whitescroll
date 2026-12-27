@@ -3,6 +3,7 @@ from fractions import Fraction
 from itertools import accumulate, combinations
 from math import cos, isfinite, sin, tau
 from typing import NamedTuple
+from unicodedata import category
 from ..planner import clean, verbatim
 from .drawing_commands import SKETCH_REF
 from .locations import PassageText
@@ -736,16 +737,33 @@ def annotation(args, *, square=False):
     def splits(breaks):
         return sum(a < cut <= b for cut in breaks for a,b,_ in data.spans)
 
+    # The host projects Unicode categories only at proposed token boundaries.
+    # Explicit lines are immutable, including a deliberate punctuation line.
+    boundaries = {}
+
+    def safe(i):
+        if i not in boundaries:
+            left = "".join(data.tokens[:i]).rstrip()
+            right = "".join(data.tokens[i:]).lstrip()
+            boundaries[i] = bool(left and right) and guards.wrap_boundary(
+                [category(left[-1])], [category(right[0])])
+        return boundaries[i]
+
     initial = splits(cuts)
-    if initial:
-        best = (initial, available)
-        for candidate in combinations(range(1, len(widths)), len(cuts)):
-            if not data.breaks.issubset(candidate):
-                continue
-            longest = max(offsets[b]-offsets[a] for a,b in sections(candidate))
-            score = (splits(candidate), longest)
-            if longest <= available and score[0] < initial and score < best:
-                cuts, best = candidate, score
+    automatic = set(cuts) - data.breaks
+    if initial or any(not safe(i) for i in automatic):
+        best = None
+        positions = [i for i in range(1, len(widths)) if i not in data.breaks and safe(i)]
+        for count in range(len(automatic), 3-len(data.breaks)):
+            for extra in combinations(positions, count):
+                candidate = sorted(data.breaks.union(extra))
+                longest = max(offsets[b]-offsets[a] for a,b in sections(candidate))
+                score = (splits(candidate), longest)
+                if longest <= available and (best is None or score < best):
+                    cuts, best = candidate, score
+            if best is not None:
+                break
+        require(best is not None, "Keep punctuation with its text or shorten the passage.")
     rows = [list(zip(data.tokens[a:b], widths[a:b])) for a,b in sections(cuts)]
     lengths = [offsets[b]-offsets[a] for a,b in sections(cuts)]
 
@@ -768,9 +786,14 @@ def annotation(args, *, square=False):
             cells.append((x,x+w,row))
             x += w
     ends = [len(out)]
-    anchors, reserved = [], []
+    # Allocate inner runs first, then emit in the original semantic order.
+    # Pointer indices, colors and per-step animation boundaries refer to that order.
+    anchors = [None] * len(data.spans)
+    strokes = [[] for _ in data.spans]
+    reserved = []
     span_colors, pointer_colors = _annotation_colors(data, token_pointers="pointers" in args)
-    for i, (start,end,label) in enumerate(data.spans):
+    for i in sorted(range(len(data.spans)), key=lambda n: data.spans[n][1]-data.spans[n][0]):
+        start,end,label = data.spans[i]
         style = args["spans"][i].get("style", "bracket") if named else "bracket"
         caption = min(board-20, width(label)) if visible(i) else 0
         runs = []
@@ -778,23 +801,30 @@ def annotation(args, *, square=False):
             section = [(l,r) for l,r,k in cells[start:end+1] if k == row]
             runs.append((section[0][0],section[-1][1],row))
         longest = max(runs,key=lambda box: box[1]-box[0])
-        anchors.append(longest)
+        anchors[i] = longest
         color = span_colors[i]
         for run in runs:
             x, right, row = run
             center = max(caption/2,min(board-caption/2,(x+right)/2))
             l,r = (min(x,center-caption/2),max(right,center+caption/2)) if run==longest else (x,right)
-            used = {n for k,n,u,v in reserved if k==row and u<r and l<v}
-            level = next((n for n in range(3) if n not in used),None)
+            used, floor = set(), 0
+            for k,n,u,v,a,b in reserved:
+                if k==row and u<r and l<v:
+                    used.add(n)
+                    if (start,end)!=(a,b) and rules.within_line(start,a,b,end):
+                        floor = max(floor,n+1)
+            level = next((n for n in range(floor,3) if n not in used),None)
             require(level is not None, "Too many nested brackets.")
             pitch = 44 if named and len(rows)>1 else 53
             y = first+row*height+(22+39*level if square else 32+pitch*level)
             padding = (34 if square else 40) if caption else 5
             require(y+padding <= (row+1)*height, "Separate crowded annotations into steps.")
-            reserved.append((row,level,l,r))
-            out.append(_span_stroke(style, color, x, right, first+row*height, y, square))
+            reserved.append((row,level,l,r,start,end))
+            strokes[i].append(_span_stroke(style, color, x, right, first+row*height, y, square))
             if caption and run==longest:
-                out.append(text(center,y+(16 if square else 21),label,color,cell=caption))
+                strokes[i].append(text(center,y+(16 if square else 21),label,color,cell=caption))
+    for group in strokes:
+        out.extend(group)
         ends.append(len(out))
 
     targets = cells if "pointers" in args else anchors

@@ -16,6 +16,13 @@ include zero coefficients and zero constants. For variables [x,y], [2,0,3] means
 exact strictness. Never move all terms to one side. Do not solve or simplify
 the claim. No natural subtraction, nonlinear terms, mixed domains or existential claims."""
 
+CONTEXTUAL_READING = """For repeated text, classify each occurrence from the requested perspective.
+For a first reading, use the meaning available at that point. For a rereading, bring the later
+clue back to EARLIER occurrences too. Reconsider word boundaries, idioms and referents under
+that interpretation before choosing labels. Mark only the requested substring even inside a word.
+Compare only the requested property. Reuse a label for the same class. Do not force a contrast
+or use every option unless requested."""
+
 MARK_REQUEST = """Set nodeMark only for an explicit highlight. For undirected links, use
 {"kind":"neighbors","node":ID} to circle all direct partners of one node, regardless of edge order.
 On directed graphs use "sources" for all nodes with no incoming edges (including tasks without prerequisites)
@@ -32,12 +39,32 @@ OUTPUT_UNIT = ("Copy the complete requested result label into unit, up to 12 cha
                "Preserve the denominator or counted category of a compound label, including "
                "its spacing. Do not shorten it to the numerator or include the answer.")
 
+PERCENT_RULE = ("Percent(p, x) computes p × x / 100. To obtain a multiplier from a percentage p, "
+                "use divide(p, 100). Percent(p, 100) returns p itself. For repeated scaling "
+                "raise the multiplier to the requested power or apply percent to each preceding value. "
+                "For the percentage represented by a part of a whole, divide(part, whole) "
+                "then multiply that result by 100 for %. Keep just the quotient for a ratio.")
+
 ARITHMETIC = """arithmetic working and final result. For charts use the requested
 visual operation even when its values require arithmetic. args: steps (1–8 ordered objects with
 kind, left, right) and optional unit (short label only). kind is add, subtract, multiply, divide,
-power (integer exponent −12 to 12), or percent (left percent of right). Each operand is a supplied
+power (integer exponent −12 to 12), or percent (left percent of right). """ + PERCENT_RULE + """
+Each operand is a supplied
 number or the string r1 for the first result, r2 for the second, etc. Never supply precomputed answers.
-Use the original operands and one step for each operation. The tool computes all intermediate values.""" + " " + OUTPUT_UNIT
+Use the original operands and one step for each operation. Represent fractions with exact
+integer division, never a rounded decimal multiplier. Use standard symbols for physical units
+unless explicit wording is required. The tool computes all intermediate values.
+For several arithmetic answers use format working, omit the shared unit, and provide results
+in request order, including separate rows for different units of the same quantity.
+Each result has step (r1, r2, etc.), name (short quantity or object in the requested
+language, no equation or answer), unit (its exact unit or counting noun, empty only
+for a dimensionless value). A requested result may also feed a later
+step. Copy short quantity names from the question when possible. Preserve the language
+of the requested answer and every explicit count in a name. Keep results inside args
+with steps. Use a separate step for each requested answer.
+Exclude unrequested working from results. Every step must feed another step or be a
+requested answer. For counts, put the object distinction in name and just the counting
+noun in unit. Use earlier step references for subtotals instead of calculated literals.""" + " " + OUTPUT_UNIT
 
 TEXT_FORMAT_GUIDE = """working shows one numeric equation per operation and the final number with any unit (default).
 Each line contains the operands, operator and result. Step references are internal. The calculator
@@ -58,10 +85,15 @@ each a positive integer up to {GRID_LIMIT}."""
 TEXT_ARITHMETIC = ARITHMETIC + "\nOptional args.format: " + TEXT_FORMAT_GUIDE
 
 
-def format_guide(allowed, *, unavailable="null"):
+def format_guide(allowed, *, unavailable="null", rate=False):
     """Reuse the planner's format definitions for the same advertised choices."""
     from ..subjects.calculations import FORMATS, TEXT_FORMATS
     guide = " " + TEXT_FORMAT_GUIDE
+    if rate:
+        guide += (" The working view includes the numeric substitution and, separately from the "
+                  "equations, a verified sentence explaining the meaning of the signed result "
+                  "per unit. This satisfies a request to interpret that rate in one sentence. "
+                  "The other formats omit this sentence. No view supplies unrelated commentary.")
     if allowed == TEXT_FORMATS:
         return guide + f" Text only. Return {unavailable} if a drawing is essential."
     if allowed == FORMATS:
@@ -73,6 +105,13 @@ AXIS_UNITS = (f"Optional units [xUnit,yUnit] use at most {AXIS_LABEL_LIMIT} char
               "Use compact unit symbols without changing scale.")
 
 OPERATIONS = {
+    "statistics": """Descriptive statistics or sorting of one sample without a plot.
+args: values (all original observations in original order, including duplicates),
+work:{queries,language,xUnit:"",yUnit}. language en or zh. yUnit is the original measurement
+unit verbatim, preferring a supplied symbol, or "". queries lists requested results in order: ascending, descending, minimum, maximum,
+sum, mean, median, range. The tool sorts and calculates with working. Do not precompute
+or use arithmetic steps to approximate an ordered statistic. Include work.resultsOnly true
+for final answers without calculations. For a graph use chart or bars.""",
     "linear_theorem": """formalize or prove a universally quantified linear equality or inequality.
 Call formalize_linear. Supply only domain, variables, assumptions and conclusion in args.
 For a numerical solution of one equation use linear_equation instead. """ + LINEAR_STATEMENT,
@@ -84,21 +123,51 @@ For a numerical solution of one equation use linear_equation instead. """ + LINE
     "motion_1d": "constant acceleration. Available outputs are final velocity v (m/s) and displacement Δx (m), "
                  "individually or in requested order. args: initialMps, accelerationMps2, seconds.",
     "linear_equation": "solve a x + b = c. args: a, b, c.",
+    "parallel_dc": """ideal DC supply with 2–6 parallel branches, one positive resistor per branch.
+args: volts (positive supply voltage), ohms (resistances in branch order, otherwise first mention).
+Shows the common voltage, each current by Ohm's law Iᵢ = Uᵢ/Rᵢ, then the sum of the branch currents
+as the total supply current. Symbols and numeric working only. No power, equivalent resistance,
+custom labels, switches, series segments or drawing.""",
     "series_dc": """closed series circuit with a given voltage, never current, in volts.
 Outputs only total resistance, current, ordered voltage drops and voltage sum. It cannot report power.
 args: volts, ohms (ordered array of 1–6 resistances). Follow the stated physical path from
 positive to negative. When no position is specified, preserve the order of first mention.
 For a replacement include change:{index:zero-based resistor position,ohms:new resistance}. Use the original values in ohms.""",
+    "integer_draw": """one uniform random draw from consecutive integer labels.
+Use op integer_draw with args {first,last,conditions,match,language}. Include both endpoints,
+0 through 9999, up to 1000 labels. Give 1–4 conditions in source order. Each is exactly
+{kind:"remainder",divisor,remainder} (zero remainder for multiples), {kind:"ending",digits}
+(digits is a string preserving leading zeros), or {kind:"range",first,last} inclusive.
+Use match "any" for inclusive OR or a single test, "all" for every condition, "exactlyOne"
+for precisely one, "none" for zero. Use language en or zh. The tool lists matches,
+overlaps and favorable labels and gives the exact reduced probability. Never derive counts.""",
+    "finite_draws": """probabilities for uniform random draws from explicit disjoint groups.
+Use op finite_draws with args {sizes,replacement,events}.
+sizes lists 2–8 given group counts in original order. replacement is true only if each
+drawn item is put back before the next draw. events lists 1–6 requested probabilities
+in order. Each event has name (short precise description in the requested language,
+no answer), sequence (1–4 group IDs, one per draw, using 1 for the first supplied group,
+2 for the second, etc., repeating the ID for repeated draws), order ("fixed" for one
+specified order, "any" for all arrangements), complement (true only for exclusion of
+that entire pattern, otherwise false). Preserve each specific group even if a broader
+description seems similar. Do not calculate totals, depleted counts or multiplicities.
+Use only for exact sequences, compositions or their complements. No conditional
+probability, open populations or additional required visualizations.""",
     "calculate": TEXT_ARITHMETIC + "\n" + DRAWING_FORMAT_GUIDE,
     "vectors": """measured arrows. args: arrows array of {origin:[x,y],length,angle,color}.
 Use a 900 by 400 board, y increasing downwards. Angle is in degrees counterclockwise from right.
 Copy lengths exactly. The tool calculates endpoints. Colors ink, blue, green, orange, red, purple.""",
-    "shadow": """side view of a full shadow or eclipse from an extended light source. Three aligned
-bodies in light order. args: source, blocker, receiver, umbra (short display labels up to 16 characters
+    "shadow": """side view of a full shadow or eclipse. Three aligned bodies in light order.
+Prefer this over sketch for the following projections.
+Use projection pointEdges for a point source casting a shadow of a transverse flat
+blocker onto a screen. Its boundary rays share one origin. No penumbra or dimensions.
+Use projection diskTangents for a circular extended source and round blocker. args: source, blocker, receiver, umbra (short display labels up to 16 characters
 each in the user's language), surface ("sphere" for a round receiver, "screen" for a flat one).
 For an unmeasured sphere include receiverSize relative to the blocker. Use smaller or larger
 for an established size order and unspecified for unknown or equal sizes. Omit receiverSize for
-a screen or explicit dimensions. Add penumbra (label) only to show partial
+a screen or explicit dimensions. For a schematic sphere set wholeReceiver true if the entire
+receiving body must lie inside the umbra. Totality at a point on a surface does not require
+whole-body coverage. Independently add penumbra (label) only to show partial
 shadow as well. The renderer computes tangents and shadow footprints. Use a schematic by default.
 Only for explicit dimensions give geometry with all five positive values in one unit: sourceRadius,
 blockerRadius, receiverRadius (screen half-height), sourceDistance and receiverDistance (both center
@@ -139,8 +208,11 @@ separate from these names. Include all routes in physical order. Keep every shar
 on EVERY path that uses it.
 A source feeding a separate split, or a merge feeding a sink, needs a connecting edge.
 If a terminal itself splits or joins, use that ID directly. Never invent junctions.
-For paths between the same devices use flow even if they use different ports. Keep a
-single ID for each device unless individual ports are explicitly named or requested.
+For paths between the same devices use flow. Keep a single ID for each device.
+For named connection ports use sketch. Give each device a box with space for labels.
+Align each arrow end on the box edge with the corresponding caption just inside it.
+Keep exactly the same y on a vertical edge, or the same x on a horizontal edge.
+Leave room for the caption separate from the device name and decorative details.
 Use an edge for an unnamed port or passive conduit between two stops. Do not make up
 a label for it. Retain every independently named, controlled or measured component.
 Give a separate ID to each specified device, including
@@ -166,8 +238,11 @@ or [fromID,toID,short condition]), checks (default []), optional layout horizont
 Use directed:false for simple connections without arrows. Include each unordered pair once,
 checks:[], no stays, split or merge. Only the neighbors query applies. For arrows use directed:true (default).
 Use checks:[] for plain directed links and for a highlight alone. A query belongs in nodeMark only.
-Use network for physical transport with multiple source or sink devices. Count each
-device once across its ports. Give one link per immediate directed connection, including shared segments once.
+Count physical sources and sinks before choosing a transport operation. Several
+openings on a single device still count as one device. Never number unnamed ports
+to create extra terminals. Choose flow for complete paths between one source and
+one sink, including independent lines. Use network for multiple source or sink devices.
+Give one link per immediate directed connection, including shared segments once.
 Keep junctions in physical order. A merge may precede a split.
 """ + MARK_REQUEST + """
 For many-to-many associations give each distinct entity one ID and each pair one link.
@@ -221,6 +296,21 @@ operation (add, subtract, multiply, divide or percent), left and right. Use just
 excluding quantities and units unless explicitly part of the name. Copy both source operands.
 Use rate as left and quantity as right for products. Percent means left times right divided by 100.
 Never supply totals. Omit no categories. Use bars for running levels or a shared initial baseline.""",
+    "linear_plot": """graph one nonvertical straight line with its worked equation and any
+crossings or first attainment. Use this also for a uniform increase or decrease over time.
+args: lineGiven is {"points":[{"name":"","x":number,"y":number}, ...]} for TWO given points
+in original order with exact names (empty if unnamed), OR {"initial":number,"rate":number}
+for the value at horizontal zero and the signed rate (negative for a decrease), including
+a supplied slope-intercept equation. Copy givens only. Never compute endpoints, slope,
+intercept or crossing. domain is [start,end] only for a requested closed interval (use
+0 for elapsed time at start), otherwise []. symbols is the pair of axis variable letters
+[horizontal,vertical], parameters the pair [slope symbol,intercept symbol], units the
+pair [horizontal unit,vertical unit] in original scale. Use "" for each missing entry.
+Copy symbols, names and units verbatim, using a supplied abbreviation when available.
+axes lists requested intercepts ("x" for y=0, "y" for x=0), otherwise [].
+level is null unless a specific vertical threshold is requested, then give
+{"value":number,"relation":"equal"|"atLeast"|"atMost"} for equality or first
+inclusive attainment. Do not duplicate axis cuts in level.""",
     "intercepts": """named axis crossings of a straight line. args: a,b,c for a*x+b*y=c, xName, yName,
 drawLine. This includes a vertical or horizontal line crossing the other axis. For y=m*x+k
 use a=-m,b=1,c=k. Give the requested labels verbatim. Use X or Y for a
@@ -235,7 +325,7 @@ copying each full stage name verbatim in the requested order. Use [] for unnamed
 For direct values or differences between given observations use readings instead.
 args: readings (1–8 original numbers in order), initial (number or null), labels (array),
 unit (exact shared unit, "" if absent), highlight (min, max or none), orientation (horizontal
-or vertical, default horizontal), guide (null or {value,label,pattern}). A target is a guide
+or vertical, prefer vertical when unspecified), guide (null or {value,label,pattern}). A target is a guide
 across the bars on their shared scale. Copy its value and requested label verbatim ("" if unnamed).
 Use pattern dashed or solid. A horizontal reference line requires vertical bars and vice versa.
 Never put the reference in readings. For changes from successive
@@ -244,7 +334,7 @@ never precomputed differences. Require an explicit starting value for changes. F
 amounts set initial to null. Use [] for unnamed or sequentially numbered items starting at 1,
 otherwise copy one distinct short label per reading. Select min for the smallest displayed
 quantity (including shortest duration), max for largest, none if no highlight is requested.""",
-    "chart": """plain bar, line or unlabeled scatter chart. Use bars for specified orientation,
+    "chart": """bar, line or unlabeled scatter chart with optional calculations on its readings. Use bars for specified orientation,
 reference lines on bar charts, changes or highlighted
 extrema in bar charts. Use pie for pie charts and scatter
 for named points or guides. args: type bar/line/scatter, points as [x,y] pairs, optional xLabel, yLabel, color,
@@ -269,9 +359,14 @@ anchor (x coordinate), samples (array of 1–4 x coordinates), tangent (boolean)
 [low,high] and names [anchorName,movingName] defaulting to A and B. Do not calculate y or slopes. Use for varying sample points and derivatives.""",
     "interval": """number line. args: lower, upper (numbers), includeLower, includeUpper (booleans).""",
     "plane": """Use one of two Cartesian forms. For a quadratic function on a given interval use
-args containing ONLY curve {coefficients:[a,b,c],domain:[lower,upper],features:[]} for ax²+bx+c.
-List the requested features using vertex (turning point), zeros (horizontal-axis intersections),
-yIntercept or endpoints. The tool computes and labels the coordinates. Never approximate a
+args containing curve {coefficients:[a,b,c],domain:[lower,upper],features:[]} for ax²+bx+c.
+For axis symbols, units or requested calculations add a sibling work object
+{symbols:[input,output],units:[inputUnit,outputUnit],solve:[]}. Copy each literal or use "" if
+absent. Use bare variable letters, never function notation. List distinct calculations in solve in request order: vertex, maximum, minimum,
+zeros (all roots), laterZero (return to zero after the start) or yIntercept. Never supply answers.
+List any extra labels explicitly requested on the plot using vertex, zeros (horizontal-axis intersections),
+yIntercept or endpoints. Solved turning points and roots are already labeled automatically.
+The tool computes and labels the coordinates. Never approximate a
 curve with a path, scatter plot or chart. For straight segments or isolated points use
 equal scale axes. args: points (map of short
 names to [x,y]), optional origin (label), paths (list of lists of point names, repeat first to close).
@@ -280,6 +375,12 @@ when the pair immediately follows the name in the input. The tool prints the coo
 Preserve the exact case, punctuation, primes and subscripts of each name in points, construct
 and paths. List only the requested segments, including each edge of a transformed figure.
 Omit paths for unconnected points.
+For distances and triangle areas requested together with the plot, include work
+{measures:[{kind:"distance",refs:[start,end]} or {kind:"triangleArea",refs:[first,second,third]}],
+unit:""} using the given point names and a common length symbol if supplied. Never square the unit. Do not calculate.
+Use up to three measurements or calculations per plane. Include only requested final
+quantities. A triangle area uses the three original vertices directly. Do not introduce
+intermediate points, altitudes or length queries unless specifically requested.
 Optional construct list of {kind,name,refs} defining new named points. refs are existing names in order:
 midpoint [A,B], foot [point,A,B] onto line AB, intersection [A,B,C,D] of lines AB and CD.
 For movement by a displacement use {kind:"translation",name,refs:[original],delta:[dx,dy]}.
@@ -362,10 +463,12 @@ Only use optional footName for a separately named foot. Compute no coordinates."
     "sequence": """time downward between two participants. args: actors [name,name],
 messages array of [sender index 0 or 1,short message] in time order.""",
     "annotate": """label, bracket or connect words in a passage, including labels below words. args has lines, spans, pointers and optional requirements.
+""" + CONTEXTUAL_READING + """
 Declare requested counts in requirements {spans, pointers}. Count the requested marks before writing them.
 lines: one or two {source,parts} objects. Select each complete source sentence from the user
 verbatim, without its surrounding instructions or external delimiters. Never change source.
 Keep a continuous quoted passage in one source even when it contains several sentences.
+Remove only its outermost frame. Keep nested quotes, title marks and sentence punctuation intact.
 When a reference requires the words naming a referent, include the full naming phrase in
 one part, including any determiner and modifiers. Use just a head word only when requested.
 For a written identification below the passage use notes:[{term,referent}]. Each is
@@ -455,6 +558,10 @@ Use [] for unused spans or pointers. Include at least one mark or written refere
 y downward. The only argument is commands. Every x is an integer from 0 to 900, every y from 0 to 400.
 Keep entire shapes inside the canvas. Leave at least one radius to every edge for circles.
 For boxes keep left + width at most 900 and top + height at most 400.
+Use only the palette below, even for natural objects. Attach arrows at precisely
+the specified openings, with a separate legible label beside each named endpoint.
+Use identical center x for a required column or directly above/below, identical center y
+for a required row or directly left/right. Center the corresponding captions too.
 Use real geometry and captions of at most 48 characters. Allowed commands:
 line COLOR x y x y ... | arrow COLOR x y x y | box COLOR left top width height | circle COLOR cx cy radius
 text COLOR cx cy content | vector COLOR x y length bearing | icon NAME cx cy size id
@@ -522,22 +629,39 @@ All beta values are signed speeds divided by c, with magnitude below 1. Use the 
 and field units. born_probability requires normalized amplitudes. qubit_weights normalizes weights.
 For gravitational_time and gravitational_redshift use a stationary Schwarzschild exterior.
 """ + _signatures(EXACT)
-_NUMERICAL = "Numerical estimates. Deg means degrees, Rad means radians.\n" + _signatures(NUMERICAL)
+_NUMERICAL = ("Numerical estimates. Deg means degrees, Rad means radians. "
+              "Use original inputs. Never round inputs or supply a precomputed result.\n"
+              + _signatures(NUMERICAL))
 WORKSHEET_ROLES = """Match every given by quantity and unit before choosing a worksheet. Never put
-a requested unknown among inputs, even as a placeholder. Preserve case. When exactly two
+a requested unknown among inputs, even as a placeholder. For exact lengths use an exact formula
+with only the given coordinates. For polar angles use polar coordinates. Give only the declared
+inputs. A separate reader checks display units and decimal precision. Do not generate report or
+use units as result symbols. Preserve case. When exactly two
 mutually exclusive alternatives exhaust a whole, the fraction for the other alternative
-is one minus the given fraction. Supply the fraction for the precise named input."""
+is one minus the given fraction. Supply the fraction for the precise named input.
+For two simultaneous linear equations use linear_system. Its internal x and y are column
+positions. Keep the same column order in both rows. For explicitly assigned variables the worksheet
+shows both equations and working by elimination or determinants. Plain arithmetic
+can display numeric steps but cannot supply equations in the user's variables."""
 WORKSHEETS = _EXACT + "\n" + _NUMERICAL
 LIBRARY_SIGNATURES = ("Use lean_library for the following operations. " + _EXACT +
                       "\nUse python_library for the following operations. " + _NUMERICAL)
 
-OPERATIONS.update({
-    op: entry["description"] + ". args: " + ", ".join(
-        f"{key} ({unit or 'dimensionless'}, {domain})" for key, _, unit, domain in entry["inputs"]) +
-        ". Available results: " + ", ".join(f"{symbol} ({unit or 'dimensionless'})"
-                                       for symbol, unit, _ in entry["outputs"])
-    for op, entry in LIBRARY.items()
-})
+def _worksheet_contract(entry):
+    lengths = entry.get("lengthInputs",())
+    inputs = [f"{k} ({'shared length' if k in lengths else u or 'dimensionless'}, {domain})"
+              for k,_,u,domain in entry["inputs"]]
+    results = []
+    for i,(symbol,unit,_) in enumerate(entry["outputs"]):
+        power = entry["lengthPowers"][i] if lengths else 0
+        dimension = ("dimensionless","shared length","shared length squared")[power]
+        results.append(f"{symbol} ({unit or dimension})")
+    group = entry.get("interchangeable",())
+    symmetry = " Interchangeable inputs: " + ", ".join(group) + "." if group else ""
+    return entry["description"] + ". args: " + ", ".join(inputs) + ". Available results: " + ", ".join(results) + symmetry
+
+
+OPERATIONS.update({op:_worksheet_contract(entry) for op,entry in LIBRARY.items()})
 
 MARK_OWNERS = ("Use annotate for marks on words within supplied text. Labels above or below words "
                "are spans on those occurrences, even without arrows. Keep the whole original passage "
@@ -560,11 +684,13 @@ association link each subject directly to each of its objects. Never chain the o
 For physical transport, count distinct source and destination devices before choosing.
 Several openings on one device still belong to one terminal. Never invent port numbers.
 Use flow when all paths share both devices. Use network with directed links for multiple
-source or destination devices.
+source or destination devices. If a device needs named input or output ports, use sketch.
+Place the port names next to their own arrow endpoints on the device, never on separate nodes.
 For a chart with a percentage change from the first to last reading, make one render_plot call
 with op chart, original points and change:{kind:"percent",unit:""}. Never omit the comparison.
 Keep a zero starting value. The renderer shows the signed difference and labels only the
 percentage undefined. Use the same call when both the difference and rate are requested.
+Use solve_sampling with integer_draw for numbered labels and finite_draws for given disjoint groups.
 Use calculate for rectangular arrays of dots or grid cells. Do not draw their individual strokes by hand.
 For a starting quantity and signed events, use bars with initial and changes to show running totals.
 Light rays are physical lines, never graph nodes. Only use sketch when no other operation covers the task. Use sketch for composite
@@ -583,20 +709,44 @@ Repeating the same approach after a retry does not create a merge.
 Reuse those IDs on every branch. If render_relationships is available, call it once with the operation
 object for network, routes, logic, circuit or flow. For shadow call render_shadow when available. For plane, attachments,
 bars, pie, scatter, series, ranges, piecewise, interval, displacement, shares, inset, polygon, trapezoid, gauge or projection call render_geometry when available.
-For linear axis crossings call render_algebra with intercepts. For bars requiring per-category
+For straight-line graphs from points, a slope-intercept equation or a constant rate,
+including any calculation or threshold on that same graph, call render_algebra with
+linear_plot. Use the source data directly. Reserve intercepts for axis cuts of a given
+equation without further calculation. For bars requiring per-category
 calculations call render_derived_chart with computed_bars. Always supply original operands.
-For chart, wave, square, rotary, vectors and secant call render_plot. For arithmetic, number words
+For chart, wave, square, rotary, vectors and secant call render_plot.
+For chart or bars with explicitly requested axis bounds AND tick spacing, supply
+scales as an array of {axis:"x" or "y",lower,upper,step} for those numeric axes.
+Choose one to ten equal intervals. Omit scales for automatic axes. Do not infer a
+tick step from the spacing of observations. Keep units in axis titles.
+A plot plus calculations on its readings takes a single chart or bars call. Supply original
+values only. In optional work use {queries,language,xUnit,yUnit} with language en or zh,
+and the original measured unit in yUnit (copy verbatim, preferring a supplied symbol).
+Only set xUnit to a horizontal unit for interval calculations, otherwise use "". Use
+numeric coordinates on a numeric scale, including time. List each requested statistic
+or interval calculation in order. For a measured line use rates for signed slope per interval including acceleration,
+decreaseRates for rate of decline. For the entire domain choose netChange for final
+minus initial y and averageRate for that change divided by the full elapsed x.
+For cumulative measurements these give the total added and its overall rate,
+including pauses. Reserve sum and mean for statistics of individual samples.
+Select the requested result, once, independently of
+the method. On a velocity–time graph use distance alone for distance travelled, even
+when finding it by area. Use area for signed displacement or a signed integral.
+A rate unit specifies the scales of both axes. Never calculate a
+derived value as a point or place answers in labels. For arithmetic, number words
 and rectangular grids with a count use calculate with the requested format.
 For a linear proof or theorem translation use formalize_linear. Never supply proof code.
-Use solve_science for amount, molarity, dilution, net_force, kinetic_energy, motion_1d, linear_equation
-and series_dc. Respect field units. Never supply an unstated physical constant.
+Use solve_science for statistics, amount, molarity, dilution, net_force, kinetic_energy, motion_1d, linear_equation,
+series_dc and parallel_dc. Respect field units. Never supply an unstated physical constant.
 For a given ideal supply voltage and only unnamed series resistors with known
 resistances, prefer series_dc with the resistances in physical order. A requested schematic can
-be drawn directly from these inputs. For other single-source DC wiring use circuit. For digital
+be drawn directly from these inputs. For currents in parallel branches with one known
+resistance each and a given source voltage, prefer parallel_dc. It shows the common voltage,
+Ohm's law and current sum. For other single-source DC wiring use circuit. For digital
 logic and Boolean signal diagrams use logic.
 Every numerical result must come from a tool. Copy given inputs and delegate computations. For a
-requested diagram choose the corresponding rendering tool. Give it a topic title without measurements
-or answers. Do not put calculations in free text, cards, labels or sketch commands. Use compose_board
+requested diagram choose the corresponding rendering tool. Write a brief topic title in the
+requested output language (by default the language of the request), without measurements or answers. Do not put calculations in free text, cards, labels or sketch commands. Use compose_board
 for sequence, annotate, sketch and image. If a computation is unsupported or
 missing data, state what is needed without guessing a result.
 """ + LIBRARY_SIGNATURES + "\n" + "\n".join(

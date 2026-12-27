@@ -61,6 +61,15 @@ def quoted(source, excerpt):
     return bool(excerpt) and excerpt in source
 
 
+def space_omission(source, fragment):
+    return omitted_quote(source, fragment) and source.replace(' ', '') == fragment.replace(' ', '')
+
+
+def omitted_quote(source, fragment):
+    chars = iter(source)
+    return 0 < len(fragment) < len(source) and all(ch in chars for ch in fragment)
+
+
 def shows_unit(style):
     return style != "value"
 
@@ -137,6 +146,33 @@ def relation(a, b, c, d, w, x, y, z):
 def extends_path(old, new):
     remaining = iter(new)
     return all(node in remaining for node in old)
+
+
+QUALIFIER_FRAMES = [["(",")"],["（","）"],["[","]"],["【","】"]]
+
+
+def measured_prefix(source, full, amount, suffix, tail, old, unit):
+    return (bool(amount and suffix and tail and unit) and unit != 'ratio' and old == unit
+            and full == amount + suffix + tail and source.count(full) == 1
+            and source.count(amount + suffix) == 1)
+
+
+def stop_alias(source, short, long, kind, name, phrase, reuse):
+    return (kind == 'stop' and short != long and quoted(source, phrase)
+            and quoted(phrase, long) and quoted(long, short)
+            and ((name == short and not reuse) or (name in (short, long) and reuse == short
+                 and any(quoted(part, reuse) for part in source.split(long)))))
+
+
+def qualified_caption(source, draft, name, detail, evidence):
+    return (not quoted(source, draft) and quoted(source, evidence) and quoted(evidence, name)
+            and quoted(evidence, detail) and not quoted(name, detail) and not quoted(detail, name)
+            and any(draft in (name+a+detail+b, name+' '+a+detail+b) for a,b in QUALIFIER_FRAMES))
+
+
+def source_caption(source, draft, name, evidence):
+    return (not quoted(source, draft) and quoted(source, evidence) and quoted(evidence, name)
+            and bool(draft) and (quoted(draft, name) or extends_path(draft, name)) and extends_path(draft, evidence))
 
 
 def complete_path(old, proposed):

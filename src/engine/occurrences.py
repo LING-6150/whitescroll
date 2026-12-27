@@ -5,8 +5,9 @@ from unicodedata import category
 
 from ..drawing.graphics import GraphError
 from ..drawing.locations import MissingStart, PassageText, Range
-from ..lean import runtime as rules
+from ..lean import guards, runtime as rules
 from . import confirmation
+from .operation_spec import CONTEXTUAL_READING
 from .text_verification import Marks, marked_passage
 
 
@@ -24,10 +25,12 @@ Use notes:[] if no written explanation is requested."""
 
 MARK_KEYS = """A role is an internal range identifier. A separate check decides which captions
 are printed. Include every requested mark even when some marks must have no caption.
-For each requested caption use its exact key from roles. For an uncaptioned mark
+Use exact caption keys from the request when roles is absent, otherwise use roles.
+For an uncaptioned mark
 use the key matching its literal text when present, or its matching description.
 Use a separate span for each occurrence, even when the role and text repeat.
-A key can be reused or left unused. Never infer a mark from the vocabulary alone."""
+A key can be reused or left unused. Never infer a mark from the vocabulary alone.
+""" + CONTEXTUAL_READING
 
 LITERAL_MARKS = """Read the requested text marks independently. Return sources, spans,
 quotations, links and notes. Copy all supplied sources verbatim. For each range and
@@ -220,6 +223,27 @@ class Source(PassageText):
             raise GraphError("The independent reading must preserve all source lines.")
         return dict(zip(parsed.ids, cell_ranges(parsed), strict=True))
 
+    def caption_scope(self, args, request):
+        """Identify repeated visible marks whose vocabulary can be read from the request."""
+        if (args["pointers"] or args.get("notes") or "example" in args or len(args["spans"]) < 2
+                or any("speaker" in s or not s.get("showLabel", True) for s in args["spans"])
+                or any("insert" in p for line in args["lines"] for p in line["parts"])):
+            return None
+        marks = list(_brackets(args, self.cells(args)))
+        words = [self.text(r) for _,r in marks]
+        if guards.distinct(words):
+            return None
+        # Only verbatim evidence outside the displayed material can authorize
+        # a new caption. The model decides which terms are actually labels.
+        outside = request
+        for line in self.lines:
+            if not guards.quoted(outside, line):
+                return None
+            outside = outside.replace(line, "\0")
+        if not all(guards.quoted(outside, label) for label,_ in marks):
+            return None
+        return outside
+
 
 def _brackets(data, positions):
     """Identify each bracket by its caption and absolute source interval."""
@@ -334,6 +358,44 @@ class Reading:
 
     def with_links(self, links):
         return Reading(self.source,self.spans,tuple(sorted(links)),self.owners,self.notes)
+
+    def confirm_captions(self, args, outside, reread, evidence):
+        """Allow only a confirmed caption change on a repeated written form."""
+        before = list(_brackets(args, self.source.cells(args)))
+        def locations(rows):
+            return [(r.line, r.start, r.stop) for _, r in rows]
+
+        if (self.links or self.owners or self.notes
+                or not confirmation.same_facts(locations(before), locations(self.spans))):
+            return args
+        counts = Counter(self.source.text(r) for _,r in before)
+        requested = {r:label for label,r in self.spans}
+        for label,r in before:
+            if label != requested[r] and (counts[self.source.text(r)] < 2
+                                         or not guards.quoted(outside, requested[r])):
+                raise GraphError("Only repeated occurrences may receive another supplied caption.")
+
+        def facts(rows):
+            return [(r.line, r.start, r.stop, label) for label,r in rows]
+
+        def witness():
+            other = reread()
+            if other.source != self.source or other.links or other.owners or other.notes:
+                raise GraphError("The second caption reading changed the passage or its markings.")
+            return facts(other.spans)
+
+        def revise(data):
+            for item, (_,r) in zip(data["spans"], before, strict=True):
+                item["label"] = requested[r]
+            return data
+
+        def protected(data):
+            return [dict(data, spans=[{k:v for k,v in s.items() if k != "label"}
+                                     for s in data["spans"]])]
+
+        return confirmation.confirm("occurrence captions", args, facts(self.spans),
+            project=lambda d: facts(_brackets(d, self.source.cells(d))), protected=protected,
+            reread=witness, revise=revise, evidence=evidence)
 
     def clarify_roles(self, args, reread, evidence):
         """Disambiguate shared internal keys without authorizing a visible rename."""

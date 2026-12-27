@@ -20,16 +20,21 @@ Choose the calculation field BEFORE composing a lesson. It is required on every 
 When the topic asks for a numerical result, use the calculation format from the first
 page. Use it again on each page that works with the quantities, including the review.
 Never calculate in prose, supply computed operands or put an answer in a heading.
+For a uniform draw from consecutive integer labels choose integer_draw and copy the
+conditions. The tool counts the matches. For given disjoint groups choose finite_draws.
+Supply sizes, replacement,
+events and their group IDs only. The worksheet counts orderings and computes the probabilities.
 For a calculation keep the same opening fields through layout and imageCue if needed,
 then end the JSON object with "calculation":{"op":"operation","args":{},"language":"code"}.
-Use exactly the assigned header keys. Omit any top-level type or other metadata.
+Use the operation identifier from the menu for calculation.op. Never put the enclosing
+MCP tool name in that field. Use exactly the assigned header keys. Omit other metadata.
 Set the code to zh for Chinese or en for English. Follow the requested teaching language,
 otherwise use the language of the question. Provide only the original named inputs and their
 units as required below. Preserve variable case and meaning across the class. Convert
 each input to its named field unit, including any denominators. Never assign a derived
 answer to an input field or use a heading to reinterpret a symbol. Include every
 requested output. Omit steps, notes, example, question and answer. The selected
-MCP tool supplies them. Prefer the applicable science formula over generic arithmetic.
+MCP tool supplies them. Choose a science formula only when it covers every requested result.
 For calculate use only the necessary steps, even on a review page. Step count is independent
 of the page layout. Never pad a derivation with neutral operations or invented constants.
 Keep the original quantities and their units whenever compatible.
@@ -43,13 +48,21 @@ Never invent a value or change a divisor to make an operation possible.
 Keep the complete worksheet on later pages. A different teaching focus does not change
 the inputs or outputs. Never replace a worksheet with arithmetic on earlier page results.
 For calculate, operands are JSON numbers from the topic (never quoted) or earlier result
-IDs within the same call. A scalar answer has one unit. Use a named worksheet for
-several requested quantities.
+IDs within the same call. For multiple quantities keep all requested results on every page.
+Only the calculate operation accepts steps and results. For formula worksheets supply
+only the declared input fields. Their output symbols are supplied by the tool.
+For arithmetic with multiple answers put BOTH steps and results inside calculation.args.
+Omit calculation.args.unit, even when empty. Each results row names the exact step ID,
+short quantity name and unit symbol. For counted objects put only the counting noun in
+unit. Include a row for each requested answer only. Use the same complete plan on each
+page. Every step must either answer a question or feed an answer. Never append practice
+calculations or split one task between pages. Keep the heading free of step counts.
 """ + calculation_menu(mode="calculation_cards")
 
 
 def _cards(result, layout, zh, *, op=None):
     """Use actual tool lines for every channel, including every intermediate result."""
+    narrate_solution = guards.solution_visible([layout], ["narration"])
     if not result["steps"] and "before" not in result:
         # A guided page needs two cues. Keep the first one free of working,
         # operands and hints about the result, including in the narration.
@@ -60,15 +73,19 @@ def _cards(result, layout, zh, *, op=None):
                         "Compare your prediction with the final result.", "Predict", "Result"))
         reveal = ("现在揭晓答案，请和你的预测进行比较。" if zh else "Compare your prediction with the result. ")
         return dict(steps=[dict(say=question, label=ask, fact=question, icon="-"),
-                           dict(say=reveal+answer, label=show, fact=answer, icon="-")],
+                           dict(say=reveal+answer if narrate_solution else note, label=show, fact=answer, icon="-")],
                     notes=note, question=question, answer=answer, example=answer)
-    lines = [*result["steps"], result["answer"]]
+    if "results" in result and op in ("calculate","finite_draws","integer_draw"):
+        from ..subjects.calculations import output_lines
+        lines = result["steps"] + output_lines(result)
+    else:
+        lines = [*result["steps"], result["answer"]]
     if "before" in result:
         lines = [("原条件 " if zh else "Original ") + " · ".join(result["before"]),
                  ("新条件 " if zh else "Updated ") + " · ".join(lines)]
     # A comparison has two cards. Other layouts can use up to six.
     count = min(2 if layout == "compare" else 6, len(lines))
-    groups = [" · ".join(lines[i*len(lines)//count:(i+1)*len(lines)//count]) for i in range(count)]
+    groups = [" | ".join(lines[i*len(lines)//count:(i+1)*len(lines)//count]) for i in range(count)]
     if zh:
         note = "按顺序核对各步的运算、数值和单位。"
         question = "从给定条件出发，各步计算得到什么结果？"
@@ -77,6 +94,16 @@ def _cards(result, layout, zh, *, op=None):
         note = "Check the operations, values and units in order."
         question = "What does each step give from the supplied quantities?"
         labels = ("Working", "Result")
+    if op == "integer_draw":
+        note = ("逐个检查编号。符合要求的编号只计一次，再除以编号总数。" if zh else
+                "Check each label against the conditions. Count each favorable label once "
+                "and divide by the number of labels.")
+        question = ("哪些编号符合要求？抽中的概率是多少？" if zh else
+                    "Which labels qualify and what is the probability of drawing one?")
+    if op == "finite_draws":
+        note = ("按抽取顺序相乘各次的条件概率。若顺序不限，再乘以不同排列的个数。" if zh else
+                "Multiply the conditional probabilities in draw order. For an unordered event, "
+                "multiply by the number of distinct orders.")
     if op == "series_dc":
         from ..subjects.science import series_principle
         note = series_principle(zh)
@@ -94,16 +121,29 @@ def _cards(result, layout, zh, *, op=None):
     steps = []
     for i, group in enumerate(groups, 1):
         label = labels[1] if i == count else f"{labels[0]} {i}"
-        if op == "series_dc" and layout == "recall" and i == count:
+        if op == "series_dc" and not narrate_solution and i == count:
             say = note
-        elif layout == "recall":
+        elif not narrate_solution:
             say = f"你能复现第 {i} 步的运算并解释结果吗？" if zh else f"Can you reconstruct step {i} and explain its result?"
+        elif op == "integer_draw":
+            say = (f"请核对第 {i} 步，{group}。" if zh else f"Check step {i}. {group}.")
+        elif op == "finite_draws":
+            say = (f"请核对第 {i} 步的概率，{group}。" if zh else
+                   f"Check the probability in step {i}. {group}.")
         else:
             say = (f"请核对第 {i} 步的运算结果和单位，{group}。" if zh else
                    f"Check the values in step {i}. {group}.")
         steps.append(dict(say=say, label=label, fact=group, icon="-"))
-    working = " · ".join(lines)
-    return dict(steps=steps, notes=note, question=question, answer=working, example=working)
+    working = " | ".join(lines)
+    if "explanation" in result:
+        working += " | " + result["explanation"]
+        if narrate_solution:
+            note = result["explanation"]
+            steps[-1]["say"] = note
+    # Integer draw cards show the full derivation. The quiz asks for just the
+    # final set and the probability. Keep both complete, even when the set is empty.
+    answer = " | ".join(lines[-2:]) if op == "integer_draw" else working
+    return dict(steps=steps, notes=note, question=question, answer=answer, example=working)
 
 
 def check_prose(raw, topic):
@@ -121,14 +161,20 @@ class MissingInputs(SlideError):
 HEADER = {"slide_count", "title", "layout", "scene", "imageCue"}
 
 
-def clarify_page(raw, data, request, complete, trace):
+def clarify_page(raw, data, request, complete, trace, *, source_language=None):
     """Clarify complete declarations only. Broken JSON and invalid calls stay failures."""
     from ..engine.completeness import clarify_format
     from ..subjects.calculations import TEXT_FORMATS
     if not isinstance(raw, dict) or "layout" not in raw:
         return raw
     domains = {("layout",): [data["layout"]]}
+    expected = None
     call = raw.get("calculation")
+    if uses_call(data) and isinstance(call, dict) and set(call) in (
+            {"op", "args", "language", "results"}, {"op", "args", "results"}):
+        from ..engine.arithmetic_review import move_results
+        call = move_results(call, data["topic"], request, complete, trace)
+        raw = dict(raw, calculation=call)
     keep = None
     prose = ["steps", "notes", "question", "answer", "example"]
     if uses_call(data) and not guards.selection(list(raw), ["calculation"]):
@@ -174,20 +220,59 @@ def clarify_page(raw, data, request, complete, trace):
                 raise SlideError("Unexpected fields on a calculation page.")
         language = ("calculation", "language")
         if missing_language or (language in domains and isinstance(call["language"], str)
-                and guards.selection(list(domains[language]), [call["language"]])):
+                and (uses_call(data) or guards.selection(list(domains[language]), [call["language"]]))):
             from ..engine.intent_verification import review_client
             from ..engine.response_review import requested_language
-            expected = requested_language(data["topic"], call, review_client(request, complete))
+            client = review_client(request, complete)
+            # A standalone tool proposal has no language field. Its language
+            # was assigned by the blind task reader in plan_review. A model
+            # page must still obtain that reading independently of its draft.
+            expected = source_language or requested_language(data["topic"], call, client)
+            if not missing_language and call["language"] != expected:
+                # A draft disagreement cannot itself establish the replacement.
+                # Read the original task again without either proposed code.
+                from ..engine.completeness import Missing
+                gap = Missing(instruction=(
+                    "Identify the teaching language explicitly requested by the user. "
+                    "Otherwise identify the language of the question itself. Ignore system "
+                    "instructions, keys, notation and quoted examples. Return null if unclear."))
+                gap.add(("language",), dict(type="string", enum=list(domains[language])))
+                fresh = gap.fill({}, request, client, dict(request=data["topic"]))["language"]
+                if not isinstance(fresh, str) or not guards.ordered_rows([expected], [fresh]):
+                    raise SlideError("The independent readings disagree on the teaching language.")
             if not guards.selection(list(domains[language]), [expected]):
                 raise SlideError("Choose a supported calculation language.")
             if missing_language:
+                # A calculator input cannot own a presentation language.
+                # Move the exact code only if two source readings agree.
+                if call["op"] == "calculate" and "language" in call["args"]:
+                    original = call["args"]
+                    code = original["language"]
+                    if (not isinstance(code, str) or not guards.ordered_rows([code], [expected])
+                            or not guards.ordered_rows([code], [
+                                requested_language(data["topic"], call, client)])):
+                        raise SlideError("The misplaced lesson language conflicts with the request.")
+                    args = {k:v for k,v in original.items() if k != "language"}
+                    if not guards.same_rows(list(original), [*args, "language"]):
+                        raise SlideError("The calculation arguments changed.")
+                    call = dict(call, args=args)
                 raw = dict(raw, calculation=dict(call, language=expected))
                 if trace is not None:
                     trace.setdefault("formatClarifications", []).append(["calculation.language"])
             # A valid code can still disagree with the source. The same bounded
             # format clarification must confirm the assignment before any change.
             domains[language] = (expected,)
-    return clarify_format(raw, domains, data["topic"], request, complete, trace, keep=keep)
+    checked = clarify_format(raw, domains, data["topic"], request, complete, trace, keep=keep)
+    # Only a typed page with a source-confirmed teaching language can
+    # request a translated heading. A format repair alone cannot authorize it.
+    if (uses_call(data) and expected and isinstance(checked.get("title"), str)
+            and call.get("language") != expected):
+        from ..engine.response_review import calculation_heading
+        from ..engine.intent_verification import review_client
+        title = calculation_heading(checked["title"], data["topic"], review_client(request, complete),
+                                    trace, expected)
+        checked = dict(checked, title=title)
+    return checked
 
 
 def missing_question(call):
@@ -250,7 +335,16 @@ def confirm_review(study, op, args):
     if kind == op and op in QUANTITIES:
         def quantities(values):
             return [(key, exact(values[key])) for key in QUANTITIES[op]]
-        agrees = same_facts(quantities(prior), quantities(args))
+        from ..subjects import reporting, library
+        def facts(values):
+            rows = quantities(values)
+            if "report" in values:
+                unit, places = reporting.policy(library.REPORTS[op],values["report"])
+                if unit:
+                    rows.append(("lengthUnit",unit))
+                rows.extend(("rounding",s,p) for s,p in places.items())
+            return rows
+        agrees = same_facts(facts(prior), facts(args))
     elif kind == "circuit" and op == "series_dc":
         path = series_path(prior)
         if not path:
@@ -275,13 +369,23 @@ def confirm_review(study, op, args):
         raise SlideError("The review inputs disagree with the preceding diagram.")
 
 
-def plan_review(data, request, complete, trace):
-    """Separate the closing quiz's tool decision from any earlier diagram or answer."""
+def pending_header(data):
+    """Fields a worksheet tool cannot generate for an ordinary guided page."""
+    pending = []
+    if data["slide_count"] == "auto":
+        pending.append("slide_count")
+    if data["illustrate"]:
+        pending.extend(("scene", "imageCue"))
+    return pending
+
+
+def plan_review(data, request, complete, trace, *, standalone=False):
+    """Choose a worksheet from the original task, without earlier work or answers."""
     from ..engine.intent_verification import review_client
     from ..engine.response_review import clarify_missing, source_decision
     topic = data["topic"]
     read = review_client(request, complete)
-    decision = source_decision(topic, read, trace)
+    decision = source_decision(topic, read, trace, lesson=standalone)
     kind = decision["calculation"]
     if kind == "missing":
         raise MissingInputs(clarify_missing(topic, read, trace))
@@ -296,6 +400,12 @@ def plan_review(data, request, complete, trace):
                     calculation=dict(op="study_reading", args={}, language=decision["language"]))
     title, call = request_call(request, complete, topic, trace, decision["language"],
                                measured=bool(prior and measured_review(prior)))
+    if standalone:
+        if not guards.worksheet_page([kind], [decision["language"]], [call["op"]],
+                                     list(operations("calculation_cards")), pending_header(data)):
+            raise SlideError("The calculation cannot supply the requested lesson page.")
+        if trace is not None:
+            trace["worksheetPage"] = call["op"]
     return dict(layout=data["layout"], title=title, calculation=call)
 
 
@@ -387,7 +497,7 @@ def review_page(raw, title, data, request, complete, trace):
     raw.update(fixed)
 
 
-def check_draft(raw, title, topic, request, complete, trace, missing=None, *, route=True):
+def check_draft(raw, title, topic, request, complete, trace, missing=None, *, route=True, position=None):
     """Independently classify the final page, including repaired text and the quiz."""
     from ..engine.intent_verification import confirm_qualitative, review_client
     from ..engine.response_review import CalculationRequired, clarify_missing, review_prose
@@ -418,7 +528,7 @@ def check_draft(raw, title, topic, request, complete, trace, missing=None, *, ro
         raise MissingInputs(clarify_missing(topic, review_client(request, complete), trace))
     if missing or verdict != "qualitative":
         raise SlideError("The independent check could not confirm a complete qualitative page.")
-    confirm_qualitative(topic, visible, review_client(request, complete), trace)
+    confirm_qualitative(topic, visible, review_client(request, complete), trace, position=position)
 
 
 def track_reading(study, title, language, trace):
@@ -430,9 +540,10 @@ def track_reading(study, title, language, trace):
     return result
 
 
-def checked_call(call, data, title, request, complete, trace, *, fixed_layout=False, measured=False):
+def checked_call(call, data, title, request, complete, trace, *, fixed_layout=False, measured=False,
+                 replacement_targets=None):
     """Use the same registered tool and independent readings for cards and measured worksheets."""
-    from ..engine.completeness import bind_targets, clarify_format, clarify_worksheet, scalar_targets
+    from ..engine.completeness import bind_targets, clarify_format, clarify_worksheet, plan_arithmetic
     from ..engine.intent_verification import review_statement
     from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS, TOOLS
     op, args = call["op"], call["args"]
@@ -447,12 +558,21 @@ def checked_call(call, data, title, request, complete, trace, *, fixed_layout=Fa
         contract = page_requirements.validate(dict(contract, **witness), data)
         page_requirements.verify_motion(contract, prior["args"])
         return track_reading(prior, title, call["language"], trace)
-    if not tool or not guards.selection(list(CALCULATION_TOOLS), [tool]):
-        raise SlideError("Choose a registered calculation tool.")
     try:
         prior = None if measured else review_diagram(data)
+        repair_name = not tool and not (measured or prior or replacement_targets is not None)
+        if repair_name:
+            from ..engine.operations import clarify_operation
+            corrected = clarify_operation(call, data["topic"], request, complete, trace)
+            op = corrected["op"]
+            tool = OPERATION_TOOLS.get(op)
+        if not tool or not guards.selection(list(CALCULATION_TOOLS), [tool]):
+            raise SlideError("Choose a registered calculation tool.")
         if not measured and not prior:
             op, args = clarify_worksheet(op, args, data["topic"], request, complete, trace)
+        else:
+            from ..engine.numerical_review import clarify_report
+            args = clarify_report(op,args,data["topic"],request,complete,trace)
         formats = ()
         if op == "calculate":
             # Fixed-layout and older clients can reach the binder without a page envelope.
@@ -461,22 +581,14 @@ def checked_call(call, data, title, request, complete, trace, *, fixed_layout=Fa
             args = clarify_format(args, {("format",): TEXT_FORMATS}, data["topic"], request, complete, trace)
             if args is original:
                 formats = TEXT_FORMATS
+        targets = []
+        if op == "calculate" and not measured and not prior:
+            args, targets = plan_arithmetic(args, data["topic"], request, complete, trace,
+                                            language=call["language"])
+            if "results" in args:
+                formats = ()
         proposal = dict(op=op, title=title, args=args)
         result = TOOLS[tool].call(proposal)
-        targets = []
-        if op == "calculate" and not measured and not prior and request.get("json_object"):
-            targets = scalar_targets(args, data["topic"], request, complete, trace)
-            if targets:
-                from ..engine.operations import calculation_proposal
-                candidate = calculation_proposal(request, complete, data["topic"], trace,
-                                                 mode="calculation_cards", multiple=True)
-                op, args = candidate["op"], candidate["args"]
-                tool = OPERATION_TOOLS[op]
-                if tool not in CALCULATION_TOOLS:
-                    raise SlideError("A registered worksheet is required.")
-                proposal = dict(op=op, title=title, args=args)
-                formats = ()
-                result = TOOLS[tool].call(proposal)
 
         def presentation(checked):
             cards = _cards(checked, data["layout"], call["language"] == "zh", op=op)
@@ -490,21 +602,43 @@ def checked_call(call, data, title, request, complete, trace, *, fixed_layout=Fa
                     page["orderedDropLabels"] = series_path(prior["args"])
             return page
 
-        result = review_statement(proposal, data["topic"], request, complete, trace, lesson=True,
-                                  result=result, formats=formats, teaching_language=call["language"],
-                                  bound_inputs=bool(measured or prior),
-                                  cards=presentation if fixed_layout or prior or op == "series_dc" else None)
+        result = bind_targets(targets, proposal, result, data["topic"], request, complete, trace,
+                              exact_order=repair_name or replacement_targets is not None)
+        from ..engine.intent_verification import IncompleteOutputs, IncompleteWorking
+        try:
+            result = review_statement(proposal, data["topic"], request, complete, trace, lesson=True,
+                                      result=result, formats=formats, teaching_language=call["language"],
+                                      bound_inputs=bool(measured or prior),
+                                      cards=presentation if fixed_layout or prior or op == "series_dc" else None)
+            if replacement_targets:
+                bind_targets(replacement_targets, proposal, result, data["topic"], request, complete, trace,
+                             exact_order=True)
+        except (IncompleteOutputs, IncompleteWorking) as dispute:
+            if repair_name or measured or prior or replacement_targets is not None:
+                raise
+            from ..engine.operations import clarify_outputs, clarify_working
+            if isinstance(dispute, IncompleteWorking):
+                corrected = clarify_working(targets, data["topic"], request, complete, trace)
+            elif op != "calculate":
+                corrected = clarify_outputs(dispute.targets, data["topic"], request, complete, trace)
+            else:
+                raise
+            new_call = dict(op=corrected["op"], args=corrected["args"], language=call["language"])
+            checked = checked_call(new_call, data, title, request, complete, trace, fixed_layout=fixed_layout,
+                                   replacement_targets=targets)
+            call.update(new_call)
+            return checked
         args = proposal["args"]
-        if targets:
-            bind_targets(targets, proposal, result, data["topic"], request, complete, trace)
-            call.update(op=op, args=args)
-            if trace is not None:
-                trace.setdefault("repaired", []).append("calculation")
         if prior:
             confirm_review(prior, op, args)
             if "outputs" in prior and not guards.ordered_rows(
                     prior["outputs"], [row["symbol"] for row in result.get("readings", [])]):
                 raise SlideError("The review changed the requested worksheet outputs.")
+        if repair_name:
+            from ..engine.confirmation import same_facts
+            if not same_facts([dict(op=op, args=args)], [dict(op=corrected["op"], args=corrected["args"])]):
+                raise SlideError("A name clarification cannot change the calculation inputs.")
+            call.update(corrected)
         if op == call["op"] and args is not call["args"]:
             call["args"] = args
     except (ValueError, ArithmeticError) as exc:
@@ -514,10 +648,51 @@ def checked_call(call, data, title, request, complete, trace, *, fixed_layout=Fa
     return result
 
 
+# Layout names describe the presentation only. Subject labels come from
+# the independently checked worksheet, never from an inferred topic.
+_ACTIONS = {
+    "spotlight": ("Find", "求解"), "table": ("Check the values", "核对数值"),
+    "flow": ("Follow the calculation", "分步计算"), "timeline": ("Trace the steps", "梳理步骤"),
+    "compare": ("Compare", "比较"), "map": ("Connect the quantities", "联系各量"),
+    "cycle": ("Check the relationships", "检查关系"), "recall": ("Review", "回顾"),
+}
+
+
+def _worksheet_title(rows, data, zh):
+    """A heading can introduce the complete list of quantities or just the activity."""
+    from .lesson_validation import titles
+    from ..subjects.calculations import output_heading
+    previous = data.get("outline", [])
+    action = _ACTIONS[data["layout"]][int(zh)]
+    used = {s.casefold() for s in previous}
+    joiner = "、" if zh else ", "
+    # Preserve complete labels. For a wide worksheet leave all names on
+    # the cards, keeping the heading a short description of the activity.
+    for i in range(len(previous)+1):
+        role = action if not i else f"{action} ({i+1})"
+        heading = output_heading(rows, prefix=role + " · ", separator=joiner, fallback=role)
+        if heading.casefold() in used:
+            continue
+        title = titles([*previous,heading],len(previous)+1)[-1]
+        if title != heading:
+            raise SlideError("The worksheet heading changed a confirmed result name.")
+        return title
+    raise SlideError("Choose a distinct heading for the calculation.")
+
+
 def bind(raw, call, data, title, request, complete, trace, *, fixed_layout=False):
     """Publish only the result of a validated call with a confirmed statement."""
     result = checked_call(call, data, title, request, complete, trace, fixed_layout=fixed_layout)
-    raw.update(_cards(result, data["layout"], call["language"] == "zh", op=call["op"]))
+    zh = call["language"] == "zh"
+    raw.update(_cards(result, data["layout"], zh, op=call["op"]))
+    show_example = guards.solution_visible([data["layout"]], ["example"])
+    if not show_example:
+        del raw["example"]
+    if call["op"] in ("calculate","finite_draws","integer_draw") and "results" in result and not data.get("focus"):
+        title = _worksheet_title(result["results"], data, zh)
+        if trace is not None:
+            trace["worksheetHeading"] = title
+    return title, show_example
 
 
 def review_legacy(page, data, request, complete, trace):
@@ -525,14 +700,21 @@ def review_legacy(page, data, request, complete, trace):
     from .lesson_validation import parse_page, unpack_steps
     title = page["plan"]["title"]
     raw = dict(page, layout=data["layout"])
-    call = check_draft(raw, title, data["topic"], request, complete, trace)
+    # Older callers can omit the index. Without it, nothing may be deferred.
+    position = None
+    if data.get("sequential") and "index" in data:
+        index = data["index"]
+        if type(index) is not int:
+            raise SlideError("Invalid class page index.")
+        position = (index + 1, page["slide_count"])
+    call = check_draft(raw, title, data["topic"], request, complete, trace, position=position)
     if call is None:
         return page
     raw.pop("slide_count", None)
-    bind(raw, call, data, title, request, complete, trace)
+    title, show_example = bind(raw, call, data, title, request, complete, trace)
     steps, _ = unpack_steps(raw, False)
     raw["items"] = [pair[:2] for pair in raw["items"]]
-    checked = parse_page(raw, title, True, image="scene" in page, review_steps=steps)
+    checked = parse_page(raw, title, show_example, image="scene" in page, review_steps=steps)
     if data.get("sequential"):
         checked.update(slide_count=page["slide_count"], icons=[None] * len(steps))
         if data.get("guided"):

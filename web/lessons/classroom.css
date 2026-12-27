@@ -11,6 +11,10 @@ body{background-color:#fcfdfc;background-image:radial-gradient(circle,#dde5e1 .9
 .surface[data-mode=select] [aria-expanded]:hover{cursor:pointer}
 .section.expanded{grid-template-columns:minmax(0,1fr);padding-right:0}
 @media(min-width:981px){
+  /* A long narrative must not enlarge the camera viewport behind the composer. */
+  .section.taught:not(.growing,.figureLayout,.figureReplay)>.surface{
+    height:var(--paper);align-self:start;position:sticky;top:0
+  }
   .section.growing:not(.expanded) .lesson{position:sticky;top:14px;align-self:start}
   .section.expanded .lesson{width:min(780px,calc(100% - 200px));justify-self:center;margin:0 0 24px}
 }

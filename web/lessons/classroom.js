@@ -1,7 +1,7 @@
 import {apiFetch, demo, readingOptions} from '../shared/runtime.js';
 import {cardIcon, diagram, escape as esc, previewDrawing, intactSquare, squareEquations, starter, tutorLabel, uid} from '../board/scene.js';
 import {openShelf, validCount, legacyCount} from '../storage/shelf.js';
-import {result_binding, switch_change} from '../storage/guard-rules.js';
+import {CLASS_TOPIC_LIMIT, class_topic, result_binding, switch_change} from '../storage/guard-rules.js';
 import {icon} from '../shared/icons.js';
 import {savedGraph, graphNotes} from '../labs/square-lab.js';
 import {generate, imageURL, imageSelection, resetImageSelection} from '../models/krea.js';
@@ -1851,6 +1851,16 @@ export function classroom(ui) {
   $('newClass').onclick = newClass;
   $('hideClass').onclick=()=>{dialog.close();showProgress();};
   const clarify=$('clarifyDialog'),refined=$('refinedTopic'),ideas=$('topicIdeas');
+  // Native maxlength truncates pasted text and counts UTF-16 code units.
+  // Keep the complete input in the editor, including when a limit is exceeded.
+  function validTopic(field){
+    if(!field.value.trim()){field.focus();return false;}
+    if(class_topic([field.value]))return true;
+    field.setCustomValidity(`Shorten the class topic to ${CLASS_TOPIC_LIMIT} characters or fewer.`);
+    field.reportValidity();
+    field.setCustomValidity('');
+    return false;
+  }
   function createClass(topic){
     $('topic').value=topic;
     if(clarify.open)clarify.close();
@@ -1875,8 +1885,8 @@ export function classroom(ui) {
   $('classForm').onsubmit = e => {
     e.preventDefault();
     if(job)return;
-    const topic=$('topic').value.trim();
-    if(!topic)return $('topic').focus();
+    if(!validTopic($('topic')))return;
+    const topic=$('topic').value;
     if(!$('editClass').hidden)return createClass(topic);
     const suggestions=clarificationIdeas(topic);
     if(!suggestions)return createClass(topic);
@@ -1899,10 +1909,10 @@ export function classroom(ui) {
   refined.oninput=checkRefinement;
   $('backToSetup').onclick=()=>clarify.close();
   clarify.onclose=()=>{if(!job&&dialog.open)$('topic').focus();};
-  $('keepTopic').onclick=()=>createClass($('topic').value.trim());
+  $('keepTopic').onclick=()=>createClass($('topic').value);
   $('clarifyForm').onsubmit=e=>{
     e.preventDefault();
-    if(!$('createRefined').disabled)createClass(refined.value.trim());
+    if(!$('createRefined').disabled&&validTopic(refined))createClass(refined.value);
   };
   $('cancelClass').onclick = () => {job?.abort();dialog.close();};
   dialog.oncancel = () => job?.abort();

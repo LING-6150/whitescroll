@@ -31,6 +31,13 @@ theorem axial_shadow (s b d x p : R) (slope : p*d = s-b) :
   simp only [margin, offset, ops]
   grind
 
+-- A zero-radius source at the origin and a transverse edge (d,b)
+-- project to (x,y) on the screen exactly when both slopes agree.
+theorem edge_projection (b d x y : R) :
+    y*d = margin ops 0 b d x ↔ y*d = b*x := by
+  simp only [margin, ops]
+  grind
+
 theorem screen (s p q x y : R) (hit : q*y = offset ops s p x) :
     p*x + q*y = s ∧ p*x - q*(-y) = s := by
   simp only [offset, ops] at hit

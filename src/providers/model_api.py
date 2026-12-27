@@ -61,6 +61,14 @@ class ToolCallShapeError(ModelError):
     """The planner stream did not contain a single unambiguous function call."""
 
 
+class _ToolEnvelopeError(ModelError):
+    """The provider finished a text reply in a function-only turn."""
+
+    def __init__(self, body, finish):
+        super().__init__("A native function call without accompanying text is required.")
+        self.body, self.finish = body, finish
+
+
 class _TransientToolError(ModelError):
     """A tool inference connection timed out or closed unexpectedly."""
 
@@ -177,6 +185,16 @@ def instruction_ids(provider, catalog):
     return list(dict.fromkeys([name for name in preferred if name in ids] + ids))
 
 
+def _reference_turns(turns):
+    """Start a fresh request when a provider requires unavailable reasoning history."""
+    if len(turns) < 2:
+        return turns
+    # Saved classes contain only the visible exchange, potentially from another model.
+    history = json.dumps(turns[:-1], ensure_ascii=False)
+    prompt = "Prior exchanges for reference:\n" + history + "\n\n" + turns[-1]["content"]
+    return [{"role": "user", "content": prompt}]
+
+
 @dataclass(frozen=True)
 class RemoteModel:
     provider: str
@@ -230,7 +248,7 @@ class RemoteModel:
         else:
             body = dict(model=self.model, messages=messages, max_tokens=limit, stream=True)
             if self.provider == "deepseek":
-                body["thinking"] = {"type": "disabled"}
+                body["thinking"] = {"type": "enabled"}
                 if verification_tool is not None:
                     from ..mcp_tools import verification_contract
                     if visual_tools:
@@ -243,8 +261,6 @@ class RemoteModel:
                     body["tools"] = [dict(type="function", function=dict(
                         name=verification_tool, description=tool.description, strict=True,
                         parameters=_strict_parameters(tool.input_schema)))]
-                    body["tool_choice"] = "required"
-                    body["temperature"] = 0
                 elif visual_tools:
                     # Only expose the offline renderers. Never offer recursive planning
                     # or commands that change a board to the automatic planner.
@@ -252,9 +268,19 @@ class RemoteModel:
                     body["tools"] = [dict(type="function", function=dict(name=name,
                         description=TOOLS[name].description, parameters=planner_parameters(visual_tools, name)))
                         for name in planner_tools(visual_tools)]
-                    body["tool_choice"] = "required"
                 elif json_object:
                     body["response_format"] = {"type": "json_object"}
+                if "tools" in body:
+                    # Thinking rejects forced tool_choice. The stream validator
+                    # still requires exactly one allowed call and no answer text.
+                    body["tool_choice"] = "auto"
+                    instruction = ("Submit exactly one native function call. Put the requested "
+                                   "object in its arguments. Do not return prose or standalone JSON.")
+                    if messages[0]["role"] == "system":
+                        instruction = system + "\n" + instruction
+                    else:
+                        turns = messages
+                    body["messages"] = [dict(role="system", content=instruction), *_reference_turns(turns)]
             elif self.provider == "minimax":
                 body.update(reasoning_split=True, reasoning_effort="low")
                 if json_object:
@@ -266,12 +292,7 @@ class RemoteModel:
                     body["messages"] = [dict(messages[0], content=instruction + system), *turns]
             elif self.model.startswith("kimi-k3"):
                 body["reasoning_effort"] = "low"
-                if len(turns) > 1:
-                    # K3 expects complete prior assistant turns, including reasoning.
-                    # Saved classes only retain answers, possibly from another model.
-                    history = json.dumps(turns[:-1], ensure_ascii=False)
-                    prompt = "Prior exchanges for reference:\n" + history + "\n\n" + turns[-1]["content"]
-                    body["messages"] = [messages[0], {"role": "user", "content": prompt}]
+                body["messages"] = [messages[0], *_reference_turns(turns)]
         return Request(endpoint, json.dumps(body, ensure_ascii=False).encode(), headers)
 
     def slide_fields(self, raw, data):
@@ -364,13 +385,34 @@ class RemoteModel:
     def complete(self, request):
         # Native fragments are buffered privately until a complete call is
         # available. Never repeat a yielded result or an HTTP rejection.
+        clarification = None
         for attempt in range(2):
             emitted = False
             try:
-                for item in self._completion(request, attempt):
+                for token, meta in self._completion(request, 0 if clarification else attempt):
                     emitted = True
-                    yield item
+                    yield token, dict(meta, toolClarification=clarification) if clarification else meta
                 return
+            except _ToolEnvelopeError as exc:
+                from ..lean import guards
+                if not guards.clarify_envelope([exc.body], [exc.finish],
+                                                ["output"] if emitted else [], ["retry"] if attempt or request.get("tool_shape_retry") else []):
+                    raise
+                # Preserve all turns, native tools, schemas and allowed operations.
+                # Neither the discarded text nor any candidate arguments are sent.
+                messages = request["messages"]
+                instruction = ("The previous response included text outside the required tool call. "
+                               "Read the source again. Use one listed native function for the entire "
+                               "request, with all fields in its arguments. Do not write a message.")
+                if messages[0]["role"] == "system":
+                    instruction = messages[0]["content"] + "\n" + instruction
+                    messages = messages[1:]
+                request = dict(request, messages=[dict(role="system",content=instruction), *messages])
+                clarification = exc.body
+            except ToolCallShapeError:
+                if clarification:
+                    raise ModelError("The clarified response did not contain a single function call.") from None
+                raise
             except _TransientToolError:
                 if attempt or emitted:
                     raise
@@ -446,6 +488,8 @@ def tokens(provider, response, *, visual_tools=False, verification_tool=None, on
     use_tools = visual_tools or verification_tool
     finished = False
     call = None
+    has_text = False
+    tool_finish = None
     for line in response:
         if not line.startswith(b"data:"):
             continue
@@ -454,6 +498,10 @@ def tokens(provider, response, *, visual_tools=False, verification_tool=None, on
             if provider in ("deepseek", "minimax") and not finished:
                 raise ModelError(f"{PROVIDERS[provider].name} ended the stream before completing the response. Please retry.")
             if provider in ("kimi", "minimax", "deepseek"):
+                if use_tools and has_text:
+                    # Only a completed, terminated stream qualifies. Every fragment
+                    # remains private until the call has passed the framing checks.
+                    raise _ToolEnvelopeError("text" if call is None else "mixed", tool_finish)
                 return
             break
         event = json.loads(data)
@@ -492,8 +540,9 @@ def tokens(provider, response, *, visual_tools=False, verification_tool=None, on
                 reason = choice.get("finish_reason")
                 if use_tools:
                     parts = delta.get("tool_calls") or []
-                    if finished or text.strip() or len(parts) > 1 or reason not in (None, "tool_calls"):
+                    if finished or len(parts) > 1 or reason not in (None, "tool_calls", "stop"):
                         raise ModelError("Expected one complete tool call without text.")
+                    has_text |= bool(text.strip())
                     if parts:
                         if on_delta:
                             on_delta()
@@ -502,20 +551,31 @@ def tokens(provider, response, *, visual_tools=False, verification_tool=None, on
                             allowed = (verification_tool,) if verification_tool else planner_tools(visual_tools)
                             call = VisualCall(allowed)
                         call.append(parts[0])
+                    if reason == "stop":
+                        if call is not None or not has_text:
+                            raise ModelError("The required tool call was incomplete.")
+                        finished, tool_finish = True, reason
                     if reason == "tool_calls":
                         if call is None:
                             raise ModelError("The required tool call was missing.")
-                        finished = True
-                        if verification_tool:
-                            yield call.verification(verification_tool)
+                        raw = call.verification(verification_tool) if verification_tool else call.operation()
+                        if has_text:
+                            from ..engine.completeness import _strict_json
+                            if not isinstance(call.id, str) or not call.id or not isinstance(_strict_json(raw), dict):
+                                raise ModelError("The required tool call was malformed.")
                         else:
-                            yield call.operation()
+                            yield raw
+                        finished, tool_finish = True, reason
                     continue
                 if reason not in (None, "stop"):
-                    raise ModelError("The model stopped early. Check the request and output token limit.")
+                    # Preserve the provider's standard reason without exposing response text.
+                    cause = {"length": "Output token limit reached.", "content_filter": "Content filtering.",
+                             "insufficient_system_resource": "Provider resources unavailable.",
+                             "tool_calls": "Unexpected tool call."}.get(reason) if isinstance(reason, str) else None
+                    raise ModelError("The model stopped early. " + (cause or "Unexpected finish reason."))
                 yield text
                 finished |= reason == "stop"
-    if not finished:
+    if not finished or use_tools and has_text:
         raise ModelError("The API stream was interrupted. Please retry.")
 
 

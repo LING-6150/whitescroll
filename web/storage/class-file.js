@@ -5,7 +5,7 @@ import {dependents} from '../board/board.js';
 import {inclineLesson} from '../lessons/classroom.js';
 import * as guards from './guard-rules.js';
 import {libraryInputs} from './library-rules.js';
-import {worksheetInputs,worksheetOutputs} from './worksheet-outputs.js';
+import {worksheetInputs,worksheetOutputs,worksheetReports,worksheetLengthUnits,worksheetMaxPlaces,chartWork,axisTick} from './worksheet-outputs.js';
 
 export const CLASS_FILE_LIMIT=2*1024*1024;
 export const RECOVERY_FILE_LIMIT=16*1024*1024;
@@ -449,6 +449,61 @@ function readServices(source,graph,nodes){
 
 // Keep graph source editable without carrying the generated SVG. Node IDs
 // are scoped to the source graph and never become board object IDs.
+function chartCalculations(graph,source){
+  const {queries,language,xUnit,yUnit}=record(source);
+  const fields=['queries','language','xUnit','yUnit'];
+  const options={};
+  if(source.resultsOnly!==undefined){
+    fields.push('resultsOnly');
+    options.resultsOnly=flag(source.resultsOnly);
+  }
+  check(guards.permutation(fields,Object.keys(source)));
+  const points=graph.points;
+  const numeric=graph.type==='line'&&typeof points[0][0]==='number';
+  const allowed=numeric?[...chartWork.sample,...chartWork.interval]:chartWork.sample;
+  const tasks=list(queries,chartWork.maxQueries,1).map(q=>choice(q,allowed));
+  check(points.length<=chartWork.limit&&guards.selection(allowed,tasks));
+  check(!guards.selection(tasks,['ascending','descending']));
+  check(numeric||xUnit==='');
+  if(tasks.includes('distance'))check(chartWork.distanceAxes.some(pair=>guards.ordered_rows(pair,[xUnit,yUnit])));
+  let rows=0;
+  for(const q of tasks){
+    if(chartWork.sample.includes(q)){rows++;continue;}
+    check(points.every(([x],i)=>i===0||x>points[i-1][0]));
+    if(chartWork.span.includes(q)){rows++;continue;}
+    rows+=points.length-1;
+    if(points.length>2&&['area','distance'].includes(q))rows++;
+  }
+  check(rows<=chartWork.maxRows);
+  for(const u of [xUnit,yUnit])check(text(u,12,true).trim()===u);
+  return {queries:tasks,language:choice(language,['en','zh']),xUnit,yUnit,...options};
+}
+// Compare the original decimal values on a common integer scale. The affine
+// expression and available tick counts are emitted by Geometry.lean.
+function chartScales(graph,source){
+  const ticks=list(source,2);
+  const numeric=graph.type!=='bar'&&typeof graph.points[0][0]==='number';
+  const result=ticks.map(row=>{
+    const {axis,lower,upper,step}=record(row);
+    check(guards.permutation(['axis','lower','upper','step'],Object.keys(row)));
+    choice(axis,numeric?['x','y']:['y']);
+    const decimal=n=>{
+      const [s,e]=String(number(n,-1e12,1e12)).split('e');
+      const places=s.split('.')[1]?.length??0;
+      return [BigInt(s.replace('.','')),Number(e??0)-places];
+    };
+    const parts=[lower,upper,step].map(decimal);
+    const shift=Math.min(...parts.map(([,e])=>e));
+    const [lo,hi,delta]=parts.map(([v,e])=>v*10n**BigInt(e-shift));
+    check(delta>0n&&chartWork.axisCounts.some(n=>axisTick(lo,delta,BigInt(n))===hi));
+    const values=graph.points.map(p=>p[axis==='x'?0:1]);
+    if(axis==='y'&&(graph.type==='bar'||graph.work?.queries.some(q=>q==='area'||q==='distance')))values.push(0);
+    check(values.every(v=>v>=lower&&v<=upper));
+    return {axis,lower,upper,step};
+  });
+  check(guards.selection(['x','y'],result.map(r=>r.axis)));
+  return result;
+}
 function graphData(source,title){
   record(source);
   const graph={title,color:choice(source.color,graphColors)};
@@ -466,6 +521,8 @@ function graphData(source,title){
     });
     if(category||graph.type==='bar')
       check(points.length<=12&&new Set(points.map(([x])=>x)).size===points.length);
+    if(source.work!==undefined)graph.work=chartCalculations(graph,source.work);
+    if(source.scales!==undefined)graph.scales=chartScales(graph,source.scales);
     if(source.change!==undefined){
       const query=record(source.change);
       check(graph.type!=='scatter'&&points.length>=2&&points.length<=12&&Object.keys(query).length===2);
@@ -548,6 +605,21 @@ function graphData(source,title){
   return graph;
 }
 
+function worksheetReport(op,source){
+  const spec=worksheetReports.get(op);
+  const {lengthUnit,rounding}=record(source);
+  check(spec&&guards.permutation(['lengthUnit','rounding'],Object.keys(source)));
+  check(worksheetLengthUnits.includes(lengthUnit)&&(spec.length||lengthUnit===''));
+  const rows=list(rounding,spec.symbols.length).map(row=>{
+    const {symbol,places}=record(row);
+    check(guards.permutation(['symbol','places'],Object.keys(row))&&typeof symbol==='string');
+    check(Number.isInteger(places)&&places>=0&&places<=worksheetMaxPlaces);
+    return {symbol,places};
+  });
+  check(guards.selection(spec.symbols,rows.map(row=>row.symbol)));
+  return {lengthUnit,rounding:rows};
+}
+
 // Only typed public operands belong in a file. Never copy a study, selection,
 // prediction, conversation, or temporary comparison wholesale.
 function measuredInputs(op,source){
@@ -579,20 +651,22 @@ function measuredInputs(op,source){
     check(points.length||args.tangent);
     return {args,type:'circle',names:['anchor',...points.map((_,i)=>'p'+i)]};
   }
-  const inputs=libraryInputs(op,a);
+  const {report,...quantities}=a;
+  const display=report===undefined?{}:{report:worksheetReport(op,report)};
+  const inputs=libraryInputs(op,quantities);
   check(inputs!==null,'Invalid quantities for this worksheet.');
   if(inputs){
     const args=Object.fromEntries(inputs.map(k=>[k,number(a[k])]));
-    return {args,type:'text',names:inputs.map((_,i)=>'q'+i)};
+    return {args:{...args,...display},type:'text',names:inputs.map((_,i)=>'q'+i)};
   }
   if(worksheetInputs.has(op)){
     const keys=worksheetInputs.get(op);
-    check(guards.permutation(keys,Object.keys(a)),'Invalid quantities for this worksheet.');
+    check(guards.permutation(keys,Object.keys(quantities)),'Invalid quantities for this worksheet.');
     const args=Object.fromEntries(keys.map(k=>[k,number(a[k])]));
     for(const k of ['massKg','volumeL','molarMassGPerMol','initialML','finalML'])if(k in args)check(args[k]>0);
     for(const k of ['massG','moles','initialMolPerL','seconds'])if(k in args)check(args[k]>=0);
     if(op==='linear_equation')check(args.a!==0);
-    return {args,type:'text',names:keys.map((_,i)=>'q'+i)};
+    return {args:{...args,...display},type:'text',names:keys.map((_,i)=>'q'+i)};
   }
   check(op==='circuit'||op==='flow'||op==='workflow','Unsupported study in this class.');
   const names=Object.keys(record(a.labels));
@@ -839,7 +913,7 @@ function portable(owner,state,recovery,{reading=false,draft=false,studies=true}=
   const budget={entities:new Map(),reading,studies,recovery,reason:'',objects:0,letters:0,payload:0,pixels:16*1024*1024};
   checkCount(budget,'pages',pages.length);
   check(new Set(pages.map(p=>key(record(p).id))).size===pages.length,'Duplicate section ID.');
-  const book={topic:text(owner.topic,200),level:choice(owner.level,['Beginner','Intermediate','Advanced']),
+  const book={topic:text(owner.topic,guards.CLASS_TOPIC_LIMIT),level:choice(owner.level,['Beginner','Intermediate','Advanced']),
     state:{index:integer(state.index,pages.length-1),pages:pages.map(p=>section(p,budget))}};
   const lessons=book.state.pages.filter(p=>p.lesson);
   const count=lessons.length;

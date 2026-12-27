@@ -50,10 +50,11 @@ LIBRARY = {
     "quadratic_vertex": {"subject":"mathematics","outputs":[["D","","b²-4·a·c"],["xᵥ","","(0-b)/(2·a)"],["yᵥ","","(4·a·c-b²)/(4·a)"]],"inputs":[["a","a","","signed"],["b","b","","signed"],["c","c","","signed"]],"description":"Discriminant and vertex of ax²+bx+c","checks":["a ≠ 0","2·a ≠ 0","4·a ≠ 0"]},
     "quadratic_derivative": {"subject":"mathematics","outputs":[["f(x)","","a·x²+b·x+c"],["f′(x)","","2·a·x+b"]],"inputs":[["a","a","","signed"],["b","b","","signed"],["c","c","","signed"],["x","x","","signed"]],"description":"Value and derivative of ax²+bx+c at x","checks":[]},
     "quadratic_integral": {"subject":"mathematics","outputs":[["∫f dx","","(v-u)·(2·a·(u²+u·v+v²)+3·b·(u+v)+6·c)/6"]],"inputs":[["a","a","","signed"],["b","b","","signed"],["c","c","","signed"],["lower","u","","signed"],["upper","v","","signed"]],"description":"Signed definite integral of ax²+bx+c from u to v","checks":["6 ≠ 0"]},
-    "vector_products": {"subject":"mathematics","outputs":[["u·v","","x₁·x₂+y₁·y₂"],["det","","x₁·y₂-y₁·x₂"]],"inputs":[["x1","x₁","","signed"],["y1","y₁","","signed"],["x2","x₂","","signed"],["y2","y₂","","signed"]],"description":"Planar dot product and signed determinant of ordered vectors","checks":[]},
-    "point_distance": {"subject":"mathematics","outputs":[["d","","√((x₂-x₁)²+(y₂-y₁)²)"]],"inputs":[["x1","x₁","","signed"],["y1","y₁","","signed"],["x2","x₂","","signed"],["y2","y₂","","signed"]],"description":"Euclidean distance between two points in the plane","checks":["0 ≤ (x₂-x₁)²+(y₂-y₁)²"]},
+    "vector_products": {"subject":"mathematics","outputs":[["u·v","","x₁·x₂+y₁·y₂"],["det","","x₁·y₂-y₁·x₂"]],"lengthPowers":[2,2],"lengthInputs":["x1","y1","x2","y2"],"inputs":[["x1","x₁","","signed"],["y1","y₁","","signed"],["x2","x₂","","signed"],["y2","y₂","","signed"]],"description":"Planar dot product and signed determinant of ordered vectors","checks":[]},
+    "vector_magnitude": {"subject":"mathematics","outputs":[["r","","√(x²+y²)"]],"lengthPowers":[1],"lengthInputs":["x","y"],"inputs":[["x","x","","signed"],["y","y","","signed"]],"description":"Exact magnitude from two Cartesian components. No origin or direction required","checks":["0 ≤ x²+y²"]},
+    "point_distance": {"subject":"mathematics","outputs":[["d","","√((x₂-x₁)²+(y₂-y₁)²)"]],"lengthPowers":[1],"lengthInputs":["x1","y1","x2","y2"],"inputs":[["x1","x₁","","signed"],["y1","y₁","","signed"],["x2","x₂","","signed"],["y2","y₂","","signed"]],"description":"Euclidean distance between two points in the plane","checks":["0 ≤ (x₂-x₁)²+(y₂-y₁)²"]},
     "line_slope": {"subject":"mathematics","outputs":[["m","","(y₂-y₁)/(x₂-x₁)"],["k","","(y₁·x₂-x₁·y₂)/(x₂-x₁)"]],"inputs":[["x1","x₁","","signed"],["y1","y₁","","signed"],["x2","x₂","","signed"],["y2","y₂","","signed"]],"description":"Slope and intercept of a nonvertical line through two points","checks":["x₂-x₁ ≠ 0"]},
-    "triangle_area": {"subject":"mathematics","outputs":[["A","","√((a+b+c)·(b+c-a)·(a+c-b)·(a+b-c)/16)"]],"inputs":[["sideA","a","","positive"],["sideB","b","","positive"],["sideC","c","","positive"]],"description":"Heron area from three sides of a nondegenerate triangle","checks":["0 < a","0 < b","0 < c","a < b+c","b < a+c","c < a+b","0 ≤ (a+b+c)·(b+c-a)·(a+c-b)·(a+b-c)","0 < 16"]},
+    "triangle_area": {"subject":"mathematics","outputs":[["A","","√((a+b+c)·(b+c-a)·(a+c-b)·(a+b-c)/16)"]],"lengthPowers":[2],"lengthInputs":["sideA","sideB","sideC"],"inputs":[["sideA","a","","positive"],["sideB","b","","positive"],["sideC","c","","positive"]],"description":"Heron area from three sides of a nondegenerate triangle","checks":["0 < a","0 < b","0 < c","a < b+c","b < a+c","c < a+b","0 ≤ (a+b+c)·(b+c-a)·(a+c-b)·(a+b-c)","0 < 16"]},
     "complex_product": {"subject":"mathematics","outputs":[["Re","","a·c-b·d"],["Im","","a·d+b·c"]],"inputs":[["a","a","","signed"],["b","b","","signed"],["c","c","","signed"],["d","d","","signed"]],"description":"Complex multiplication of a+bi by c+di","checks":[]},
     "arithmetic_series": {"subject":"mathematics","outputs":[["aₙ","","a₁+(n-1)·d"],["Sₙ","","n·(2·a₁+(n-1)·d)/2"]],"inputs":[["first","a₁","","signed"],["difference","d","","signed"],["terms","n","","index"]],"description":"Nth term and partial sum of an arithmetic progression","checks":["n ∈ ℤ","0 < n","2 ≠ 0"]},
     "weighted_mean": {"subject":"mathematics","outputs":[["μ","","(x·u+y·v)/(u+v)"]],"inputs":[["x","x","","signed"],["y","y","","signed"],["weightX","u","","nonnegative"],["weightY","v","","nonnegative"]],"description":"Mean of two values with nonnegative weights","checks":["0 ≤ u","0 ≤ v","u+v ≠ 0"]},
@@ -458,6 +459,11 @@ def evaluate(op, values):
     if op == "vector_products":
         v0, v1, v2, v3, = values
         return ((v0*v2+v1*v3, F(1)), (v0*v3-v1*v2, F(1)),)
+    if op == "vector_magnitude":
+        v0, v1, = values
+        if not (F(0) <= v0*v0+v1*v1):
+            return 0
+        return ((F(1), v0*v0+v1*v1),)
     if op == "point_distance":
         v0, v1, v2, v3, = values
         if not (F(0) <= (v2-v0)*(v2-v0)+(v3-v1)*(v3-v1)):

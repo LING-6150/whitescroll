@@ -155,8 +155,11 @@ def sketch_stroke(line, *, width=900, references=False):
     return stroke
 
 
-def sketch_draft(line, *, width=900, references=False, pending_caption=False):
-    """Parse a complete draft. Only the hosted clarifier can defer the caption bound."""
+def sketch_draft(line, *, width=900, references=False, pending_caption=False, pending_ink=False):
+    """Only a hosted clarification may defer the caption bound or an ink choice."""
+    def allowed(color):
+        return color in INKS or (pending_ink and len(color) <= 32 and color.isalpha())
+
     if not isinstance(line, str) or len(line) > 12 + 8 * MAX_LINE_POINTS:
         return None
     # split() would silently turn control characters into coordinate separators.
@@ -167,7 +170,7 @@ def sketch_draft(line, *, width=900, references=False, pending_caption=False):
     if named and len(fields) == 4 and fields[0].lower() == "link":
         _, color, a, b = fields
         color = color.lower()
-        if color in INKS and SKETCH_REF.fullmatch(a) and SKETCH_REF.fullmatch(b) and a != b:
+        if allowed(color) and SKETCH_REF.fullmatch(a) and SKETCH_REF.fullmatch(b) and a != b:
             return {"type": "link", "color": color, "from": a, "to": b}
         return None
     if len(fields) < 5:
@@ -199,7 +202,7 @@ def sketch_draft(line, *, width=900, references=False, pending_caption=False):
         points[0] = max(radius, min(width - radius, x))
         points[1] = max(radius, min(400 - radius, y))
         return {"type": kind, "name": style, "points": points, **({"id": ref} if ref else {})}
-    if style not in INKS:
+    if not allowed(style):
         return None
     stroke = {"type":kind, "color":style, "points":points}
     if kind == "text":

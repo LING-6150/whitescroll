@@ -9,6 +9,7 @@ from ..planner import verbatim
 
 DIMENSIONS = ("sourceRadius", "blockerRadius", "receiverRadius", "sourceDistance", "receiverDistance")
 SURFACES = ("sphere", "screen")
+PROJECTIONS = ("diskTangents", "pointEdges")
 LABEL_LIMIT = 16
 RECEIVER_SIZES = ("smaller", "larger", "unspecified")
 
@@ -19,9 +20,9 @@ def _layout(args, round_surface):
         fields(args["geometry"], " ".join(DIMENSIONS))
         sizes = [number(args["geometry"][k]) for k in DIMENSIONS]
     elif round_surface and args.get("receiverSize") != "larger":
-        # With no size information use equal symbols. Adding partial rays
+        # Use equal symbols by default. Full coverage needs a smaller sphere. Adding partial rays
         # must never change the apparent size order of the objects.
-        radius = 28 if args.get("receiverSize") == "smaller" else 48
+        radius = 16 if args.get("wholeReceiver") else 28 if args.get("receiverSize") == "smaller" else 48
         sizes = (104, 48, radius, 430, 210)
     else:
         sizes = (76, 34, 110, 408, 244)
@@ -58,9 +59,29 @@ def _boundary(s, b, r, d, x, round_surface, *, clipped=False):
     return start, end
 
 
+def _check_edges(marks):
+    """Validate projected screen endpoints using only final board coordinates."""
+    sx, sy, _ = marks["source"]
+    bx, top, end, bottom = marks["blocker"]
+    rx, lo, right, hi = marks["receiver"]
+    require(sx < bx < rx and bx == end and rx == right and
+            top < sy < bottom and top+bottom == 2*sy,
+            "Align the point source with the middle of the transverse blocker.")
+    footprint = []
+    for i, edge in enumerate((top, bottom)):
+        a, u, z, v = marks[f"ray{i}"]
+        require((a, u, z) == (sx, sy, rx) and rules.contains(lo, hi, True, True, v)
+                and (v-sy)*(bx-sx) == rules.margin(0, edge-sy, bx-sx, rx-sx),
+                "Each ray must begin at the point source and graze its edge on the way to the screen.")
+        footprint.extend([z, v])
+    require(footprint == marks["umbra"], "The shadow must join the two projected endpoints.")
+
+
 def _check_rays(drawing):
     """Check the final rounded marks independently of the construction."""
     marks = {item["id"]: item["points"] for item in drawing if "id" in item}
+    if len(marks["blocker"]) == 4:
+        return _check_edges(marks)
     sx, axis, s = marks["source"]
     bx, by, b = marks["blocker"]
     target = marks["receiver"]
@@ -70,6 +91,8 @@ def _check_rays(drawing):
             "The centers must be aligned in light order.")
     # Marks round to .001 board units. Allow for rounding both endpoints and the center.
     tolerance = .005
+    enclosed = (sphere and rules.margin(s, b, bx-sx, rx-sx) > 0
+                and rules.misses(s, b, target[2], bx-sx, rx-sx))
     clipped = "extent0" in marks
     require(clipped == ("extent1" in marks) and ("outer0" in marks) == ("outer1" in marks)
             and (not clipped or sphere and "outer0" not in marks),
@@ -87,7 +110,7 @@ def _check_rays(drawing):
             require(abs(start) <= tolerance and abs(source_side-sign*s) <= tolerance and
                     0 < along < length and abs(blocker_side-sign*radius) <= tolerance,
                     "The rendered ray must graze both the source and the blocker.")
-            if prefix == "extent":
+            if prefix == "extent" or (enclosed and prefix == "ray"):
                 # A miss has no footprint. Independently verify the rounded
                 # line clears the entire sphere before accepting its endpoint.
                 _, side = project(dx, dy, rx-x, axis-y)
@@ -103,15 +126,33 @@ def _check_rays(drawing):
 
 
 def shadow(args):
-    fields(args, "source blocker receiver surface umbra", "penumbra geometry receiverSize")
+    fields(args, "source blocker receiver surface umbra", "penumbra geometry receiverSize wholeReceiver projection")
     require(args["surface"] in SURFACES, "Choose a sphere or a screen for the receiving surface.")
     sphere = args["surface"] == "sphere"
     schematic = "geometry" not in args
     if "receiverSize" in args:
         require(schematic and sphere and args["receiverSize"] in RECEIVER_SIZES,
                 "Relative size applies only to an unmeasured spherical receiver.")
-    s, b, r, d, gap = _layout(args, sphere)
+    whole = args.get("wholeReceiver", False)
+    if "wholeReceiver" in args:
+        require(type(whole) is bool and schematic and sphere,
+                "Whole-receiver coverage applies only to a schematic sphere.")
+    projection = args.get("projection", "diskTangents")
+    require(projection in PROJECTIONS, "Choose an optical projection.")
+    point_source = projection == "pointEdges"
+    if point_source:
+        require(schematic and not sphere and "penumbra" not in args,
+                "A point projection requires a schematic screen and has no penumbra.")
+        # A small dot denotes the optical origin. Both rays start at its center.
+        s, b, r, d, gap = 5, 50, 120, 400, 240
+    else:
+        s, b, r, d, gap = _layout(args, sphere)
     x = d+gap
+    if whole:
+        # Positive signed margin places the center inside the umbra. The
+        # squared distance test requires the entire sphere to clear both rays.
+        require(rules.margin(s, b, d, x) > 0 and rules.misses(s, b, r, d, x),
+                "The requested receiver does not fit completely inside the umbra.")
     left, axis = 450-x/2, 180
     front = x-r if sphere else x
     drawing = []
@@ -121,8 +162,8 @@ def shadow(args):
         drawing.append(mark("text", color, left+cx, cy, text=label, cell=width, **binding))
 
     for name, color, cx, radius in (("source","orange",0,s), ("blocker","ink",d,b), ("receiver","blue",x,r)):
-        if name == "receiver" and not sphere:
-            drawing.append(mark("line", color, left+cx, axis-r, left+cx, axis+r, id=name))
+        if (name == "receiver" and not sphere) or (point_source and name == "blocker"):
+            drawing.append(mark("line", color, left+cx, axis-radius, left+cx, axis+radius, id=name))
         else:
             drawing.append(mark("circle", color, left+cx, axis, radius, id=name))
         caption(name, color, cx, 360, min(d, gap, 224)-12, owner=name)
@@ -130,8 +171,19 @@ def shadow(args):
     if schematic:
         drawing.append(mark("text", "ink", 185, 27, text="Schematic · 非按比例", cell=310))
 
+    if point_source:
+        height = rules.margin(0, b, d, x)/d
+        for i, sign in enumerate((-1, 1)):
+            drawing.append(mark("line", "orange", left, axis, left+x, axis+sign*height, id=f"ray{i}"))
+        drawing.append(mark("line", "purple", left+x, axis-height, left+x, axis+height, id="umbra"))
+        caption("umbra", "purple", x-102, axis, 150, owner="umbra")
+        drawing.append(mark("arrow", "purple", left+x-28, axis, left+x-3, axis))
+        _check_rays(drawing)
+        return drawing
+
     def rays(radius, color, prefix):
-        (a, u), (z, v) = _boundary(s, radius, r, d, x, sphere, clipped=prefix == "extent")
+        clear = prefix == "extent" or (whole and prefix == "ray")
+        (a, u), (z, v) = _boundary(s, radius, r, d, x, sphere, clipped=clear)
         for i, sign in enumerate((-1, 1)):
             drawing.append(mark("line", color, left+a, axis+sign*u, left+z, axis+sign*v, id=prefix+str(i)))
         return abs(v)
@@ -147,7 +199,8 @@ def shadow(args):
         drawing.append(mark("line", color, *points, id=name))
 
     inner = rays(b, "orange", "ray")
-    band(-inner, inner, "purple", "umbra")
+    footprint = r if whole else inner
+    band(-footprint, footprint, "purple", "umbra")
     room = front-d-b
     if room >= 90 and inner >= 19 and b >= 22:
         caption("umbra", "purple", d+b+(room-36)/2, axis, room-40, owner="umbra")

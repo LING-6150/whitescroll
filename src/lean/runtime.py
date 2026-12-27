@@ -16,6 +16,18 @@ from .generated import gates_rules, library_rules, numerical_rules
 
 GATES = tuple(gates_rules.GATES)
 BAR_CHOICES = ("none", "min", "max")
+AXIS_COUNTS = tuple(geometry_rules.AXIS_COUNTS)
+SAMPLE_LIMIT = geometry_rules.SAMPLE_LIMIT
+LABEL_LIMIT = geometry_rules.LABEL_LIMIT
+POPULATION_LIMIT = geometry_rules.POPULATION_LIMIT
+PREDICATE_LIMIT = geometry_rules.PREDICATE_LIMIT
+DIGIT_LIMIT = geometry_rules.DIGIT_LIMIT
+DRAW_MODES = tuple(geometry_rules.DRAW_MODES)
+EXPONENT_LIMIT = science_rules.EXPONENT_LIMIT
+SAMPLE_QUERIES = tuple(geometry_rules.SAMPLE_QUERIES)
+INTERVAL_QUERIES = tuple(geometry_rules.INTERVAL_QUERIES)
+SPAN_QUERIES = tuple(geometry_rules.SPAN_QUERIES)
+DISTANCE_AXES = tuple(map(tuple, geometry_rules.DISTANCE_AXES))
 MAX_BARS = 8
 MAX_CATEGORIES = 12
 MAX_NODES = graph_rules.MAX_NODES
@@ -82,6 +94,61 @@ def percent_change(start, finish, *, allow_undefined=False):
     if not isinstance(value, Fraction):
         raise LeanError("Invalid relative change from Lean.")
     return value
+
+
+def validate_draw(lo, hi, mode, tests):
+    """Validate the wire form before allocating the label domain on either backend."""
+    if (type(lo) is not int or type(hi) is not int or not 0 <= lo <= hi <= LABEL_LIMIT
+            or hi - lo >= POPULATION_LIMIT or mode not in DRAW_MODES
+            or not isinstance(tests, list) or not 1 <= len(tests) <= PREDICATE_LIMIT):
+        raise ValueError("Invalid numbered population or selection.")
+    for t in tests:
+        if (not isinstance(t, tuple) or len(t) != 3 or not isinstance(t[0], str)
+                or any(type(n) is not int or n < 0 for n in t[1:])
+                or not geometry_rules.valid_test(*t)):
+            raise ValueError("Invalid integer condition.")
+    if len(set(tests)) != len(tests):
+        raise ValueError("Use distinct integer conditions.")
+
+
+def integer_draw(lo, hi, mode, tests):
+    """Return one sorted set per condition, then the overlap and favorable set."""
+    validate_draw(lo, hi, mode, tests)
+    args = lo, hi, mode, tests
+    rows = (geometry_rules.integer_draw(*args) if LEAN is None else
+            worker.call("geometry", "integer_draw", args))
+    if (not isinstance(rows, list) or len(rows) != len(tests) + 2
+            or any(not isinstance(row, list) or len(row) > hi - lo + 1
+                   or any(type(x) is not int or not lo <= x <= hi for x in row)
+                   or row != sorted(set(row)) for row in rows)):
+        raise LeanError("Invalid integer sets from Lean.")
+    return rows
+
+
+def sample(values):
+    """Return the ordered multiset, total, arithmetic mean, median and range."""
+    if not 1 <= len(values) <= SAMPLE_LIMIT or not all(isinstance(q,Fraction) for q in values):
+        raise ValueError("Supply a nonempty sample of exact measurements.")
+    if LEAN is None:
+        return geometry_rules.sample(values)
+    result = worker.call("geometry","sample",([[*q.as_integer_ratio()] for q in values],))
+    if (not isinstance(result,list) or len(result) != 3 or not isinstance(result[0],list)
+            or len(result[0]) != len(values) or not isinstance(result[2],list) or len(result[2]) != 3):
+        raise LeanError("Invalid sample output from Lean.")
+    return list(map(_fraction,result[0])), _fraction(result[1]), *map(_fraction,result[2])
+
+
+def interval(x, y, u, v):
+    """Return the slope, signed integral and absolute area of a line segment."""
+    values = x,y,u,v
+    if not all(isinstance(q,Fraction) for q in values) or not x < u:
+        raise ValueError("Use strictly increasing horizontal coordinates for interval calculations.")
+    if LEAN is None:
+        return geometry_rules.interval(*values)
+    result = worker.call("geometry","interval",[q.as_integer_ratio() for q in values])
+    if not isinstance(result,list) or len(result) != 3:
+        raise LeanError("Invalid interval output from Lean.")
+    return tuple(map(_fraction,result))
 
 
 def levels(initial, changes):
@@ -234,6 +301,8 @@ unit_normal = Rule("geometry", geometry_rules.unit_normal, 1, 3)
 aligned = Rule("geometry", geometry_rules.aligned, 4)
 counted_grid = Rule("geometry", geometry_rules.counted_grid, 3)
 dot_capacity = Rule("geometry", geometry_rules.dot_capacity, 1)
+reached = Rule("geometry", geometry_rules.reached, 3)
+first_level = Rule("geometry", geometry_rules.first_level, 7)
 axis_cut = Rule("geometry", geometry_rules.axis_cut, 4)
 same_line = Rule("geometry", geometry_rules.same_line, 6)
 BAR_OPERATIONS = tuple(geometry_rules.BAR_CHECKS)
@@ -267,8 +336,15 @@ def checked_bar(operation, left, right):
 suspended = Rule("geometry", geometry_rules.suspended, 9)
 UNITS = geometry_rules.UNITS
 WORKSHEET_SCALES = geometry_rules.WORKSHEET_SCALES
+COORDINATE_UNITS = geometry_rules.COORDINATE_UNITS
+WORKSHEET_ALIASES = geometry_rules.WORKSHEET_ALIASES
 WORKSHEET_BASES = geometry_rules.WORKSHEET_BASES
+PRODUCT_LAWS = geometry_rules.PRODUCT_LAWS
+ADDITIVE_IDENTITIES = geometry_rules.ADDITIVE_IDENTITIES
+root_floor = Rule("geometry", geometry_rules.root_floor, 3)
+nearest_magnitude = Rule("geometry", geometry_rules.nearest_magnitude, 3)
 unit_scale = Rule("geometry", geometry_rules.unit_scale, 4)
+draw_weight = Rule("geometry", geometry_rules.draw_weight, 6, 2)
 inset = Rule("geometry", geometry_rules.inset, 3, 3)
 shared = Rule("geometry", geometry_rules.shared, 4, 3)
 balanced = Rule("geometry", geometry_rules.balanced, 3)

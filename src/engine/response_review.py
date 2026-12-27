@@ -96,15 +96,20 @@ instance. A shared name or a link on another object cannot establish a connectio
 """
 
 
-def source_decision(source, complete, trace=None):
+def source_decision(source, complete, trace=None, *, lesson=False):
     """Classify sufficiency without showing the proposed answer or earlier verdict."""
     from ..mcp_tools import RESPONSE_TOOL
-    decision = clarified_read("response",
+    instruction = (
         "Read only the original task. Choose calculation=required if it asks for a computed "
         "result and supplies the necessary inputs, missing for essential absent inputs, "
         "or qualitative for concepts, drawings or reference facts requiring no calculation. "
         "Do not assume sample values for missing inputs. Include the requested language code. "
-        "Give edits=[] and loops=[]. Do not calculate. Return status unclear if the goal is ambiguous.",
+        "Give edits=[] and loops=[]. Do not calculate. Return status unclear if the goal is ambiguous.")
+    if lesson:
+        instruction += (
+            " Use the explicit teaching language or, if unspecified, the question's language. "
+            "Return its ISO language code, such as en or zh. Ignore units and variable names.")
+    decision = clarified_read("response", instruction,
         dict(request=source), complete, verification_tool=RESPONSE_TOOL, component="calculation",
         evidence=trace, clarification="Separate supplied data from requested results and check sufficiency.")
     if decision.get("edits") != [] or decision.get("loops") != [] or not decision.get("calculation"):
@@ -293,7 +298,7 @@ def _quantities(text):
     return result
 
 
-def _replace(proposal, fields, edits):
+def _replace(proposal, fields, edits, *, confirm_units=None):
 
     changed = []
     for edit in edits:
@@ -302,7 +307,8 @@ def _replace(proposal, fields, edits):
             raise GraphError("The language review referred to an unknown response field.")
         path, original, limit = fields[key]
         if (not replacement.strip() or len(replacement) > limit or original == replacement or
-                _quantities(original) != _quantities(replacement)):
+                (_quantities(original) != _quantities(replacement) and
+                 (confirm_units is None or not confirm_units(path, original, replacement)))):
             raise GraphError("Language edits must preserve measurements, operators and field bounds.")
         parent = proposal
         for part in path[:-1]:
@@ -384,9 +390,342 @@ def confirm_incomplete(args, source, complete, trace=None):
     return proposal["args"]
 
 
+def _unit_word(text, symbol, complete, *, whole=False):
+    """Disambiguate numeral characters inside one written unit, without seeing a translation."""
+    from .completeness import Missing
+    from .worksheet_units import equivalent
+    error = GraphError("The translated label changed a protected measurement.")
+    gap = Missing(instruction=(
+        "Read this quantity label alone. Copy exactly one complete written unit, including "
+        "any scale prefix. Exclude the amount, any count and any preceding modifiers. "
+        "Give the standard symbol at exactly the same scale. Preserve numeral characters "
+        "inside a unit name. If there is no explicit unambiguous unit, return null."))
+    if whole:
+        gap.instruction += (" Accept only an entire unit with no quantity, sign or count. "
+                            "A numeral may belong to a scale prefix, never to an amount. "
+                            "Include every denominator and exponent. Return null if the field "
+                            "contains anything else, including any number written as words.")
+    gap.add(("word",), dict(type="string", minLength=1))
+    gap.add(("symbol",), dict(type="string", enum=sorted(runtime.WORKSHEET_SCALES)))
+
+    def read():
+        row = gap.fill({}, dict(json_object=True), complete, dict(label=text))
+        word, unit = row["word"], row["symbol"]
+        if (not isinstance(word, str) or not isinstance(unit, str)
+                or not guards.quoted(text, word) or text.count(word) != 1
+                or not any(c.isalpha() and not c.isnumeric() for c in word)
+                or (whole and (word != text or any(c.isdecimal() for c in word)))
+                or (not whole and any(c.isdigit() or category(c) == "Sm" or c in "-+%°" for c in word))
+                or unit not in runtime.WORKSHEET_SCALES
+                or (not whole and not equivalent(1, unit, 1, symbol))):
+            raise error
+        return [word, unit]
+
+    first = read()
+    gap.instruction += " Verify the entire spelling including any scale prefix and denominator."
+    if not guards.ordered_rows(first, read()):
+        raise error
+    return first[1] if whole else text.replace(first[0], " ", 1)
+
+
+def _unit_translation(before, after, complete):
+    """A numeral in a written scale name needs two full, isolated unit readings."""
+    from .worksheet_units import equivalent
+
+    def reading(text):
+        if text in runtime.WORKSHEET_SCALES:
+            return text
+        return _unit_word(text, None, complete, whole=True)
+
+    left, right = reading(before), reading(after)
+    return left != "ratio" and right != "ratio" and equivalent(1, left, 1, right)
+
+
+def _label_measurements(before, after, symbol, complete):
+    """Preserve all numeric atoms outside independently confirmed unit words."""
+    from .confirmation import _rows
+    if symbol not in runtime.WORKSHEET_SCALES:
+        return False
+
+    if any(c.isnumeric() and not c.isdigit() for c in before + after):
+        before = _unit_word(before, symbol, complete)
+        after = _unit_word(after, symbol, complete)
+    return guards.ordered_rows(_rows(_quantities(before)), _rows(_quantities(after)))
+
+
+def event_captions(args, source, complete, trace, *, language=None):
+    """Translate only generated event names. Sampling facts and order stay fixed."""
+    from ..subjects.sampling import operands, NAME_LIMIT
+    from .confirmation import same_facts
+    fields = {}
+    for i, row in enumerate(args["events"]):
+        if not guards.quoted(source, row["name"]):
+            fields[f"f{len(fields)+1}"] = (("args","events",i,"name"), row["name"], NAME_LIMIT)
+    if not fields:
+        return args
+
+    def confirmed(path, before, after):
+        return _heading_measurements(before, after, complete)
+
+    def protected(plan):
+        sizes, replacement, _, events = operands(plan)
+        return [dict(sizes=sizes, replacement=replacement, events=events,
+                     literals=[(i,e["name"]) for i,e in enumerate(plan["events"])
+                               if guards.quoted(source, args["events"][i]["name"])])]
+
+    proposal = dict(op="finite_draws", args=args)
+    revised = _translated_fields(proposal, fields, source, complete, trace, language, confirmed)["args"]
+    if revised is not args and not same_facts(protected(args), protected(revised)):
+        raise GraphError("Language clarification changed a draw condition or a literal label.")
+    return revised
+
+
+def result_captions(args, source, complete, trace, *, language=None):
+    """Review generated display text. Keep literal names and registered unit symbols fixed."""
+    from ..mcp.visual import result_binding
+    from ..subjects.calculations import validate_plan
+    from .worksheet_units import clarify_result_units
+    limits = result_binding()["properties"]
+    fields = {}
+    for i,row in enumerate(args["results"]):
+        for key in ("name", "unit"):
+            value = row[key]
+            if not value or guards.quoted(source, value):
+                continue
+            if key == "unit" and value in runtime.WORKSHEET_SCALES:
+                continue
+            fields[f"f{len(fields)+1}"] = (("args", "results", i, key), value, limits[key]["maxLength"])
+    if not fields:
+        return args
+    proposal = dict(op="calculate", args=args)
+
+    def confirmed(path, before, after):
+        if path[-1] == "unit":
+            return _unit_translation(before, after, complete)
+        if path[-1] == "name" and any(c.isalpha() and c.isnumeric() for c in before + after):
+            # A quantity name can contain an explicit written count. Its unit
+            # is a separate field, verified independently below.
+            return _heading_measurements(before, after, complete)
+        return _label_measurements(before, after, args["results"][path[2]]["unit"], complete)
+
+    fixed = _translated_fields(proposal, fields, source, complete, trace, language, confirmed)
+    revised = fixed["args"]
+    validate_plan(revised)
+
+    def units(plan):
+        return [row["unit"] for row in plan["results"]]
+
+    if not guards.ordered_rows(units(args), units(revised)):
+        # A translation cannot establish a unit by itself. Two independent
+        # readings of the source and a scope check must reproduce the change.
+        witness = clarify_result_units(args, source, dict(json_object=True), complete,
+                                       translated=units(revised))
+        if not guards.ordered_rows(units(witness), units(revised)):
+            raise GraphError("The translated units differ from the original request.")
+    return revised
+
+
+def _heading_roles(text, items):
+    """Project lexical claims onto numeral occurrences and preserve complete count words."""
+    roles = []
+    for word, value in items:
+        start = text.index(word)
+        if value:
+            roles.append((start, word, value))
+        else:
+            roles.extend((start+i, char, "") for i,char in enumerate(word) if char.isnumeric())
+    return sorted(roles)
+
+
+def _heading_terms(text, complete):
+    """Read one heading independently. Never disclose the proposed translation."""
+    from .completeness import Missing
+    from .confirmation import _rows
+    failure = GraphError("Could not distinguish written counts from heading terms.")
+    # Only the heading is tokenized. The reviewer determines each role.
+    positions = [i for i,c in enumerate(text) if c.isalpha() and c.isnumeric()]
+    context = dict(heading=text, numeralLetters=[dict(index=i, letter=text[i]) for i in positions])
+    gap = Missing(instruction=(
+        "Read only this heading. In counts report each EXPLICIT cardinal count written as "
+        "words as {word,value}, copying only the numeral word and its integer value. Never "
+        "infer a count from named objects. Exclude technical terms, units, indices, ordinals "
+        "and digit strings. Use occurrence order and [] for an empty list. If uncertain return null."))
+    if positions:
+        gap.instruction += (
+            " Every character listed in numeralLetters must be covered exactly once. If a letter "
+            "belongs to a lexical or technical term, copy the shortest complete word containing "
+            "that letter in terms. Otherwise record the explicit count in counts. Never put "
+            "amounts, measurements, units or standalone numerals in terms. A numeral "
+            "specifying how many of a counted object are in scope belongs in counts, "
+            "including singular counts before nouns with or without a classifier. "
+            "A numeral followed by an object noun is not by itself a technical term.")
+        gap.add(("terms",),dict(type="array",maxItems=8,items=dict(type="string",minLength=2,maxLength=24)))
+    gap.add(("counts",),dict(type="array",maxItems=8,items=dict(
+        type="object",properties=dict(word=dict(type="string",minLength=1,maxLength=24),
+                                      value=dict(type="integer",minimum=0,maximum=1000000)),
+        required=["word","value"],additionalProperties=False)))
+
+    clarified = False
+
+    def read():
+        nonlocal clarified
+        data = gap.fill({}, dict(json_object=True), complete, context)
+        terms, counts = data.get("terms",[]), data["counts"]
+        if positions and terms == counts == [] and not clarified:
+            clarified = True
+            gap.instruction += (" The previous reading left every listed numeral letter unassigned. "
+                                "Read each in context and identify its whole word or explicit count.")
+            return read()
+        if (not isinstance(terms,list) or not isinstance(counts,list)
+                or len(terms)>8 or len(counts)>8):
+            raise failure
+        items = []
+        for term in terms:
+            if not (isinstance(term,str) and 2 <= len(term) <= 24 and term.isalpha()
+                    and any(c.isnumeric() for c in term) and any(not c.isnumeric() for c in term)):
+                raise failure
+            items.append((term,""))
+        for row in counts:
+            if not isinstance(row,dict) or set(row) != {"word","value"}:
+                raise failure
+            word, value = row["word"], row["value"]
+            if (type(value) is not int or not 0 <= value <= 1000000 or not isinstance(word,str)
+                    or not 1 <= len(word) <= 24 or not word.isalpha()):
+                raise failure
+            items.append((word,str(value)))
+        if not all(guards.quoted(text,w) and text.count(w)==1 for w,_ in items):
+            raise failure
+        covered = sorted(i for word,_ in items for i in positions
+                         if text.index(word) <= i < text.index(word)+len(word))
+        if not guards.ordered_rows(list(map(str,positions)),list(map(str,covered))):
+            raise failure
+        return _heading_roles(text, items)
+
+    roles = read()
+    gap.instruction += " Check every literal and count. Do not infer unstated amounts."
+    if not guards.ordered_rows(_rows(roles), _rows(read())):
+        raise failure
+    # A lexical citation can extend past the same numeral in a longer
+    # compound. Only the confirmed occurrence is omitted from the comparison.
+    remaining = text
+    for start,word,value in reversed(roles):
+        if remaining[start:start+len(word)] != word:
+            raise failure
+        remaining = remaining[:start] + " " + value + " " + remaining[start+len(word):]
+    return remaining, [(word,value) for _,word,value in roles if value]
+
+
+class HeadingFormat(GraphError):
+    counts = ()
+
+
+class MissingHeadingCount(HeadingFormat):
+    def __init__(self, counts):
+        super().__init__("A translated heading omitted a written count.")
+        self.counts = counts
+
+
+def _heading_measurements(before, after, complete):
+    """Disallow changes to digits, operators and unit symbols even during clarification."""
+    from .confirmation import _rows
+    def fixed(text):
+        return _rows(token for token in _quantities(text)
+                     if not (isinstance(token,str) and token.isalpha() and token.isnumeric()))
+    if not guards.ordered_rows(fixed(before), fixed(after)):
+        return False
+    original, counts = _heading_terms(before, complete)
+    translated, proposed = _heading_terms(after, complete)
+    if not guards.ordered_rows([v for _,v in counts],[v for _,v in proposed]):
+        if counts and not proposed:
+            raise MissingHeadingCount(counts)
+        return False
+    return guards.ordered_rows(_rows(_quantities(original)), _rows(_quantities(translated)))
+
+
+def calculation_heading(title, source, complete, trace, language):
+    """Keep the lesson heading in sync with a corrected teaching language."""
+    if guards.quoted(source, title):
+        return title
+    proposal = dict(op="calculate", args={}, title=title)
+    fields = {"f1": (("title",), title, 90)}
+    return _translated_fields(proposal, fields, source, complete, trace, language)["title"]
+
+
+def _replace_translations(fixed, fields, edits, confirmed, language, complete, trace):
+    """Reopen a heading only after its protected tokens or counts failed verification."""
+    from .completeness import Missing
+    changed = []
+    for edit in edits:
+        try:
+            changed.extend(_replace(fixed, fields, [edit], confirm_units=confirmed))
+        except HeadingFormat as dispute:
+            key = edit["field"]
+            _, original, limit = fields[key]
+            gap = Missing(instruction=(
+                "Translate only the original heading or quantity name into the requested "
+                "language. Include every written count as an explicit number word in the "
+                "same order, even for named objects. Keep digits, operators and units verbatim. "
+                "Do not introduce hyphens, signs or symbols that were absent from the original."))
+            gap.add(("heading",), dict(type="string", minLength=1, maxLength=limit), shorten=True)
+            context = dict(original=original, language=language, counts=dispute.counts)
+            fresh = gap.fill({}, dict(json_object=True), complete, context, trace=trace)
+            if not isinstance(fresh["heading"], str):
+                raise GraphError("Expected a translated name.")
+            repaired = dict(field=key, replacement=fresh["heading"])
+            changed.extend(_replace(fixed, fields, [repaired], confirm_units=confirmed))
+            if trace is not None:
+                trace.setdefault("clarifications", []).append("headingCount" if dispute.counts else "headingFormat")
+    return changed
+
+
+def _translated_fields(proposal, fields, source, complete, trace, language, confirmed=None):
+    from .completeness import Missing
+    # Reuse the independently established teaching language. For other
+    # callers make the language decision without seeing any candidate text.
+    language = language or requested_language(source, proposal, complete)
+    context = (" These are quantity names, counting words or headings. Translate only fields "
+               "in the wrong language. Keep each translated counting word separate and use "
+               "the spelling in the original question. Preserve numbers, symbols and scale. "
+               "Preserve each written count explicitly as a number word, including singular counts. "
+               "Never add operators, digits, units or answers.")
+    first = _reading(source, proposal, fields, {}, complete, language=language, context=context)
+    _confirmed({}, first["loops"], source)
+    edits = first["edits"]
+    if not edits:
+        return proposal
+    shorten = Missing(instruction="Keep the output language and exact scope of each quantity.")
+    for i,edit in enumerate(edits):
+        value = edit["replacement"]
+        if edit["field"] not in fields:
+            raise GraphError("Unknown translated field.")
+        limit = fields[edit["field"]][2]
+        if not runtime.contains(1, limit, True, True, len(value)):
+            shorten.add((i,"replacement"), dict(type="string", maxLength=limit), shorten=True)
+    if shorten:
+        edits = shorten._shorten(edits, dict(json_object=True), complete, dict(request=source), trace)
+    fixed = deepcopy(proposal)
+    changed = _replace_translations(fixed, fields, edits, confirmed, language, complete, trace)
+    updated = {}
+    for name,(path,_,limit) in fields.items():
+        value = fixed
+        for key in path:
+            value = value[key]
+        updated[name] = path, value, limit
+    checked = _reading(source, fixed, updated, {}, complete,
+                       language=language, context=context)
+    if checked["edits"] or checked["loops"] or checked["language"] != first["language"]:
+        raise GraphError("Could not confirm the language of the result names.")
+    if trace is not None:
+        trace.setdefault("repaired", []).extend(changed)
+    return fixed
+
+
 def requested_language(source, proposal, complete):
     """Read the requested language without exposing draft text or calculation inputs."""
-    blind = _reading(source, proposal, {}, {}, complete)
+    blind = _reading(source, proposal, {}, {}, complete, context=(
+        "\nThe user instruction is the text inside request. If it does not explicitly specify "
+        "a teaching or answer language, use the language in which that user asks the question. "
+        "Ignore the language of the system instructions, protocol keys and unit symbols."))
     if blind["edits"] or blind["loops"]:
         raise GraphError("Only the requested language was supplied for review.")
     return blind["language"]
@@ -410,6 +749,10 @@ def review(proposal, source, complete, trace=None, *, goal=None, linked=False):
             context += ("Use missing when the selected instance lacks a requested fact, even if "
                         "another instance is described. A fact explicitly supplied for the selected "
                         "instance needs no further visual confirmation.\n")
+    if len(fields) == 1 and fields["f1"][0] == ("title",):
+        context += (" Preserve every explicit written count in the translated heading as a number "
+                    "word, even if the number is obvious from the named objects. Do not add counts. "
+                    "Do not introduce hyphens, signs or other mathematical punctuation.")
     first = _reading(source, proposal, fields, loops, complete, language=language, trace=trace,
                      context=context)
     if first.get("calculation") == "missing":
@@ -419,9 +762,35 @@ def review(proposal, source, complete, trace=None, *, goal=None, linked=False):
         if trace is not None:
             trace["responseReview"] = dict(language=first["language"], calculation="missing")
         return dict(proposal, args=dict(answer=question))
+    heading = len(fields) == 1 and fields["f1"][0] == ("title",)
+    diagram = proposal["op"] in ("chart", "network", "flow", "shadow")
+    if (language is None and not loops and (heading or diagram)
+            and first["edits"] and all(row["field"] in fields for row in first["edits"])):
+        # Short identifiers, units and symbols can bias the initial verdict.
+        # Resolve a language dispute from the source before editing labels.
+        language = requested_language(source, proposal, complete)
+        if language != first["language"]:
+            witness = requested_language(source, proposal, complete)
+            if not guards.ordered_rows([language], [witness]):
+                raise GraphError("Independent readings disagree on the requested language.")
+            if trace is not None:
+                trace.setdefault("clarifications", []).append("headingLanguage" if heading else
+                                                              proposal["op"] + "Language")
+            first = _reading(source, proposal, fields, loops, complete, language=language,
+                             trace=trace, context=context)
     stays, rejected = _confirmed(loops, first["loops"], source)
     fixed = deepcopy(proposal)
-    changed = _replace(fixed, fields, first["edits"])
+    def confirmed(path, before, after):
+        if path != ("title",) or not (heading or diagram) or loops or language is None:
+            return False
+        ok = _heading_measurements(before, after, complete)
+        if not ok:
+            raise HeadingFormat("The translated heading changed protected tokens.")
+        if trace is not None:
+            trace.setdefault("clarifications", []).append("headingTerms")
+        return ok
+
+    changed = _replace_translations(fixed, fields, first["edits"], confirmed, language, complete, trace)
     if loops:
         _bind(fixed, stays, rejected)
     if changed:
@@ -451,6 +820,75 @@ def review(proposal, source, complete, trace=None, *, goal=None, linked=False):
     return fixed if fixed != proposal else None
 
 
+def _heading_dispute(data, complete, trace):
+    """Require two consistent, literal citations before reopening a heading."""
+    review = {}
+    if trace is not None:
+        trace["headingReview"] = review
+
+    def read(extra):
+        verdict = _read("response", """Check each claim in the heading against the original request
+and any supplied diagram. A neutral topic or a supported summary is supported with empty
+evidence. A heading need not list every object. Use relation for a wrong subject, setting,
+actor, role or direction, style for a wrong stroke or color, quantity for a wrong count.
+Copy just the offending phrase verbatim from heading into evidence. Prefer relation over
+style over quantity. Never propose a replacement. Return heading with verdict and evidence.
+Use status unclear when uncertain.
+""" + extra, data, complete, component="heading", evidence=review)
+        if "heading" not in verdict:
+            raise GraphError("The heading could not be verified.")
+        return verdict["heading"]
+
+    first = read("Check the subject and distinguish different kinds of connections.")
+    review["verdict"] = first["verdict"]
+    if first["verdict"] == "supported":
+        return None
+    second = read("Read the original task afresh and check the named entities and relationships.")
+    if not runtime.concern(data["heading"], first["verdict"], second["verdict"],
+                           first["evidence"], second["evidence"]):
+        raise GraphError("The independent checks disagree on a relationship heading.")
+    return review
+
+
+def confirm_sketch_title(proposal, source, complete, trace):
+    """Only a source excerpt independently identified twice may replace a disputed title."""
+    from .completeness import Missing
+    from .confirmation import agree
+
+    title = proposal["title"]
+    if guards.quoted(source, title):
+        return proposal
+    dispute = _heading_dispute(dict(request=source, heading=title), complete, trace)
+    if not dispute:
+        return proposal
+    gap = Missing(instruction=(
+        "Identify the main subject of the drawing. Copy the shortest complete, unambiguous "
+        "noun phrase naming that subject verbatim from the original request. Exclude articles, "
+        "instructions and layout details. If a title is explicitly requested, copy it exactly. "
+        "Return null unless the excerpt can serve as a heading in the requested language."))
+    gap.add(("subject",), dict(type="string", minLength=1, maxLength=110))
+
+    def extract():
+        subject = gap.fill({}, dict(json_object=True), complete, dict(request=source))["subject"]
+        if (not isinstance(subject, str) or len(subject) > 110 or not subject.isprintable()
+                or subject != subject.strip() or not guards.quoted(source, subject)):
+            raise GraphError("A replacement heading must quote the requested subject.")
+        return subject
+
+    first, second = extract(), extract()
+    revised = dict(proposal, title=first)
+    def protected(row):
+        return [dict(request=source, op=row["op"], args=row["args"])]
+    if not agree(protected(proposal), protected(revised), [first], [second], [revised["title"]]):
+        raise GraphError("The independent subject readings disagree.")
+    if _heading_dispute(dict(request=source, heading=first), complete, None):
+        raise GraphError("The revised heading does not describe the requested sketch.")
+    dispute["confirmed"] = True
+    if trace is not None:
+        trace.setdefault("repaired", []).append("title")
+    return revised
+
+
 def confirm_heading(result, source, complete, trace=None):
     """Check claims in a relationship heading against the final rendered edges."""
     graph = result["graph"]
@@ -463,28 +901,9 @@ def confirm_heading(result, source, complete, trace=None):
              if m["type"] == "link"]
     data = dict(request=source, heading=title, nodes=graph["nodes"], edges=graph["edges"],
                 directed=graph.get("directed", True), strokes=links)
-    review = {}
-    if trace is not None:
-        trace["headingReview"] = review
-
-    def read(extra):
-        return _read("response", """Check the heading against the supplied diagram and request.
-Return heading with verdict and evidence. A neutral topic or a supported summary is
-supported with empty evidence. A heading need not list every edge. For a false assertion
-use relation for wrong actors, roles or direction, style for wrong stroke or color, or
-quantity for an incorrect count. Check each assertion separately. Copy the offending
-phrase exactly from heading into evidence. Never invent a replacement. When there are
-multiple errors, prefer relation over style over quantity. Use status unclear if uncertain.
-""" + extra, data, complete, component="heading", evidence=review)["heading"]
-
-    first = read("Check that the heading does not attribute one edge type to another edge.")
-    review["verdict"] = first["verdict"]
-    if first["verdict"] == "supported":
+    review = _heading_dispute(data, complete, trace)
+    if not review:
         return result
-    second = read("Read each source, target and edge label before evaluating the heading.")
-    if not runtime.concern(title, first["verdict"], second["verdict"],
-                           first["evidence"], second["evidence"]):
-        raise GraphError("The independent checks disagree on a relationship heading.")
     # Use only the already validated relationship names. Neither API call
     # can supply prose, change a link or overwrite an explicitly supplied title.
     neutral = " · ".join(captions)

@@ -6,7 +6,7 @@ from ..lean import guards, runtime as rules
 from ..planner import verbatim
 from ..subjects.geometry import label_position
 from .figures import PALETTE, array, exact, fields, fmt, line, mark, number, rational_label, require, share
-from .graphics import chart_scale
+from .graphics import axis_ticks, chart_scale
 
 # Typed comparisons select the allowed sides of the exact data-space guide.
 SIDES = {"none": (False, False, False), "lt": (True, False, False),
@@ -61,7 +61,7 @@ def _label(x, y, width, value, color="ink", **extra):
 
 def bar_data(args):
     key = "changes" if "changes" in args else "readings"
-    fields(args, f"{key} initial labels unit highlight", "orientation guide")
+    fields(args, f"{key} initial labels unit highlight", "orientation guide work scales")
     require(args.get("orientation", "horizontal") in BAR_AXES, "Choose the bar direction.")
     guide = args.get("guide")
     if guide is not None:
@@ -108,14 +108,23 @@ def computed_bars(args):
 def _bars(args, initial, readings, format_value=exact):
     rows = rules.comparison_bars(initial, readings, args["highlight"])
     values = [value for value, _ in rows]
+    steps = []
+    if "work" in args:
+        from ..subjects import samples
+        require(initial is None and "changes" not in args, "Supply directly measured bars for statistics.")
+        steps = samples.working(args["work"],values)
+        require(args["unit"] == args["work"]["yUnit"], "Use the bar measurement unit for statistics.")
+    reserve = len(steps)*38
     guide = args.get("guide")
     if guide:
         values.append(number(guide["value"]))
     vertical = args.get("orientation") == "vertical"
     # One data-space axis for both orientations, including zero, negative
     # values and any reference outside the observed range.
-    low, high = min(0, *values), max(0, *values)
-    start, stop = (302, 26) if vertical else (192, 652)
+    axis = "y" if vertical else "x"
+    ticks = axis_ticks(args.get("scales",[]),{axis:[0,*values]}).get(axis,[])
+    low,high = (ticks[0],ticks[-1]) if ticks else (min(0,*values),max(0,*values))
+    start, stop = (302-reserve, 26) if vertical else (192, 652)
     scale = Fraction(stop-start, high-low) if high > low else Fraction()
     origin = start - low*scale if scale else Fraction(start+stop, 2)
     cross_start, cross_end = (48, 720) if vertical else ((56, 356) if guide else (32, 380))
@@ -123,9 +132,29 @@ def _bars(args, initial, readings, format_value=exact):
     def point(value, cross):
         return (cross, value) if vertical else (value, cross)
 
-    drawing = [line("ink", *point(origin,cross_start), *point(origin,cross_end)),
-               _label(*point(origin, 23 if vertical else (382 if guide else 15)), 32, "0")]
+    if not vertical:
+        cross_end -= reserve + (20 if ticks else 0)
+    drawing = [line("ink", *point(origin,cross_start), *point(origin,cross_end))]
+    if ticks:
+        # Keep all numbered marks on the value axis. Data labels and guides
+        # retain their own space, including for a zero-height measurement.
+        spacing = abs(stop-start)/(len(ticks)-1)
+        require(spacing >= 30, "Use fewer ticks to keep the scale legible.")
+        if vertical:
+            cross_start = 88
+        edge = cross_start if vertical else cross_end
+        drawing.append(line("ink", *point(start,edge), *point(stop,edge)))
+        for tick in ticks:
+            pos = rules.affine(origin,scale,tick)
+            side = -1 if vertical else 1
+            drawing.append(line("ink", *point(pos,edge), *point(pos,edge+side*7)))
+            drawing.append(_label(*point(pos,edge+side*(44 if vertical else 18)),
+                                  76 if vertical else spacing-2, format_value(tick)))
+    else:
+        drawing.append(_label(*point(origin,23 if vertical else (382-reserve if guide else 15)),32,"0"))
     pitch = (cross_end-cross_start) / len(rows)
+    require(not steps or (start >= 110 if vertical else pitch >= 32),
+            "Separate long calculations from crowded bar charts.")
     facts = []
     for i, (value, chosen) in enumerate(rows):
         name = args["labels"][i] if args["labels"] else str(i+1)
@@ -140,8 +169,8 @@ def _bars(args, initial, readings, format_value=exact):
         else:
             drawing.append(mark("line", color, *point(origin,center-11), *point(origin,center+11), id=key))
         if vertical:
-            drawing.extend([_label(center, 337, pitch-6, name, color, owner=key),
-                            _label(center, 377, pitch-6, label, color, owner=key)])
+            drawing.extend([_label(center, 337-reserve, pitch-6, name, color, owner=key),
+                            _label(center, 377-reserve, pitch-6, label, color, owner=key)])
         else:
             drawing.extend([_label(87, center, 164, name, color, owner=key),
                             _label(766, center, 192, label, color, owner=key)])
@@ -159,14 +188,16 @@ def _bars(args, initial, readings, format_value=exact):
         value = exact(values[-1]) + (" " + args["unit"] if args["unit"] else "")
         caption = guide["label"]
         if vertical:
-            y = min(276, max(25, level))
+            y = min(276-reserve, max(25, level))
             if caption:
                 drawing.append(_label(810, y, 164, caption, "purple"))
             drawing.append(_label(810, y+36 if caption else level, 164, value, "purple"))
         else:
             drawing.append(_label(level, 25, 256, (caption+" "+value).strip(), "purple"))
         facts.append((caption+" "+value).strip())
-    return drawing, ", ".join(facts)
+    for i,step in enumerate(steps,1):
+        drawing.append(_label(450,376-reserve+38*i,850,step,"green"))
+    return drawing, "\n".join([", ".join(facts), *steps])
 
 
 def pie(args):

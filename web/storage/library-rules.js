@@ -62,6 +62,7 @@ const rules = new Map([
   ["quadratic_derivative", [["a","b","c","x"], v => true]],
   ["quadratic_integral", [["a","b","c","lower","upper"], v => 6n!==0n]],
   ["vector_products", [["x1","y1","x2","y2"], v => true]],
+  ["vector_magnitude", [["x","y"], v => (0n*S**2n)<=((v[0]*v[0])+(v[1]*v[1]))]],
   ["point_distance", [["x1","y1","x2","y2"], v => (0n*S**2n)<=(((v[2]-v[0])*(v[2]-v[0]))+((v[3]-v[1])*(v[3]-v[1])))]],
   ["line_slope", [["x1","y1","x2","y2"], v => (v[2]-v[0])!==(0n*S**1n)]],
   ["triangle_area", [["sideA","sideB","sideC"], v => (0n*S**1n)<v[0] && (0n*S**1n)<v[1] && (0n*S**1n)<v[2] && v[0]<(v[1]+v[2]) && v[1]<(v[0]+v[2]) && v[2]<(v[0]+v[1]) && (0n*S**4n)<=(((((v[0]+v[1])+v[2])*((v[1]+v[2])-v[0]))*((v[0]+v[2])-v[1]))*((v[0]+v[1])-v[2])) && 0n<16n]],

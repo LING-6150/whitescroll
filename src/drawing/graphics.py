@@ -44,9 +44,34 @@ CHANGE = {**obj(kind={"type":"string","enum":["none","rise","fall","percent"]},u
           "description":"Use percent for percent change from the first to last reading with unit empty. "
                         "Use rise or fall for the largest adjacent increase or decrease. "
                         "Copy a requested unit literally or use an empty string. No answer or computed value."}
+
+
+SCALES = {**_array(obj(axis={"type":"string","enum":["x","y"]},
+                        lower=NUMBER,upper=NUMBER,step=NUMBER),0,2),
+          "description":"Only explicitly requested numeric axis bounds and tick spacing. "
+                        "At most ten intervals. Use [] for automatic scales."}
+
+
+def work_schema(*, sample=False, reading=False, detailed=False):
+    from ..subjects import samples
+    unit = {**_text(12),"minLength":0}
+    schema = obj(queries=_array({"type":"string","enum":list(rules.SAMPLE_QUERIES if sample else samples.QUERIES)},
+                              0 if reading else 1,samples.MAX_QUERIES),
+               xUnit={"type":"string","enum":[""]} if sample else
+                   {**unit,"description":"Horizontal scale for interval calculations, otherwise empty."},
+               yUnit={**unit,"description":"Unit of the original vertical observations, before any calculations."},
+               language={"type":"string","enum":["en","zh"]})
+    if not reading or detailed:
+        schema["properties"]["resultsOnly"] = {"type":"boolean","description":
+            "True only if the user explicitly requests results without working."}
+        if detailed:
+            schema["required"] = [*schema["required"],"resultsOnly"]
+    return schema
+
+
 CHART = _graph(["points"], type={"type": "string", "enum": list(CHARTS)},
                points=_array(POINT, 1, MAX_POINTS), xLabel=_text(48), yLabel=_text(48),
-               showValues={"type": "boolean"}, change=CHANGE)
+               showValues={"type": "boolean"}, change=CHANGE, work=work_schema(), scales=SCALES)
 CHECKS = {
     "split": "Use two different destinations from the same node.",
     "merge": "Use two different sources leading to the same node.",
@@ -118,6 +143,39 @@ def chart_points(reading):
     return [[p["x"], p["y"]] for p in reading["points"]]
 
 
+def axis_ticks(scales, domains):
+    """Bind each explicit equally spaced scale to all points on that axis."""
+    if not isinstance(scales,list) or len(scales)>2:
+        raise GraphError("Give at most one scale for each numeric axis.")
+    ticks = {}
+    for scale in scales:
+        if not isinstance(scale,dict) or scale.keys()!={"axis","lower","upper","step"}:
+            raise GraphError("Give an axis, lower limit, upper limit and tick step.")
+        axis = scale["axis"]
+        if not isinstance(axis,str) or axis not in domains or axis in ticks:
+            raise GraphError("Only numeric axes can have a scale, once per axis.")
+        lo,hi,step = (Fraction(str(_number(scale[k]))) for k in ("lower","upper","step"))
+        if step<=0 or hi<=lo:
+            raise GraphError("The ticks must increase across the axis.")
+        count = rules.ARITHMETIC["divide"](rules.ARITHMETIC["subtract"](hi,lo),step)
+        if count not in rules.AXIS_COUNTS:
+            raise GraphError("Use one to ten equal tick intervals between the stated bounds.")
+        if any(not lo <= Fraction(str(value)) <= hi for value in domains[axis]):
+            raise GraphError("The selected axis would clip a plotted value or baseline.")
+        ticks[axis] = [rules.affine(lo,step,Fraction(i)) for i in range(int(count)+1)]
+    return ticks
+
+
+def _limits(graph):
+    xs,ys = zip(*graph["points"])
+    zero = graph["type"]=="bar" or any(q in ("area","distance") for q in
+                                         graph.get("work",{}).get("queries",()))
+    domains = {"y":[*ys,0] if zero else ys}
+    if graph["type"]!="bar" and not isinstance(xs[0],str):
+        domains["x"] = xs
+    return domains
+
+
 def _chart(graph, draft):
     points = graph["points"]
     if not isinstance(points, list) or not 1 <= len(points) <= MAX_POINTS:
@@ -156,7 +214,15 @@ def _chart(graph, draft):
             if query["kind"] == "percent" and unit != "":
                 raise GraphError("Use an empty unit for the percentage change.")
             labels["change"] = dict(kind=query["kind"], unit="" if unit == "" else _label(unit,12))
-    return dict(type=kind, points=pairs, showValues=show, **labels)
+    result = dict(type=kind, points=pairs, showValues=show, **labels)
+    if "work" in graph:
+        from ..subjects import samples
+        result["work"] = graph["work"]
+        samples.chart(result)
+    if "scales" in graph:
+        axis_ticks(graph["scales"],_limits(result))
+        result["scales"] = graph["scales"]
+    return result
 
 
 def layers(nodes, edges):
@@ -487,8 +553,14 @@ def _line(points, color, weight):
     return dict(type="line", points=[v for pair in points for v in pair], color=color, weight=weight)
 
 
-def chart_scale(values, start, end):
-    """Nice decimal ticks and a linear mapping. Avoid binary rounding in tick labels."""
+def chart_scale(values, start, end, fixed=None):
+    """Map checked tick positions or choose readable ticks for an automatic axis."""
+    if fixed:
+        lo, hi = fixed[0], fixed[-1]
+        def place(value):
+            ratio = (Fraction(str(value))-lo)/(hi-lo)
+            return round(start+(end-start)*float(ratio),4)
+        return place, [Decimal(q.numerator)/q.denominator for q in fixed]
     low, high = Decimal(str(min(values))), Decimal(str(max(values)))
     if low == high:
         pad = abs(low)/2 or Decimal(1)
@@ -561,15 +633,22 @@ def _chart_marks(graph):
     # Leave a separate row for labels below negative bars.
     negative_labels = kind == "bar" and graph["showValues"] and min(ys) < 0
     left, right, top, bottom = 124, 960, 156, 458 if negative_labels else 488
-    y, ticks = chart_scale([*ys, 0] if kind == "bar" else ys, bottom, top)
+    domains = _limits(graph)
+    scales = axis_ticks(graph.get("scales",[]),domains)
+    y, ticks = chart_scale(domains["y"],bottom,top,scales.get("y"))
     for tick in ticks:
         row = y(tick)
         yield _line([(left, row), (right, row)], "#829a9e" if tick == 0 else "#d4e1e3", 2 if tick == 0 else 1)
         yield _text_mark(_format(tick), 58, row, 108, 18, MUTED)
-    if "yLabel" in graph:
-        yield _text_mark(graph["yLabel"], 500, 95, 800, 21, MUTED)
-    if "xLabel" in graph:
-        yield _text_mark(graph["xLabel"], (left+right)/2, 568, 800, 21, MUTED)
+    # Axis titles and measured scales are independent fields. Preserve the
+    # supplied titles, including when the unit alone identifies the axis.
+    for axis,cx,cy in (("y",500,95),("x",(left+right)/2,568)):
+        caption = graph.get(axis+"Label","")
+        unit = graph.get("work",{}).get(axis+"Unit","")
+        if unit and not guards.quoted(caption,unit):
+            caption = f"{caption} ({unit})" if caption else unit
+        if caption:
+            yield _text_mark(caption,cx,cy,800,21,MUTED)
 
     if kind == "bar" or isinstance(xs[0], str):
         # Bars treat x as a category, including when the category is a year.
@@ -577,7 +656,7 @@ def _chart_marks(graph):
         positions = [left+step*(i+.5) for i in range(len(xs))]
         labels = zip(positions, xs)
     else:
-        x, ticks = chart_scale(xs, left, right)
+        x, ticks = chart_scale(xs,left,right,scales.get("x"))
         positions = [x(value) for value in xs]
         step = (right-left)/(len(ticks)-1)
         labels = [(x(tick), tick) for tick in ticks]
@@ -1016,6 +1095,7 @@ def draft_picture(graph):
     """A model can supply the first point before a line is ready to save."""
     graph = normalize(graph, draft=True)
     graph.pop("change", None)  # Incomplete data cannot establish an extremum.
+    graph.pop("work", None)
     if "points" in graph:
         x, y = graph["points"][-1]
         kind = "Bar" if graph["type"] == "bar" else "Point"
@@ -1038,10 +1118,13 @@ def _render(graph, preview=None):
     if "points" in graph:
         width, height = 1020, 600
         marks = [_text_mark(graph["title"], width/2, 43, 980, 36, kind="title"), *_chart_marks(graph)]
-        if "change" in graph:
-            for caption in _change_labels(graph):
-                marks.append(_text_mark(caption,width/2,height+20,960,24,COLORS["green"]))
-                height += 44
+        captions = list(_change_labels(graph)) if "change" in graph else []
+        if "work" in graph:
+            from ..subjects import samples
+            captions.extend(samples.chart(graph))
+        for caption in captions:
+            marks.append(_text_mark(caption,width/2,height+20,960,24,COLORS["green"]))
+            height += 44
     else:
         state = circuits.for_graph(graph) if "circuit" in graph else None
         marked = _highlights(graph)

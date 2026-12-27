@@ -18,11 +18,11 @@ from .engine.operations import (
     render_algebra, render_derived_chart, render_relationships, render_shadow, validate_drawing,
 )
 from .drawing import board, graphics
-from .subjects import calculations, library, science
+from .subjects import calculations, library, sampling, science
 from .mcp.core import Tool, operation_schema, optional, sequence, text
 from .mcp.visual import (
-    ARRAY_DRAWING, CHECKED, COMPUTED_BARS, INTERCEPTS, LIBRARY_RESULT, MEASURED, PYTHON_RESULT, READING, SKETCH,
-    SCIENCE_RESULT, SKETCH_ID, SKETCH_LINK, VISUAL_PLAN, calculation_schema, cards_schema, composition_schema,
+    ARRAY_DRAWING, CHECKED, COMPUTED_BARS, INTERCEPTS, LINEAR_PLOT, LIBRARY_RESULT, MEASURED, PYTHON_RESULT, READING, SKETCH,
+    SCIENCE_RESULT, SKETCH_ID, SKETCH_LINK, VISUAL_PLAN, calculation_schema, cards_schema, composition_schema, result_binding,
     geometry_schema, library_schema, plot_schema, relationship_schema, science_schema, shadow_schema,
 )
 from .mcp.readings import (
@@ -33,7 +33,7 @@ from .mcp.readings import (
 
 CANCELLED = ContextVar("mcp_cancelled", default=None)
 
-SUBJECT = obj(topic=text(200), level={"type": "string", "enum": list(LEVELS)})
+SUBJECT = obj(topic=text(guards.CLASS_TOPIC_LIMIT), level={"type": "string", "enum": list(LEVELS)})
 HEADINGS = {"type": "array", "items": text(90), "maxItems": MAX_SLIDES}
 SLIDES = {"type": "integer", "minimum": MIN_SLIDES, "maximum": MAX_SLIDES}
 LESSON = optional(
@@ -238,7 +238,7 @@ VERIFICATION_TOOLS = {CLAIMS_TOOL: "claims", COPY_TOOL: "copy", COPY_LINK_TOOL: 
 RELATIONSHIP_TOOL = "render_relationships"
 SHADOW_TOOL = "render_shadow"
 GEOMETRY_TOOL = "render_geometry"
-CALCULATION_TOOLS = ("calculate", "solve_science", "lean_library", "python_library")
+CALCULATION_TOOLS = ("calculate", "solve_sampling", "solve_science", "lean_library", "python_library")
 SHARED_TOOLS = (RELATIONSHIP_TOOL, SHADOW_TOOL, GEOMETRY_TOOL, "render_plot",
                 "render_algebra", "render_derived_chart",
                 *CALCULATION_TOOLS, "formalize_linear", "compose_board")
@@ -262,7 +262,7 @@ def planner_tools(mode):
         return ("compose_reply",)
     if mode in ("measured_review", "multiple_results"):
         # These requests require named inputs or separately bound outputs.
-        return tuple(name for name in CALCULATION_TOOLS if name != "calculate")
+        return tuple(name for name in CALCULATION_TOOLS if name not in ("calculate", "solve_sampling"))
     if mode in ("calculation", "calculation_cards", "calculation_text"):
         return CALCULATION_TOOLS
     if mode == "object":
@@ -282,6 +282,10 @@ def planner_parameters(mode, name):
     if isinstance(mode, RequiredOperation):
         if name not in planner_tools(mode):
             raise ValueError("The tool does not own the confirmed operation.")
+        if "oneOf" not in schema:
+            if schema["properties"]["op"].get("enum") != [mode.op]:
+                raise ValueError("The tool does not bind the confirmed operation.")
+            return schema
         branch, = (row["properties"] for row in schema["oneOf"]
                    if row["properties"]["op"]["const"] == mode.op)
         return operation_schema({mode.op: branch["args"]})
@@ -316,15 +320,42 @@ def verification_contract(name, component=None):
             description += " or a format dispute with requestedFormat and evidence"
         return reading_tool(description + " or status unclear.", STATEMENT_READING,
                             contract=obj(reading={"anyOf":[*choices, UNCLEAR]}))
+    elif name == OPERANDS_TOOL and component == "chartWorkSymbols":
+        # A rate with a written horizontal unit needs a registered scale.
+        # The model sees the whole vocabulary, never a proposed conversion.
+        from copy import deepcopy
+        from .lean.runtime import WORKSHEET_SCALES
+        contract = deepcopy(verification_contract(name,"chartWork").input_schema)
+        shape, _ = contract["properties"]["reading"]["anyOf"]
+        symbol = shape["properties"]["chartWork"]["properties"]["xUnit"]
+        symbol.update(enum=sorted(WORKSHEET_SCALES),
+                      description="Standard symbol at the original scale. Use status unclear if unavailable.")
+        return reading_tool("Read the original axes, rate unit, tasks, scales and observations. "
+                            "Use a registered horizontal unit symbol or status unclear.",
+                            OPERAND_READING,contract=contract)
+    elif name == OPERANDS_TOOL and component == "lineDiagram":
+        return reading_tool("Read an axis construction or worked line graph with original givens and evidence.",
+                            OPERAND_READING, contract=obj(reading={"anyOf":[
+                                obj(**INTERCEPTS,evidence=text(1024)),
+                                obj(**LINEAR_PLOT,evidence=text(1024)), UNCLEAR]}))
+    elif name == OPERANDS_TOOL and component == "plotMarks":
+        # Compare the requested plot before asking for any work on its data.
+        # Include competing visual forms so a reader can contradict the draft.
+        marks = {"chartType", "readings", "changes", "rows", "samples", "parts", "bars"}
+        choices = [row for row in OPERAND_READING["properties"]["reading"]["anyOf"]
+                   if marks.intersection(row["properties"])]
+        return reading_tool("Report the original plotted data, form, marks and verbatim evidence "
+                            "or status unclear.", OPERAND_READING,
+                            contract=obj(reading={"anyOf":[*choices, UNCLEAR]}))
     elif name == OPERANDS_TOOL and component in (
-            "chartType", "readings", "quantities", "outputs", "switchState", "studyAction",
-            "traces", "segments"):
+            "chartType", "readings", "quantities", "requestedResults", "outputs", "switchState", "studyAction",
+            "traces", "segments", "lineGiven", "curveWork", "pointWork", "numericalReport", "chartWork"):
         schema = OPERAND_READING
     elif name == MARKS_TOOL and component in ("characters", "literals"):
         schema = MARK_READING
     elif name == RELATIONS_TOOL and component in (
             "pairs", "services", "gates", "branches", "flowEnds", "flowTopology", "flowStops", "flowSections",
-            "networkOwners", "flowLinks", "flowOwnership", "flowDisplay", "flowUsage"):
+            "flowCaption", "networkOwners", "flowLinks", "flowOwnership", "flowDisplay", "flowUsage"):
         schema = RELATION_READING
     else:
         raise ValueError("This tool does not support a restricted reading.")
@@ -340,8 +371,12 @@ def verification_contract(name, component=None):
         selected = [row for row in selected if len(row["properties"]) == 1]
     elif name == RESPONSE_TOOL and component == "language":
         selected = [row for row in selected if "calculation" not in row["properties"]]
+    elif name == OPERANDS_TOOL and component == "chartWork":
+        # Direct clients retain the original shape. Model review records the
+        # requested rate scale separately from the measured vertical unit.
+        selected = [row for row in selected if "scales" in row["properties"]]
     elif name == OPERANDS_TOOL and component == "quantities":
-        selected = [row for row in selected if "outputs" not in row["properties"]]
+        selected = [row for row in selected if not {"outputs","requestedResults"}.intersection(row["properties"])]
     elif name == OPERANDS_TOOL and component in ("chartType", "readings"):
         required = "change" if component == "chartType" else "orientation"
         selected = [row for row in selected if required in row["properties"]]
@@ -398,11 +433,15 @@ TOOLS = {
                                  "requested output symbols, study input edits, switch positions or region dimensions. Include a verbatim excerpt.", OPERAND_READING),
     COMPONENT_TOOL: reading_tool("Validate a proposed clarification, heading, caption roles, explanation citations, shadow geometry, coordinate axis, evidence component, link direction, assessments of visible subjects, categories by occurrence ID, a pair of junction names and roles, or an insertion. "
                                   "Return unclear when indeterminate.", COMPONENT_READING),
-    "render_algebra": Tool("Mark where a line crosses either coordinate axis, including vertical x=c (a=1,b=0) "
+    "render_algebra": Tool("Use linear_plot to graph a line through two given points or a constant signed rate "
+                           "from an initial value, with worked equation and optional axis cuts or threshold. "
+                           "Copy original givens only. Use empty strings for unnamed quantities. "
+                           "Use linear_plot for worked intercept calculations on a graph. Only for "
+                           "simple axis cuts of an explicit equation, including vertical x=c (a=1,b=0) "
                            "or horizontal y=c (a=0,b=1). Use intercepts with a*x+b*y=c. "
                            "For y=m*x+k set a=-m, b=1, c=k. Give xName and yName, empty for omitted axes. "
                            "Set drawLine true only if requested. The tool solves for and verifies each point.",
-                           operation_schema(dict(intercepts=obj(**INTERCEPTS))), CHECKED, render_algebra),
+                           operation_schema(dict(intercepts=obj(**INTERCEPTS), linear_plot=obj(**LINEAR_PLOT))), CHECKED, render_algebra),
     "render_derived_chart": Tool("Draw bars from a separate pair of source operands for each category. "
                                  "Independent starting values belong in separate rows, even for identical operations. "
                                  "Use computed_bars only with two supplied operands per bar. Use render_plot to compare "
@@ -477,10 +516,14 @@ TOOLS = {
     "python_library": Tool("Evaluate a numerical worksheet using the original measurements. Choose this tool "
                            "for a matching subset of results when the exact tool would require extra inputs. Use the declared "
                            "units, at most 12 decimal places and only supplied constants. Read whitescroll://python "
-                           "for operations, formulas and conditions. Results are numerical approximations.",
+                           "for operations, formulas and conditions. Results are numerical approximations. "
+                           "Optional args.report includes lengthUnit (shared length symbol or empty) and "
+                           "rounding (list of {symbol,places} for explicitly requested decimal places).",
                            library_schema(library.NUMERICAL), PYTHON_RESULT, library.python_call),
-    "solve_science": Tool("Compute amount, molarity, dilution, force, kinetic energy, constant acceleration, "
-                          "a series DC circuit or a linear equation. Use the declared units. Pass original "
+    "solve_science": Tool("For sorting, median, mean, range or extrema of a data set choose statistics. "
+                          "Keep all observations, including duplicates. Charts with calculations use a plot tool. "
+                          "Compute amount, molarity, dilution, force, kinetic energy, constant acceleration, "
+                          "a series or parallel DC circuit or a linear equation. Use the declared units. Pass original "
                           "measurements only. Constant acceleration returns named readings for final velocity v "
                           "and displacement Δx. For a replacement use the original series order and zero-based index.",
                           science_schema(), SCIENCE_RESULT, science.solve),
@@ -499,14 +542,34 @@ TOOLS = {
                               cues=sequence(obj(text=text(178),strokes={"type":"integer","minimum":0,"maximum":64}),4,4)),
                               blocked=sequence(SKETCH_ID,0,graphics.MAX_NODES))),
                           science.measure),
+    "solve_sampling": Tool("Use integer_draw for one uniform draw from consecutive integer labels. "
+                           "Supply inclusive bounds and conditions in source order. Multiples use "
+                           "remainder zero. Keep endings as digit strings. Choose any for inclusive "
+                           "or, exactlyOne for exclusive or, all or none. For disjoint finite groups "
+                           "use finite_draws. Copy original group sizes in source order, replacement and each "
+                           "event's name in the requested language, sequence of one-based group IDs, order (fixed or any) and "
+                           "complement flag. Do not compute probabilities, totals or multipliers.",
+        operation_schema(dict(integer_draw=sampling.integer_schema(), finite_draws=obj(
+            sizes=sequence({"type":"integer","minimum":1,"maximum":calculations.LIMIT // sampling.MAX_GROUPS},
+                           2,sampling.MAX_GROUPS),
+            replacement={"type":"boolean"},
+            events=sequence(obj(name=text(sampling.NAME_LIMIT),
+                                sequence=sequence({"type":"integer","minimum":1,"maximum":sampling.MAX_GROUPS},
+                                                  1,sampling.MAX_DRAWS),
+                                order={"type":"string","enum":["fixed","any"]},
+                                complement={"type":"boolean"}),1,sampling.MAX_EVENTS)))),
+        sampling.output_schema(), sampling.solve),
     "calculate": Tool("Calculate from original operands in ordered binary steps. Use r1 for the first result, "
                       "r2 for the second and so on. Percent means left percent of right. For a spelled-out "
                       "answer choose format words_en or words_zh. Draw a rectangular array and total with one "
                       "multiply step, rows first. Choose dots_en or dots_zh for individual dots, grid_en or "
                       "grid_zh for empty cells. Choose diagram to illustrate each operation with operand boxes, "
-                      "an arrow and its result. Use render_plot for charts.",
+                      "an arrow and its result. For multiple quantities use working with results, each "
+                      "containing step, name and unit. Omit the shared unit. Use render_plot for charts.",
                       calculation_schema(), optional(obj(answer=STRING,
-                          steps=sequence(STRING,1,calculations.MAX_STEPS)), drawing=ARRAY_DRAWING),
+                          steps=sequence(STRING,1,calculations.MAX_STEPS)), drawing=ARRAY_DRAWING,
+                          results=sequence(obj(**result_binding()["properties"], value=STRING),
+                                           2, calculations.MAX_STEPS)),
                       calculations.calculate),
     "compose_board": Tool("Compose a sequence, annotation, image proposal or free sketch. " + MARK_OWNERS + " "
                           "Use one matching icon per subject when available. For attached captions use "

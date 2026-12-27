@@ -1,5 +1,5 @@
 """Typed inputs and results for drawings, calculations and measured figures."""
-from ..drawing import constructions, data_plots, figures, graphics, polygons
+from ..drawing import constructions, data_plots, figures, graphics, linear_plot, plane_work, polygons
 from ..drawing.locations import MAX_NOTES
 from ..drawing.plots import MAX_LINE_POINTS
 from ..engine import text_verification
@@ -8,7 +8,7 @@ from ..engine.operations import MAX_MARKS
 from ..lean import guards, runtime
 from ..lessons.classroom import INKS
 from ..planner import STRING, VISUAL_CARDS, obj
-from ..subjects import calculations, library, logic, optics, science
+from ..subjects import calculations, library, logic, optics, reporting, science
 from .core import operation_schema, optional, row, sequence, text
 
 STROKE = optional(
@@ -48,11 +48,18 @@ POSITION = obj(line={"type":"integer", "minimum":1, "maximum":2},
 REFERENCE_NOTES = sequence(obj(term=LOCATION, referent=LOCATION), 0, MAX_NOTES)
 
 
+def result_binding():
+    return obj(step={"type":"string", "enum":list(calculations.REFERENCES)},
+               name=text(32), unit=text(12, 0))
+
+
 def calculation_schema():
     operand = {"oneOf": [{"type": "number", "minimum": -calculations.LIMIT, "maximum": calculations.LIMIT},
                          {"type": "string", "enum": list(calculations.REFERENCES[:-1])}]}
     step = obj(kind={"type": "string", "enum": list(calculations.SYMBOLS)}, left=operand, right=operand)
     args = optional(obj(steps=sequence(step, 1, calculations.MAX_STEPS)),
+                    results={**sequence(result_binding(), 2, calculations.MAX_STEPS),
+                             "description":"Ordered named outputs for working. Omit top-level unit."},
                     unit={**text(12, 0), "description": OUTPUT_UNIT},
                     format={"type": "string", "enum": list(calculations.FORMATS)})
     return obj(op={"type": "string", "enum": ["calculate"]}, title=text(110), args=args)
@@ -66,18 +73,32 @@ def science_schema():
         if key in science.NONNEGATIVE:
             n.update(minimum=0)
         return n
-    choices = {name: obj(**{k: parameter(k) for k in keys}) for name, keys in science.SCIENCE_INPUTS.items()}
+    choices = {name: optional(obj(**{k: parameter(k) for k in keys}), report=report_schema(library.REPORTS[name]))
+               for name, keys in science.SCIENCE_INPUTS.items()}
+    choices["statistics"] = obj(values=sequence(parameter("value"),1,runtime.SAMPLE_LIMIT),
+                                work=graphics.work_schema(sample=True))
     change = obj(index={"type": "integer", "minimum": 0, "maximum": 5}, ohms=parameter("ohms"))
+    choices["parallel_dc"] = obj(volts=parameter("volts"), ohms=sequence(parameter("ohms"), 2, len(science.BRANCH_INDICES)))
     choices["series_dc"] = optional(obj(volts=parameter("volts"), ohms=sequence(parameter("ohms"),1,6)),
                                     change=change)
     return operation_schema(choices)
 
 
-READING = optional(obj(answer=STRING, steps=sequence(STRING,1,8)), before=sequence(STRING,1,8))
-EXACT_READINGS = sequence(obj(symbol=STRING, unit=STRING, value=STRING, factor=STRING, radicand=STRING), 1, 3)
+READING = optional(obj(answer=STRING, steps=sequence(STRING,0,8)), before=sequence(STRING,1,8))
+EXACT_READINGS = sequence(optional(obj(symbol=STRING, unit=STRING, value=STRING, factor=STRING,
+                                       radicand=STRING), rounded=STRING), 1, 3)
 SCIENCE_RESULT = {"type":"object", "oneOf":[READING,
     obj(op={"enum":list(library.SCIENCE_OUTPUTS)}, answer=STRING, steps=sequence(STRING,1,8),
         readings=EXACT_READINGS)]}
+
+
+def report_schema(spec=None):
+    symbols = text(48) if spec is None else {"type":"string","enum":[s for s,_,_ in spec["outputs"]]}
+    maximum = 3 if spec is None else len(spec["outputs"])
+    lengths = reporting.LENGTHS if spec is None or spec.get("lengthInputs") else ()
+    return obj(lengthUnit={"type":"string","enum":["",*lengths]},
+               rounding=sequence(obj(symbol=symbols,places={"type":"integer","minimum":0,
+                                 "maximum":reporting.MAX_PLACES}),0,maximum))
 
 
 def library_schema(entries):
@@ -95,7 +116,10 @@ def library_schema(entries):
         description = entry["description"]
         if len(entry["outputs"]) > 1:
             description += ". Available results: " + ", ".join(row[0] for row in entry["outputs"])
-        choices[name] = {**obj(**args), "description": description}
+        inputs = obj(**args)
+        if name in library.REPORTS:
+            inputs = optional(inputs, report=report_schema(entry))
+        choices[name] = {**inputs, "description": description}
     return operation_schema(choices)
 
 
@@ -278,6 +302,15 @@ SCATTER = dict(samples=sequence(obj(name=text(16),x=OPERAND,y=OPERAND),1,8),
                xLabel=text(36,0), yLabel=text(36,0),
                guide={"anyOf":[obj(**GUIDE["properties"],select={"type":"string","enum":list(data_plots.SIDES)}),
                                {"type":"null"}]})
+LINEAR_PLOT = dict(
+    lineGiven={"anyOf":[obj(points=sequence(obj(name=text(8,0), x=OPERAND, y=OPERAND),2,2)),
+                        obj(rate=OPERAND, initial=OPERAND)]},
+    domain={"anyOf":[sequence(OPERAND,0,0),sequence(OPERAND,2,2)]},
+    symbols=sequence(text(5,0),2,2), units=sequence(text(12,0),2,2),
+    parameters=sequence(text(5,0),2,2),
+    axes=sequence({"type":"string","enum":["x","y"]},0,2),
+    level={"anyOf":[{"type":"null"},obj(value=OPERAND,relation={
+        "type":"string","enum":list(linear_plot.DIRECTION)})]})
 INTERCEPTS = dict(a=OPERAND, b=OPERAND, c=OPERAND, xName=text(8,0), yName=text(8,0),
                   drawLine={"type":"boolean"})
 COMPUTED_BARS = dict(rows=sequence(obj(name=text(16), operation={"type":"string","enum":list(runtime.BAR_OPERATIONS)},
@@ -290,6 +323,13 @@ RANGES = dict(bars=sequence(obj(name=text(16),start=BOUND,end=BOUND),2,6),
 CURVE = obj(coefficients=sequence(OPERAND,3,3),domain=sequence(OPERAND,2,2),
             features=sequence({"type":"string","enum":list(constructions.CURVE_FEATURES)},
                               0,len(constructions.CURVE_FEATURES)))
+
+
+CURVE_WORK = obj(symbols=sequence(text(5,0),2,2), units=sequence(text(12,0),2,2),
+                 solve=sequence({"type":"string","enum":list(plane_work.CURVE_TASKS)},0,plane_work.MAX_QUERIES))
+POINT_WORK = obj(unit=text(12,0), measures=sequence(
+    obj(kind={"type":"string","enum":list(plane_work.POINT_ARITY)}, refs=sequence(text(8),2,3)),
+    0,plane_work.MAX_QUERIES))
 
 
 def geometry_schema():
@@ -309,11 +349,11 @@ def geometry_schema():
     station = obj(position=ratio, items=sequence(text(16),1,3))
     movement = obj(direction={"enum":list(figures.DIRECTIONS)},distance={**n,"minimum":0})
     kinds = dict(
-        bars={"oneOf":[optional(obj(**form), **BAR_DISPLAY) for form in (BARS, LEVEL_BARS)]},
+        bars={"oneOf":[optional(obj(**form), **BAR_DISPLAY,work=graphics.work_schema(sample=True),scales=graphics.SCALES) for form in (BARS, LEVEL_BARS)]},
         pie=obj(**PIE), scatter=obj(**SCATTER),
         polygon=obj(**POLYGON),
-        plane={"oneOf":[obj(curve=CURVE),
-                        optional(obj(points=points), paths=PLANE_PATHS,
+        plane={"oneOf":[optional(obj(curve=CURVE),work=CURVE_WORK),
+                        optional(obj(points=points), paths=PLANE_PATHS, work=POINT_WORK,
                                  origin=name, construct=sequence(construct,0,4), guides=GUIDES)]},
         attachments=optional(obj(anchors=sequence(station,1,5)),pivot=obj(position=ratio,label=text(16))),
         series=optional(obj(lines=sequence(line,1,3)),units=units,intersection=switch),
@@ -341,6 +381,9 @@ def shadow_schema():
                                "center. For a screen, receiverRadius is its half-height.")
     args = optional(obj(source=label, blocker=label, receiver=label, umbra=label,
                         surface={"type": "string", "enum": list(optics.SURFACES)}),
+                    projection={"type":"string", "enum":list(optics.PROJECTIONS),
+                                "description":"Use pointEdges for a point source and transverse blocker on a screen."},
+                    wholeReceiver={"type":"boolean", "description":"True for a schematic sphere wholly inside the umbra."},
                     receiverSize={"type":"string", "enum":list(optics.RECEIVER_SIZES),
                                   "description":"Schematic sphere radius compared to the blocker. "
                                                 "Omit for a screen or measured geometry."},
@@ -353,6 +396,6 @@ VISUAL_PLAN = {"type": "object", "oneOf": [
     VISUAL_CARDS, obj(title=text(110), drawing=ARRAY_DRAWING), obj(graphic=graphics.OUTPUT), obj(image={"type": "boolean", "const": True})]}
 MEASURED = optional(obj(title=text(110), drawing=SKETCH), answer=STRING)
 CHECKED = obj(title=text(110), drawing=SKETCH, answer=STRING,
-              verification=obj(rule={"type":"string","enum":["axis_cut","bar_checks"]},
+              verification=obj(rule={"type":"string","enum":["axis_cut","bar_checks","linear_plot"]},
                                count={"type":"integer","minimum":1,"maximum":runtime.MAX_BARS},
                                backend={"type":"string","enum":["native","generated"]}))

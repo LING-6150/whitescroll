@@ -5,7 +5,7 @@ from unicodedata import category
 
 from ..drawing.figures import passage
 from ..drawing.graphics import GraphError
-from ..lean import runtime as rules
+from ..lean import guards, runtime as rules
 from ..subjects.geometry import InvalidFigure
 from .completeness import Missing, split_span_boundaries
 
@@ -137,7 +137,9 @@ same two outer delimiters together as one literal. Do not split at sentence endi
 First copy the entire literal. Inspect its two ends. Set wrapped true only if the FIRST and LAST
 characters are enclosing punctuation for the entire literal. Text before a quotation, including
 a speaker introduction, makes wrapped false unless the introduction itself is inside an outer pair.
-For an outer pair copy both delimiters. Stop there even if another quoted
+Copy the OUTERMOST matched pair with all inner quotes, title marks and punctuation.
+An opening mark and a sentence-final stop or question mark do not form a pair.
+Stop at the matching closing delimiter even if another quoted
 word follows. Copy the whole passage, even when asked to mark only one word in it.
 Keep all punctuation and repeated spaces. Exclude introductory instructions, background,
 and target words quoted separately in the instructions. For an unquoted passage use
@@ -287,7 +289,7 @@ def source_literal(line):
     """Only the independent reader can declare external quotation boundaries."""
     raw = line["literal"]
     if line["wrapped"]:
-        if len(raw) < 3 or not all(category(c).startswith("P") for c in (raw[0],raw[-1])):
+        if len(raw) < 3 or not guards.passage_frame([raw[0]+raw[-1]], ["declared"]):
             raise GraphError("Include both enclosing marks in a wrapped passage.")
         source, pair = raw[1:-1], raw[0]+raw[-1]
         depth = 0
@@ -317,20 +319,15 @@ def _enclosed_literal(row, request):
         return row
     # Do not promote arbitrary adjacent punctuation into delimiters. In
     # particular, a sentence-ending stop and a comma are not a matched pair.
-    if request[start-1]+request[end] not in ('“”','‘’','「」','『』','«»','‹›','""',"''"):
+    if not guards.passage_frame([request[start-1]+request[end]], ["adjacent"]):
         return row
     return dict(row, literal=request[start-1:end+1])
 
 
 def enclosed_lines(lines, request):
-    result = []
-    for row in lines:
-        try:
-            source_literal(row)
-        except GraphError:
-            row = _enclosed_literal(row, request)
-        result.append(row)
-    return result
+    # A complete inner quote can itself be the entire content of a passage.
+    # Resolve the frame before validating either edge of its contents.
+    return [_enclosed_literal(row, request) for row in lines]
 
 
 def source_lines(reading, request):

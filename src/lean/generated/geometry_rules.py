@@ -16,6 +16,12 @@ UNITS = {
 }
 
 
+COORDINATE_UNITS = {
+    '°C': ('Celsius', 'K'),
+    '℃': ('Celsius', 'K'),
+}
+
+
 WORKSHEET_SCALES = {
     "mL": ("volume", 1),
     "cL": ("volume", 10),
@@ -28,6 +34,34 @@ WORKSHEET_SCALES = {
     "mg": ("mass", 1),
     "g": ("mass", 1000),
     "kg": ("mass", 1000000),
+    "mm²": ("area", 1),
+    "cm²": ("area", 100),
+    "dm²": ("area", 10000),
+    "m²": ("area", 1000000),
+    "dam²": ("area", 100000000),
+    "hm²": ("area", 10000000000),
+    "ha": ("area", 10000000000),
+    "km²": ("area", 1000000000000),
+    "1/mm²": ("count per area", 1000000000000),
+    "1/cm²": ("count per area", 10000000000),
+    "1/dm²": ("count per area", 100000000),
+    "1/m²": ("count per area", 1000000),
+    "1/dam²": ("count per area", 10000),
+    "1/hm²": ("count per area", 100),
+    "1/ha": ("count per area", 100),
+    "1/km²": ("count per area", 1),
+    "ratio": ("dimensionless", 100),
+    "%": ("dimensionless", 1),
+    "B": ("information", 1),
+    "kB": ("information", 1000),
+    "MB": ("information", 1000000),
+    "GB": ("information", 1000000000),
+    "KiB": ("information", 1024),
+    "MiB": ("information", 1048576),
+    "B/s": ("information rate", 1),
+    "kB/s": ("information rate", 1000),
+    "MB/s": ("information rate", 1000000),
+    "N/m": ("force per length", 1),
     "km": ("length", 1000000),
     "m³": ("volume", 1000000),
     "cm³": ("volume", 1),
@@ -58,10 +92,9 @@ WORKSHEET_SCALES = {
     "km/s": ("speed", 900000),
     "cm/s²": ("acceleration", 1),
     "m/s²": ("acceleration", 100),
-    "mm²": ("area", 1),
-    "cm²": ("area", 100),
-    "m²": ("area", 1000000),
-    "km²": ("area", 1000000000000),
+    "N/kg": ("acceleration", 100),
+    "N/g": ("acceleration", 100000),
+    "kN/kg": ("acceleration", 100000),
     "Hz": ("frequency", 1),
     "kHz": ("frequency", 1000),
     "MHz": ("frequency", 1000000),
@@ -74,42 +107,176 @@ WORKSHEET_SCALES = {
     "mmol": ("amount", 1),
     "J/mol": ("molar energy", 1),
     "kJ/mol": ("molar energy", 1000),
-    "J/(kg·K)": ("specific heat", 1),
-    "J/(g·K)": ("specific heat", 1000),
-    "kJ/(kg·K)": ("specific heat", 1000),
     "K": ("temperature interval", 1),
-    "J/K": ("heat capacity", 1),
     "kg·m/s": ("momentum", 1),
     "kg/m³": ("density", 1),
     "g/mL": ("density", 1000),
+    "g/cm³": ("density", 1000),
+    "mol/m³": ("amount concentration", 1),
+    "mmol/L": ("amount concentration", 1),
+    "mol/L": ("amount concentration", 1000),
+    "mol/mL": ("amount concentration", 1000000),
+    "J/(kg·K)": ("specific heat", 1),
+    "J/(g·K)": ("specific heat", 1000),
+    "kJ/(kg·K)": ("specific heat", 1000),
+    "J/K": ("heat capacity", 1),
+    "J/(kg·°C)": ("specific heat", 1),
+    "J/(g·°C)": ("specific heat", 1000),
+    "kJ/(kg·°C)": ("specific heat", 1000),
+    "J/°C": ("heat capacity", 1),
+    "J/(kg·℃)": ("specific heat", 1),
+    "J/(g·℃)": ("specific heat", 1000),
+    "kJ/(kg·℃)": ("specific heat", 1000),
+    "J/℃": ("heat capacity", 1),
+}
+
+
+WORKSHEET_ALIASES = {
+    "mm^2": "mm²",
+    "cm^2": "cm²",
+    "dm^2": "dm²",
+    "m^2": "m²",
+    "dam^2": "dam²",
+    "hm^2": "hm²",
+    "km^2": "km²",
+    "1/mm^2": "1/mm²",
+    "1/cm^2": "1/cm²",
+    "1/dm^2": "1/dm²",
+    "1/m^2": "1/m²",
+    "1/dam^2": "1/dam²",
+    "1/hm^2": "1/hm²",
+    "1/km^2": "1/km²",
+    "m^3": "m³",
+    "cm^3": "cm³",
+    "cm/s^2": "cm/s²",
+    "m/s^2": "m/s²",
+    "kg/m^3": "kg/m³",
+    "g/cm^3": "g/cm³",
+    "mol/m^3": "mol/m³",
 }
 
 
 WORKSHEET_BASES = {
-    "kg": [1,0,0,0,0,0,0],
-    "m": [0,1,0,0,0,0,0],
-    "s": [0,0,1,0,0,0,0],
-    "A": [0,0,0,1,0,0,0],
-    "K": [0,0,0,0,1,0,0],
-    "mol": [0,0,0,0,0,1,0],
-    "eV": [0,0,0,0,0,0,1],
-    "m²": [0,2,0,0,0,0,0],
-    "m³": [0,3,0,0,0,0,0],
-    "m/s": [0,1,-1,0,0,0,0],
-    "m/s²": [0,1,-2,0,0,0,0],
-    "Hz": [0,0,-1,0,0,0,0],
-    "N": [1,1,-2,0,0,0,0],
-    "Pa": [1,-1,-2,0,0,0,0],
-    "J": [1,2,-2,0,0,0,0],
-    "W": [1,2,-3,0,0,0,0],
-    "V": [1,2,-3,-1,0,0,0],
-    "Ω": [1,2,-3,-2,0,0,0],
-    "J/mol": [1,2,-2,0,0,-1,0],
-    "J/(kg·K)": [0,2,-2,0,-1,0,0],
-    "J/K": [1,2,-2,0,-1,0,0],
-    "kg·m/s": [1,1,-1,0,0,0,0],
-    "kg/m³": [1,-3,0,0,0,0,0],
+    "ratio": [0,0,0,0,0,0,0,0],
+    "N/m": [1,0,-2,0,0,0,0,0],
+    "kg": [1,0,0,0,0,0,0,0],
+    "m": [0,1,0,0,0,0,0,0],
+    "s": [0,0,1,0,0,0,0,0],
+    "A": [0,0,0,1,0,0,0,0],
+    "K": [0,0,0,0,1,0,0,0],
+    "mol": [0,0,0,0,0,1,0,0],
+    "eV": [0,0,0,0,0,0,1,0],
+    "m²": [0,2,0,0,0,0,0,0],
+    "m³": [0,3,0,0,0,0,0,0],
+    "1/m²": [0,-2,0,0,0,0,0,0],
+    "m/s": [0,1,-1,0,0,0,0,0],
+    "m/s²": [0,1,-2,0,0,0,0,0],
+    "Hz": [0,0,-1,0,0,0,0,0],
+    "N": [1,1,-2,0,0,0,0,0],
+    "Pa": [1,-1,-2,0,0,0,0,0],
+    "J": [1,2,-2,0,0,0,0,0],
+    "W": [1,2,-3,0,0,0,0,0],
+    "V": [1,2,-3,-1,0,0,0,0],
+    "Ω": [1,2,-3,-2,0,0,0,0],
+    "J/mol": [1,2,-2,0,0,-1,0,0],
+    "J/(kg·K)": [0,2,-2,0,-1,0,0,0],
+    "J/K": [1,2,-2,0,-1,0,0,0],
+    "kg·m/s": [1,1,-1,0,0,0,0,0],
+    "kg/m³": [1,-3,0,0,0,0,0,0],
+    "mol/m³": [0,-3,0,0,0,1,0,0],
+    "B": [0,0,0,0,0,0,0,1],
+    "B/s": [0,0,-1,0,0,0,0,1],
 }
+
+
+AXIS_COUNTS = [1,2,3,4,5,6,7,8,9,10]
+ADDITIVE_IDENTITIES = {
+    ('add', 'left'): 'right',
+    ('add', 'right'): 'left',
+    ('subtract', 'right'): 'left',
+}
+PRODUCT_LAWS = {
+    'product': (1, 1),
+    'equal_halves': (1, 2),
+    'linear_ramp': (1, 2),
+}
+AXIS_TICK = "(lo + (step * i))"
+SAMPLE_LIMIT = 12
+SAMPLE_QUERIES = ["ascending","descending","minimum","maximum","sum","mean","median","range"]
+DISTANCE_AXES = [["s","m/s"],["s","cm/s"],["h","km/h"],["s","km/s"]]
+SPAN_QUERIES = ["netChange","averageRate"]
+INTERVAL_QUERIES = ["rates","decreaseRates","area","distance","netChange","averageRate"]
+
+
+def sample(values):
+    ordered = sorted(values)
+    total = sum(values)
+    n = len(values)
+    return ordered, total, (total / n), ((ordered[(n-1)//2] + ordered[n//2]) / 2), (ordered[-1] - ordered[0])
+
+
+def interval(x, y, u, v):
+    return ((v - y) / (u - x)), (((u - x) * (y + v)) / 2), ((((u - x) * ((y * y) + (v * v))) / (2 * (abs(y) + abs(v)))) if (y * v) < 0 else abs((((u - x) * (y + v)) / 2)))
+
+
+def root_floor(n, d, k):
+    return ((0 < d) and (((0 < k) or (0 == k)) and (((((k * k) * d) < n) or (((k * k) * d) == n)) and (n < (((k + 1) * (k + 1)) * d)))))
+
+
+def nearest_magnitude(n, d, k):
+    return ((0 < d) and (((0 < n) or (0 == n)) and ((((0 - d) < ((n - (k * d)) + (n - (k * d)))) or ((0 - d) == ((n - (k * d)) + (n - (k * d))))) and (((n - (k * d)) + (n - (k * d))) < d))))
+
+
+LABEL_LIMIT = 9999
+POPULATION_LIMIT = 1000
+PREDICATE_LIMIT = 4
+DIGIT_LIMIT = 4
+DRAW_MODES = ["any","all","exactlyOne","none"]
+
+
+def valid_test(kind, a, b):
+    if kind == 'remainder':
+        return ((b < a) and (a <= LABEL_LIMIT))
+    if kind == 'ending':
+        return (((1 <= b) and (b <= DIGIT_LIMIT)) and (a < (10 ** min(b, DIGIT_LIMIT))))
+    if kind == 'range':
+        return ((a <= b) and (b <= LABEL_LIMIT))
+    raise ValueError('Unknown draw rule.')
+
+
+def _label_matches(kind, a, b, x):
+    if kind == 'remainder':
+        return ((x % a) == b)
+    if kind == 'ending':
+        return (((b == 1) or ((10 ** min(b, DIGIT_LIMIT)) <= (10 * x))) and ((x % (10 ** min(b, DIGIT_LIMIT))) == a))
+    if kind == 'range':
+        return ((a <= x) and (x <= b))
+    raise ValueError('Unknown draw rule.')
+
+
+def _wins(kind, hits, total):
+    if kind == 'any':
+        return (1 <= hits)
+    if kind == 'all':
+        return (hits == total)
+    if kind == 'exactlyOne':
+        return (hits == 1)
+    if kind == 'none':
+        return (hits == 0)
+    raise ValueError('Unknown draw rule.')
+
+
+def integer_draw(lo, hi, mode, tests):
+    domain = range(lo, hi + 1)
+    groups = [[x for x in domain if _label_matches(*t, x)] for t in tests]
+    counts = [sum(_label_matches(*t, x) for t in tests) for x in domain]
+    overlap = [x for x, n in zip(domain, counts) if n >= 2]
+    winners = [x for x, n in zip(domain, counts) if _wins(mode, n, len(tests))]
+    return [*groups, overlap, winners]
+
+
+def draw_weight(total, group, drawn, seen, remove, permute):
+    return ((group - (remove * seen)) * (1 + (permute * drawn))), ((total - (remove * drawn)) * (1 + (permute * seen)))
 
 
 def unit_scale(x, p, y, q):
@@ -148,6 +315,14 @@ def counted_grid(rows, cols, total):
 
 def percent_change(start, finish):
     return ((100 * (finish - start)) / start if (0 < start) else 'undefined' if (start == 0) else None)
+
+
+def reached(sense, level, y):
+    return ((y == level) or (0 < (sense * (y - level))))
+
+
+def first_level(lo, hi, b, m, sense, level, x):
+    return ((lo < hi) and (((lo == x) and (((b + (m * lo)) == level) or (0 < (sense * ((b + (m * lo)) - level))))) or (((lo < x) and ((x < hi) or (x == hi))) and (((b + (m * x)) == level) and (((sense == 0) and ((0 < m) or (m < 0))) or (0 < (sense * m)))))))
 
 
 def axis_cut(k, c, t, other):

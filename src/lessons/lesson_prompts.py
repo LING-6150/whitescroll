@@ -1060,7 +1060,7 @@ readings in your spoken steps, cards or quiz."""
     shape.update(layout=layout, items=[card] * count)
     shape.update(notes="summary", narrative="story", question="question", answer="answer")
     if detailed:
-        shape["example"] = "worked example"
+        shape["example"] = "apply the original givens or illustrate the concept qualitatively"
         if not sequential and layout == "spotlight":
             shape["scene"] = "English scene"
     if data.get("svg"):
@@ -1069,8 +1069,18 @@ readings in your spoken steps, cards or quiz."""
                   "The number in the example only shows the type. " if "slide_count" in shape else "")
     icon_rule = ('Each item must be an array of three quoted strings. Use a quoted icon ID or the string "-". '
                  if sequential else "")
+    coverage = ""
+    if sequential and not data.get("svg") and not data.get("ramp"):
+        coverage = (
+            "Connect this page to every stated learning goal. On an opening page, briefly preview "
+            "how the current example leads to any requested later conclusion. On the closing page, "
+            "explain that conclusion. Respect explicit restrictions on what to reveal and when. ")
     return ("\nOutput one flat JSON object. Match these exact keys, order, layout and array lengths. "
             "Use short single-line strings, escape any embedded quotation marks and close every array. "
             "Do not echo input fields or add metadata. " + count_rule + icon_rule +
+            "Preserve the topic's stated objects, constraints and quantities. Cover the assigned focus. "
+            "For a conceptual request, illustrate a cause and its consequence using these objects. "
+            "Do not invent measurements, ratios, conversions or computed results anywhere on such a "
+            "page, even in examples and quizzes. " + coverage +
             "Use your own content. Character limits: title 90, label 80, fact 210, notes 12-220, "
             "narrative 40-540, scene 360, question and answer 250 each, example 420.\n" + as_text(shape))

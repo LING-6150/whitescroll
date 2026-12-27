@@ -83,6 +83,10 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
     return toJson (Geometry.countedGrid plane order (fun x => x.den == 1) 0 limit r c n)
   | "geometry", "dot_capacity", [n] =>
     return toJson (Geometry.dotCapacity order (mkRat (Int.ofNat Geometry.dotLimit) 1) n)
+  | "geometry", "reached", [sense, level, y] =>
+    return toJson (Geometry.reached plane order 0 sense level y)
+  | "geometry", "first_level", [lo, hi, b, m, sense, level, x] =>
+    return toJson (Geometry.firstLevel plane order 0 lo hi b m sense level x)
   | "geometry", "axis_cut", [k, c, t, other] =>
     return toJson (Geometry.axisCut plane order 0 k c t other)
   | "geometry", "same_line", [a, b, c, d, e, f] =>
@@ -97,6 +101,8 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
     return toJson (Geometry.suspended order x y l r t a b c d)
   | "geometry", "balanced", [total, known, missing] =>
     return toJson (Geometry.balanced order 0 1 total known missing)
+  | "geometry", "draw_weight", [total, group, drawn, seen, remove, permute] =>
+    return pair (Geometry.drawWeight plane 1 total group drawn seen remove permute)
   | "geometry", "inset", [w, h, d] => return triple (Geometry.inset plane w h d)
   | "geometry", "shared", [a, b, c, d] =>
     return triple (Geometry.shared (fun x y => if Rat.lt x y then y else x)
@@ -130,6 +136,12 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     return toJson (← Gates.run (← name.getStr?) (← fromJson? values))
   | "guard", name, rows =>
     return toJson (← Guards.check name (← rows.mapM (fromJson? (α := Guards.Ids))))
+  | "geometry", "root_floor", [n, d, k] =>
+    return toJson (Geometry.rootFloor plane order 0 1
+      (← rational n) (← rational d) (← rational k))
+  | "geometry", "nearest_magnitude", [n, d, k] =>
+    return toJson (Geometry.nearestMagnitude plane order 0
+      (← rational n) (← rational d) (← rational k))
   | "geometry", "unit_scale", [x, p, y, q] =>
     return toJson (Geometry.unitScale plane order 0
       (← rational x) (← rational p) (← rational y) (← rational q))
@@ -149,6 +161,39 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     if zero then return toJson "undefined"
     if !positive then return Json.null
     return number (Geometry.percentNumerator plane 100 start finish / start)
+  | "geometry", "integer_draw", [first,last,selection,tests] =>
+    let lo ← first.getNat?
+    let hi ← last.getNat?
+    let mode ← selection.getStr?
+    let rows ← tests.getArr?
+    if lo > hi || hi > Geometry.labelLimit || hi + 1 - lo > Geometry.populationLimit ||
+        rows.isEmpty || rows.size > Geometry.predicateLimit ||
+        !((Geometry.drawModes Geometry.testNat 0 1 0 0).map Prod.fst).contains mode then
+      throw "Invalid integer draw domain"
+    let ts ← rows.toList.mapM fun raw => do
+      let [key, left, right] := (← raw.getArr?).toList | throw "Invalid predicate"
+      let k ← key.getStr?
+      let a ← left.getNat?
+      let b ← right.getNat?
+      if !Geometry.validTest (k, a, b) then throw "Invalid draw condition"
+      pure (k, a, b)
+    return toJson (Geometry.integerDraw lo hi mode ts)
+  | "geometry", "sample", [data] =>
+    let values ← (← data.getArr?).toList.mapM rational
+    let n := values.length
+    if n == 0 || n > Geometry.sampleLimit then throw "Invalid sample size"
+    let xs := Geometry.sampleOrder (fun x y => !(Rat.lt y x)) values
+    let (i,j) := Geometry.middleRanks n
+    let total := values.foldl (· + ·) 0
+    let stats := Geometry.sampleResults plane (· / ·) 2 (mkRat (Int.ofNat n) 1) total
+      xs[0]! xs[n-1]! xs[i]! xs[j]!
+    return Json.arr #[Json.arr (xs.map number).toArray, number total, triple stats]
+  | "geometry", "interval", [a,b,c,d] =>
+    let x ← rational a
+    let u ← rational c
+    if !Rat.lt x u then throw "Interval must increase"
+    return triple (Geometry.intervalResults plane (· / ·) (fun q => if Rat.lt q 0 then 0-q else q)
+      (fun sign yes no => if Rat.lt sign 0 then yes () else no) 2 x (← rational b) u (← rational d))
   | "geometry", "levels", [start, changes] =>
     let origin ← rational start
     let ds ← (← changes.getArr?).toList.mapM rational
@@ -215,6 +260,10 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     return toJson (Intent.displayTokens (← source.getStr?) (← draft.getStr?))
   | "language", "quoted", [source, excerpt] =>
     return toJson (Intent.quoted (← source.getStr?) (← excerpt.getStr?))
+  | "language", "space_omission", [source, fragment] =>
+    return toJson (Intent.spaceOmission (← source.getStr?) (← fragment.getStr?))
+  | "language", "omitted_quote", [source, fragment] =>
+    return toJson (Intent.omittedQuote (← source.getStr?) (← fragment.getStr?))
   | "language", "shows_unit", [style] =>
     return toJson (Intent.showsUnit (← style.getStr?))
   | "language", "answer_only", [style] =>
@@ -236,6 +285,17 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     let role ← r.getStr?
     return toJson (Intent.caption Intent.truth "" draft literal (← n.getStr?) (← v.getStr?)
       role (!(Intent.quoted source draft)) (Intent.quoted source literal) (Intent.quoted source role))
+  | "language", "measured_prefix", [s, q, a, u, t, old, unit] =>
+    return toJson (Intent.measuredPrefix (← s.getStr?) (← q.getStr?) (← a.getStr?)
+      (← u.getStr?) (← t.getStr?) (← old.getStr?) (← unit.getStr?))
+  | "language", "stop_alias", [s, a, b, k, n, p, r] =>
+    return toJson (Intent.stopAlias (← s.getStr?) (← a.getStr?) (← b.getStr?)
+      (← k.getStr?) (← n.getStr?) (← p.getStr?) (← r.getStr?))
+  | "language", "qualified_caption", [s, d, n, q, e] =>
+    return toJson (Intent.qualifiedCaption (← s.getStr?) (← d.getStr?) (← n.getStr?)
+      (← q.getStr?) (← e.getStr?))
+  | "language", "source_caption", [s, d, n, e] =>
+    return toJson (Intent.sourceCaption (← s.getStr?) (← d.getStr?) (← n.getStr?) (← e.getStr?))
   | "language", "stage_labels", [s, a, b] =>
     return toJson (Intent.stageLabels (← s.getStr?) (← fromJson? a) (← fromJson? b))
   | "language", "label_series", [s, a, b, numbered] =>

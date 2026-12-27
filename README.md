@@ -83,7 +83,7 @@ For a local session, use local Qwen and disable cloud images or use local Krea2.
 | [Charts](docs/lean-runtime.md#checked-charts-and-axis-crossings) | A percentage change from zero must appear as undefined. |
 | [Linear proofs](docs/lean-runtime.md#linear-theorems) | Both readings must agree on the domain, variables, assumptions and conclusion. Native Lean must prove the formal implication before Draw or Chat presents it as verified. |
 
-The [subject library](docs/mcp.md#python-subject-library) has 83 exact and 36 floating-point operations. Both use input constraints defined in Lean. **Ordinary prose and floating-point estimates have no formal proof.** [Try one accepted and one rejected input](docs/mcp.md#check-an-input-boundary).
+The [subject library](docs/mcp.md#python-subject-library) has 84 exact and 36 floating-point operations. Both use input constraints defined in Lean. **Ordinary prose and floating-point estimates have no formal proof.** [Try one accepted and one rejected input](docs/mcp.md#check-an-input-boundary).
 
 The startup check reports `"lean": "lean"` for native Lean or `"lean": "generated"` for portable execution with generated rules. Only native Lean can verify a new proof. [Choose a backend](docs/lean-runtime.md#choose-a-backend).
 
@@ -97,7 +97,15 @@ In the full app, Shift-click an independent note and a reference card, choose **
 
 MCP clients can draw diagrams, run calculations and edit a section you share through **Allow MCP edits**. Direct tool calls use the same domain checks. They take your arguments as supplied and skip the model’s natural-language review.
 
+For [classroom tools](docs/mcp.md), pass the same `topic` to `plan_outline`, `generate_lesson` and `ask_tutor`. Each accepts up to 600 Unicode code points and preserves the original spacing. For example, start with `{"topic":"How does a map show a winding path?","level":"Beginner"}` in `plan_outline`.
+
+For a [straight-line graph with working](docs/mcp.md#straight-line-graphs), use `render_algebra` with `op` set to `linear_plot`. Pass the original points or initial value and signed rate. The tool derives the equation, labels the requested crossings and checks the first time a level is reached on a closed interval.
+
+For a [coordinate plot with working](docs/mcp.md#cartesian-working), call `render_geometry` with `op` set to `plane`. Include `args.work` to calculate distances and triangle areas from named points, or extrema and roots from a quadratic on a closed interval. The answer and diagram share the same calculations.
+
 For [text annotations](docs/mcp.md#annotation-spans-and-references), use `compose_board` with `op` set to `annotate`. Give each occurrence its own ID, even when two words have identical spelling. [`validate_text_marks`](docs/mcp.md#text-marks-and-quotations) accepts character positions for an independent reading.
+
+To return several quantities, call `calculate` with [named results](docs/mcp.md#arithmetic-and-plots). For example, `{"op":"calculate","title":"Length","args":{"steps":[{"kind":"add","left":35,"right":45},{"kind":"multiply","left":"r1","right":2}],"results":[{"step":"r1","name":"One side","unit":"cm"},{"step":"r2","name":"Both sides","unit":"cm"}]}}` returns 80 cm and 160 cm. Each result has its own unit. Only the tool supplies values.
 
 For a labeled array, call `calculate` with `{"op":"calculate","title":"Array","args":{"format":"grid_en","steps":[{"kind":"multiply","left":4,"right":6}]}}`. The first factor counts rows. The second counts columns. The response includes an editable drawing and the same exact result used in the working. For [other arithmetic formats](docs/mcp.md#arithmetic-and-plots), use `words_en`, `words_zh`, `value` or `quantity`.
 
@@ -107,7 +115,11 @@ With `validate_relations`, first report where branches split and merge. For exam
 
 Use separate [`validate_relations` readings](docs/mcp.md) for physical ownership and drawing instructions. For example, `{"reading":{"flowOwnership":"individual","kind":"segment","evidence":"each branch has its own pipe"}}` and `{"reading":{"flowDisplay":"showPart","evidence":"label each pipe"}}` keep the physical connection and its requested label distinct. Quote each instruction from the original request.
 
+For a compressed caption, call `validate_relations` with `{"reading":{"flowCaption":"inlet valve","evidence":"the upper inlet valve opens"}}`. Supply the source and adjacent stops to the reader. Keep internal IDs and the proposed wording private. See the [verification examples](docs/mcp.md#source-and-geometry-checks) for geometry and calculation outputs.
+
 Choose `args.format` of `diagram` in `calculate` for an editable diagram of every arithmetic step. The inputs, operator, result and final unit come from the tool. A custom scene or graph needs its own supported renderer.
+
+Use `validate_component` with `spatialOrder` for strict relative positions. List the left subject first on `x` and the upper subject first on `y`. Keep equal-center constraints in `alignments`.
 
 When calling [`validate_sketch`](docs/mcp.md#sketch-objects-and-pointers), give each subject one main `mark`. Put any additional shape IDs in `parts`. Use `pointer` for a connector between a caption and its own shape and `arrow` between two shapes. Keep the connector ID in `via`.
 
@@ -121,13 +133,23 @@ To preview a switch with `measure_study`, use `study_reading` with the original 
 
 For a [two-object position graph](docs/mcp.md#position-and-time), send the original `trajectories` study to `measure_study`. Use `target` set to `pair` for a reading, or `v0` or `v1` with a new speed in `value` for a preview. In Chat, a separate `validate_operands` reading identifies every requested change before the app can show a comparison.
 
-The exact library includes three resistor operations. Use `ohm_ir` for current and resistance, `ohm_vr` for voltage and resistance, or `ohm_vi` for positive voltage and current magnitudes. Each returns the remaining quantity and power. For a series circuit with a known source voltage use `solve_science` with `series_dc` to keep the individual voltage drops in circuit order.
+The exact library includes three resistor operations. Use `ohm_ir` for current and resistance, `ohm_vr` for voltage and resistance, or `ohm_vi` for positive voltage and current magnitudes. Each returns the remaining quantity and power. For a series circuit with a known source voltage use `solve_science` with `series_dc` to keep the individual voltage drops in circuit order. For one resistor per parallel branch, call `solve_science` with `{"op":"parallel_dc","title":"Branch currents","args":{"volts":12,"ohms":[4,6,6]}}`. This gives 3 A, 2 A and 2 A in order, then 7 A at the source. Supply two to six positive resistances in ohms and a positive voltage in volts.
 
 To validate an independent reading of formula inputs, call `validate_operands` with a `reading` object containing `quantities` and `evidence`. Give each quantity a unique `field` path and a numeric `value` in the operation's unit. Array positions start at zero, as in `ohms[0]`. Quote the source in `evidence`. Use `{"reading":{"status":"unclear"}}` for missing inputs. The tool validates the reading's shape. Whitescroll separately checks the quote against the original request and compares the input values before displaying a calculation.
 
 For a labeled result, put the complete label in `args.unit` (up to 12 characters). Keep any denominator, as in `"km/h"`. This field labels the answer without converting the value.
 
 When a generated calculation can show a label and omits `args.unit`, call `validate_statement` with the four verdicts and the requested label. For example, send `{"reading":{"resultUnit":"kg","goal":"match","givens":"match","conditions":"match","units":"match","evidence":"Give the total mass in kg."}}`. Use `""` for a unitless result and `{"reading":{"status":"unclear"}}` for uncertainty. Whitescroll checks the excerpt, reruns `calculate` with the label and reviews the revised request before showing it. See the [MCP guide](docs/mcp.md) for the verification steps.
+
+To show a measured result at a chosen precision, use the operation's optional [`args.report`](docs/mcp.md#worksheet-units-and-precision). For example, call `lean_library` with `{"op":"vector_magnitude","title":"Displacement","args":{"x":2,"y":3,"report":{"lengthUnit":"cm","rounding":[{"symbol":"r","places":2}]}}}`. The result retains the exact radical and shows `r = √(13) cm ≈ 3.61 cm`.
+
+For [uniform draws](docs/mcp.md#uniform-draws), call `solve_sampling` with `{"op":"finite_draws","title":"Two draws","args":{"sizes":[4,2],"replacement":false,"events":[{"name":"One of each","sequence":[1,2],"order":"any","complement":false}]}}`. The probability is 8/15. With `"order":"fixed"`, only group 1 followed by group 2 counts, giving 4/15.
+
+For one draw from consecutive [numbered labels](docs/mcp.md#uniform-draws), call `solve_sampling` with `{"op":"integer_draw","title":"Winning labels","args":{"first":5,"last":16,"conditions":[{"kind":"remainder","divisor":3,"remainder":0},{"kind":"ending","digits":"6"}],"match":"any","language":"en"}}`. The label 6 satisfies both conditions and counts once. The five winning labels are 6, 9, 12, 15 and 16. The probability is 5/12.
+
+For an entire numeric line, call `render_plot` with `{"op":"chart","title":"Level","args":{"type":"line","points":[[2,5],[4,5],[8,14]],"work":{"queries":["netChange","averageRate"],"language":"en","xUnit":"h","yUnit":"cm"}}}`. The level rose 9 cm over 6 h, an average of 1.5 cm/h including the pause. Use `rates` for a separate slope on each interval.
+
+For [ordered observations and statistics](docs/mcp.md#calculations-on-measurements), call `solve_science` with `{"op":"statistics","title":"Lengths","args":{"values":[5,2,2,7],"work":{"queries":["ascending","median","range"],"language":"en","xUnit":"","yUnit":"cm"}}}`. Keep repeated values in source order. A `render_plot` chart or a `render_geometry` drawing of directly measured bars accepts the same `work` object.
 
 For a [worksheet with several results](docs/mcp.md#lean-subject-library), add `outputs` to both the operand and statement readings. List only the requested symbols, in order. For instance, `"outputs":["U"]` selects voltage from `ohm_ir`. Direct library calls still return all the readings.
 

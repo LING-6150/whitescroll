@@ -27,10 +27,62 @@ def units : List (String × String × Nat) :=
    ("mm","length",1), ("cm","length",10), ("dm","length",100), ("m","length",1000),
    ("mg","mass",1), ("g","mass",1000), ("kg","mass",1000000)]
 
+-- A point unit has an origin as well as a tick size. Register its interval
+-- unit separately so it can never be used as a multiplicative conversion.
+def coordinateUnits : List (String × String × String) :=
+  [("°C", "Celsius", "K"), ("℃", "Celsius", "K")]
+
+-- A denominator in a heat capacity measures a difference on its scale.
+def thermalScales (tick : String) : List (String × String × Nat) :=
+  [("J/(kg·" ++ tick ++ ")", "specific heat", 1),
+   ("J/(g·" ++ tick ++ ")", "specific heat", 1000),
+   ("kJ/(kg·" ++ tick ++ ")", "specific heat", 1000),
+   ("J/" ++ tick, "heat capacity", 1)]
+
+theorem coordinate_difference {R : Type} [Lean.Grind.CommRing R]
+    (origin tick first last : R) :
+    (origin + last * tick) - (origin + first * tick) = (last - first) * tick := by
+  grind
+
+theorem force_per_mass {R : Type} [Lean.Grind.CommRing R]
+    (mass acceleration force : R) (law : force = mass * acceleration) :
+    acceleration * mass = force := by grind
+
 -- Only multiplicative scales belong here. Keep the chart vocabulary fixed.
+-- Area factors count square millimetres per unit. Reciprocal areas share
+-- a square kilometre as their reference. A count has no physical dimension.
+def areaFactors : List (String × Nat) :=
+  [("mm²",1), ("cm²",100), ("dm²",10000), ("m²",1000000),
+   ("dam²",100000000), ("hm²",10000000000), ("ha",10000000000), ("km²",1000000000000)]
+
+def areaReference : Nat := 1000000000000
+
+def areaScales := areaFactors.map fun (symbol, scale) => (symbol, "area", scale)
+def perAreaScales := areaFactors.map fun (symbol, scale) =>
+  ("1/" ++ symbol, "count per area", areaReference / scale)
+
+theorem reciprocal_area_scale {symbol : String} {scale : Nat}
+    (h : (symbol, scale) ∈ areaFactors) :
+    0 < scale ∧ (areaReference / scale) * scale = areaReference := by
+  have valid : areaFactors.all (fun row => decide (0 < row.2 ∧
+      (areaReference / row.2) * row.2 = areaReference)) = true := by decide
+  exact of_decide_eq_true (List.all_eq_true.mp valid (symbol, scale) h)
+
+theorem count_per_area {R : Type} [Lean.Grind.CommRing R]
+    (count surface density scale inverse : R)
+    (h : density * surface = count) (units : inverse * scale = 1) :
+    (density * inverse) * (surface * scale) = count := by
+  calc
+    _ = (density * surface) * (inverse * scale) := by grind
+    _ = count := by rw [h, units] <;> grind
+
 -- For quantities per unit mass the denominator reverses the prefix ratio.
-def worksheetScales : List (String × String × Nat) := units ++
-  [("km","length",1000000), ("m³","volume",1000000), ("cm³","volume",1),
+def worksheetScales : List (String × String × Nat) := units ++ areaScales ++ perAreaScales ++
+  [("ratio","dimensionless",100), ("%","dimensionless",1),
+   ("B","information",1), ("kB","information",1000), ("MB","information",1000000),
+   ("GB","information",1000000000), ("KiB","information",1024), ("MiB","information",1048576),
+   ("B/s","information rate",1), ("kB/s","information rate",1000), ("MB/s","information rate",1000000),
+   ("N/m","force per length",1), ("km","length",1000000), ("m³","volume",1000000), ("cm³","volume",1),
    ("ms","time",1), ("s","time",1000), ("min","time",60000), ("h","time",3600000),
    ("mA","current",1), ("A","current",1000), ("mV","voltage",1), ("V","voltage",1000),
    ("kV","voltage",1000000), ("Ω","resistance",1), ("kΩ","resistance",1000),
@@ -39,38 +91,180 @@ def worksheetScales : List (String × String × Nat) := units ++
    ("Pa","pressure",1), ("kPa","pressure",1000), ("MPa","pressure",1000000),
    ("m/s","speed",900), ("cm/s","speed",9), ("km/h","speed",250), ("km/s","speed",900000),
    ("cm/s²","acceleration",1), ("m/s²","acceleration",100),
-   ("mm²","area",1), ("cm²","area",100), ("m²","area",1000000), ("km²","area",1000000000000),
+   ("N/kg","acceleration",100), ("N/g","acceleration",100000), ("kN/kg","acceleration",100000),
    ("Hz","frequency",1), ("kHz","frequency",1000), ("MHz","frequency",1000000),
    ("GHz","frequency",1000000000), ("THz","frequency",1000000000000),
    ("eV","electron volts",1), ("keV","electron volts",1000), ("MeV","electron volts",1000000),
    ("mol","amount",1000), ("mmol","amount",1), ("J/mol","molar energy",1),
-   ("kJ/mol","molar energy",1000), ("J/(kg·K)","specific heat",1),
-   ("J/(g·K)","specific heat",1000), ("kJ/(kg·K)","specific heat",1000),
-   ("K","temperature interval",1), ("J/K","heat capacity",1), ("kg·m/s","momentum",1),
-   ("kg/m³","density",1), ("g/mL","density",1000)]
+   ("kJ/mol","molar energy",1000), ("K","temperature interval",1), ("kg·m/s","momentum",1),
+   ("kg/m³","density",1), ("g/mL","density",1000), ("g/cm³","density",1000),
+   ("mol/m³","amount concentration",1), ("mmol/L","amount concentration",1),
+   ("mol/L","amount concentration",1000), ("mol/mL","amount concentration",1000000)] ++
+  ("K" :: coordinateUnits.map Prod.fst).flatMap thermalScales
+
+-- Alternate spellings are generated only for the registered symbols.
+-- Each alias must have a unique owner and may never shadow another unit.
+def asciiUnit (name : String) : String :=
+  String.mk (name.toList.flatMap fun
+    | '²' => ['^', '2']
+    | '³' => ['^', '3']
+    | c => [c])
+
+def unitAliases (table : List (String × String × Nat)) : List (String × String) :=
+  table.filterMap fun row =>
+    let key := asciiUnit row.1
+    if key == row.1 then none else some (key, row.1)
+
+theorem alias_owner (table : List (String × String × Nat)) (key unit : String)
+    (h : (key, unit) ∈ unitAliases table) :
+    key = asciiUnit unit ∧ key ≠ unit ∧ ∃ family scale, (unit, family, scale) ∈ table := by
+  obtain ⟨⟨name, family, scale⟩, member, eq⟩ := List.mem_filterMap.mp h
+  simp only at eq
+  split at eq
+  · contradiction
+  · simp only [Option.some.injEq, Prod.mk.injEq] at eq
+    obtain ⟨rfl, rfl⟩ := eq
+    exact ⟨rfl, by grind, family, scale, member⟩
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 800000 in
+theorem unit_spelling_unique :
+    (coordinateUnits.map Prod.fst ++ worksheetScales.map Prod.fst ++ (unitAliases worksheetScales).map Prod.fst).Nodup := by
+  decide
 
 -- Each family has a coherent reference and integer exponents of kg, m, s,
--- A, K, mol and eV. The latter is separate: no physical constant is assumed.
+-- A, K, mol, eV and bytes. No conversion constant between eV and J is assumed.
 -- A stored factor divided by the reference factor gives the coherent scale.
-def worksheetBases : List (String × List Int) :=
-  [("kg", [1,0,0,0,0,0,0]), ("m", [0,1,0,0,0,0,0]), ("s", [0,0,1,0,0,0,0]),
+private def physicalBases : List (String × List Int) :=
+  [("ratio", [0,0,0,0,0,0,0]), ("N/m", [1,0,-2,0,0,0,0]),
+   ("kg", [1,0,0,0,0,0,0]), ("m", [0,1,0,0,0,0,0]), ("s", [0,0,1,0,0,0,0]),
    ("A", [0,0,0,1,0,0,0]), ("K", [0,0,0,0,1,0,0]), ("mol", [0,0,0,0,0,1,0]),
    ("eV", [0,0,0,0,0,0,1]), ("m²", [0,2,0,0,0,0,0]), ("m³", [0,3,0,0,0,0,0]),
+   ("1/m²", [0,-2,0,0,0,0,0]),
    ("m/s", [0,1,-1,0,0,0,0]), ("m/s²", [0,1,-2,0,0,0,0]), ("Hz", [0,0,-1,0,0,0,0]),
    ("N", [1,1,-2,0,0,0,0]), ("Pa", [1,-1,-2,0,0,0,0]), ("J", [1,2,-2,0,0,0,0]),
    ("W", [1,2,-3,0,0,0,0]), ("V", [1,2,-3,-1,0,0,0]), ("Ω", [1,2,-3,-2,0,0,0]),
    ("J/mol", [1,2,-2,0,0,-1,0]), ("J/(kg·K)", [0,2,-2,0,-1,0,0]),
-   ("J/K", [1,2,-2,0,-1,0,0]), ("kg·m/s", [1,1,-1,0,0,0,0]), ("kg/m³", [1,-3,0,0,0,0,0])]
+   ("J/K", [1,2,-2,0,-1,0,0]), ("kg·m/s", [1,1,-1,0,0,0,0]), ("kg/m³", [1,-3,0,0,0,0,0]),
+   ("mol/m³", [0,-3,0,0,0,1,0])]
+
+def worksheetBases : List (String × List Int) :=
+  physicalBases.map (fun (unit, powers) => (unit, powers ++ [0])) ++
+  [("B", [0,0,0,0,0,0,0,1]), ("B/s", [0,0,-1,0,0,0,0,1])]
 
 theorem worksheet_dimension_count (row : String × List Int) (h : row ∈ worksheetBases) :
-    row.2.length = 7 := by
-  have all : worksheetBases.all (fun r => r.2.length == 7) = true := by decide
+    row.2.length = 8 := by
+  have all : worksheetBases.all (fun r => r.2.length == 8) = true := by decide
   exact eq_of_beq (List.all_eq_true.mp all row h)
 
 -- Compare scales independently of the operand values, even at zero.
 theorem scaled_product {R : Type} [Lean.Grind.CommRing R] (a b p q r : R)
     (h : p * q = r) : (a*p)*(b*q) = (a*b)*r := by
   grind
+
+-- After matching the signed multiset of source factors, only the
+-- dimensionless coefficient remains. A split into equal parts and the
+-- area under a linear ramp have different premises even at the same scale.
+def productLaws : List (String × Nat × Nat) :=
+  [("product",1,1), ("equal_halves",1,2), ("linear_ramp",1,2)]
+
+-- The other operand supplies the measure of an additive identity.
+-- There is no rule for a zero minuend.
+def additiveIdentities : List (String × String × String) :=
+  [("add","left","right"), ("add","right","left"), ("subtract","right","left")]
+
+theorem additive_identities {R : Type} [Lean.Grind.CommRing R] (x : R) :
+    0 + x = x ∧ x + 0 = x ∧ x - 0 = x := by grind
+
+theorem equal_parts (a b total : Int) (same : a = b) (whole : a + b = total) :
+    2 * a = total := by omega
+
+theorem ramp_product {R : Type} [Lean.Grind.CommRing R] (slope x y area : R)
+    (line : y = slope * x) (triangle : area + area = x * y) :
+    2 * area = slope * x * x := by grind
+
+-- Multiplication by a natural count expands to that many complete copies
+-- of the ordered addends. The identity also holds with signed addends.
+private def termSum (xs : List Int) := xs.foldr (· + ·) 0
+
+private theorem term_sum_append (xs ys : List Int) :
+    termSum (xs ++ ys) = termSum xs + termSum ys := by
+  unfold termSum
+  induction xs with
+  | nil => simp
+  | cons x xs ih => simp [ih, Int.add_assoc]
+
+theorem repeated_sum (xs : List Int) (n : Nat) :
+    termSum (List.replicate n xs).flatten = (n : Int) * termSum xs := by
+  induction n with
+  | zero => simp [termSum]
+  | succ n ih =>
+    simp only [List.replicate_succ, List.flatten_cons, term_sum_append, ih]
+    grind
+
+-- The engine projects the factors separately, retaining multiplicity.
+-- Coefficients must agree even for a zero-valued operand.
+theorem product_coefficient {R : Type} [Lean.Grind.CommRing R] (a b p q x : R)
+    (coeff : a * q = p * b) : (a * x) * q = (p * x) * b := by grind
+
+-- Flattening a product and permuting its factors preserve the result.
+-- Neither law permits deleting a repeated factor or crossing a quotient.
+def factorProduct {R : Type} [Lean.Grind.CommRing R] (xs : List R) : R :=
+  xs.foldr (· * ·) 1
+
+theorem product_append {R : Type} [Lean.Grind.CommRing R] (xs ys : List R) :
+    factorProduct (xs ++ ys) = factorProduct xs * factorProduct ys := by
+  unfold factorProduct
+  induction xs with
+  | nil => simp [Lean.Grind.Semiring.one_mul]
+  | cons x xs ih =>
+    simp only [List.cons_append, List.foldr_cons, ih]
+    grind
+
+theorem product_permutation {R : Type} [Lean.Grind.CommRing R] {xs ys : List R}
+    (p : xs.Perm ys) : factorProduct xs = factorProduct ys := by
+  unfold factorProduct
+  induction p with
+  | nil => rfl
+  | cons _ _ ih => simp only [List.foldr_cons, ih]
+  | swap => simp only [List.foldr_cons]; grind
+  | trans _ _ ih jh => exact ih.trans jh
+
+-- A scale factor may be applied to either input of a product. The
+-- cleared equality does not assume nonzero measurements or multipliers.
+theorem scale_on_factor {R : Type} [Lean.Grind.CommRing R]
+    (x scaled p q y : R) (change : scaled * q = x * p) :
+    (scaled * y) * q = (x * y) * p ∧ (y * scaled) * q = (y * x) * p := by
+  grind
+
+-- Expansion repeats the whole operand. In particular, a difference keeps
+-- its two signed arguments inside each copy, regardless of the outer order.
+theorem product_replicate {R : Type} [Lean.Grind.CommRing R] (x : R) (n : Nat) :
+    factorProduct (List.replicate n x) = x ^ n := by
+  unfold factorProduct
+  induction n with
+  | zero => simp [Lean.Grind.Semiring.pow_zero]
+  | succ n ih =>
+    simp only [List.replicate_succ, List.foldr_cons, ih, Lean.Grind.Semiring.pow_succ]
+    grind
+
+-- The calculator checks the divisor before establishing the quotient.
+theorem measured_share {R : Type} [Lean.Grind.CommRing R] (part whole share scale : R)
+    (quotient : share * whole = part) :
+    (share * scale) * whole = part * scale := by grind
+
+-- Restoring a literal sum or difference in any common linear unit
+-- leaves the measured quantity unchanged at that scale.
+theorem scaled_pair {R : Type} [Lean.Grind.CommRing R] (x y p : R) :
+    (x + y) * p = x*p + y*p ∧ (x - y) * p = x*p - y*p := by grind
+
+theorem scaled_power {R : Type} [Lean.Grind.CommRing R] (x p : R) (n : Nat) :
+    (x * p) ^ n = x ^ n * p ^ n := by
+  induction n with
+  | zero => simp [Lean.Grind.Semiring.pow_zero, Lean.Grind.Semiring.one_mul]
+  | succ n ih =>
+    simp only [Lean.Grind.Semiring.pow_succ, ih]
+    grind
 
 theorem scaled_quotient {R : Type} [Lean.Grind.CommRing R] (a b p q r c : R)
     (value : c * b = a) (scale : r * q = p) : (c*r)*(b*q) = a*p := by
@@ -99,6 +293,161 @@ def unitNormal {A} (o : Ops A) (one t : A) :=
 variable {R : Type} [Lean.Grind.CommRing R]
 def ops : Ops R := ⟨(· + ·), (· - ·), (· * ·)⟩
 
+-- A uniform draw from an inclusive interval of nonnegative integer labels.
+-- Enumerate each label once, independently of how many predicates accept it.
+-- Bounds keep the enumerated response and decimal suffix widths finite.
+def labelLimit := 9999
+def populationLimit := 1000
+def predicateLimit := 4
+def digitLimit := 4
+
+abbrev NumberTest := String × Nat × Nat
+
+structure TestOps (A B : Type) where
+  eq : A → A → B
+  lt : A → A → B
+  le : A → A → B
+  both : B → B → B
+  either : B → B → B
+  mul : A → A → A
+  rem : A → A → A
+  pow : A → A → A
+
+-- For a decimal ending a is the digit value, b is its original width.
+-- A shorter unpadded label cannot match a longer suffix with leading zeros.
+def numberTests {A B} (o : TestOps A B) (one ten x a b : A) : List (String × B) :=
+  let base := o.pow ten b
+  [("remainder", o.eq (o.rem x a) b),
+   ("ending", o.both (o.either (o.eq b one) (o.le base (o.mul ten x)))
+      (o.eq (o.rem x base) a)),
+   ("range", o.both (o.le a x) (o.le x b))]
+
+def drawModes {A B} (o : TestOps A B) (zero one hits total : A) : List (String × B) :=
+  [("any", o.le one hits), ("all", o.eq hits total),
+   ("exactlyOne", o.eq hits one), ("none", o.eq hits zero)]
+
+def testNat : TestOps Nat Bool :=
+  ⟨(· == ·), (fun a b => decide (a < b)), (fun a b => decide (a ≤ b)), (· && ·), (· || ·), (· * ·), (· % ·), (fun a b => a ^ min b digitLimit)⟩
+
+-- Inputs are natural numbers at both transport boundaries.
+def testBounds {A B} (o : TestOps A B) (one ten labelMax widthMax a b : A) :
+    List (String × B) :=
+  [("remainder", o.both (o.lt b a) (o.le a labelMax)),
+   ("ending", o.both (o.both (o.le one b) (o.le b widthMax)) (o.lt a (o.pow ten b))),
+   ("range", o.both (o.le a b) (o.le b labelMax))]
+
+def validTest (t : NumberTest) : Bool :=
+  ((testBounds testNat 1 10 labelLimit digitLimit t.2.1 t.2.2).lookup t.1).getD false
+def accepts (t : NumberTest) (x : Nat) : Bool :=
+  ((numberTests testNat 1 10 x t.2.1 t.2.2).lookup t.1).getD false
+
+theorem remainder_spec (x a b : Nat) :
+    accepts ("remainder", a, b) x = true ↔ x % a = b := by
+  change (x % a == b) = true ↔ _
+  exact beq_iff_eq
+
+theorem ending_spec (x digits width : Nat) (h : width ≤ digitLimit) :
+    accepts ("ending", digits, width) x = true ↔
+    (width = 1 ∨ 10 ^ width ≤ 10 * x) ∧ x % 10 ^ width = digits := by
+  change ((width == 1 || decide (10 ^ min width digitLimit ≤ 10*x)) &&
+          (x % (10 ^ min width digitLimit) == digits)) = true ↔ _
+  simp [Nat.min_eq_left h]
+
+theorem subrange_spec (x a b : Nat) :
+    accepts ("range", a, b) x = true ↔ a ≤ x ∧ x ≤ b := by
+  change (decide (a ≤ x) && decide (x ≤ b)) = true ↔ _
+  simp
+
+def hitCount (ts : List NumberTest) (x : Nat) :=
+  (ts.filter (fun t => accepts t x)).length
+
+def wins (mode : String) (ts : List NumberTest) (x : Nat) : Bool :=
+  ((drawModes testNat 0 1 (hitCount ts x) ts.length).lookup mode).getD false
+
+def labelsWhere (lo hi : Nat) (p : Nat → Bool) :=
+  (List.range' lo (hi + 1 - lo)).filter p
+
+def integerDraw (lo hi : Nat) (mode : String) (ts : List NumberTest) : List (List Nat) :=
+  let labels := labelsWhere lo hi
+  ts.map (fun t => labels (accepts t)) ++
+    [labels (fun x => decide (2 ≤ hitCount ts x)), labels (wins mode ts)]
+
+theorem labels_where_spec (lo hi x : Nat) (p : Nat → Bool) :
+    x ∈ labelsWhere lo hi p ↔ lo ≤ x ∧ x ≤ hi ∧ p x = true := by
+  simp only [labelsWhere, List.mem_filter, List.mem_range', Nat.one_mul]
+  constructor
+  · rintro ⟨⟨i, bound, h⟩, hp⟩
+    exact ⟨by omega, by omega, hp⟩
+  · rintro ⟨h₁, h₂, hp⟩
+    exact ⟨⟨x-lo, by omega, by omega⟩, hp⟩
+
+theorem overlap_spec (lo hi x : Nat) (ts : List NumberTest) :
+    x ∈ labelsWhere lo hi (fun n => decide (2 ≤ hitCount ts n)) ↔
+    lo ≤ x ∧ x ≤ hi ∧ 2 ≤ hitCount ts x := by
+  simp only [labels_where_spec, decide_eq_true_eq]
+
+theorem labels_unique (lo hi : Nat) (p : Nat → Bool) :
+    (labelsWhere lo hi p).Nodup :=
+  List.Nodup.sublist List.filter_sublist (List.nodup_range' 1)
+
+theorem winners_bounded (lo hi : Nat) (mode : String) (ts : List NumberTest) :
+    (labelsWhere lo hi (wins mode ts)).length ≤ hi + 1 - lo := by
+  unfold labelsWhere
+  simpa using List.length_filter_le (wins mode ts) (List.range' lo (hi + 1 - lo))
+
+theorem any_winner (x : Nat) (ts : List NumberTest) :
+    wins "any" ts x = true ↔ ∃ t ∈ ts, accepts t x = true := by
+  change (decide (1 ≤ hitCount ts x) = true) ↔ _
+  rw [decide_eq_true_eq]
+  exact List.length_filter_pos_iff
+
+theorem all_winner (x : Nat) (ts : List NumberTest) :
+    wins "all" ts x = true ↔ ∀ t ∈ ts, accepts t x = true := by
+  change (hitCount ts x == ts.length) = true ↔ _
+  rw [beq_iff_eq]
+  exact List.length_filter_eq_length_iff
+
+theorem sole_winner (x : Nat) (ts : List NumberTest) :
+    wins "exactlyOne" ts x = true ↔ hitCount ts x = 1 := by
+  change (hitCount ts x == 1) = true ↔ _
+  exact beq_iff_eq
+
+theorem excluded_winner (x : Nat) (ts : List NumberTest) :
+    wins "none" ts x = true ↔ ∀ t ∈ ts, accepts t x = false := by
+  change (hitCount ts x == 0) = true ↔ _
+  simp [hitCount, List.filter_eq_nil_iff]
+
+-- A draw has weight remaining-in-group / remaining-total. For an
+-- unordered composition the insertion count is (drawn+1)/(seen+1).
+-- A replacement or an ordered sequence suppresses the respective change.
+def drawWeight {A} (o : Ops A) (one total group drawn seen remove permute : A) :=
+  (o.mul (o.sub group (o.mul remove seen)) (o.add one (o.mul permute drawn)),
+   o.mul (o.sub total (o.mul remove drawn)) (o.add one (o.mul permute seen)))
+
+-- A complement is authorized only for a partition of the same sample space.
+theorem draw_complement (ways rest total inv : R)
+    (partition : ways + rest = total) (normalization : total * inv = 1) :
+    1 - ways * inv = rest * inv := by grind
+
+theorem draw_fixed (total group drawn seen : R) :
+    drawWeight ops 1 total group drawn seen 1 0 = (group - seen, total - drawn) := by
+  apply Prod.ext <;> simp only [drawWeight, ops] <;> grind
+
+theorem draw_replaced (total group drawn seen : R) :
+    drawWeight ops 1 total group drawn seen 0 0 = (group, total) := by
+  apply Prod.ext <;> simp only [drawWeight, ops] <;> grind
+
+-- Double counting insertions of one marked item into all shorter words:
+-- each longer word is obtained once per occurrence of the selected group.
+theorem draw_composition (total group drawn seen remove prior next : R)
+    (insertions : next * (1 + seen) = prior * (1 + drawn)) :
+    let w := drawWeight ops 1 total group drawn seen remove 1
+    w.1 * prior = (group - remove * seen) * next * (1 + seen) ∧
+    w.2 = (total - remove * drawn) * (1 + seen) := by
+  simp only [drawWeight, ops]
+  grind
+
+
 -- Apply the same affine primitive used by the planar construction renderer.
 def translate (p d : R × R) : R × R :=
   (affine ops p.1 d.1 1, affine ops p.2 d.2 1)
@@ -121,6 +470,18 @@ theorem mirror_spec (p : R × R) (fixed : R) :
   obtain ⟨x,y⟩ := p
   simp only [mirror, affine, ops, Prod.mk.injEq]
   grind
+
+-- Translating each rigid subject so its center reflects across a common
+-- axis reverses the order of all distinct centers and keeps all ties.
+theorem mirror_difference (p q : R × R) (fixed : R) :
+    (mirror p fixed).1 - (mirror q fixed).1 = q.1 - p.1 := by
+  simp only [mirror, affine, ops]
+  grind
+
+theorem mirror_order [LT R] (negative : ∀ x y : R, x < y ↔ x - y < 0)
+    (p q : R × R) (fixed : R) :
+    (mirror p fixed).1 < (mirror q fixed).1 ↔ q.1 < p.1 := by
+  rw [negative, mirror_difference, ← negative]
 
 theorem unit_normal_spec (t : R) :
     let (x, y, d) := unitNormal ops 1 t
@@ -232,6 +593,52 @@ def contains {A B} (o : Order A B) (lo hi : A) (left right : B) (x : A) :=
 def intOrder : Order Int Bool :=
   ⟨fun a b => decide (a < b), (· == ·), (· || ·), (· && ·)⟩
 
+-- A rational square root lies in [k, k + 1) precisely when its
+-- nonnegative square lies between the corresponding integer squares.
+def rootFloor {A B} (o : Ops A) (ord : Order A B) (zero one n d k : A) :=
+  let square := fun x => o.mul (o.mul x x) d
+  ord.both (ord.lt zero d)
+    (ord.both (ord.either (ord.lt zero k) (ord.eq zero k))
+      (ord.both (ord.either (ord.lt (square k) n) (ord.eq (square k) n))
+        (ord.lt n (square (o.add k one)))))
+
+theorem root_floor_spec (n d k : Int) :
+    rootFloor ops intOrder 0 1 n d k = true ↔
+      0 < d ∧ 0 ≤ k ∧ k*k*d ≤ n ∧ n < (k+1)*(k+1)*d := by
+  simp [rootFloor, ops, intOrder]
+  omega
+
+-- The host supplies a nonnegative rational magnitude n/d in display ticks
+-- and an integer candidate k. At the halfway point increase the magnitude.
+def nearestMagnitude {A B} (o : Ops A) (ord : Order A B) (zero n d k : A) :=
+  let delta := o.sub n (o.mul k d)
+  let twice := o.add delta delta
+  let low := o.sub zero d
+  ord.both (ord.lt zero d)
+    (ord.both (ord.either (ord.lt zero n) (ord.eq zero n))
+      (ord.both (ord.either (ord.lt low twice) (ord.eq low twice)) (ord.lt twice d)))
+
+theorem nearest_magnitude_spec (n d k : Int) :
+    nearestMagnitude ops intOrder 0 n d k = true ↔
+      0 < d ∧ 0 ≤ n ∧ 2 * (k*d) ≤ 2*n + d ∧ 2*n + d < 2 * (k*d) + 2*d := by
+  simp [nearestMagnitude, ops, intOrder]
+  omega
+
+theorem nearest_magnitude_unique (n d k j : Int)
+    (hk : nearestMagnitude ops intOrder 0 n d k = true)
+    (hj : nearestMagnitude ops intOrder 0 n d j = true) : k = j := by
+  rw [nearest_magnitude_spec] at hk hj
+  have ordered (u v : Int) (h : u < v) : u*d + d ≤ v*d := by
+    have step := Int.mul_le_mul_of_nonneg_right (show u+1 ≤ v by omega) (show 0 ≤ d by omega)
+    simpa [Int.add_mul] using step
+  by_cases h : k < j
+  · have := ordered k j h
+    omega
+  by_cases h' : j < k
+  · have := ordered j k h'
+    omega
+  omega
+
 -- Compare two readings in their common reference unit without rounding.
 def unitScale {A B} (o : Ops A) (ord : Order A B) (zero x p y q : A) :=
   ord.both (ord.both (ord.lt zero p) (ord.lt zero q))
@@ -241,6 +648,17 @@ theorem unit_scale_spec (x p y q : Int) :
     unitScale ops intOrder 0 x p y q = true ↔
       (0 < p ∧ 0 < q) ∧ x * p = y * q := by
   simp [unitScale, ops, intOrder]
+
+-- A divisor in a scaled dimensionless unit has physical magnitude d*p/q.
+-- The old unitScale rule certifies f copies of that unit equal one ratio.
+-- Both orders of multiplication and division have the same cleared equation.
+theorem scaled_divisor_spec (x d f p q v : R) (scale : f * p = q)
+    (result : v * d = x * f) : v * (d * p) = x * q := by
+  grind
+
+theorem scaled_quotient_spec (x d f p q t : R) (scale : f * p = q)
+    (quotient : t * d = x) : (t * f) * (d * p) = x * q := by
+  grind
 
 def aligned {A B} (o : Order A B) (a b p q : A) :=
   o.both (o.eq a p) (o.eq b q)
@@ -326,6 +744,59 @@ theorem dot_budget (r c n : Nat) (hr : r ≤ gridLimit) (count : r * c = n)
   simp [dotCapacity, intOrder, dotLimit] at fits
   unfold gridLimit at hr
   omega
+
+-- A closed level query has direction 0 (=), 1 (≥) or -1 (≤).
+-- A qualifying start takes precedence even when the line later leaves the set.
+def reached {A B} (o : Ops A) (ord : Order A B) (zero sense level y : A) :=
+  ord.either (ord.eq y level) (ord.lt zero (o.mul sense (o.sub y level)))
+
+def firstLevel {A B} (o : Ops A) (ord : Order A B) (zero lo hi b m sense level x : A) :=
+  let y := affine o b m x
+  let start := affine o b m lo
+  ord.both (ord.lt lo hi) (ord.either
+    (ord.both (ord.eq lo x) (reached o ord zero sense level start))
+    (ord.both (ord.both (ord.lt lo x) (ord.either (ord.lt x hi) (ord.eq x hi)))
+      (ord.both (ord.eq y level) (ord.either
+        (ord.both (ord.eq sense zero) (nonzero ord zero m))
+        (ord.lt zero (o.mul sense m))))))
+
+theorem first_level_spec (lo hi b m sense level x : Int) :
+    firstLevel ops intOrder 0 lo hi b m sense level x = true ↔
+    lo < hi ∧ ((x = lo ∧ (b + m*lo = level ∨ 0 < sense * (b + m*lo - level))) ∨
+      (lo < x ∧ x ≤ hi ∧ b + m*x = level ∧ ((sense = 0 ∧ m ≠ 0) ∨ 0 < sense*m))) := by
+  simp [firstLevel, reached, affine, ops, intOrder, nonzero] <;> omega
+
+-- For any earlier argument the signed residual is the signed slope
+-- times a strictly negative displacement. Equality uses the same identity.
+theorem level_residual (b m sense level x t : R) (hit : affine ops b m x = level) :
+    sense * (affine ops b m t - level) = (sense*m) * (t-x) := by
+  simp only [affine, ops] at *
+  grind
+
+theorem first_level_minimal (lo hi b m sense level x t : Int)
+    (ok : firstLevel ops intOrder 0 lo hi b m sense level x = true)
+    (earlier : lo ≤ t ∧ t < x) :
+    reached ops intOrder 0 sense level (affine ops b m t) = false := by
+  have h := (first_level_spec lo hi b m sense level x).mp ok
+  rcases h.2 with start | ⟨_, _, hit, dir⟩
+  · omega
+  have residual := level_residual b m sense level x t hit
+  have gap : t - x < 0 := by omega
+  simp only [affine, ops] at residual
+  simp only [reached, affine, ops, intOrder, Bool.or_eq_false_iff, beq_eq_false_iff_ne,
+    decide_eq_false_iff_not]
+  rcases dir with ⟨equal, slope⟩ | rising
+  · have dif := level_residual b m 1 level x t hit
+    have nz := Int.mul_ne_zero slope (show t - x ≠ 0 by omega)
+    simp only [affine, ops, Int.one_mul] at dif
+    rw [equal, Int.zero_mul]
+    omega
+  · have neg := Int.mul_neg_of_pos_of_neg rising gap
+    constructor
+    · intro e
+      rw [e, Int.sub_self, Int.mul_zero] at residual
+      omega
+    · omega
 
 -- Both axis intersections reduce to k*t = c. The other coordinate is
 -- zero. A line parallel to or coinciding with the axis has no unique cut.
@@ -493,6 +964,123 @@ def comparisonBars {A} (o : Ops A) (ord : Order A Bool) (initial : Option A)
   let values := initial.elim readings (fun x => changes o x readings)
   values.map fun v => (v, extreme ord values low high v)
 
+-- Samples preserve every occurrence. The midpoint ranks below use
+-- zero-based indices, even when adjacent observations are equal.
+def sampleOrder {A} (le : A → A → Bool) (xs : List A) := xs.mergeSort le
+
+theorem sample_order_spec {A} (le : A → A → Bool)
+    (trans : ∀ a b c, le a b → le b c → le a c)
+    (total : ∀ a b, le a b || le b a) (xs : List A) :
+    (sampleOrder le xs).Perm xs ∧
+    (sampleOrder le xs).Pairwise (fun a b => le a b = true) := by
+  exact ⟨List.mergeSort_perm xs le, List.sorted_mergeSort trans total xs⟩
+
+def middleRanks (n : Nat) := ((n - 1) / 2, n / 2)
+
+theorem middle_ranks_spec (n : Nat) (positive : 0 < n) :
+    let (i,j) := middleRanks n
+    i ≤ j ∧ j < n ∧ i+j+1 = n ∧ (if n%2 = 1 then j = i else j = i+1) := by
+  simp only [middleRanks]
+  split <;> omega
+
+def sampleResults {A} (o : Ops A) (div : A → A → A)
+    (two n total low high left right : A) :=
+  (div total n, div (o.add left right) two, o.sub high low)
+
+-- Net change and the slope across the entire domain are endpoint
+-- quantities. An interior sample can split either interval recursively.
+def spanResults {A} (o : Ops A) (div : A → A → A) (x y u v : A) :=
+  let delta := o.sub v y
+  (delta, div delta (o.sub u x))
+
+theorem span_refinement (x y t w u v first second average : R)
+    (left : first * (t - x) = w - y) (right : second * (u - t) = v - w) :
+    (w - y) + (v - w) = v - y ∧
+    (average * (u - x) = v - y ↔
+     average * (u - x) = first * (t - x) + second * (u - t)) := by
+  rw [left, right]
+  have telescope : (w - y) + (v - w) = v - y := by grind
+  rw [telescope]
+  simp
+
+-- The rate on an interval is signed. The trapezoid integral is signed
+-- too. For absolute area a sign change splits it at the zero crossing.
+def intervalResults {A} (o : Ops A) (div : A → A → A) (abs : A → A)
+    (choose : A → (Unit → A) → A → A) (two x y u v : A) :=
+  let dx := o.sub u x
+  let integral := div (o.mul dx (o.add y v)) two
+  let squares := o.add (o.mul y y) (o.mul v v)
+  let heights := o.add (abs y) (abs v)
+  let split := fun (_ : Unit) => div (o.mul dx squares) (o.mul two heights)
+  ((spanResults o div x y u v).2, integral, choose (o.mul y v) split (abs integral))
+
+theorem line_rate_spec (x y u v slope : R) :
+    slope * (u-x) = v-y ↔ y + slope * (u-x) = v := by grind
+
+theorem trapezoid_spec (x u y v area : R) :
+    2*area = (u-x)*(y+v) ↔ 2*area = 2*((u-x)*y) + (u-x)*(v-y) := by grind
+
+theorem split_area_spec (dx left right a b twice : R)
+    (first : left * (a+b) = dx*a) (last : right * (a+b) = dx*b)
+    (triangles : twice = left*a + right*b) :
+    twice * (a+b) = dx * (a*a+b*b) := by grind
+
+-- A speed integrated over its own time scale has length units. Generate
+-- admissible pairs from registered speeds, without rescaling either axis.
+def distanceAxes (scales : List (String × String × Nat)) : List (String × String) :=
+  scales.filterMap fun (unit, family, _) =>
+    if family = "speed" then
+      match unit.splitOn "/" with
+      | [_, time] => some (time, unit)
+      | _ => none
+    else none
+
+theorem distance_axes_spec (scales : List (String × String × Nat)) (x y : String) :
+    (x,y) ∈ distanceAxes scales ↔
+    ∃ n length, (y,"speed",n) ∈ scales ∧ y.splitOn "/" = [length,x] := by
+  rw [distanceAxes, List.mem_filterMap]
+  constructor
+  · rintro ⟨⟨u,f,n⟩, mem, pair⟩
+    dsimp only at pair
+    split at pair
+    · subst f
+      split at pair
+      · rename_i length time h
+        simp only [Option.some.injEq, Prod.mk.injEq] at pair
+        rcases pair with ⟨rfl,rfl⟩
+        exact ⟨n,length,mem,h⟩
+      · contradiction
+    · contradiction
+  · rintro ⟨n,length,mem,h⟩
+    exact ⟨(y,"speed",n),mem,by simp [h]⟩
+
+-- Every numeric chart axis can display at most eleven labeled ticks.
+-- Each admissible interval count produces both endpoints exactly, with
+-- the same positive increment between consecutive marks.
+def axisCounts : List Nat := (List.range 10).map (· + 1)
+
+theorem axis_count_spec (n : Nat) : n ∈ axisCounts ↔ 1 ≤ n ∧ n ≤ 10 := by
+  simp only [axisCounts, List.mem_map, List.mem_range]
+  constructor
+  · rintro ⟨k,h,rfl⟩
+    omega
+  · intro h
+    exact ⟨n-1,by omega,by omega⟩
+
+theorem axis_tick_spec (lo hi step count i : R) (last : affine ops lo step count = hi) :
+    affine ops lo step 0 = lo ∧
+    affine ops lo step (i+1) - affine ops lo step i = step ∧
+    hi - lo = step * count := by
+  simp only [affine, ops] at *
+  grind
+
+-- A worksheet uses whole-sample queries and, on numeric line graphs,
+-- queries for all consecutive intervals. The display fits 12 observations.
+def sampleLimit : Nat := 12
+def sampleQueries := ["ascending","descending","minimum","maximum","sum","mean","median","range"]
+def spanQueries := ["netChange","averageRate"]
+def intervalQueries := ["rates","decreaseRates","area","distance"] ++ spanQueries
+
 -- The numerator and reference value stay exact until the display step.
 def percentNumerator {A} (o : Ops A) (hundred start finish : A) :=
   o.mul hundred (o.sub finish start)
@@ -523,6 +1111,33 @@ theorem percent_spec (start finish p : R) :
   simp only
   constructor <;> intro h <;> grind
 
+def drawPython : String :=
+  let o : TestOps String String :=
+    ⟨bin "==", bin "<", bin "<=", bin "and", bin "or", bin "*", bin "%",
+      fun a b => bin "**" a ("min(" ++ b ++ ", DIGIT_LIMIT)")⟩
+  let bounds := testBounds o "1" "10" "LABEL_LIMIT" "DIGIT_LIMIT" "a" "b"
+  let tests := numberTests o "1" "10" "x" "a" "b"
+  let modes := drawModes o "0" "1" "hits" "total"
+  let choices := fun (items : List (String × String)) =>
+    String.join (items.map fun (key, test) =>
+      "    if kind == '" ++ key ++ "':\n        return " ++ test ++ "\n") ++
+    "    raise ValueError('Unknown draw rule.')\n\n\n"
+  "LABEL_LIMIT = " ++ toString labelLimit ++ "\n" ++
+  "POPULATION_LIMIT = " ++ toString populationLimit ++ "\n" ++
+  "PREDICATE_LIMIT = " ++ toString predicateLimit ++ "\n" ++
+  "DIGIT_LIMIT = " ++ toString digitLimit ++ "\n" ++
+  "DRAW_MODES = " ++ (Lean.toJson (modes.map Prod.fst)).compress ++ "\n\n\n" ++
+  "def valid_test(kind, a, b):\n" ++ choices bounds ++
+  "def _label_matches(kind, a, b, x):\n" ++ choices tests ++
+  "def _wins(kind, hits, total):\n" ++ choices modes ++
+  "def integer_draw(lo, hi, mode, tests):\n" ++
+  "    domain = range(lo, hi + 1)\n" ++
+  "    groups = [[x for x in domain if _label_matches(*t, x)] for t in tests]\n" ++
+  "    counts = [sum(_label_matches(*t, x) for t in tests) for x in domain]\n" ++
+  "    overlap = [x for x, n in zip(domain, counts) if n >= 2]\n" ++
+  "    winners = [x for x, n in zip(domain, counts) if _wins(mode, n, len(tests))]\n" ++
+  "    return [*groups, overlap, winners]\n\n\n"
+
 def python : String :=
   let o := Ops.mk (bin "+") (bin "-") (bin "*")
   let ord := Order.mk (bin "<") (bin "==") (bin "or") (bin "and")
@@ -532,6 +1147,12 @@ def python : String :=
     "    '" ++ key ++ "': lambda a, b, p, q: " ++ barOperands ord key "a" "b" "p" "q" ++ ","
   let checks := bars.map fun (key, test) =>
     "    '" ++ key ++ "': lambda a, b, value: " ++ test ++ ","
+  let (avg,midpoint,span) := sampleResults o (bin "/") "2" "n" "total"
+    "ordered[0]" "ordered[-1]" "ordered[(n-1)//2]" "ordered[n//2]"
+  let (rate,integral,distance) := intervalResults o (bin "/") (fun a => "abs(" ++ a ++ ")")
+    (fun sign yes no => "(" ++ yes () ++ " if " ++ sign ++ " < 0 else " ++ no ++ ")")
+    "2" "x" "y" "u" "v"
+  let (drawNum,drawDen) := drawWeight o "1" "total" "group" "drawn" "seen" "remove" "permute"
   let (w,h,area) := inset o "w" "h" "d"
   let (left,mid,right) := sections o "narrow" "wide" "left" "half_height"
   let factors := fun (rows : List (String × String × Nat)) => rows.map fun (name, family, factor) =>
@@ -543,9 +1164,31 @@ def python : String :=
   let (lo,hi,size) := shared (call "max") (call "min") o.sub "0" "a" "b" "c" "d"
   "# Generated by src/lean/Geometry.lean. Run python -B -m src.lean write after editing.\n\n\n" ++
   "UNITS = {\n" ++ String.intercalate "\n" (factors units) ++ "\n}\n\n\n" ++
+  "COORDINATE_UNITS = {\n" ++ String.intercalate "\n" (coordinateUnits.map fun (symbol, origin, delta) =>
+    "    '" ++ symbol ++ "': ('" ++ origin ++ "', '" ++ delta ++ "'),") ++ "\n}\n\n\n" ++
   "WORKSHEET_SCALES = {\n" ++ String.intercalate "\n" (factors worksheetScales) ++ "\n}\n\n\n" ++
+  "WORKSHEET_ALIASES = {\n" ++ String.intercalate "\n" ((unitAliases worksheetScales).map fun (key, name) =>
+    "    \"" ++ key ++ "\": \"" ++ name ++ "\",") ++ "\n}\n\n\n" ++
   "WORKSHEET_BASES = {\n" ++ String.intercalate "\n" (worksheetBases.map fun (name, powers) =>
     "    \"" ++ name ++ "\": " ++ (Lean.toJson powers).compress ++ ",") ++ "\n}\n\n\n" ++
+  "AXIS_COUNTS = " ++ (Lean.toJson axisCounts).compress ++ "\n" ++
+  "ADDITIVE_IDENTITIES = {\n" ++ String.intercalate "\n" (additiveIdentities.map fun (kind, side, other) =>
+    "    ('" ++ kind ++ "', '" ++ side ++ "'): '" ++ other ++ "',") ++ "\n}\n" ++
+  "PRODUCT_LAWS = {\n" ++ String.intercalate "\n" (productLaws.map fun (name, p, q) =>
+    "    '" ++ name ++ "': (" ++ toString p ++ ", " ++ toString q ++ "),") ++ "\n}\n" ++
+  "AXIS_TICK = \"" ++ affine o "lo" "step" "i" ++ "\"\n" ++
+  "SAMPLE_LIMIT = " ++ toString sampleLimit ++ "\n" ++
+  "SAMPLE_QUERIES = " ++ (Lean.toJson sampleQueries).compress ++ "\n" ++
+  "DISTANCE_AXES = " ++ (Lean.toJson (distanceAxes worksheetScales)).compress ++ "\n" ++
+  "SPAN_QUERIES = " ++ (Lean.toJson spanQueries).compress ++ "\n" ++
+  "INTERVAL_QUERIES = " ++ (Lean.toJson intervalQueries).compress ++ "\n\n\n" ++
+  "def sample(values):\n    ordered = sorted(values)\n    total = sum(values)\n    n = len(values)\n" ++
+  "    return ordered, total, " ++ avg ++ ", " ++ midpoint ++ ", " ++ span ++ "\n\n\n" ++
+  "def interval(x, y, u, v):\n    return " ++ rate ++ ", " ++ integral ++ ", " ++ distance ++ "\n\n\n" ++
+  "def root_floor(n, d, k):\n    return " ++ rootFloor o ord "0" "1" "n" "d" "k" ++ "\n\n\n" ++
+  "def nearest_magnitude(n, d, k):\n    return " ++ nearestMagnitude o ord "0" "n" "d" "k" ++ "\n\n\n" ++
+  drawPython ++
+  "def draw_weight(total, group, drawn, seen, remove, permute):\n    return " ++ drawNum ++ ", " ++ drawDen ++ "\n\n\n" ++
   "def unit_scale(x, p, y, q):\n    return " ++ unitScale o ord "0" "x" "p" "y" "q" ++ "\n\n\n" ++
   "BAR_OPERANDS = {\n" ++ String.intercalate "\n" pairs ++ "\n}\n\n\n" ++
   "BAR_CHECKS = {\n" ++ String.intercalate "\n" checks ++ "\n}\n\n\n" ++
@@ -558,6 +1201,9 @@ def python : String :=
   "def percent_change(start, finish):\n    return (" ++
     percentNumerator o "100" "start" "finish" ++ " / start if " ++ positive ++
     " else 'undefined' if " ++ zero ++ " else None)\n\n\n" ++
+  "def reached(sense, level, y):\n    return " ++ reached o ord "0" "sense" "level" "y" ++ "\n\n\n" ++
+  "def first_level(lo, hi, b, m, sense, level, x):\n    return " ++
+    firstLevel o ord "0" "lo" "hi" "b" "m" "sense" "level" "x" ++ "\n\n\n" ++
   "def axis_cut(k, c, t, other):\n    return " ++ axisCut o ord "0" "k" "c" "t" "other" ++
   "\n\n\ndef same_line(a, b, c, d, e, f):\n    return " ++
     sameLine o ord "0" "a" "b" "c" "d" "e" "f" ++ "\n\n\n" ++

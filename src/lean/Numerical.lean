@@ -56,16 +56,24 @@ def quantum := [
   contract "bloch_vector" [nn "polarDeg" "θ" "°", val "azimuthDeg" "φ" "°"] [.le a 180],
   contract "fringe_visibility" [nn "intensity1" "I₁", nn "intensity2" "I₂"] [.lt 0 (a+b)]]
 
+-- Swapping the two adjacent sides leaves both arguments of the
+-- angle kernel unchanged, including the sign of the cosine numerator.
+theorem adjacent_symmetry {R : Type} [Lean.Grind.CommRing R] (x y z : R) :
+    (x+y+z)*(x+y-z)*(x+z-y)*(y+z-x) = (y+x+z)*(y+x-z)*(y+z-x)*(x+z-y) ∧
+    x*x+y*y-z*z = y*y+x*x-z*z := by
+  grind
+
 def mathematics := [
   contract "log_base" [pos "value" "x", pos "base" "b"] [.ne b 1],
-  contract "polar_coordinates" [val "x" "x", val "y" "y"] [.lt 0 (a*a+b*b)],
+  contract "polar_coordinates" [val "x" "x", val "y" "y"] [.lt 0 (a*a+b*b)]
+    (lengths := ["x","y"]) (powers := [1,0]),
   -- The standard normal lower tail stays in the normal binary64 range.
   contract "normal_cdf" [val "value" "x", val "mean" "μ", pos "stdDev" "σ"]
     [.le (b-37*c) a],
   contract "triangle_angle" [pos "sideA" "a", pos "sideB" "b", pos "opposite" "c"]
-    (triangleChecks a b c),
-  contract "regular_polygon" [⟨"sides", "n", "", .index⟩, pos "side" "a"] [.le 3 a],
-  contract "circular_sector" [pos "radius" "r", angle] [.le b 360]]
+    (triangleChecks a b c) (lengths := ["sideA","sideB","opposite"]) (powers := [0]) (interchangeable := ["sideA","sideB"]),
+  contract "regular_polygon" [⟨"sides", "n", "", .index⟩, pos "side" "a"] [.le 3 a] (lengths := ["side"]) (powers := [2]),
+  contract "circular_sector" [pos "radius" "r", angle] [.le b 360] (lengths := ["radius"]) (powers := [1,2])]
 
 def chemistry :=
   let temp := pos "temperatureK" "T" "K"
@@ -102,6 +110,11 @@ def validate (exact : List Contract) : Except String Unit := do
   unless names.eraseDups.length == names.length do throw "Duplicate worksheet operation"
   for k in contracts do
     let keys := k.inputs.map Input.name
+    unless k.lengths.eraseDups == k.lengths && k.lengths.isEmpty == k.powers.isEmpty &&
+        k.lengths.all (fun key => k.inputs.any (fun i => i.name == key && i.unit == "")) &&
+        k.powers.all (· ≤ 2) do throw ("Invalid shared length scale " ++ k.name)
+    unless k.interchangeable.eraseDups == k.interchangeable &&
+        k.interchangeable.all keys.contains do throw ("Invalid exchange group " ++ k.name)
     unless keys.length > 0 && keys.length ≤ 8 && keys.eraseDups == keys &&
         (k.checks.flatMap Check.slots).all (· < keys.length) do
       throw ("Invalid numerical contract " ++ k.name)

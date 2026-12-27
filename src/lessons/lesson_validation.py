@@ -4,7 +4,7 @@ import re
 from ..drawing.drawing_commands import step_drawings
 from ..planner import clean, validate, verbatim
 from ..drawing.vectors import ramp_inputs
-from ..lean.guards import SELECTABLE_KINDS, STEP_VIEWS, object_kind
+from ..lean.guards import CLASS_TOPIC_LIMIT, SELECTABLE_KINDS, STEP_VIEWS, object_kind
 
 
 COUNT = 10  # Earlier saved classes and clients without a slide count.
@@ -190,9 +190,8 @@ def normalize_selection(value):
 def normalize_request(kind, data):
     if not isinstance(data, dict) or data.get("level") not in LEVELS:
         raise ValueError("Choose a class level.")
-    # A guided topic can include verbatim text to annotate, including repeated spaces.
-    topic = verbatim if kind == "chat" or (kind == "lesson" and data.get("sceneVersion")) else clean
-    base = {"topic": topic(data.get("topic"), 200), "level": data["level"]}
+    # Topics can contain quoted passages, repeated spaces and ordered instructions.
+    base = {"topic": verbatim(data.get("topic"), CLASS_TOPIC_LIMIT), "level": data["level"]}
     if "lessonIndex" in data and (kind != "chat" or "stepHistory" not in data):
         raise ValueError("A current lesson index requires board chat and its public steps.")
     if "stepHistory" in data and kind != "chat" and (kind != "lesson" or data.get("sequential") is not True):

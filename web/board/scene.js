@@ -1,4 +1,5 @@
 import {apiFetch} from '../shared/runtime.js';
+import {port_anchor} from '../storage/guard-rules.js';
 // SVG scene primitives. Only the bundled illustration catalog contains trusted markup.
 import {imageURL} from '../models/krea.js';
 export const ink = '#233239';
@@ -305,8 +306,8 @@ function fitFramedRows(labels,frames,overlaps,free){
 }
 
 // Only explicit owners persist. Older sketches use these hints for initial placement.
-function placeSketchLabels(items,width,height){
-  const labels=items.filter(o=>o.type==='text');
+function placeSketchLabels(items,width,height,pinned){
+  const labels=items.filter(o=>o.type==='text'&&!pinned.has(o));
   if(!labels.length)return;
   const icons=items.filter(o=>o.type==='art'),arrows=items.filter(o=>o.type==='arrow');
   // The curve can arrive after the ticks in a streamed plot. Find the
@@ -355,7 +356,7 @@ function placeSketchLabels(items,width,height){
     o.x+=left;
     o.w=step*cells.length;
   }
-  const occupied=[...icons,...grid.keys()],pending=[];
+  const occupied=[...icons,...grid.keys(),...pinned],pending=[];
   const overlaps=(o,b,x,y)=>x<b.x+b.w+4&&b.x<x+o.w+4&&y<b.y+b.h&&b.y<y+o.h;
   const blocked=(o,x,y,lines)=>occupied.some(b=>overlaps(o,b,x,y))||
     frames.some(b=>frameSide(b,x+o.w/2,y+o.h/2,o.w/2+3,o.h/2+3)==='crossing')||
@@ -541,7 +542,7 @@ function routeStudyLinks(objects,width){
 }
 
 function sketchParts(strokes,width,scale,entities){
-  const objects=[],subjects=new Map();
+  const objects=[],subjects=new Map(),pinned=new Set();
   for(const stroke of strokes){
     const {type,color,name,text,points}=stroke;
     const tint=Object.hasOwn(sketchColors,color)?sketchColors[color]:ink;
@@ -575,6 +576,25 @@ function sketchParts(strokes,width,scale,entities){
       const h=square?(w===limit?48:30):(w===limit?68:44);
       o=make('text',Math.max(0,Math.min(width*scale-w,x-w/2)),Math.max(0,Math.min(400*scale-h,y-h/2)),w,h,{text,color:tint});
       if(square)o.size=19;
+      // A verified device caption and its wire end share one coordinate.
+      // Measure the available space here and reserve the original center.
+      if(stroke.contact){
+        const {point,bounds}=stroke.contact;
+        if(!Array.isArray(bounds)||bounds.length!==4||!bounds.every(Number.isFinite)||
+           !Array.isArray(point)||point.length!==2||!point.every(Number.isFinite))
+          throw Error('Invalid caption contact.');
+        const [l,t,r,b]=bounds,[u,v]=points;
+        const faces=[[l,v],[r,v],[u,t],[u,b]].map(p=>JSON.stringify(p));
+        if(!port_anchor(faces,[JSON.stringify(point)],[JSON.stringify([u,v])]))
+          throw Error('The port caption no longer aligns with its contact.');
+        const maxW=2*scale*Math.min(u-l,r-u),maxH=2*scale*Math.min(v-t,b-v);
+        measure.font='600 20px '+sans;
+        const size=Math.min(20,maxH-4,20*(maxW-8)/Math.max(1,measure.measureText(text).width));
+        if(size<8)throw Error('Not enough space for the port caption.');
+        const cw=Math.min(maxW,measure.measureText(text).width*size/20+8),ch=size+4;
+        Object.assign(o,{x:x-cw/2,y:y-ch/2,w:cw,h:ch,size});
+        pinned.add(o);
+      }
       if(stroke.cell){
         const cell=stroke.cell*scale;
         measure.font='600 27px '+sans;
@@ -605,7 +625,7 @@ function sketchParts(strokes,width,scale,entities){
     objects.push(o);
   }
   if(entities&&width===400)routeStudyLinks(objects,width*scale);
-  if(!entities&&!strokes.some(s=>s.cell))placeSketchLabels(objects,width*scale,400*scale);
+  if(!entities&&!strokes.some(s=>s.cell))placeSketchLabels(objects,width*scale,400*scale,pinned);
   return objects;
 }
 

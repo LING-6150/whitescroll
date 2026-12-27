@@ -230,10 +230,21 @@ end Quantum
 
 namespace Mathematics
 
+-- Eliminating either variable by combining whole equations preserves
+-- every solution, including ones with a zero coordinate.
+theorem eliminate_column (a b c d r s x y : R)
+    (first : a*x + b*y = r) (second : c*x + d*y = s) :
+    det a b c d * x = det r b s d ∧ det a b c d * y = det a r c s := by
+  simp only [det]
+  grind
+
 theorem cramer (x y u v r s : R) :
     x*det r y s v + y*det x r u s = r*det x y u v ∧
     u*det r y s v + v*det x r u s = s*det x y u v := by
   simp only [det]; grind
+
+theorem norm_scale (x y k : R) : norm (k*x) (k*y) = sq k * norm x y := by
+  simp only [norm, sq]; grind
 
 theorem lagrange (x y u v : R) :
     sq (dot x y u v) + sq (det x y u v) = norm x y * norm u v := by
@@ -245,6 +256,33 @@ theorem quadratic_increment (x y z t h : R) :
     (x*sq (t+h)+y*(t+h)+z) - (x*sq t+y*t+z) =
     slope 2 x y t*h + x*sq h := by
   simp only [slope, sq]; grind
+
+-- The measured triangle and its translated edge vectors have the same
+-- signed double area. Interchanging two vertices only changes its sign.
+theorem triangle_determinant (x y u v p q : R) :
+    det (u-x) (v-y) (p-x) (q-y) =
+      det x y u v + det u v p q + det p q x y := by
+  simp only [det]; grind
+
+-- A plotted stationary point and the values on either side are related
+-- by the signed leading coefficient, independently of any sample spacing.
+theorem stationary_value (a b c t v : R) (h : slope 2 a b v = 0) :
+    a*sq t + b*t + c - (a*sq v + b*v + c) = a*sq (t-v) := by
+  simp only [sq, slope] at *
+  grind
+
+-- Excluding the start of any interval preserves exactly the same
+-- solutions if the starting value is nonzero.
+theorem later_zeros {T : Type} (f : T → R) (inside : T → Prop) (start x : T)
+    (h : f start ≠ 0) :
+    (inside x ∧ f x = 0) ↔ (inside x ∧ x ≠ start ∧ f x = 0) := by
+  grind
+
+-- Completing the square relates the zero calculation to the same
+-- coefficients and discriminant as the plotted vertex.
+theorem quadratic_square (a b c t : R) :
+    4*a*(a*sq t + b*t + c) = sq (slope 2 a b t) - (sq b - 4*a*c) := by
+  simp only [sq, slope]; grind
 
 def laws : List Law :=
   let matrix := [val "a" "a",val "b" "b",val "c" "c",val "d" "d"]
@@ -265,15 +303,20 @@ def laws : List Law :=
       (quad ++ [val "lower" "u",val "upper" "v"])
       [out "∫f dx" "" ((e-d)*(2*a*(sq d+d*e+sq e)+3*b*(d+e)+6*c)) 6],
     law "vector_products" "Planar dot product and signed determinant of ordered vectors"
-      vectors [out "u·v" "" (dot a b c d),out "det" "" (det a b c d)],
+      vectors [out "u·v" "" (dot a b c d),out "det" "" (det a b c d)]
+      (lengths := vectors.map Input.name) (powers := [2,2]),
+    law "vector_magnitude" "Exact magnitude from two Cartesian components. No origin or direction required"
+      [val "x" "x", val "y" "y"] [radical "r" "" 1 (norm a b)]
+      (lengths := ["x","y"]) (powers := [1]),
     law "point_distance" "Euclidean distance between two points in the plane"
-      vectors [radical "d" "" 1 (norm (c-a) (d-b))],
+      vectors [radical "d" "" 1 (norm (c-a) (d-b))]
+      (lengths := vectors.map Input.name) (powers := [1]),
     law "line_slope" "Slope and intercept of a nonvertical line through two points"
       vectors [out "m" "" (d-b) (c-a),out "k" "" (b*c-a*d) (c-a)],
     law "triangle_area" "Heron area from three sides of a nondegenerate triangle"
       [pos "sideA" "a",pos "sideB" "b",pos "sideC" "c"]
       [radical "A" "" 1 ((a+b+c)*(b+c-a)*(a+c-b)*(a+b-c)) 16]
-      (triangleChecks a b c),
+      (triangleChecks a b c) (lengths := ["sideA","sideB","sideC"]) (powers := [2]),
     law "complex_product" "Complex multiplication of a+bi by c+di"
       matrix [out "Re" "" (a*c-b*d),out "Im" "" (a*d+b*c)],
     law "arithmetic_series" "Nth term and partial sum of an arithmetic progression"

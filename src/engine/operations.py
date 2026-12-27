@@ -173,7 +173,13 @@ def _checked_figure(title, result, rule, count):
 
 def render_algebra(value):
     fields(value, "op title args")
-    require(value["op"] == "intercepts", "Choose the intercepts operation.")
+    if value["op"] == "linear_plot":
+        from ..drawing import linear_plot
+        args = value["args"]
+        result = linear_plot.render(args)
+        count = 1 + len(args["axes"]) + int(args["level"] is not None)
+        return _checked_figure(value["title"], result, "linear_plot", count)
+    require(value["op"] == "intercepts", "Choose a supported algebra operation.")
     args = value["args"]
     result = constructions.intercepts(args)
     return _checked_figure(value["title"], result, "axis_cut", sum(bool(args[k]) for k in ("xName", "yName")))
@@ -191,7 +197,7 @@ def render_plot(value):
     op, args = value["op"], value["args"]
     title = verbatim(value["title"], 110)
     if op == "chart":
-        fields(args, "type points", "color xLabel yLabel showValues change")
+        fields(args, "type points", "color xLabel yLabel showValues change work scales")
         return {"graphic": graphics.model_graph(dict(args, title=title))}
     if op == "secant":
         return _figure(title, *FIGURES[op](args))
@@ -416,6 +422,8 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confir
             result = presentation(value["args"], result)
         if chat:
             lines = [*result["steps"], result["answer"]]
+            if "explanation" in result:
+                lines.append(result["explanation"])
             if "before" in result:
                 lines = ["Original", *result["before"], "Proposed", *lines]
             if name == "measure_study" and "preview" in result and trace is not None:
@@ -433,15 +441,41 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confir
                 trace["computed"] = dict(requestId=selection["selection"]["requestId"], tool=name,
                                          operation=op, inputs=deepcopy(value["args"]), answer=answer)
             return dict(answer=answer, expand=False)
+        if name in ("calculate","solve_sampling") and "results" in result:
+            from ..subjects.calculations import output_heading, output_lines
+            if op == "integer_draw":
+                from ..subjects.sampling import board_lines
+                result = dict(result, steps=board_lines(result["steps"], 48))
+            rows = result["steps"] + output_lines(result)
+            require(len(rows) <= 12 and all(len(s) <= 48 for s in rows),
+                    "The working and named answers do not fit on one board.")
+            pitch = 390 / len(rows)
+            # Separate working from answers, or underline the final list when
+            # the user requested just the results. A figure needs visible geometry.
+            baseline = len(result["steps"]) * pitch if result["steps"] else len(rows) * pitch
+            marks = [dict(type="line", color="ink", points=[132,baseline,768,baseline])]
+            marks.extend(dict(type="text", color="ink" if i < len(result["steps"]) else "blue",
+                              text=line, cell=800, points=[450, (i+0.5)*pitch])
+                         for i, line in enumerate(rows))
+            heading = value["title"] if confirm is None else output_heading(result["results"])
+            return _figure(heading, marks)
         lines = result["steps"]
         require(all(len(s) <= 48 for s in [*lines, result["answer"]]),
                 "Calculation is too long for the board.")
-        baseline = 315 if lines else 175
+        import textwrap
+        explanation = textwrap.wrap(result.get("explanation", ""), width=48,
+                                    break_long_words=False, break_on_hyphens=False)
+        require(len(explanation) <= 2 and all(len(line) <= 48 for line in explanation),
+                "The rate explanation is too long for the board.")
+        baseline = (315 if lines else 175) - 36*len(explanation)
         marks = [dict(type="line", color="ink", points=[132,baseline,768,baseline])]
         for i, line in enumerate(lines):
             marks.append(dict(type="text", color="ink", text=line, cell=720,
-                              points=[450, 25+(i+0.5)*280/len(lines)]))
+                              points=[450, 25+(i+0.5)*(baseline-35)/len(lines)]))
         marks.append(dict(type="text", color="blue", text=result["answer"], cell=720, points=[450,baseline+40]))
+        for i, line in enumerate(explanation, 1):
+            marks.append(dict(type="text", color="ink", text=line, cell=720,
+                              points=[450,baseline+40+36*i]))
         return _figure(value["title"], marks)
     if op in RELATIONSHIPS:
         result = {"graphic": result}
@@ -456,6 +490,17 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confir
 
 def _prepare(proposal, *, hosted, chat, ramp, trace, selection):
     """Bind original text before review. Only the confirmed marks consume layout space."""
+    if hosted and isinstance(proposal, dict) and proposal.get("op") == "linear_plot":
+        from ..drawing import linear_plot
+        fields(proposal, "op title args")
+        verbatim(proposal["title"],110)
+        linear_plot.inputs(proposal["args"])
+        return None
+    if hosted and isinstance(proposal, dict) and proposal.get("op") == "plane":
+        fields(proposal, "op title args")
+        verbatim(proposal["title"], 110)
+        constructions.plane(proposal["args"], validate_only=True)
+        return None
     if hosted and isinstance(proposal, dict) and proposal.get("op") == "annotate":
         args = proposal.get("args")
         if isinstance(args, dict) and "lines" in args and "example" not in args:
@@ -464,6 +509,48 @@ def _prepare(proposal, *, hosted, chat, ramp, trace, selection):
             passage(args)
             return None
     return execute(proposal, chat=chat, ramp=ramp, trace=trace, selection=selection)
+
+
+def clarify_operation(call, source, request, complete, trace):
+    """Repair a tool name in the operation slot only on a complete generated worksheet."""
+    from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS, TOOLS
+    from .confirmation import agree
+
+    tool = call["op"]
+    error = "Choose a registered calculation operation."
+    require(request.get("json_object") and source and isinstance(tool, str)
+            and guards.selection(list(CALCULATION_TOOLS), [tool])
+            and tool not in OPERATION_TOOLS and guards.same_rows(list(call), ["op", "args", "language"])
+            and isinstance(call["args"], dict), error)
+    fields = list(call["args"])
+    require(fields and all(isinstance(k, str) for k in fields), error)
+    # A complete public signature can request a reading. Do not infer the operation
+    # from that signature. Each reader selects it from the full worksheet menu.
+    allowed = []
+    for branch in TOOLS[tool].input_schema.get("oneOf", []):
+        props = branch["properties"]
+        spec = props["args"]
+        if (spec.get("additionalProperties") is False and len(fields) <= len(spec["properties"])
+                and guards.selection(fields, spec["required"])
+                and guards.selection(list(spec["properties"]), fields)):
+            allowed.append(props["op"]["const"])
+    require(allowed, error)
+
+    def read():
+        candidate = calculation_proposal(request, complete, source, trace, mode="calculation_cards")
+        op = candidate["op"]
+        require(guards.worksheet_page(["required"], [call["language"]], [op], allowed, []), error)
+        return dict(op=op, args=candidate["args"])
+
+    first, second = read(), read()
+    updated = dict(call, op=first["op"])
+    def protected(row):
+        return [dict(source=source, language=row["language"], args=row["args"])]
+    projected = dict(op=updated["op"], args=updated["args"])
+    require(agree(protected(call), protected(updated), [first], [second], [projected]), error)
+    if trace is not None:
+        trace.setdefault("formatClarifications", []).append(["calculation.op"])
+    return updated
 
 
 def calculation_proposal(request, complete, source, trace, *, mode="calculation", multiple=False):
@@ -475,10 +562,14 @@ def calculation_proposal(request, complete, source, trace, *, mode="calculation"
         mode = "multiple_results"
     names = calculation_operations(mode)
     output = {"multiple_results": "Select a worksheet that supplies every requested quantity with "
-                                  "its own label and unit. Use the original givens only.",
+                                  "its own label and unit. Use the original givens only. "
+                                  "Honor requested equations, variable roles and solution method.",
               "measured_review": "Choose a formula with named inputs for the requested quantities. "
                                  "The renderer supplies the quiz. Omit format, drawing and layout.",
-              "calculation_cards": "Use the requested text format on the cards. Omit drawing and layout.",
+              "calculation_cards": "Use the requested text format on the cards. Omit drawing and layout. "
+                                   "Supply every requested output in a single complete worksheet. "
+                                   "Use only the steps needed to compute those outputs. For numbered "
+                                   "labels use integer_draw. For explicit disjoint groups use finite_draws.",
               "calculation_text": "Supply a calculation for a text answer about the selected object.",
               "calculation": "Honor the requested output, including number words, answer only, units "
                              "and explicitly requested drawings."}[mode]
@@ -506,6 +597,8 @@ def _fresh_proposal(request, complete, source, trace, mode, names, prompt):
         native = False
         for token, timing in stream:
             native |= bool(timing.get("native_tool"))
+            if trace is not None and timing.get("toolClarification"):
+                trace.setdefault("toolClarifications",[]).append(dict(mode=mode,body=timing["toolClarification"]))
             if token:
                 pieces.append(token)
     proposal = generated_json("".join(pieces))
@@ -520,14 +613,70 @@ def _fresh_proposal(request, complete, source, trace, mode, names, prompt):
     return proposal
 
 
-class _NeedsWorksheet(Exception):
-    """A validated scalar call cannot cover the independently requested outputs."""
+def clarify_outputs(targets, source, request, complete, trace):
+    """Request a complete named call only when a fresh reading confirms arithmetic suffices."""
+    from ..mcp_tools import RequiredOperation
+    from ..subjects.calculations import MAX_STEPS
+    from .completeness import Missing
+    from .operation_spec import CALL_FORMAT, TEXT_ARITHMETIC
+    require(2 <= len(targets) <= MAX_STEPS, "Too many independent outputs.")
+    gap = Missing(instruction=(
+        "Read the original task without a proposed solution. Choose calculate only if the "
+        "user requests multiple distinct numerical answers and they can all be derived with "
+        "basic arithmetic on the original givens and exact unit conversions. Otherwise "
+        "return null. No unstated formulas, assumptions or numerical answers."))
+    gap.add(("operation",), dict(type="string", enum=["calculate"]))
+    verified = gap.fill({}, request, complete, dict(request=source))
+    require(verified["operation"] == "calculate", "No verified operation covers every result.")
+    prompt = (CALL_FORMAT + "\nSupply one calculate call with every requested result in args.results. "
+              "Use only original givens and earlier step IDs. Convert compatible units explicitly "
+              "before combining quantities. Give each requested answer its own label, unit and "
+              "step. Do not supply values in results. Omit shared unit and format.\n" + TEXT_ARITHMETIC)
+    fixed = _fresh_proposal(request, complete, source, trace, RequiredOperation("calculate"),
+                            ["calculate"], prompt)
+    rows = fixed["args"].get("results")
+    require(isinstance(rows, list) and len(rows) == len(targets),
+            "The new operation must cover every requested quantity.")
+    if trace is not None:
+        trace.setdefault("clarifications", []).append("calculation.outputs")
+    return fixed
 
 
-def confirmed_calculation(proposal, source, request, complete, trace, chat, selection):
+def clarify_working(targets, source, request, complete, trace):
+    """A disputed goal does not establish that a specialized formula is needed."""
+    from ..subjects.library import OUTPUT_CHOICES
+    from .completeness import Missing
+    require(len(targets) >= 2, "A worksheet correction needs independent output targets.")
+    gap = Missing(instruction=(
+        "Read the request independently. Select calculate if all requested numerical results "
+        "follow directly from arithmetic on explicit quantities, including percentages and "
+        "unit conversions. Select worksheet only if the task needs a domain formula or "
+        "equation solver with distinct named outputs. Preserve any required method. "
+        "Return null for missing, unsupported or uncertain requirements. Do not solve."))
+    choices = ["calculate", "worksheet"]
+    gap.add(("method",), dict(type="string", enum=choices))
+    method = gap.fill({}, request, complete, dict(request=source))["method"]
+    require(isinstance(method, str) and guards.selection(choices, [method]),
+            "The requested calculation method could not be established.")
+    if method == "calculate":
+        # A second source-only decision must agree before a new tool call.
+        return clarify_outputs(targets, source, request, complete, trace)
+    fixed = calculation_proposal(request, complete, source, trace, multiple=True)
+    available = OUTPUT_CHOICES.get(fixed["op"], ())
+    require(len(available) >= len(targets), "The proposed worksheet lacks the requested outputs.")
+    if trace is not None:
+        trace.setdefault("clarifications", []).append("calculation.working")
+    return fixed
+
+
+def confirmed_calculation(proposal, source, request, complete, trace, chat, selection, *,
+                          replacement_targets=None):
     from .completeness import clarify_format, clarify_worksheet
     from .intent_verification import review_statement, schematic_requested
     require(source, "A generated calculation requires the original request.")
+    if selection is None and set(proposal) == {"op", "title", "args", "results"}:
+        from .arithmetic_review import move_results
+        proposal = move_results(proposal, source, request, complete, trace)
     if set(proposal) == {"op", "title", "args"} and isinstance(proposal["op"], str):
         verbatim(proposal["title"], 110)
         proposal["op"], proposal["args"] = clarify_worksheet(
@@ -537,6 +686,10 @@ def confirmed_calculation(proposal, source, request, complete, trace, chat, sele
         from ..subjects.calculations import FORMATS, TEXT_FORMATS
         allowed = TEXT_FORMATS if selection is not None else FORMATS
         original = proposal["args"]
+        if selection is None and "results" in original:
+            # Named outputs have no answer-only or diagram representation.
+            # The later statement review still checks the requested presentation.
+            allowed = ("working",)
         proposal["args"] = clarify_format(original, {("format",): allowed},
                                           source, request, complete, trace)
         if proposal["args"] is original:
@@ -551,34 +704,48 @@ def confirmed_calculation(proposal, source, request, complete, trace, chat, sele
     reference = dict(request, messages=[dict(role="user", content=source)]) if selection else request
     schematic = False
     targets = []
+    original_proposal = proposal
+    if selection is None and proposal["op"] == "calculate":
+        from .completeness import plan_arithmetic
+        planned, targets = plan_arithmetic(proposal["args"], source, request, complete, trace)
+        proposal = dict(proposal, args=planned)
+        if "results" in planned:
+            formats = ()
 
     def confirm(result):
-        from .completeness import bind_targets, scalar_targets
-        nonlocal schematic, targets
-        if selection is None and proposal["op"] == "calculate" and request.get("json_object"):
-            targets = scalar_targets(proposal["args"], source, request, complete, trace)
-            if targets:
-                raise _NeedsWorksheet
+        from .completeness import bind_targets
+        nonlocal schematic
         if selection is None and proposal["op"] == "series_dc" and "change" not in proposal["args"]:
             from .intent_verification import review_client
             schematic = schematic_requested(source, review_client(request, complete), trace)
+        result = bind_targets(targets, proposal, result, source, request, complete, trace,
+                              exact_order=replacement_targets is not None)
         checked = review_statement(proposal, source, reference, complete, trace, result=result,
                                    unit_source=selection.get("question", "") if selection else None,
                                    formats=formats, on_board=not chat, schematic=schematic, selected=selected)
-        bind_targets(targets, proposal, checked, source, request, complete, trace)
+        if replacement_targets:
+            bind_targets(replacement_targets, proposal, checked, source, request, complete, trace,
+                         exact_order=True)
         return checked
 
+    from .intent_verification import IncompleteOutputs, IncompleteWorking
     try:
         result = execute(proposal, chat=chat, trace=trace, selection=selection, confirm=confirm)
-    except _NeedsWorksheet:
-        replacement = calculation_proposal(request, complete, source, trace, multiple=True)
-        formats = ()
-        original = proposal
-        proposal = replacement
-        result = execute(replacement, chat=chat, trace=trace, confirm=confirm)
-        original.update(replacement)
-        if trace is not None:
-            trace.setdefault("repaired", []).append("calculation")
+    except (IncompleteOutputs, IncompleteWorking) as dispute:
+        if selection is not None or replacement_targets is not None:
+            raise
+        if isinstance(dispute, IncompleteWorking):
+            fixed = clarify_working(targets, source, request, complete, trace)
+        elif proposal["op"] != "calculate":
+            fixed = clarify_outputs(dispute.targets, source, request, complete, trace)
+        else:
+            raise
+        result = confirmed_calculation(fixed, source, request, complete, trace, chat, None,
+                                       replacement_targets=targets)
+        original_proposal.update(fixed)
+        return result
+    if proposal is not original_proposal:
+        original_proposal.update(proposal)
     if schematic:
         from ..subjects.science import series_schematic
         if trace is not None:
@@ -715,6 +882,11 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
             proposal = calculation_proposal(request, complete, source, trace, mode=mode)
             result = confirmed_calculation(proposal, source, request, complete, trace, chat, selection)
             corrections, reviewed = 1, None
+        if hosted and proposal["op"] == "sketch":
+            from .response_review import confirm_sketch_title
+            candidate = confirm_sketch_title(reviewed or proposal, source, complete, trace)
+            if candidate is not proposal:
+                reviewed = candidate
         if reviewed is not None:
             from .completeness import generated_requirements
             generated_requirements(reviewed["op"], reviewed["args"], source)
@@ -723,7 +895,8 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
             proposal = reviewed
     if hosted:
         from .intent_verification import verify
-        fixed = verify(proposal, source, complete, trace, drawing=result.get("drawing") if result else None)
+        review_trace = trace if trace is not None else {}
+        fixed = verify(proposal, source, complete, review_trace, drawing=result.get("drawing") if result else None)
         if fixed is not None:
             from .completeness import generated_requirements
             generated_requirements(fixed["op"], fixed["args"], source)
@@ -731,6 +904,10 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
             proposal = fixed
         if fixed is not None or result is None:
             result = execute(proposal, chat=chat, ramp=ramp, trace=trace)
+        anchors = review_trace.get("verification", {}).get("portAnchors")
+        if anchors and proposal["op"] == "sketch":
+            from .spatial import present_ports
+            result["drawing"] = present_ports(result["drawing"], proposal["args"], anchors)
     if hosted and "graphic" in result:
         from .response_review import confirm_heading
         revised = confirm_heading(result["graphic"], source, complete, trace)
@@ -823,7 +1000,7 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 for token, timing in stream:
                     native |= bool(timing.get("native_tool"))
                     if trace is not None:
-                        for field in ("headers_ms", "delta_ms", "transportRetries"):
+                        for field in ("headers_ms", "delta_ms", "transportRetries", "toolClarification"):
                             if field in timing:
                                 trace.setdefault(field, timing[field])
                     if tick:
@@ -837,7 +1014,7 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 raise
             messages = request["messages"]
             reminder = "\nSubmit exactly one function call for the whole request. Do not combine tools."
-            request = dict(request, messages=[dict(messages[0], content=messages[0]["content"] + reminder),
+            request = dict(request, tool_shape_retry=True, messages=[dict(messages[0], content=messages[0]["content"] + reminder),
                                               *messages[1:]])
             if trace is not None:
                 trace["toolCallRetry"] = True
@@ -1086,7 +1263,8 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                     raise graphics.GraphError(reason) from None
                 try:
                     fixed = gaps.fill(proposal, request, complete, dict(
-                        input=messages[-1]["content"], operation=op, arguments=args, diagnostic=reason))
+                        input=messages[-1]["content"], operation=op, arguments=args, diagnostic=reason),
+                        trace=trace,source=source)
                     if fixed == proposal:
                         if op != "annotate" or not hosted:
                             raise graphics.GraphError(reason)

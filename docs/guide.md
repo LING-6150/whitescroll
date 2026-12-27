@@ -277,6 +277,12 @@ The catalog has 50 reusable vector illustrations across seven subject groups. Th
 
 The eight layouts are **Flowchart**, **Mind map**, **Cycle**, **Comparison**, **Spotlight**, **Reference table**, **Timeline** and **Flashcards**. In Select mode, click a flashcard or focus it and press Enter or Space to reveal its answer. Export includes all answers. Generated classes use seven of the layouts. Choose **Cycle** in Draw mode for a repeating process.
 
+### Check a probability calculation
+
+Specify the size of each group, how many items you draw, whether you put each item back and whether order matters. Ask for each probability by name. For example, ask for one item of each color in either order, then for just one order. The working shows the conditional fractions and the number of distinct orders. A complement subtracts the result from one.
+
+New calculation pages use verified output names in their headings when they fit. On a final recall page, try the calculation before revealing the cards. Worked examples and spoken answers stay hidden during that review. If the provider reaches its output limit, the unfinished response is discarded. A complete record in the wrong container can receive one format clarification. Both readings still have to agree on the facts.
+
 ### Following an illustration
 
 During replay Whitescroll frames the main illustration when the whole board would make labels small. Use **Fit to content** to switch between the full board and following the illustration. Manual zoom pauses automatic fitting. Replay uses the same object coordinates, so annotations remain attached.
@@ -369,7 +375,9 @@ Versioned guided lessons check the previous study, steps, cards and quiz before 
 
 The app assigns each missing value a numbered key and keeps the mapping to the draft locally. It rejects extra keys, duplicates and missing values. On a successful repair, `repaired` lists the field paths in the final event for Chat and guided lessons, or in `stats` for Draw. For example, `args.links.1.2` identifies the label on the second link. Direct MCP tool calls use the same validators and return errors directly to the caller.
 
-Each fresh proposal goes through an offline MCP tool. DeepSeek uses a required native function call with thinking disabled. The adapter rejects plain text, mixed answers and multiple calls. Other model adapters supply a structured operation that selects the same handler. The planner cannot use tools to change the active board, call another model or start an image job. Look for `tool`, `operation` and `transport` in the final HTTP event under `stats` for Draw or at the top level for Chat. A Draw cache hit reports `source: memory` and makes no new call.
+Whitescroll enables [DeepSeek thinking mode](https://api-docs.deepseek.com/guides/thinking_mode/) for all DeepSeek requests. Reasoning tokens share the configured output budget and can increase latency. The adapter keeps only the final answer or function arguments. For tool calls with chat history, it passes prior visible exchanges as reference material in a fresh request.
+
+Each fresh proposal goes through an offline MCP tool. DeepSeek thinking mode requires [automatic tool selection](https://api-docs.deepseek.com/api/create-chat-completion/) for requests that need a function call. Whitescroll still requires exactly one permitted native call and rejects plain text, mixed answers and multiple calls. Other model adapters supply a structured operation that selects the same handler. The planner cannot use tools to change the active board, call another model or start an image job. Look for `tool`, `operation` and `transport` in the final HTTP event under `stats` for Draw or at the top level for Chat. A Draw cache hit reports `source: memory` and makes no new call.
 
 The model still chooses the tool, operands and descriptive text. Review the selected inputs and labels for fidelity to the question.
 

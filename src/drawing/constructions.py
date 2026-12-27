@@ -3,6 +3,7 @@ from fractions import Fraction
 from math import ceil, floor, hypot, isqrt, log10, sqrt
 
 from ..subjects import geometry
+from . import plane_work
 from .figures import PALETTE, array, fields, fmt, line, mark, number, quadratic_samples, require, text
 from .figures import flag, rational_label
 from ..lean import guards, runtime
@@ -88,6 +89,16 @@ def guide_lines(items):
     return result
 
 
+def guide_defaults(paths, points):
+    """Axes and full lines already represented by a requested horizontal or vertical side."""
+    defaults = set(AXIS_LINES.values())
+    for start,end in path_segments(paths,points):
+        for axis,a,b in zip(("x","y"),points[start],points[end],strict=True):
+            if guards.ordered_rows([str(a)],[str(b)]):
+                defaults.add((axis,a))
+    return sorted(defaults)
+
+
 def curve_data(curve):
     """An explicit quadratic on a finite interval, without model-supplied samples."""
     fields(curve, "coefficients domain features")
@@ -100,28 +111,47 @@ def curve_data(curve):
     return coefficients,low,high,sorted(features)
 
 
-def quadratic(curve):
+def curve_solution(curve, solve):
+    """Combine optional labels and the coordinates used in the displayed solution."""
+    coeff, low, high, features = curve_data(curve)
+    (disc,_), (vertex,_), (height,_) = runtime.library("quadratic_vertex",coeff)
+    selected = set(features)
+    if solve:
+        extremum = plane_work.turning_extremum(coeff[0],low,high,vertex)
+        if "vertex" in solve or extremum in solve:
+            selected.add("vertex")
+        if "zeros" in solve or "laterZero" in solve:
+            selected.add("zeros")
+        if "yIntercept" in solve:
+            selected.add("yIntercept")
+    return coeff, low, high, (disc,vertex,height), sorted(selected)
+
+
+def quadratic(curve, work=None):
     """Sample the exact worksheet and include every indicated landmark in the stroke."""
-    coeff,low,high,features = curve_data(curve)
-    (disc,_),(vx,_),(vy,_) = runtime.library("quadratic_vertex",coeff)
+    worksheet = plane_work.curve_fields(work) if work is not None else None
+    coeff,low,high,(disc,vx,vy),features = curve_solution(curve, worksheet[2] if worksheet else [])
     a,_,c = coeff
     values = quadratic_samples(coeff,low,high)
     labels = {}
     def label(x,y,approx=False):
         values[x] = y
-        labels[x] = ("≈ " if approx else "") + f"({fmt(x)}, {fmt(y)})"
+        show = fmt if approx else rational_label
+        labels[x] = ("≈ " if approx else "") + f"({show(x)}, {show(y)})"
 
-    if low <= vx <= high:
+    visible_vertex = runtime.contains(low,high,True,True,vx)
+    if visible_vertex:
         values[vx] = vy
     if "vertex" in features:
-        require(low <= vx <= high, "The vertex is outside the requested domain.")
+        require(visible_vertex, "The vertex is outside the requested domain.")
         label(vx,vy)
     if "yIntercept" in features:
-        require(low <= 0 <= high, "The domain excludes the vertical axis.")
+        require(runtime.contains(low,high,True,True,0), "The domain excludes the vertical axis.")
         label(Fraction(0),c)
     if "endpoints" in features:
         for x in (low,high):
             label(x,values[x])
+    visible, exact = [], True
     if "zeros" in features:
         require(disc >= 0, "The quadratic has no real zeros.")
         root = Fraction(isqrt(disc.numerator),isqrt(disc.denominator))
@@ -129,38 +159,67 @@ def quadratic(curve):
         if not exact:
             root = Fraction(sqrt(disc))
         zeros = {vx+sign*root/(2*a) for sign in (-1,1)}
-        visible = [x for x in zeros if low <= x <= high]
+        visible = [x for x in zeros if runtime.contains(low,high,True,True,x)]
         require(visible, "The domain contains no real zeros.")
         for x in visible:
             require(not exact or runtime.library("quadratic_derivative",(*coeff,x))[0][0]==0,
                     "Inconsistent quadratic root.")
             label(x,0,not exact)
 
+    steps = []
+    axes = ["x", "y"]
+    if work is not None:
+        axes, steps = plane_work.quadratic_steps(coeff,(low,high),(vx,vy),disc,visible,exact,worksheet,values)
+        plane_work.legend(steps, len(labels))
+
+    return function_drawing(values, labels, axes, steps, work=work)
+
+
+def function_drawing(values, labels, axes, steps, *, work=True, extend=False):
+    """Plot verified abscissas with owned coordinate labels and a shared legend."""
+    low, high = min(values), max(values)
     xmin,xmax = min(0,low),max(0,high)
     ymin,ymax = min(0,min(values.values())),max(0,max(values.values()))
+    if ymax == ymin and not any(values.values()):
+        ymin, ymax = -1, 1
     require(ymax > ymin, "The curve needs a nonzero vertical extent.")
+    width = 418 if work else 464
     def xy(x,y):
-        return 100+464*(x-xmin)/(xmax-xmin),320-262*(y-ymin)/(ymax-ymin)
+        return 100+width*(x-xmin)/(xmax-xmin),320-262*(y-ymin)/(ymax-ymin)
     ox,oy = xy(0,0)
     left,right = xy(low,0)[0],xy(high,0)[0]
     require(right-left>=100, "Choose an interval visible at the scale of the axes.")
-    drawing = [mark("arrow","ink",68,oy,601,oy),mark("arrow","ink",ox,349,ox,26),
-               text(620,oy,"x"),text(ox+21,26,"y")]
+    drawing = [mark("arrow","ink",68,oy,542 if work else 601,oy),mark("arrow","ink",ox,349,ox,26)]
+    if work:
+        drawing.extend([text(594,oy,axes[0],cell=96),text(ox+64,21,axes[1],cell=120)])
+    else:
+        drawing.extend([text(620,oy,"x"),text(ox+21,26,"y")])
     for x,u in ((low,left),(high,right)):
         drawing.extend([line("ink",u,oy-5,u,oy+5),text(u,373,fmt(x),cell=110)])
     for y in (ymin,ymax):
         v = xy(0,y)[1]
         drawing.extend([line("ink",ox-5,v,ox+5,v),text(44,v,fmt(y),cell=84)])
-    drawing.append(line("blue",*(v for pair in sorted(values.items()) for v in xy(*pair))))
+    if extend:
+        # Arrowheads indicate the line continues outside the viewport.
+        middle = xy((low+high)/2,(values[low]+values[high])/2)
+        drawing.extend(mark("arrow","blue",*middle,*xy(x,values[x])) for x in (low,high))
+    else:
+        drawing.append(line("blue",*(v for pair in sorted(values.items()) for v in xy(*pair))))
     placed = []
+    rows = len(labels) + len(steps)
+    pitch = min(44,370/max(rows,1)) if steps else 48
+    def ordinate(i):
+        return 200+pitch*(i-(rows-1)/2)
     for i,x in enumerate(sorted(labels)):
         u,v = xy(x,values[x])
         require(all(hypot(u-p,v-q)>=14 for p,q in placed), "Curve labels are too close at this scale.")
         placed.append((u,v))
         key,color = f"pt{i}",PALETTE[(i+1)%len(PALETTE)]
         drawing.extend([mark("circle",color,u,v,6,id=key),
-                        text(758,200+48*(i-(len(labels)-1)/2),labels[x],color,owner=key,cell=268)])
-    return drawing, ", ".join(labels[x] for x in sorted(labels))
+                        text(772 if work else 758,ordinate(i),labels[x],color,owner=key,cell=244 if work else 268)])
+    for i,row in enumerate(steps,len(labels)):
+        drawing.append(text(772,ordinate(i),row,"ink",cell=244))
+    return drawing, "\n".join(steps) if steps else ", ".join(labels[x] for x in sorted(labels))
 
 
 def path_segments(paths, points):
@@ -229,11 +288,19 @@ def _clip_line(equation, left, right, low, high):
     return tuple(sorted(ends))
 
 
-def plane(args):
+def plane(args, *, validate_only=False):
+    """Validate a hosted draft before counting its unconfirmed display rows."""
     if isinstance(args,dict) and "curve" in args:
-        fields(args,"curve")
-        return quadratic(args["curve"])
-    fields(args, "points", "paths origin construct guides")
+        fields(args,"curve","work")
+        if "work" in args:
+            require(isinstance(args["work"],dict), "Expected quadratic working fields.")
+        if validate_only:
+            curve_data(args["curve"])
+            if "work" in args:
+                plane_work.curve_fields(args["work"], pending=True)
+            return
+        return quadratic(args["curve"],args.get("work"))
+    fields(args, "points", "paths origin construct guides work")
     guides = guide_lines(args.get("guides", []))
     raw = args["points"]
     require(isinstance(raw,dict) and 1 <= len(raw) <= 8, "Supply 1–8 named points.")
@@ -246,7 +313,16 @@ def plane(args):
     segments.extend((points[a],points[b]) for a,b in path_segments(args.get("paths",[]),points))
     segments = list(dict.fromkeys(tuple(sorted(pair)) for pair in segments))
     require(len(segments) <= 12, "Show at most twelve distinct segments.")
-    return _coordinate_drawing(points, segments, angles, lengths, guides, origin)
+    if validate_only:
+        if "work" in args:
+            plane_work.point_fields(args["work"],points,pending=True)
+        return
+    if "work" in args:
+        steps = plane_work.point_steps(args["work"], points)
+        plane_work.legend(steps, len(points)+len(lengths)+len(guides))
+        lengths.extend(steps)
+    drawing, answer = _coordinate_drawing(points, segments, angles, lengths, guides, origin)
+    return drawing, "\n".join(lengths) if "work" in args else answer
 
 
 def _coordinate_drawing(points, segments, angles, lengths, guides, origin, *, equation=None, both_axes=False):
@@ -380,7 +456,7 @@ def _coordinate_drawing(points, segments, angles, lengths, guides, origin, *, eq
         if name in labels:
             out.append(label(*occupied[labels[name]][:2],36,name,color,owner=key))
     for i,caption in enumerate(lengths,len(points)):
-        out.append(label(785,200+(i-(rows-1)/2)*pitch,206,caption,"red"))
+        out.append(label(790,200+(i-(rows-1)/2)*pitch,206,caption,"red"))
     for i,(axis,value) in enumerate(guides):
         row = len(points)+len(lengths)+i
         out.append(label(785,200+(row-(rows-1)/2)*pitch,206,

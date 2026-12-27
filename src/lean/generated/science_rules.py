@@ -5,6 +5,12 @@ from fractions import Fraction
 EXPONENT_LIMIT = 12
 
 SCIENCE_OUTPUTS = {
+    'amount': (('n', 'mol', 'm / M'),),
+    'molarity': (('c', 'mol/L', 'n / V'),),
+    'dilution': (('c₂', 'mol/L', 'c₁ V₁ / V₂'),),
+    'net_force': (('F', 'N', 'm a'),),
+    'kinetic_energy': (('K', 'J', 'm v² / 2'),),
+    'linear_equation': (('x', '', '(c − b) / a'),),
     'motion_1d': (('v', 'm/s', 'u + a t'), ('Δx', 'm', 'u t + a t² / 2')),
 }
 

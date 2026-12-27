@@ -78,6 +78,50 @@ def stayRepair (l : Logic A B) (oldTarget oldEvent source target event : A) (was
 def quoted (source excerpt : String) : Bool :=
   !excerpt.isEmpty && (source.splitOn excerpt).length > 1
 
+-- An independently delimited measurement may exclude a trailing description.
+-- Both spans must identify the very same occurrence and the same scale.
+def measuredPrefix (source full amount suffix tail old unit : String) : Bool :=
+  decide (amount ≠ "" ∧ suffix ≠ "" ∧ tail ≠ "" ∧ unit ≠ "" ∧ unit ≠ "ratio" ∧
+          old = unit ∧ full = amount ++ suffix ++ tail ∧
+          (source.splitOn full).length = 2 ∧ (source.splitOn (amount ++ suffix)).length = 2)
+
+theorem measured_prefix_spec (s q a u t old unit : String) :
+    measuredPrefix s q a u t old unit = true ↔
+      a ≠ "" ∧ u ≠ "" ∧ t ≠ "" ∧ unit ≠ "" ∧ unit ≠ "ratio" ∧ old = unit ∧
+      q = a ++ u ++ t ∧ (s.splitOn q).length = 2 ∧ (s.splitOn (a ++ u)).length = 2 := by
+  simp only [measuredPrefix, decide_eq_true_eq]
+
+-- Only omitted characters can open a quotation clarification. This does not
+-- accept the draft as evidence. The repaired span must still be verbatim.
+def omittedQuote (source fragment : String) : Bool :=
+  decide (0 < fragment.length ∧ fragment.length < source.length ∧
+          List.Sublist fragment.toList source.toList)
+
+theorem omitted_quote_spec (s f : String) :
+    omittedQuote s f = true ↔
+      0 < f.length ∧ f.length < s.length ∧ List.Sublist f.toList s.toList := by
+  simp [omittedQuote]
+
+-- Formatting rescue is limited to dropped ordinary spaces in a complete
+-- citation. Newlines, symbols, case and every other character are fixed.
+def spaceOmission (source fragment : String) : Bool :=
+  omittedQuote source fragment &&
+    source.toList.filter (· != ' ') == fragment.toList.filter (· != ' ')
+
+theorem space_omission_spec (source fragment : String) :
+    spaceOmission source fragment = true ↔
+      (0 < fragment.length ∧ fragment.length < source.length ∧
+       List.Sublist fragment.toList source.toList) ∧
+      source.toList.filter (· != ' ') = fragment.toList.filter (· != ' ') := by
+  simp only [spaceOmission, Bool.and_eq_true, omitted_quote_spec, beq_iff_eq]
+
+theorem omitted_quote_trans (s restored draft : String)
+    (h₁ : omittedQuote s restored = true) (h₂ : omittedQuote restored draft = true) :
+    omittedQuote s draft = true := by
+  obtain ⟨_, length₁, sub₁⟩ := (omitted_quote_spec _ _).mp h₁
+  obtain ⟨nonempty, length₂, sub₂⟩ := (omitted_quote_spec _ _).mp h₂
+  exact (omitted_quote_spec _ _).mpr ⟨nonempty, Nat.lt_trans length₂ length₁, sub₂.trans sub₁⟩
+
 def bareFormat := "value"
 
 def showsUnit (style : String) : Bool := style != bareFormat
@@ -214,6 +258,14 @@ def relation (l : Logic A B) (a b c d w x y z : A) : B :=
 
 def truth [DecidableEq A] : Logic A Bool := ⟨fun a b => decide (a = b), (· && ·), (· || ·)⟩
 
+-- Allocate strict subranges first. Reordering declarations cannot change
+-- the precedence of two brackets with a common left or right endpoint.
+theorem inner_span_shorter (lo a b hi : Nat)
+    (inside : withinLine truth (fun x y => decide (x ≤ y)) lo a b hi = true)
+    (proper : lo ≠ a ∨ b ≠ hi) : b - a < hi - lo := by
+  simp [withinLine, truth] at inside
+  omega
+
 theorem separate_spec (i a b j c d : Nat) :
     separate truth (fun x y => decide (x < y)) (fun x y => decide (x ≤ y))
       i a b j c d = true ↔
@@ -338,6 +390,57 @@ theorem same_relation (a b c d w x y z : A) :
 -- still be recoverable, even across successive changes to the same study.
 def extendsPath (old new : List A) := old.isSublist new
 
+-- The short name may be the confirmed head of a longer description.
+-- If the reader picked the full name instead, it must separately identify
+-- the short mention outside all occurrences of the full name.
+def stopAlias (source short long kind name phrase reuse : String) : Bool :=
+  kind == "stop" && short != long && quoted source phrase &&
+  quoted phrase long && quoted long short &&
+  ((name == short && reuse.isEmpty) ||
+    ((name == short || name == long) && reuse == short &&
+      (source.splitOn long).any fun part => quoted part reuse))
+
+theorem stop_alias_spec (s a b k n p r : String) :
+    stopAlias s a b k n p r = true ↔
+      k = "stop" ∧ a ≠ b ∧ quoted s p = true ∧ quoted p b = true ∧
+      quoted b a = true ∧ ((n = a ∧ r.isEmpty = true) ∨
+        ((n = a ∨ n = b) ∧ r = a ∧ ∃ part ∈ s.splitOn b, quoted part r = true)) := by
+  simp [stopAlias, List.any_eq_true, and_assoc]
+
+-- A display annotation may put an exact source phrase after the name.
+-- The caller must still independently confirm identity and display obligations.
+def qualifierFrames : List (String × String) :=
+  [("(", ")"), ("（", "）"), ("[", "]"), ("【", "】")]
+
+def qualifiedCaption (source draft name detail evidence : String) : Bool :=
+  !quoted source draft && quoted source evidence && quoted evidence name &&
+  quoted evidence detail && !quoted name detail && !quoted detail name &&
+  qualifierFrames.any fun (a,b) =>
+    let extra := a ++ detail ++ b
+    draft == name ++ extra || draft == name ++ " " ++ extra
+
+theorem qualified_caption_spec (s d n q e : String) :
+    qualifiedCaption s d n q e = true ↔
+      quoted s d = false ∧ quoted s e = true ∧ quoted e n = true ∧ quoted e q = true ∧
+      quoted n q = false ∧ quoted q n = false ∧
+      ∃ p ∈ qualifierFrames, d = n ++ (p.1 ++ q ++ p.2) ∨ d = n ++ " " ++ (p.1 ++ q ++ p.2) := by
+  simp [qualifiedCaption, List.any_eq_true, and_assoc]
+
+-- A shortened draft may be discarded in favor of an independently
+-- quoted name. Character order alone never establishes identity.
+def sourceCaption (source draft name evidence : String) : Bool :=
+  !quoted source draft && quoted source evidence && quoted evidence name &&
+    !draft.isEmpty && (quoted draft name || extendsPath draft.toList name.toList) &&
+    extendsPath draft.toList evidence.toList
+
+theorem source_caption_spec (source draft name evidence : String) :
+    sourceCaption source draft name evidence = true ↔
+      quoted source draft = false ∧ quoted source evidence = true ∧
+      quoted evidence name = true ∧ draft.isEmpty = false ∧
+      (quoted draft name = true ∨ draft.toList.Sublist name.toList) ∧
+      draft.toList.Sublist evidence.toList := by
+  simp [sourceCaption, extendsPath, List.isSublist_iff_sublist, and_assoc]
+
 -- With an independently determined series path, either insert missing
 -- components in order, or bind undeclared slots without moving named IDs.
 def completePath (old proposed : List A) : Bool :=
@@ -402,6 +505,11 @@ def python : String :=
   "def stay_repair(a, b, old_event, x, y, event):\n    return " ++
     stayRepair py "b" "old_event" "x" "y" "event" "a != b" ++ "\n\n\n" ++
   "def quoted(source, excerpt):\n    return bool(excerpt) and excerpt in source\n\n\n" ++
+  "def space_omission(source, fragment):\n" ++
+  "    return omitted_quote(source, fragment) and source.replace(' ', '') == fragment.replace(' ', '')\n\n\n" ++
+  "def omitted_quote(source, fragment):\n" ++
+  "    chars = iter(source)\n" ++
+  "    return 0 < len(fragment) < len(source) and all(ch in chars for ch in fragment)\n\n\n" ++
   "def shows_unit(style):\n    return style != " ++ reprStr bareFormat ++ "\n\n\n" ++
   "ANSWER_ONLY = " ++ reprStr answerOnlyFormats ++ "\n\n\n" ++
   "def answer_only(style):\n    return style in ANSWER_ONLY\n\n\n" ++
@@ -442,6 +550,23 @@ def python : String :=
     relation py "a" "b" "c" "d" "w" "x" "y" "z" ++ "\n\n\n" ++
   "def extends_path(old, new):\n    remaining = iter(new)\n" ++
   "    return all(node in remaining for node in old)\n\n\n" ++
+  "QUALIFIER_FRAMES = " ++ (Lean.toJson qualifierFrames).compress ++ "\n\n\n" ++
+  "def measured_prefix(source, full, amount, suffix, tail, old, unit):\n" ++
+  "    return (bool(amount and suffix and tail and unit) and unit != 'ratio' and old == unit\n" ++
+  "            and full == amount + suffix + tail and source.count(full) == 1\n" ++
+  "            and source.count(amount + suffix) == 1)\n\n\n" ++
+  "def stop_alias(source, short, long, kind, name, phrase, reuse):\n" ++
+  "    return (kind == 'stop' and short != long and quoted(source, phrase)\n" ++
+  "            and quoted(phrase, long) and quoted(long, short)\n" ++
+  "            and ((name == short and not reuse) or (name in (short, long) and reuse == short\n" ++
+  "                 and any(quoted(part, reuse) for part in source.split(long)))))\n\n\n" ++
+  "def qualified_caption(source, draft, name, detail, evidence):\n" ++
+  "    return (not quoted(source, draft) and quoted(source, evidence) and quoted(evidence, name)\n" ++
+  "            and quoted(evidence, detail) and not quoted(name, detail) and not quoted(detail, name)\n" ++
+  "            and any(draft in (name+a+detail+b, name+' '+a+detail+b) for a,b in QUALIFIER_FRAMES))\n\n\n" ++
+  "def source_caption(source, draft, name, evidence):\n" ++
+  "    return (not quoted(source, draft) and quoted(source, evidence) and quoted(evidence, name)\n" ++
+  "            and bool(draft) and (quoted(draft, name) or extends_path(draft, name)) and extends_path(draft, evidence))\n\n\n" ++
   "def complete_path(old, proposed):\n" ++
   "    if len(old) == len(proposed):\n" ++
   "        return all(x not in proposed or x == y for x, y in zip(old, proposed))\n" ++

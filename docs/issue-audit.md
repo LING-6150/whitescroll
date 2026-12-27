@@ -1,4 +1,461 @@
-# Whitescroll issue review, 26 December 2026
+# Whitescroll issue review, 27 December 2026
+
+## Straight-line graphs
+
+Six earlier Chat questions required a graph together with its equation and crossings. The previous builds withheld all six on both models. The initial calls often contained only a scalar calculation, a series of computed samples or derived intercept coefficients. Those representations lost either the original givens or the requested working.
+
+The [straight-line tool](mcp.md#straight-line-graphs) accepts two original points or the value at zero and a signed rate. A separate source reading confirms the axis roles, interval, labels and queries. The equation and marked points share one exact calculation. The [level check](lean-runtime.md#guard-audit) includes the start and end of a closed interval. An independent reader can move an unnamed axis construction to a worked graph only when the equation is unchanged and a further reading agrees. Explicit MCP calls retain their supplied operation.
+
+On CB, independent reviewers accepted five of the six earlier questions for Flash and six for Sol. A title edit blocked the remaining Flash submission. A separate reviewer locked six further bilingual questions before the build. On first exposure Flash delivered two complete answers and two partial answers and withheld two. Sol delivered four complete and two partial. The ten delivered graphs had correct math and geometry. The partial answers lacked the derivation from initial value and rate. Reviewers used the independent keys and the actual board. The provider names were visible.
+
+On CC both providers delivered all six earlier questions. Among the newer questions each withheld one graph when independent readings quoted different grammatical forms of a time unit. The next build accepted that graph. Flash withheld another when the draft marked both axes but the independent reader requested only one. The revised verifier checks equivalence of source unit spellings in both directions when no registered scale comparison is available. It separates unnamed axis markers from the fixed line equation. The live controls also tested wrong signs, changed scale, protected names and a missing level. The first CC control run reused a test output name, so its heading result is excluded.
+
+### Independent regression on CE
+
+Each model received twelve Chat requests and four Draw requests on a frozen local build. This set reused the earlier prompts. Independent agents checked the displayed work, geometry and marker positions. All 32 boards contained the required mathematics, steps and plots. Some rate labels used a plural denominator, including “°C/minutes”. Reviewers also noted sparse ticks, hollow endpoint markers and small repeated equations.
+
+| Provider and verification backend | Chat delivered | Draw delivered | Submissions with internal corrections | API calls | Transport retries |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DeepSeek Flash (`deepseek-flash`), native Lean | 12/12 | 4/4 | 14/16 | 70 | 0 |
+| GPT-6.2 Sol (`gpt-6.2-sol`), generated rules | 12/12 | 4/4 | 2/16 | 52 | 0 |
+
+Each board came from the first submitted request on CE with the response cache bypassed. Several browser sessions restarted before submission. An internal correction may affect just the heading or a unit label. Nine separate controlled drafts per provider verified worked graphs, omitted or extra markers, protected names, conflicting coefficients, unit labels, the threshold and translation. A different registered scale failed the deterministic comparison. The model also rejected a proposed equivalence between different time scales written as words.
+
+This local result covers the line graph questions. [Draw Auto (#46)](https://github.com/LING-6150/whitescroll/issues/46) and [Relationship correctness (#48)](https://github.com/LING-6150/whitescroll/issues/48) remain open pending broader acceptance. See the later [classroom checks](#classroom-checks) for the probability and measurement questions.
+
+## Probability checks
+
+An independent reviewer locked six additional questions before BY. Both providers withheld all six first submissions. The set contained two linear threshold plots, two lines defined by points and two finite sampling problems. Both providers' arithmetic calls gave the correct probabilities internally, yet neither published a probability answer. A precomputed count can be numerically correct while concealing the role of a group or the order of the draws.
+
+The [sampling verifier](lean-runtime.md#guard-audit) now binds each event to the source groups and the replacement rule. It checks the displayed factors and the values in request order. On BZ each model completed all three probability questions in Chat and one in Draw, including the original question withheld by Flash on BX. The two additional questions were regression checks after BY. The four linear plotting problems remain outside these passing results.
+
+The four graph requests were withheld on both providers. Flash selected a series with a horizontal threshold and the independent reader returned no usable data. Sol chose a scalar equation for one threshold and an unsupported guides field for the other. For a line specified by two points, the proposed intercepts call included derived coefficients but left out the source points. Other proposals could show a segment without establishing the requested equation. The [straight-line checks](#straight-line-graphs) above address these failures in later builds.
+
+The same reviewer then locked six further probability questions before the BZ run. Flash completed 3/6 and Sol completed 6/6 on first exposure. Two problems exposed an ambiguity between the population size and a scale factor. Another asked for the complement of drawing only from one group. In CA the model can establish a unitless sampling experiment before any unit conversion is proposed. The verified calculation can also subtract the probability of an excluded event from one.
+
+Both providers passed 6/6 Chat and 2/2 Draw on the CA regression. The reviewer checked all 32 displayed probabilities, event labels and calculations. The extra sampling check is conditional on missing integer provenance, so six Sol submissions used ordinary arithmetic with no extra event reading. CA also passed the three earlier probability Chat questions on each provider. Together this gives 9/9 Chat and 2/2 Draw per provider, all repeat tests. One question had equal numerical factors for different events. Other requests with unequal group sizes checked that distinction. A separate controlled lesson check used fresh provider calls with a fixed draft. Both models confirmed the correct population total and rejected the altered denominator.
+
+**Class generation.** The BZ Flash class stopped on its first model request on two attempts with the default 8,192-token provider limit. There was no completed tool call to clarify. The browser capture reported an abort. The service recorded a nonstandard finish reason without its exact value. Sol completed five pages with 20 correct cards. The headings on two pages described broader events than the corresponding probabilities. The worked example on the review page displayed answers while the cards were still closed.
+
+The same build completed the six-page Flash class in a separately frozen profile at a 16,384-token limit. This was a separate experiment after the two failed attempts. It made 58 model calls and took 359 seconds. The larger allowance may help with early stops. The comparison does not establish why the provider stopped. The development and production defaults remain unchanged. The 24 Flash cards matched the calculations and quiz keys. Three headings described a same-color event even though the calculation covered just one color. The final worked example again revealed the answers before the cards were opened.
+
+### Classroom checks
+
+A later standard-limit run on CF recorded the provider finish reason. DeepSeek Flash reached the output limit on the first call, before it produced a complete response. A separate 16,384-token run on CFH completed one slide and timed out during the next. Neither run counts as a completed class. The default remained 8,192.
+
+The [uniform draw tool](mcp.md#uniform-draws) lets a model describe populations and events directly. The calculator derives the conditional fractions and the number of distinct orders. Two source readings bind event identity, replacement, order and complement to the actual call. A valid record in the wrong container can trigger a fresh API reading, with Lean comparing the facts before use. A truncated response cannot use that path.
+
+On CG, Flash paused on slide five after a reader returned a record instead of a list. On CH both providers delivered six pages. On CI both repeated that result, including all 12 quiz keys. Flash took 89.5 seconds and Sol took 272.0 seconds, with 36 API requests each and no transport retries. The reviewer confirmed both sets of four final review cards had concealed answers and the sidebar had no worked example. This checks the saved views before reveal. The class still makes several calls per slide.
+
+On CH a separate reviewer passed 16/18 Flash and 18/18 Sol Chat and Draw probability and percentage submissions. Flash used Chinese for two labels in an English question and withheld another problem after disputing the conditions. On CI both models passed those two questions, including the complement in both Chat and Draw. The reviewer passed all 16 submissions in that targeted repeat, 13 Flash and three Sol. One Flash answer changed its captions internally even though the browser recorded zero corrections. The provider trace and the browser counter measure different events.
+
+The filter exercise exposed a separate scale problem. On CH Flash completed the class and Sol stopped after four pages with invalid JSON. On CI Flash paused after two correct pages. Both readers quoted the same percentage, but one also gave its decimal equivalent in a field that required the original number. Sol completed six pages, with the last result partly obscured on the opening board. CJ removes the redundant numeric field. Lean checks the value parsed from the exact selected quote and the calculator verifies each requested evaluation.
+
+### Directed connections and language
+
+On CH, Flash withheld one of eight Draw submissions after a language review tried to change a Chinese diagram to English. On CI the dye routes passed, while the ventilation diagram stopped because separate strokes shared a junction. The single-stroke verifier expected each segment to run between the named boxes. Sol passed all eight Draw requests on both builds. No rejected diagram was counted as delivered.
+
+The [directed chain check](lean-runtime.md#guard-audit) keeps the original strokes and checks the exact joins, endpoint ownership, direction and complete path coverage. Two fresh source readings must agree on every adjacent pair. In a separate controlled English draft the phrase “both directions” led one Flash reader to add reverse links. The conflicting reading was rejected. Sol accepted the two outward connections. The later one-way controls used separate requests.
+
+The CJ regression covered the two original Draw prompts, six directed and spatial prompts in Draw and one of those six in ordinary Chat. Each model completed all nine. The independent reviewer confirmed seven correct links on all four airflow boards, including the two distinct incoming arrows at the mixing box and one downstream meter. Flash made 35 calls in 84 seconds across those submissions. Sol made 34 calls in 210.6 seconds. Each provider then passed both controlled one-way descriptions, including a mirrored Chinese layout. The live boards used the flow tool. The controlled drafts exercised the new segmented sketch path.
+
+### Class viewport and evidence
+
+CJ also completed the filter question in Chat, Draw and New Class on both models. The reviewer confirmed all nine page keys and all twelve hidden review cards. On the six-page Flash class the opening board clipped the last result line. Sol used three pages and changed the working method between teaching and review. Even when the named answers agree, students may see different intermediate step numbers. The Flash class needed 84 API calls over 194.9 seconds, and Sol used 34 over 222.6 seconds.
+
+The desktop board now uses the visible height between the header and composer while the notes scroll. The CK Flash probability class completed six pages. Its last opening card stayed about 72 pixels above the bottom edge at 1440 × 900, including after scrolling the notes and restoring the window. At 390 × 844 the cards fit but board text was small. On the CK Flash filter class the previously clipped result was readable. The third page was withheld because an independent reading dropped a character from a required source quotation. A later check permits replacement of that evidence alone when two fresh, independent readings return the same unique excerpt and count. Ordered targets, quantities, signs and unit symbols stay protected.
+
+On CK both providers completed all six pages of the probability class. The opening cards for both models had about 72 pixels of bottom clearance on desktop, 54 in a short window and 12 inside the mobile board. The later Sol filter class completed six pages. The same review found a second evidence problem on CL. The target reading passed on Flash but the presentation reading dropped a character, so the third page was withheld. A separate Flash Draw submission labeled two outputs with step references one position too early. Sol stopped on invalid JSON on its second class page. None of these incomplete or withheld responses count as passes.
+
+CM applies the source quotation check to both target and presentation readings. It keeps the requested presentation unchanged. A worksheet with unclaimed terminal steps can also ask twice which steps produce its named quantities. Every original step must contribute to a confirmed result. A valid, fully covered worksheet is outside this correction. On each model, controlled requests in both languages restored a missing word, while an altered numerical condition remained rejected. Two further readings restored a missing character in presentation evidence. Both models mapped two misplaced result references to the correct steps on a separate problem, with no change to the three original calculations, labels or units.
+
+The revised CM filter task passed five of six first attempts. Both providers completed Chat and Draw and kept the two requested filter counts in order. Sol completed all six class pages on the first attempt in 527.8 seconds and 84 calls. The reviewer verified all six keys, the order and units of both results, and concealment of the answers on the final screen. The opening cards fit the five measured views, though the equations were very small on mobile.
+
+On Flash, the first class stopped after four verified pages when the fifth response ended mid-JSON. That attempt used 57 calls and 125.2 seconds. No earlier response was reused. A separately recorded fresh attempt on the same product completed six pages in 142.3 seconds and 60 calls. The reviewer found six correct keys, all six final answers concealed, and full opening-card visibility at all tested sizes. This remains a retry success. An incomplete response cannot be promoted to a valid slide by the evidence clarifier.
+
+### Tool calls for guided pages
+
+Once a class length is assigned, an ordinary hosted lesson without an illustration or preceding diagram can select the calculator directly. A separate source reading establishes whether a calculation is required, which language to use and whether any inputs are missing. Lean checks eligibility for the shorter request. Each page still runs its own tool and statement checks. The original Auto opening still asks for the class length.
+
+| Frozen build | Task | DeepSeek Flash | GPT-6.2 Sol |
+| --- | --- | --- | --- |
+| CN | Two draws without replacement | 6/6 pages, 34 calls, 71.8 s | 6/6 pages, 33 calls, 287.3 s |
+| CN | Repeated attenuation | 6/6 pages, 68 calls, 147.3 s | 3/3 pages, 42 calls, 248.2 s |
+| CO | Repeated attenuation | 6/6 pages, 74 calls, 168.8 s | 3/3 pages, 38 calls, 239.0 s |
+| CP | Repeated attenuation | 6/6 pages, 71 calls, 150.8 s | 2/4 pages, 36 calls, 219.1 s, incomplete |
+| CQ | Repeated attenuation | 3/3 pages, 36 calls, 83.4 s | 6/6 pages, 83 calls, 549.1 s |
+
+Each entry records the first submitted class on that build with the response cache cleared. The reviewer checked CN, CP and CQ. Sol returned invalid component JSON during the third CP page. Export remained unavailable. All CQ keys were correct, including the two filter counts in order. The review answers were concealed before opening them. The Flash class used repeated multiplication in the teaching examples and powers in the review. Mobile equations remained small. Auto chose different lengths, so elapsed times do not establish a speed improvement.
+
+### Bilingual worksheet review
+
+An independent agent prepared six new fixed-length opening tasks. Three initial English inputs exceeded the 200-character topic limit and both servers rejected them before any provider call. The reviewer shortened the questions without changing the keys. On CN each provider delivered three correct pages, identified the missing mass in a fourth and withheld two pages. At that point the sampling tool handled disjoint groups. It could not establish an enumeration with overlapping eligibility conditions. A separate numerical rate needed a one-sentence interpretation.
+
+After the rate changes the reviewer checked 12 Chat and Draw results across both providers on CQ. All twelve displayed the correct units, values and interpretation. The Chinese acceleration explanation left the positive direction implicit. For the opening-page checks each provider delivered seven correct pages and asked for the missing mass once. That exercise received no partial working. The braid exercise omitted an explicit addition check. These follow-ups included three supplementary controls and excluded the unresolved enumeration. They are separate from the original six.
+
+The CR follow-up covered the physical rate tasks and the confirmation boundary. Each provider completed four fixed openings, two Chat and two Draw submissions. The 16 visible results retained the signed arithmetic and final units. One earlier Flash Chat disagreement came from two equivalent exponent spellings. The [unit and quotation checks](lean-runtime.md#guard-audit) now use the registered spellings and restrict evidence clarification to omissions. Eight separate live unit controls across both providers confirmed the original caret notation and verified translations, and rejected the changed scale and case. Internal repairs are distinct from new submissions. CR had no transport retries in the 16 ordinary requests.
+
+These regressions do not complete the 30-question release checks. First-attempt reliability, the number of calls per slide and small-screen legibility remain separate concerns. The classroom viewport change does not test board export, history, privacy or the complete editing matrix.
+
+### Overlapping conditions on numbered draws
+
+The [sampling tool](mcp.md#uniform-draws) now enumerates labels for a single uniform draw. The original problem had an intersection that counted only once. An earlier model supplied plausible disjoint counts without explaining the overlap. In the new workflow, two independent readings check the interval, conditions and connective, Lean or its generated implementation computes the label sets and the calculator checks the ratio.
+
+A separate agent wrote six bilingual questions before the CS build. Both models delivered the correct winning labels and fraction in all 24 Chat and Draw requests. Two of the twelve fixed openings exceeded the quiz answer limit. The reviewer identified misleading chained equalities in 28 of the 34 delivered workings. A separate Flash class also failed when the model supplied a tool name in the operation field.
+
+CT used arrows between conditions and sets and kept the quiz answer to the favorable set and probability. On these same six questions, the reviewer accepted 36/36 Chat, Draw and opening results, plus both full classes for the longest example. The earlier overlap regression passed another eight requests across the four routes. Across all 46 requests, Flash used 153 provider calls and Sol used 131, with no transport retries. A separate check on each provider verified that the tool name could be clarified while a changed divisor, missing fields, an unrelated tool and an unsupported visual remained blocked.
+
+CU added spaces between labels so that desktop lines wrap between numbers. The reviewer accepted all ten follow-ups on the two longer examples. The earlier disjoint-group regression on CT passed six checks across both providers. Mobile board text remained small and guided narration repeated. The reviewer verified quiz keys in the returned data. The screenshots showed collapsed quiz controls.
+
+### Flow labels and multi-part sketches
+
+On the first eight Draw tasks, the independent reviewer accepted six Flash results and all eight Sol results. Flash withheld one flow drawing when its reader gave a shorter name for a junction. Another drawing had the right placement with a heading about the wrong subject. Generated sketch titles now require a source check when disputed.
+
+A controlled draft on CU exposed a more serious risk. Flash accepted a port as a synonym for the entire device. The revised check asks two readers to identify the physical stop between the named neighbors, including whether it is a device, port or connecting segment. Both providers rejected that substitution on CV and DA. A separate reading establishes what the user requires on the drawing. The checks preserve the topology and other labels. Source descriptions that mention both a device and its port can still produce a refusal.
+
+On CV, Flash passed 13/13 and Sol passed 12/13. In the blocked sketch the center of a multi-part object differed from the center of its main shape. The alignment repair now moves an isolated group as a unit and checks the complete drawing again. Both providers passed horizontal and vertical controls on CX.
+
+| Independent review | DeepSeek Flash | GPT-6.2 Sol | Scope |
+| --- | --- | --- | --- |
+| CY | 14/15 | 14/15 | Thirteen Draw and two private Chat tasks per provider |
+| CZ | 5/5 | 4/5 | Four flow drawings and one private Chat diagram per provider |
+| DA | 13/15 | 14/15 | Same scope as CY |
+| DB | 5/5 | 5/5 | Three Draw and two private Chat tasks per provider |
+
+On CY, Flash joined two source fragments with an ellipsis. The [alignment check](lean-runtime.md#guard-audit) can now request a continuous quotation with the same pairs and axes. Both DA courtyard drawings passed. In separate bilingual controls Flash and Sol both removed optional parenthetical locations and withheld changes to required locations. One Flash rejection occurred before the display check because the name readings differed.
+
+DA still blocked three submissions. Flash returned endpoint pairs in the field for triples on a network and reversed vertical placement in a private sketch. Sol used both a short device name and a longer description for one junction. Its independent readers identified the longer name, so the verifier could not confirm the short form.
+
+DB added a format clarification for bare network links. Both providers confirmed a Chinese chain and two separate English routes from incomplete verification rows. Both rejected a reversed arrow and an undeclared endpoint. In the separate browser runs the independent reviewer accepted all ten diagrams. Flash and Sol each made 28 provider calls. Flash recorded one transport retry during the private studio sketch.
+
+These are targeted regressions. The grain route was outside DB. The broader checks for issue #46 include alternate routing, editing, export, privacy and late responses. Issue #48 still needs the complete release set of 30 Chat tasks and 30 classes.
+
+## Independent diagram and calculation review
+
+Two separate sets of 30 questions and answer keys were frozen before the candidate runs. Independent agents wrote and graded the questions. Chrome used fresh boards, Draw Auto, ordinary Chat and Beginner classes with automatic length. Responses were uncached. Flash ran with native Lean and Sol with generated rules. The scores describe those configurations. Different backends and fresh model output limit comparisons between models.
+
+### Diagrams
+
+The [shared release target](https://github.com/LING-6150/whitescroll/issues/45) is 27 of 30 per entry. Each run used ten questions each on connections, coordinates and text. Reviewers checked the visible board with explanations hidden. The earlier build was `35f133448591b81b` and the candidate was `a7ac1b516ef37def`. These are local manifest digest prefixes.
+
+| Model | Earlier Draw | Candidate Draw | Earlier Chat | Candidate Chat |
+| --- | ---: | ---: | ---: | ---: |
+| DeepSeek Flash | 19/30 | 17/30 | 21/30 | 20/30 |
+| GPT-6.2 Sol | 23/30 | 24/30 | 24/30 | 24/30 |
+
+Flash withheld 17 and delivered six incomplete boards. Sol withheld ten and delivered two incomplete boards. Both models struggled to bind repeated port names to the correct devices. A circuit can have correct connections and still omit the requested measurements. Flash also stranded punctuation on a separate line and placed enclosing brackets closer to the text than their inner brackets.
+
+The focused relationship checks passed 12/12. A later check of repeated port names passed 9/10. One Flash Chat drawing failed the exact caption check. After line wrapping and bracket placement changed, independent review passed all 12 focused annotation retests. None of these retests changes the first-attempt scores. [Issue #46](https://github.com/LING-6150/whitescroll/issues/46) remains open.
+
+### Calculations
+
+[The numerical gate](https://github.com/LING-6150/whitescroll/issues/45#issuecomment-8081420528) requires at least 20/30 fully correct in each entry and zero incorrect endorsements. The same candidate `a7ac1b516ef37def` received a separate bilingual set of 30 problems per model and entry. Partial classes, refusals, missing outputs and unverified answers count as failures. Reviewers checked the first screen, saved classroom objects, later pages and quizzes.
+
+| Model and entry | Called a tool | Finished | Fully correct |
+| --- | ---: | ---: | ---: |
+| Flash Chat | 26/30 | 9/30 | 7/30 |
+| Flash class | 23/30 | 3/30 | 3/30 |
+| Sol Chat | 28/30 | 5/30 | 5/30 |
+| Sol class | 19/30 | 3/30 | 3/30 |
+
+The tool column includes renderers. Flash returned a nonempty numerical tool result on 21 Chat questions and 23 classes. Sol returned one on 26 Chat questions and 19 classes. Only the fully correct runs delivered all requested verified quantities. One finished Chat page drew a pie without the requested calculations. Another reported the sum and arithmetic mean of cumulative readings in place of the trip total and average speed. Ten Flash attempts stopped because the submitted numbers lacked a verified origin. Five classes exhausted the output limit. Eight Sol classes proposed operations that the lesson calculator could not execute. Another eight lacked an input. One Sol Chat request timed out after 240 seconds.
+
+### Focused numerical retests
+
+Both models subsequently returned the correct net change and overall rate in Draw and Chat. The graph included the stopped interval. Both ordinary classes still failed on the first page. A chart calculation and its visual requirements must survive the lesson tool selection together.
+
+The mass-fraction retest improved from one to four complete passes out of six after measurement evidence and percentage instructions changed. The independent calculator withheld an incorrect percentage. Flash later passed Chat and Sol passed all three entries. Flash Draw lacked evidence for a conversion and the Flash class stopped on page three when a quotation lost spacing. A later clarification required the full request when the only missing characters were spaces. On the next class attempt Flash used an equivalent calculation order, multiplying the numerator by the scale before dividing. The original check treated that factor as a unit conversion on the numerator.
+
+[The scaled divisor check](lean-runtime.md#guard-audit) requires two readings of the original dimensionless unit and a proof that the multiplier represents one whole. Flash then completed six pages, including both orders of multiplication and division. Independent review passed all six attempts on the latest build `fc11e90e3ef6b8da`. Both models delivered all three results in Draw and Chat and finished six class pages with correct quizzes. The classes took 238 seconds on Flash and 561 seconds on Sol. The prompts were repetitive, the treatment of intermediate units was sparse and the equations were small on mobile.
+
+These targeted results do not replace the 30-question runs. [Issue #48](https://github.com/LING-6150/whitescroll/issues/48) remains open. The next priorities are representing the provenance of derived factors, preserving the complete requested calculation through every lesson page and checking that each requested diagram and value is visible.
+
+## Area, density and repeated quantities
+
+The independent reviewer checked two previously blocked questions in the original calculation set. One asks for density and a total in Chinese. The other asks for two real lengths, an area and a perimeter in English. Each build used one fresh browser submission per question, route and model. Chat, Draw and Class count separately. A partially delivered class earns no full credit. These are development checks on known questions. The independent 30-question results above still govern closure.
+
+| Build | Flash | Sol | Evidence |
+| --- | ---: | ---: | --- |
+| EE | 0/6 | 0/6 | All 24 calculator calls completed. The checks could not establish the area conversion or the implicit repeated sum. Only one lesson page was saved. |
+| EF | 5/6 | 4/6 | The new area scales, repeated sums and lesson language checks allowed nine complete answers. The remaining failures involved equivalent symbols, an already converted operand and a conversion applied before a product. |
+| EG | 3/6 | 5/6 | All 15 saved pages and quiz keys were correct. One completed Sol board named the counted object only in the quantity name. Seven of the eight completed answers had self-contained unit labels. |
+| EH | 3/6 | 6/6 | All 12 saved pages and quiz keys were correct. Flash disagreed over conversion scope in Chat, stopped on a source quantity in Class and timed out choosing a class length. |
+| EI | 5/6 | 6/6 | The reviewer verified all 14 saved pages and quizzes. Flash withheld the density class on the original measurements. A separate controlled test exposed a wrong denominator. |
+| EJ | 4/6 | 6/6 | Flash completed both drawings and all three garden routes. Its density Chat returned an invalid review record. Its density class delivered one page before a counting word was returned where a standard unit code was required. |
+
+The [runtime audit](lean-runtime.md#guard-audit) explains how the checks distinguish a change to an intermediate quantity from a change to every product that uses it. The calculator can finish while the verifier still lacks evidence about the source, the displayed unit or the order of the answers.
+
+On EI, a separate Flash control accepted a length denominator for an area density. The model supplied an inverse square metre when the draft showed an inverse metre. Both readings of the area conversion agreed, but the check did not compare the written denominator to the returned symbol. The reviewer found the error in the unit check. It was absent from the browser answers.
+
+On EJ, the unit verifier compares explicit denominators with the registered dimension and scale. Flash again proposed an inverse square metre for the incorrect label and the check rejected it. Sol stopped earlier when it could not supply the result unit. Across 19 controlled cases per model, Flash confirmed all seven valid cases and Sol confirmed six. Sol found both individual subjects but omitted the aggregate from the answer count. Both withheld all 12 invalid cases. Some requests stopped on missing readings before the intended check.
+
+Both providers passed the separate reordered calculation and three label controls. They preserved the counted noun, rejected a changed area scale and accepted the equivalent exponent spelling. Native and portable checks agreed on 1,432 combinations of units and displayed labels. The 72 browser attempts across these builds used the same two questions. They give no new estimate of the broad acceptance rate for [#48](https://github.com/LING-6150/whitescroll/issues/48).
+
+## Calculation order, conversions and class pages
+
+A reviewer checked the actual browser results from Chat, Draw and Class on DeepSeek Flash and GPT-6.2 Sol. The cart and cylinder were known questions from the original independent set. The two new development questions ask for a conversion on a common factor and for calculations in a different order from the final list. The [runtime audit](lean-runtime.md#guard-audit) documents the checks. Each build keeps its original failures.
+
+| Build | Correct browser attempts | Findings |
+| --- | ---: | --- |
+| DV | 12/12 | Grouped sums and differences and repeated factors preserved the cart's net force and the cylinder's cross section. Only two of four separate controls for early conversion passed. |
+| DW | 11/12 | The conversion check now distinguishes the unit of an intermediate from the unit of its products. Both providers received only the first 200 characters when the browser shortened a 203-character topic. Flash stopped on page three. Sol completed the class with the shortened text. |
+| DX | 6/6 | The complete topic reached Class. One of eight separate controls accepted correct values in the wrong working order. |
+| DY | 12/12 | All four conflicting sequences were corrected in the separate controls. One of the eight controls still failed because Sol returned malformed unit JSON twice. |
+| DZ | 18/18 | The unit reader now supplies separate scalar fields. The reviewer checked all 33 pages and quiz keys, 45 primary calculations and 45 independent calculations. All eight method controls passed. |
+
+The 14 separate conversion controls on DZ produced six confirmed conversions and eight withheld invalid drafts. Flash hit the output token limit on two of those eight. These were execution failures, leaving 12 evidenced unit decisions. Two physically valid controls had incorrect working order when only unit verification ran. The full method controls exercise the separate order check. One remaining risk is that the draft and independent calculation can both follow the answer list and miss an explicit instruction to work in another order.
+
+The flat lesson API also exposed a mismatch between the scope of a class and the scope of one page. The prompt encouraged hypothetical values in conceptual explanations. After that was corrected, the reader still required the opening page to complete an explicitly scheduled closing discussion. Previewing the discussion on EA left all four lesson calls withheld. EB gives the reader the validated page position and length. The same explanation can be complete on the opening page and incomplete on the closing page. Both models passed all six controlled checks apiece, including rejection of an invented ratio, an unmet first-page requirement and a promise in place of the closing explanation.
+
+With both MCP client generations on EB, all 12 valid calls returned schema-valid results and all 12 overlong topics were rejected. These checks cover outlines, opening pages and tutoring replies. They do not establish completion of the class. The reviewer flagged two correct Flash answers as long for a short-sentence request. One Sol opening left its explanation for a later page.
+
+EC restored compatibility for sequential callers without a page index. All ten controlled decisions were correct. Both models withheld an incomplete page without scheduling metadata. The actual three-page class then exposed another cause of rejection. Flash's final review marked all four judgments as matching, yet its evidence came from the generated page instead of the request. Sol delivered all three pages.
+
+ED allows one fresh audit when all four judgments pass and an exact citation belongs only to the proposed text. Each of the four judgments must pass again and the citation must come from the original request. All six pages in the new three-page runs were delivered. Flash used an original quote on its first reading, so that run did not exercise the additional citation call. The deterministic tests cover every combination of the four judgments. One Flash note still implied that changing a map's scale changes the time needed to walk the same route. This is a content error even though the explanation and quiz correctly relate map distance to ground distance.
+
+The independent reviewer also accepted all four qualitative browser attempts and nine quiz keys on ED. Both providers passed the ten scheduling controls. Separate live developer checks in English and Chinese held back invented ratios, off-topic prose and missing closing explanations on both providers. All 12 valid MCP calls returned results. The reviewer marked both Flash tutoring answers as verbose.
+
+These focused results do not replace the independent 30-question scores. [#46](https://github.com/LING-6150/whitescroll/issues/46) and [#48](https://github.com/LING-6150/whitescroll/issues/48) remain open.
+
+## Measurement checks on the two blocked problems
+
+The focused run covered the heater and pump requests from the locked numerical set in Chat, Draw and Class on DeepSeek Flash and GPT-6.2 Sol. These requests became regression tests after the initial assessment. Their scores do not replace any original attempt or change the 30-request acceptance thresholds.
+
+| Build | Completed correctly | Remaining problem |
+| --- | ---: | --- |
+| DL | 10/12 | One temperature reading lacked its unit in the confirmation. A conversion record lacked its outer key. |
+| DM | 10/12 | Two plans used a derived temperature rise as if the user supplied it. |
+| DN | 11/12 | The same three factors appeared in a different multiplication order in the independent calculation. |
+| DO | 11/12 | A translated unit differed from the spelling in the request. |
+| DP | 11/12 | The plans reported the same work in joules and kilojoules. |
+| DQ | 11/12 | A generated lesson used the percent-of operation to calculate a part’s share of the whole. The fourth page was withheld. |
+| DR | 11/12 | Two readings agreed on the original quote but attached the separator to different fields. |
+| DS | 10/12 | Conversion records came back in answer order. Another lesson divided power by energy. |
+| DT | 10/12 | Flash repeated a percentage label for both sides of a conversion. Sol returned malformed component JSON. |
+| DU | 12/12 | Both models completed all three routes for both problems. |
+
+Flash accounted for all incomplete browser attempts through DS. A separate method control on DO exposed a false confirmation. The result was numerically correct but Flash regrouped a product despite an explicit calculation order. From DP onward, a difference in grouping requires two independent readings that permit it. An unsupported method remains withheld. A second control caught a numeral in a Chinese unit prefix. The complete-unit check now distinguishes that prefix from a separately supplied amount.
+
+On DU an independent agent verified all 12 submissions and 62 calculation calls. The verified answers were 27 kJ and 3 minutes for the heater, and 12 kJ, 240 W and 75% for the pump. All 23 lesson pages and their quizzes agreed with the locked answers. In 24 separate controls, the models correctly confirmed 14 proposals and withheld 10. The reviewer noted that some intermediate units were implicit and mobile text was small.
+
+The [runtime audit](lean-runtime.md#guard-audit) describes the arithmetic and unit checks. Original inputs, recorded calls, protected source snapshots and individual reviews are kept separately under the ignored local evidence directory `tmp/independent144/`.
+
+## Named measurements and general terms
+
+Two independent reviewers checked Chat answers against locked numerical keys and the visible output. The first set consisted of six previous requests covering a supplied dimensionless constant, repeated percentage changes, a symmetric journey, information units, elastic work and combined volume and mass. A second reviewer prepared six English and Chinese requests before BT. These were unseen on BT and became regression checks on later builds. The builds used fresh API requests with DeepSeek Flash and GPT-6.2 Sol. Each cell counts complete and correct first submissions out of six.
+
+| Build | Flash previous | Sol previous | Flash independent | Sol independent |
+| --- | --- | --- | --- | --- |
+| BT | 3 | 5 | 5 | 5 |
+| BU | 4 | 6 | 5 | 5 |
+| BV | 5 | 6 | 4 | 6 |
+| BW | 5 | 6 | 4 | 6 |
+| BX | 6 | 6 | 6 | 6 |
+
+One BU Flash request encountered a transport failure. The other missing answers were withheld. The reviewers found no incorrect or incomplete delivered answers in these sets. BX handled all 32 requested quantities in the independent set across both providers. Both respected the request to show only the final answers.
+
+The [verification rules](lean-runtime.md#guard-audit) compare original factors, dimensions and scales separately from the calculated value. The model reads the physical premise without seeing the proposed arithmetic. A repeated-factor question can now include a verified general expression. The reviewer sees the actual display separately from the calculator's internal steps. These checks also exposed genuine disagreements. For instance, a verifier used a percentage of 100 as a decimal multiplier. Its result disagreed with the draft and the submission stopped.
+
+On the **full set of nine older Chat questions** from BN, BX improved from 1/9 to 6/9 for Flash and from 2/9 to 7/9 for Sol. The two models withheld the threshold graph and the line through two given points. Flash also withheld the probability calculation because it inserted derived counts directly into the plan. The totals include the six previous requests above. Across all fifteen Chat submissions per provider, BX logged 141 Flash API calls and 140 Sol API calls, with cache misses and no transport retries. Median elapsed times were 27.7 and 59.6 seconds, respectively. These measurements include clarification and concurrent local test load.
+
+**Draw and New Class.** Both providers correctly selected a results-only display on BX. The renderer then rejected a board with no visible geometry. BY changed only the layout of named results in Draw. The horizontal rule now underlines the list when no working is visible. Each provider passed both first submissions on BY, covering a results-only list and a general formula with its evaluations. In New Class on BX all 36 cards across six Flash pages and all 24 cards across four Sol pages matched their calculation keys. Both final review pages showed the answers in the worked example before learners opened the cards. Some Chinese steps still displayed the English percent operator. The first Sol results card was partly clipped in the recorded viewport, though both values were readable in the sidebar.
+
+## Statistics and chart verification
+
+A plot can have every point in the right place and still leave a question unanswered. On BJ one bar chart omitted the mean and range and one line graph omitted rates. The [measurement tools](mcp.md#calculations-on-measurements) can now calculate statistics and interval quantities, retain repeated observations and print the requested work on the drawing. The [verification rules](lean-runtime.md#measurements-and-intervals) compare the plotted data separately from the requested results.
+
+One independent reviewer froze six English and Chinese Chat requests before BK. The reviewer also checked four known requests in both Chat and Draw, plus one New Class request per provider. Each cell below counts complete and correct first submissions out of 15. A completed chart with missing work or required labels counts as partial. A clarification within the same submission contributes to API calls.
+
+| Local build | DeepSeek Flash | GPT-6.2 Sol | Finding |
+| --- | --- | --- | --- |
+| BK | 10 | 13 | The reader could submit calculations when asked for plotted data. |
+| BL | 10 | 15 | The visual and calculation readings were separated. Flash still confused distance with signed area. |
+| BM | 13 | 15 | Speed and time scales needed to agree. An axis title still went through an incorrect language correction. |
+| BN | 13 | 15 | One Flash cooling graph had correct values and rates but omitted the time scale on its axis. |
+| BO | 13 | 15 | The cooling axes included units. Flash withheld a categorical time axis and a missing baseline. |
+| BP | 15 | 15 | The reviewer checked all eleven class pages against the quiz keys. |
+| BQ | 14 | 15 | A second reading expanded the supplied category identifiers. Flash withheld that chart. |
+| BR | 15 | 15 | The reviewer confirmed the labels, measurements and calculations and checked all nine class pages. |
+
+A second independent reviewer froze six more Chat questions before BO. The table separates these first exposures from subsequent regression checks. The reviewer checked tick positions, scale labels, numerical work and units. Content scores and export behavior are recorded separately.
+
+| Local build | Flash complete / partial / withheld | Sol complete / partial / withheld | Chart checks |
+| --- | --- | --- | --- |
+| BO | 3 / 1 / 2 | 2 / 3 / 1 | Four of six delivered charts missed explicitly requested ticks. All nine delivered answers had correct arithmetic. |
+| BP | 5 / 0 / 1 | 5 / 0 / 1 | All seven charts used the requested ticks. Five line charts displayed an export warning. |
+| BQ | 4 / 0 / 2 | 6 / 0 / 0 | No export warnings appeared. Both providers honored the results-only instruction. Flash withheld a conditions dispute and a rate-unit disagreement. |
+| BR | 6 / 0 / 0 | 6 / 0 / 0 | All eight charts had the requested tick values and positions. Neither provider used a second submission. |
+
+The BP importer called a browser guard that the generated module did not export. The corrected importer checks that axis IDs form a distinct selection from the supported axes. The following build also supports final values without the source sequence and arithmetic. This matters when a request explicitly asks for results only.
+
+BR ran the two regression sets on the same frozen files. Flash used 100 API calls for 21 submissions and Sol used 93. Both had zero transport retries. Flash used internal corrections on two of the original submissions. The reviewers flagged duplicated statistics beneath a bar chart, repeated time-unit labels, signed slopes without further verbal interpretation and a distance calculation below the first viewport. A separate Chrome check exported, decoded and exported eight synthetic chart definitions again, preserving points, axes, scales and display choices.
+
+Separate controlled drafts tested missing and extraneous calculations, scale corrections, language, unit symbols, direction and rejection of reordered data. On BR Flash passed nine of ten and Sol passed all ten. In the remaining test Flash repeated a time unit written as a word after the reader requested the symbol used in the rate. The service withheld the result. The subsequent clarification contract limits this field to registered symbols and keeps an explicit uncertainty option. It still requires independent confirmation that the new spelling preserves the unit and scale.
+
+The final BS change narrowed the API contract for clarifying a written horizontal scale. An independent reviewer checked four focused browser submissions per provider, using the same cooling, flow and tank questions. All eight passed on first submission, with 18 API calls for Flash and 16 for Sol. Both providers displayed the time unit twice on one chart. Each also received five controlled challenges. Both passed the direct hour and second symbol assessments. Sol passed all five challenges. Flash passed four. Its first reader selected an extremum when the question asked for interval rates, and its second reader disagreed. The chart was withheld before unit review. This failure does not test the revised symbol contract.
+
+The BS checks covered 999 Python tests. Three were skipped by the portable run and passed separately in the native and HTTP environments. Lean regeneration checks, 21 MCP protocol checks, 82 browser import checks and eight chart file round trips passed. These counts overlap. The full two-cohort browser review was on BR. Only the unit-focused submissions were repeated on BS.
+
+### Earlier calculation coverage on BN
+
+A separate BN retest used nine earlier Chat problems on each model. Flash completed one, withheld seven and timed out on one. Sol completed two and withheld seven. The reviewer found no wrong numbers in the delivered work. Topics still affected include finding a threshold on a line, rolling distance with a supplied approximation, repeated percentage changes, round-trip distance, storage units, elastic energy and the equation and crossings of a line. Sol also completed the probability question. Both solved the volume and mass calculation. Neither the later measurement checks nor the controlled correction tests replace these cases.
+
+The arithmetic planner can still propose constants without an original operand, omit the evidence for a conversion or mix tools for distinct mathematical representations. Several failures exposed field paths or English diagnostics for Chinese requests. A lesson's worked example can also reveal an answer next to a face-down review card. These focused tests do not establish the full acceptance criteria for [Draw](https://github.com/LING-6150/whitescroll/issues/46) or [correctness](https://github.com/LING-6150/whitescroll/issues/48).
+
+## Worksheet units and rounding
+
+A correct plot or formula can still leave an answer incomplete. The first round on BH exposed an unfinished class, a missing decimal instruction and a missing unit on an exact vector length. One reader exchanged the two sides adjacent to an angle. BI separates the report from the measured inputs, compares interchangeable roles only where the algebra permits it, and checks rounding with [Lean interval rules](lean-runtime.md#worksheet-display-and-equivalence).
+
+An independent agent locked six bilingual Chat questions and expected answers before BH. The same reviewer inspected the rendered work and lesson keys after each run. Each row counts only complete first submissions. The six questions were unseen on BH and known regression cases on BI.
+
+| Local build | Flash ramp in Chat, Draw and New Class | Sol ramp in Chat, Draw and New Class | Flash six Chat cases | Sol six Chat cases |
+| --- | --- | --- | --- | --- |
+| BH | 2/3 | 3/3 | 4/6 | 3/6 |
+| BI | 3/3 | 3/3 | 6/6 | 6/6 |
+
+On BI the nine submissions per provider made 81 API calls on DeepSeek Flash and 72 on GPT-6.2 Sol, including verification and clarification. Both used fresh responses with zero transport retries. All six Flash and four Sol lesson pages were delivered. The worked example repeats across the class and the review displays working beside the quiz cards. The numerical worksheet uses its approximation sign even for a length that happens to be exact.
+
+Seven additional controlled drafts per provider tested changes to units and precision, a unit sign in place of an output ID, signed angles, a fixed-unit formula and an exact radical. All fourteen passed with the supplied measurements unchanged. These are correction tests, separate from first submissions. Chrome and Python agreed on 84 import checks. The focused passes do not establish broader acceptance for #46 or #48.
+
+### Previously withheld Chat tasks
+
+Another thirteen questions selected for prior failures ran once per provider on BI. These were focused regression tests on known difficult inputs. They do not estimate the rate of error on typical questions.
+
+| Provider | Complete | Incomplete | Withheld | Incorrect published calculations |
+| --- | --- | --- | --- | --- |
+| DeepSeek Flash | 1 | 1 | 11 | 0 |
+| GPT-6.2 Sol | 2 | 1 | 10 | 0 |
+
+Both providers solved the multistep volume and mass conversion. Sol also gave the correct probabilities for two draws without replacement. Flash drew the bars without calculating the requested mean and range. Sol graphed velocity without calculating the acceleration and distance. An application status of `done` therefore cannot establish task coverage.
+
+Three Flash attempts stopped at the native function boundary, once each during planning, revision and chart verification. The retained diagnostics combined several kinds of protocol errors, so they cannot identify which exact response format occurred. Other blocked responses included unverified constants, inconsistent result units, unsupported graph constructions and conflicting readings of the required outputs. No missing input should be attributed to the user solely from a disagreement between the planner and verifier.
+
+### Tool-call format clarification
+
+BJ added a single [Lean-checked clarification](lean-runtime.md#guard-audit) for a completed text response or a complete call accompanied by text where the API requires a native function call. The adapter discards the rejected output. The new request keeps the source, tool scope and schema. A missing terminator, an interrupted response or a token-limit finish does not qualify.
+
+The independent reviewer again accepted all nine primary submissions for each provider. Flash used 85 API calls and Sol used 72, without transport retries. All ten class pages and their quiz keys agreed. One Flash browser readiness timeout occurred before submission. It did not receive an answer or consume a model attempt.
+
+| Supplemental Chat on BJ | Complete | Incomplete | Withheld |
+| --- | --- | --- | --- |
+| Flash, all thirteen | 1 | 2 | 10 |
+| Sol, four repeated cases | 1 | 0 | 3 |
+
+Flash correctly graphed a linear relationship and its threshold. The rainfall bars still omitted the mean and range. The cooling graph omitted its interval rates. Sol completed the volume and mass conversion. The narrower Sol sample cannot be compared directly with the full Flash sample. Several withheld responses displayed internal field names or English diagnostics for Chinese questions.
+
+None of these 35 browser submissions exercised the new retry. A different outcome from the previous build therefore cannot be attributed to that retry. Independent review caught correct charts with missing calculations.
+
+A separate uncached Flash test did exercise this rule. When asked to revise a calculation that omitted the ordered observations, Flash returned a completed text response. The API received one fresh request and returned text again. Lean denied another correction. Both responses stayed unpublished. This confirms bounded rejection. Successful recovery from a prose-only response remains unverified. At that stage the tool still needed a way to show ordered observations and their requested statistics together.
+
+## Cartesian plots and working
+
+The earlier AU review found two partial Chat answers. The plots were correct, but a quadratic omitted its units and derivation and a triangle omitted its length and area calculations. Both Draw and Chat now use the same [coordinate worksheet](mcp.md#cartesian-working). The tool derives the plot and the steps from the same measurements. Before layout, the hosted reviewer checks the requested calculations against the original coordinates or polynomial, interval and units.
+
+The independent reviewer scored the first browser submission on each listed build, including blank boards. These were local working copies. A model correction inside a single submission counts toward its API calls. A new submission never replaces the old score. The two original tasks each ran in Draw and Chat. The two additional sets each contain six Chat tasks. The first additional set was unseen on AX. The second was unseen on BB. Later runs use the same prompts and keys for regression testing.
+
+| Local build | Flash original | Sol original | Flash first set | Sol first set | Flash second set | Sol second set |
+| --- | --- | --- | --- | --- | --- | --- |
+| AX | 3/4 | 4/4 | 4/6 | 5/6 | — | — |
+| BA | 4/4 | 4/4 | 4/6 | 6/6 | — | — |
+| BB | 4/4 | 4/4 | 6/6 | 6/6 | 4/6 | 6/6 |
+| BC | 4/4 | 4/4 | 5/6 | 6/6 | 6/6 | 6/6 |
+| BE | 4/4 | 4/4 | 5/6 | 6/6 | 5/6 | 6/6 |
+| BF | 3/4 | 4/4 | 6/6 | 6/6 | 6/6 | 6/6 |
+| BG | 4/4 | 4/4 | 6/6 | 6/6 | 6/6 | 6/6 |
+
+The initial failures included unnecessary auxiliary lines, a crowded legend, a function expression in an axis-name field and inconsistent title translations. The review now distinguishes a missing symbol from a conflicting one. It can remove an unrequested guide coincident with a confirmed side when two independent readings agree. A request for a full reference line remains binding. The worksheet uses the actual domain when comparing an extremum with the vertex and when excluding the start from a root search.
+
+On BG, each provider passed all 14 controlled checks, including deliberate errors that had to be rejected. The checks cover swapped coordinates, missing and surplus working, explicit and unrequested guides, translated technical terms and written counts. These runs start from specified drafts and do not contribute to the browser totals. The focused results do not replace the 30-question release evaluations or the separate Draw editing and privacy checks.
+
+
+For BG the median browser submission took 19.34 seconds on DeepSeek Flash and 30.41 seconds on GPT-6.2 Sol. The browser traces recorded 83 API calls on Flash and 66 on Sol. Six Flash submissions and two Sol submissions included model corrections. One Flash Chat request had a transport retry. Sol had none. All submissions bypassed the response cache. On one Chat task at 124% zoom, a second copy of the solution extended beyond the viewport. The whole derivation remained visible beside the graph. One separate Flash control required 12 API calls to retain a written count while translating a title. This remains a latency cost.
+
+## Independent follow-up on algebra and DC circuits
+
+Two-variable systems now keep worksheet coefficients separate from the learner’s variables. The renderer shows both equations and supports elimination and determinants. Series worksheets display every voltage multiplication. Parallel worksheets show the common voltage, Ohm’s law on each branch and the sum of branch currents. All figures in this section refer to local working copies. The reviewer used the visible browser results and the locked questions and keys.
+
+On AQ, Flash completed 13 of the 30 Chat tasks. One graph omitted the derivation and axis units, 14 tasks stopped with an explicit error and two reached the 240-second browser timeout. No visibly incorrect answer appeared. Both timeouts delivered correct numerical answers when submitted again on AS. The retries do not change the AQ score.
+
+The focused review used four additional systems in Chat plus one system and two circuits in each of Chat, Draw and New Class. The three original Chat prompts also appear in the 30-question set. AR scored 13/13 on each provider. On AS, Sol scored 13/13 and Flash scored 11/13. Two Flash classes paused after publishing correct pages because the model supplied extra output declarations. The verification checks for those declarations now preserve the operation and every input and require independent confirmation of the output roles.
+
+### Later first submissions
+
+On AU the reviewer accepted 12 of 13 focused submissions from each provider. Flash withheld one system after its two source readings agreed with each other and disagreed with the selected tool arguments. The tool call had transposed two coefficients in one row. Sol paused the series-circuit class after one correct page. Its conditions check rejected the second page.
+
+The broader AU Flash Chat set had 14 complete answers, three partial deliveries and 13 explicit rejections. No answer was scored wrong. The median first submission took 15.18 seconds across all 30 cases, with 180 provider requests and no transport retries. The three Chat requests shared with the focused set count once here. The partial responses omitted a length unit and requested rounding, the derivation and axis units on a graph, or the calculations accompanying a triangle. Rejections included missing unit evidence, unsupported use of constants, unresolved input roles and invalid tool responses. These are separate builds and repeated questions. The small difference between AU and AQ does not establish a stable improvement.
+
+The AV follow-up permits changing the assignment of coefficients within a row only after agreement on the equations and output order. It preserves the signed numbers on each row and its right-hand side and executes the registered tool again. Both models corrected a deliberately transposed row in Chat, Draw and New Class. Both blocked a different right-hand side. Those eight live checks started with controlled drafts and are separate from the first-submission scores.
+
+The independent reviewer accepted all seven AV algebra submissions per model, including the previously withheld system. Each model received four additional Chat tasks and one task in Chat, Draw and New Class. The new submission of the previously withheld task had correct input roles from the start. The controlled tests above exercised the correction itself. The reviewer reported unused internal aliases in one Sol Draw title. Both providers used the requested symbols in the equations, and all ten class pages and quiz keys agreed. Some classes repeated the worked solution beside hidden review cards.
+
+### Draw and editing
+
+On AQ the reviewer accepted eight Draw diagrams per model, including the multi-port and spatial examples. Separate AR Chrome checks exercised moving a connected component, undo, redo, export and reimport, private Chat, cancellation, late responses, explicit layouts and photo requests. Sol passed all seven scenarios. Flash passed six. Its cancellation run stopped before the cancellation step because the circuit proposal was withheld. Flash passed cancellation on AS but failed to produce the drawings required for the late-response and private-sketch checks. The sketch failed validation before export. No privacy leak was observed in these runs.
+
+On AV, Flash passed six of seven first submissions. The private sketch was drawn and excluded from export. The separate round trip stopped after undo and redo when a language edit on the private follow-up failed verification. A fresh Flash retry and the first Sol round trip each passed all 15 checks, including exclusion of the private note, editing, reimport and preservation of the connected paths. The full release matrices remain outstanding.
+
+## Local follow-up on hosted confirmation
+
+[Draw Auto (#46)](https://github.com/LING-6150/whitescroll/issues/46) and [Relationship correctness (#48)](https://github.com/LING-6150/whitescroll/issues/48) remain open. The measurements below use isolated working copies and fresh browser submissions. The reviewer scored the visible results from saved screens and browser state. The prompts had been reused in earlier runs.
+
+### Focused browser review
+
+The last full focused run used 17 submissions per model. Each model received eight Chat requests, six New Class requests and three Draw requests. The six Chat and six New Class arithmetic prompts were paired. Two additional Chat cases checked previously withheld calculations.
+
+| Model | Chat | New Class | Draw | Complete |
+| --- | --- | --- | --- | --- |
+| DeepSeek Flash with native Lean | 8/8 | 6/6 | 3/3 | 17/17 |
+| GPT-6.2 Sol with generated guards | 8/8 | 6/6 | 2/3 | 16/17 |
+
+All 51 captured quiz keys agreed with the calculations. One Sol drawing stopped on a vertical alignment check. Both models showed the named ports at the correct wire endpoints. This review did not exercise export, reimport, undo or late cancellation. The later changes to heading authorization and worksheet symbols received separate checks.
+
+The reviewer also scored four more Chat problems per model. Five of eight responses were complete. Flash withheld one efficiency calculation and gave a circuit result without the requested rationale. Sol gave the two branch currents without the total. The four Flash problems are part of the 30 Chat requests below.
+
+### Broader first submissions
+
+The same 30 Chat requests ran on DeepSeek Flash on three successive local builds. These counts measure whether a response reached the user. They include incomplete deliveries. Timing includes concurrent testing and covers all 30 first submissions, including rejections.
+
+| Build | Delivered | Withheld | Median seconds | API requests | Transport retries |
+| --- | --- | --- | --- | --- | --- |
+| AE | 12 | 18 | 16.60 | 136 | 0 |
+| AI | 15 | 15 | 17.17 | 161 | 0 |
+| AK | 19 | 11 | 15.20 | 167 | 0 |
+
+Only ten of the 30 responses on AK clearly satisfied every requirement. Of the other nine deliveries, one used conflicting variable names, four lacked requested calculations or derivations, three left requested steps or reasoning implicit, and one repeated an explanation in another language. Withheld requests included unsupported operand provenance, missing unit evidence, invalid tool or reading formats and incomplete results. All six Flash Draw submissions in the broader set reached the browser on AK. One of those also appears in the focused review. These runs do not cover the full paired release matrices.
+
+### Verification after the review
+
+A worksheet had exposed coefficient names that the request assigned to unknowns. A later reading silently changed the requested variables to the internal output names. The verifier now reads explicitly assigned output symbols without showing the worksheet vocabulary. It checks exact spelling, order and membership with the shared Lean guards. A clarification that changes declared outputs fails.
+
+At that stage the independent reviewer saw no conflicting answer or partial slide on four fresh Chat and New Class submissions across both models. Both models withheld the solution. The later system checks above cover equation setup and the requested symbols.
+
+The remaining priorities include checking that charts deliver every requested calculation and representing derived constants and counts with explicit provenance. Keep separate scores for a complete answer, a partial answer, a withheld answer and a wrong publication.
+
+## Local checks for named answers and physical ports
+
+[Draw Auto (#46)](https://github.com/LING-6150/whitescroll/issues/46) and [Relationship correctness (#48)](https://github.com/LING-6150/whitescroll/issues/48) remain open. Independent reviewers reused locked prompts and scored the first visible browser responses. These are focused repeats on local code. They do not cover the full issue matrices. DeepSeek Flash used native Lean and GPT-6.2 Sol used the generated rules. The two backends were also tested separately for parity. A run during concurrent workspace edits failed the final file comparison and was excluded. The following runs used separate copies of 171 product files.
+
+### Draw
+
+Three of four displays passed. Sol passed both prompts. Flash passed the placement task and withheld the other diagram because a directed endpoint did not agree with the specified port label. The three delivered drawings preserved the required relationships. One Sol caption was visibly offset from its outgoing wire. No full export or editing pass is claimed here.
+
+### Arithmetic
+
+The first isolated repeat exposed a wrong verified lesson. It combined a per-group subtotal and an aggregate count, then repeated the result in the quiz key. All four statement checks had passed. A tool can add valid inputs exactly while the inputs refer to different scopes.
+
+The updated verifier requests a separate plan from the original task and the independently extracted targets. It shows the reader neither the draft nor the proposed answers. The registered calculator executes both plans. A disagreement on any corresponding value blocks publication. The blind check can withhold correct work if its own plan fails. A missing response, an incomplete class or an incorrect answer receives no full pass.
+
+| First browser submissions | DeepSeek Flash | GPT-6.2 Sol |
+| --- | ---: | ---: |
+| Chat, named arithmetic | 5/6 | 6/6 |
+| New class, named arithmetic | 2/6 | 6/6 |
+| Separate Chat regression repeats | 1/2 | 2/2 |
+
+The updated run displayed all requested numbers correctly on 21 of 24 arithmetic submissions. Nineteen passed end to end. Two classes stopped after correct pages. No displayed numerical answer or quiz key was wrong in this repeat. The Flash submissions for the earlier wrong total both failed before reaching the new check. In a separate controlled trial, both providers rejected a new plan that mixed a group subtotal and an aggregate count. The original failed browser case therefore remains unresolved.
+
+Flash also withheld a correct regression answer because its second plan used the wrong scale. Other failures included a shared unit conflicting with individual units, a result list outside the arguments object, and steps left unaccounted for. Individually retaining verified rows helps preserve correct work, but cannot make an incomplete lesson a pass.
+
+The independent checks do not satisfy the full acceptance criteria. The next evaluation should distinguish invalid input shape from disagreement between two executable plans and check the complete lesson after every correction.
 
 ## Independent checks on published main
 
@@ -717,6 +1174,33 @@ For each provider, five typed drafts required one live clarification each. The A
 The full suite ran 825 tests, with 822 passes and three skips. All three skipped tests passed in a separate 52-test native and live run. The application interpreter passed 17 MCP tests. These counts overlap. Early runs lacked browser or token dependencies in the selected process. The complete rerun used the browser interpreter with the workspace dependencies.
 
 The local `draw-review.html` and `draw-review.csv` in run B include 12 exact matches to earlier requests by prompt, model, entry and viewport. The earliest comparison used an older server with later browser assets. Archived provider call counts are unavailable and one timeout has no screenshot. Chrome decoded all 146 image instances offline across 38 comparisons. The viewer reuses images across comparison groups. These focused tests do not refresh the frozen 30-case release scores.
+
+### Independent drawing and calculation checks on 27 December
+
+The following results use separate local builds and uncached requests to DeepSeek Flash and GPT-6.2 Sol. The reviewers froze their questions and answer keys before submission. Known repeats check a change and keep the original score intact.
+
+**[#46 Draw](https://github.com/LING-6150/whitescroll/issues/46) remains open.** On build `5494bc31e9718b32`, the independent reviewer accepted 15 of 18 DeepSeek drawings and 17 of 18 Sol drawings. The six unfamiliar cases contributed 4/6 and 5/6 respectively. Both providers rendered a partial eclipse for a whole-body request. Rechecking the signed margin and receiver clearance fixed that geometry on both providers.
+
+On `7d6b32dc9b7e1c93`, each provider passed the 18 known drawings and a separate Chat request. Both passed the lamp movement, file transfer, undo, redo, cancellation and delayed response checks. Both also delivered the requested chart and lamp-use cards. The separate routing controls passed 5/6 on DeepSeek and 4/6 on Sol. DeepSeek failed to create a private sketch, leaving the export check for that sketch untested. Sol created and excluded its private sketch on export. Photo testing ended at the review dialog.
+
+A different reviewer froze another six drawings on that build. Each provider passed 4/6. Across twelve attempts, three boards were empty and one showed incorrect optics. All three directed routing problems passed on both providers. On `be6833f094317f37`, both providers produced the required point-source geometry. A separate controlled check also recovered shortened captions in both languages and withheld a fabricated modifier. These checks do not establish reliable recovery of arbitrary paraphrases.
+
+**[#48 verification](https://github.com/LING-6150/whitescroll/issues/48) remains open.** The [numerical gate](https://github.com/LING-6150/whitescroll/issues/45#issuecomment-8081420528) requires 20/30 complete answers in each entry with zero incorrect endorsements. The reviewer used the same 30 new bilingual questions in ordinary Chat and New class on `5494bc31e9718b32`. Each class counts once.
+
+| Provider | Entry | Tool dispatched | Tool returned | Requested numbers delivered | Fully correct |
+| --- | --- | ---: | ---: | ---: | ---: |
+| DeepSeek Flash | Chat | 29 | 28 | 4 | 3 |
+| DeepSeek Flash | New class | 28 | 28 | 1 | 1 |
+| GPT-6.2 Sol | Chat | 30 | 29 | 5 | 4 |
+| GPT-6.2 Sol | New class | 23 | 23 | 1 | 1 |
+
+Of 120 submissions, 103 were rejected, eight gave partial results and nine passed. No incorrect numerical answer or quiz claim was visible. One partial DeepSeek answer received an unjustified internal goal approval. Both models subsequently identified the two requested results in both entries on `3c1b6ddd84a711af` and withheld the one-result calculation. Neither delivered a complete answer to that request. The main remaining work is to plan multiple independently checkable outputs, preserve their units and carry each result into the rendered answer and lesson. Keep first-attempt and corrected scores separate in the next independent run.
+
+### Overlength clarification and sketch privacy
+
+On local build `3bc14975a1952aed` the caption limit remained 48 characters. Controlled probes supplied fresh synthetic oversized strings and asked the live providers for alternatives. A separate read selected a fitting alternative or rejected all choices. Both providers successfully shortened three redundant captions, including an English caption of 60 characters and a Chinese caption of 55. On three denser captions DeepSeek withheld all three and Sol accepted two. The independent reviewer found all eight delivered captions faithful. A previous attempt that picked the first fitting alternative had lost essential information. A valid length alone cannot establish that a caption is faithful.
+
+Both providers created a private sketch in ordinary Chat and passed the browser check that export excludes private marks. DeepSeek omitted a requested explanation. This remains a content failure. On three known Draw repeats per model, the independent reviewer accepted both point-source projections and one labeled setup. The other three boards stayed empty after evidence, ink or placement checks failed. The earlier rejected and incomplete attempts stay in the review record.
 
 ## Issue status
 
