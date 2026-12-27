@@ -39,3 +39,38 @@
 @media(max-width:540px){
   body:has(#askHere:not([hidden])) #tools{bottom:200px}
 }
+
+/* The repository link follows the lesson controls without covering the board. */
+#demoRepo{
+  justify-content:center;height:44px;padding:0 13px;gap:0;border-radius:12px;
+  color:#202a31;text-decoration:none;font-size:13px;font-weight:600;white-space:nowrap
+}
+#demoRepo span{margin-right:4px}
+#demoRepo span:first-child{font:22px/1 system-ui;color:#966100;margin-right:6px}
+#demoRepo svg{width:14px;margin-left:6px;color:#55706b}
+#demoRepo:hover{border-color:#8dc4b4;background:#f3fbf8}
+#demoRepo:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+@media(min-width:801px) and (max-width:1350px){
+  header:has(#demoRepo){gap:10px}
+  header:has(#demoRepo) .brand{min-width:0}
+  header:has(#demoRepo) .pages{position:static;transform:none;flex:none}
+}
+@media(max-width:1250px){
+  #demoRepo{padding:0 10px}
+  #demoRepo span:nth-child(2){display:none}
+}
+@media(max-width:800px){
+  #demoRepo{position:fixed;right:var(--pad);top:68px}
+}
+@media(max-width:540px){
+  #demoRepo{top:62px}
+}
+@media(max-width:360px){
+  #demoRepo span:first-child{display:none}
+}
+/* In landscape the figure fills the left side and the toolbar stacks on the right. */
+@media(min-width:700px) and (max-height:500px) and (orientation:landscape){
+  body:has(.figureLayout>#board,.figureReplay) header:has(#demoRepo) .pages{position:absolute}
+  body:has(.figureLayout>#board) #demoRepo{position:fixed;left:58vw;right:auto;top:52px;padding:0 8px}
+  body:has(.figureLayout>#board) #demoRepo span{display:none}
+}

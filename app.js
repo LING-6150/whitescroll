@@ -2227,6 +2227,18 @@ if(demo){
     if(!controller&&!drag&&book().inclineDemo)activeView.section.querySelector('.reverseRamp')?.click();
   };
   $('hint').after(predict);
+  // Only the hosted demo links out. Keep both standalone files self-contained.
+  if(!$('demoData')){
+    const repo=document.createElement('a');
+    repo.id='demoRepo';
+    repo.className='dock';
+    repo.href='https://github.com/LING-6150/whitescroll';
+    repo.target='_blank';
+    repo.rel='noopener noreferrer';
+    repo.setAttribute('aria-label','Star on GitHub (opens Whitescroll in a new tab)');
+    repo.innerHTML='<span aria-hidden="true">☆</span><span>Star on</span>GitHub'+icon('arrow',14);
+    $('demoSwitch').after(repo);
+  }
   $('demoSwitch').hidden=false;
   $('demoSwitch').onclick=()=>{
     $('toast').hidden=true;
