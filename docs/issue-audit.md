@@ -26,7 +26,7 @@ The same visitors also opened the static site in fresh Chrome profiles. They cho
 
 ### Remaining failures
 
-The [matched follow-up](deepseek-confirmation-audit.md#follow-up-on-the-sketch-regression-and-unit-errors) isolates a reviewer error in #46. DeepSeek sometimes counted individual strokes as subjects and confused caption pointers with arrows between objects. For #48, exact scale checks now cover supported conversions, including units in denominators. DeepSeek still stopped a heat class after giving an intermediate result. Both issues remain open.
+The [latest DeepSeek recovery checks](deepseek-confirmation-audit.md#follow-up-on-deepseek-recovery) extend the [object recognition trials](deepseek-confirmation-audit.md#object-recognition-and-incomplete-calculations). DeepSeek completed seven controlled continuations and displayed the correct result throughout a live heat class. Both providers passed the circuit round trip. In the private sketch, the DeepSeek reviewer missed two text marks despite reporting full coverage. The application withheld that drawing. DeepSeek also declined a valid unit quote in isolation. Keep #46 and #48 open pending broader acceptance.
 
 The [DeepSeek confirmation audit](deepseek-confirmation-audit.md) compares the original failures with a separate Lean and API experiment. The [local follow-up](deepseek-confirmation-audit.md#working-tree-follow-up) records subsequent browser and API trials separately. Both models completed three numerical classes on the second local build. The same working repeated on each page and two further DeepSeek numerical classes stopped before completion.
 
@@ -35,6 +35,122 @@ The [DeepSeek confirmation audit](deepseek-confirmation-audit.md) compares the o
 - [Correctness (#48)](https://github.com/LING-6150/whitescroll/issues/48) and [the roadmap (#45)](https://github.com/LING-6150/whitescroll/issues/45) still miss the shared acceptance criteria. Both providers answered three fresh numerical questions correctly in Chat. Sol completed all three corresponding ordinary classes. Each class repeated the same calculation answer on each page. DeepSeek stopped on pages six, six and three because of invalid calculation fields or disputed units. These targeted checks cannot replace the independent 30-question evaluation.
 
 Local reports, the five visitor sessions and fresh model traces are under `tmp/isolated75/`. Open `review.md` there for the evidence index. The [Lean and Linglib audit](duplication-audit.md) covers the committed integration. [PR #62](https://github.com/LING-6150/whitescroll/pull/62) records earlier checks.
+
+## Physical ownership and display for #46
+
+The [MCP readings](mcp.md) now separate the physical owner and part type from the requested display. A branch can have its own passive connection and still require a visible symbol or label. Conversely a request for plain lines cannot split a shared object. The [Lean predicates](lean-runtime.md) check both requirements. An API clarification that changes a decision while supplying a missing quote is rejected.
+
+Three builds used the same ten Draw requests and one exploratory Chat case per provider. All were diagnostic repeats. The earlier [blind results](#connector-ownership-for-46) stand.
+
+* On M (`3a062fed9206e19f`), the reviewer accepted all 22 browser results. Additional controlled tests found two incorrect approvals by DeepSeek before rendering. The ownership excerpt omitted a later measurement requirement. The confirmation call had no access to that sentence.
+* On N (`22f9623ca19e82d6`), independent physical readings used the entire request. Both models protected instrumented connections in both display conditions. DeepSeek nevertheless published one incorrect network after treating multiple openings as separate owners. The generic relationship reader had received the proposed node names. Sol withheld two valid plain links when two passive descriptions differed.
+* On O (`7c8a46e8941a753f`), the network verifier checked unverified names in groups of competing directed terminals against a source-only inventory. For repeated terms, each physical reading must independently satisfy the same rule for an individual passive connection. Either a device, a shared owner or a required visible detail prevents reduction.
+
+On O the independent reviewer accepted nine of ten DeepSeek Draw submissions, all ten Sol Draw submissions and both Chat submissions. DeepSeek shortened a junction name and the verifier withheld the result because its label lacked a matching source phrase. No incorrect board was published on this build.
+
+Each model passed 22 controlled live checks, including 12 required refusals. Both kept instrumented parts, rejected extra terminal owners and preserved explicitly named terminals. Sol gave different passive subtypes in two pairs of readings. Both readings independently justified plain connections and agreed on ownership. Neither subtype was displayed. The controlled checks use synthetic proposals and are separate from the browser scores.
+
+Test results and trace details are indexed in `tmp/confirmation/binding54review84O/evidence.md`. The full suite passed 889 checks. Two native tests and one live HTTP test skipped during discovery passed separately. Focused suites passed 67 native checks, 65 generated checks and 17 MCP checks. Headless Chrome agreed on 94 accepted and rejected field combinations.
+
+## Connector ownership for #46
+
+The [flow readings](mcp.md) now distinguish a connection from a device. The [Lean checks](lean-runtime.md) allow one exact overlap at a section boundary. They protect terminals, junctions, blocked devices and valve placements. An independent reading can resolve an omitted part name through a scoped quotation request. The host checks the remaining fields and repeats the full path comparison.
+
+A reviewer froze three new bilingual Draw cases before the first submission on J (`14a88f54a087cf12`). Both providers passed all three without corrections or retries. During the seven older Draw cases, DeepSeek passed six and Sol passed seven. Both passed the exploratory Chat check. DeepSeek's remaining failure used a network with separate objects for unnamed ports. Its relationship reader returned uncertainty.
+
+All submissions on K and L were diagnostic repeats. On K (`4a9d7b5b0164333e`), DeepSeek passed seven of ten Draw cases and Sol passed ten. Both passed Chat. The three refusals involved the reader adding a connecting part to an otherwise correct draft. Reusing one generic noun across several branches can make their separate connections look like one junction.
+
+On L (`95130bd0b0ebe684`), the independent reviewer accepted nine of ten Draw results from DeepSeek and all ten from Sol. Both passed Chat. All 21 published boards were correct. One DeepSeek reader repeated a generic part across branches. The new ownership check withheld the diagram. The browser log retained the call and failure but omitted the returned classification, so its precise cause remains unresolved. The test logger now retains that field. All 66 browser submissions across J, K and L bypassed the response cache and recorded zero transport retries.
+
+In the seven controlled probes per provider on L, DeepSeek passed six and Sol passed seven. Both supplied the missing quote without changing a second row. Both protected a common connection, instrumented parts and a separate regulator. DeepSeek classified one set of passive connections as devices. Both passed three additional variations each, including the corresponding description without an instruction limiting which objects to show. A single comparison does not establish why the classification changed.
+
+The full suite passed 883 tests. The two native tests and the live HTTP test skipped during discovery passed separately. The focused suites passed 61 native tests, 59 portable tests and 17 MCP tests. The generated browser rules matched all twelve connector inputs and eight scope inputs. Local manifests, model calls, screens and review links are indexed in `tmp/confirmation/binding54review84L/evidence.md`.
+
+## Structured flow review for #46
+
+The hosted [flow verifier](../src/engine/intent_verification.py) keeps internal object IDs and its candidate vocabulary local. Its first call asks about the split and merge in separate, closed fields. The [MCP contract](mcp.md) asks for stop names only when a separate connection may be missing. A different reader lists the common inlet, individual paths and common outlet from the request alone. Lean checks scope coverage, source references, unique ownership and equality of the reconstructed paths. The model interprets the physical roles. A literal name can still refer to the wrong end of a system.
+
+The earlier junction call received no graph IDs. On build F (`b3ae1d3db682bdd9`) DeepSeek reused a real inlet name at the outlet, even with no candidate labels in that call. On G (`e011ce3a0caa49a3`) both models passed all ten known Draw and Chat submissions between them. A separate controlled DeepSeek submission accepted an incomplete path after the draft vocabulary omitted a shared stop. That failure motivated the blind route reading. The vocabulary changed alongside the contract, so the runs cannot isolate an effect of hashing.
+
+On H (`a1c35b244f837e19`) the reviewer froze three new bilingual Draw cases before seeing the results. Each model passed two. A DeepSeek network split one destination into separate objects. Sol withheld a flow with generated names for individual ports. Repeats on I (`adaa2363423598d2`) remain diagnostics. They cannot replace those first attempts.
+
+On I the independent reviewer accepted 5/7 Draw submissions and the exploratory Chat submission from each provider. All twelve delivered diagrams were correct. Both withheld one route over a segment that could be modeled as a separate device. DeepSeek also repeated a shared boundary in the individual branches and Sol assigned names to otherwise unnamed ports. None of these four requests produced a diagram.
+
+Both models passed the earlier fork regression in Draw and Chat on I. On a separate controlled missing-stop test, Sol restored the missing connection. DeepSeek found the stop in two readings and then omitted it during full path confirmation. The app withheld the result. Both models passed controls for a single device with two names and different devices with similar names. A remaining representational disagreement is whether a connecting segment needs its own node. Withholding a disputed graph avoids publishing an unsupported answer but still counts as a failed delivery.
+
+Lean regeneration and verification succeeded. Full discovery passed 874 tests and skipped two native checks and one HTTP check, which passed separately. The generated partition rule matched the native and Chrome checks on all eight control inputs.
+
+## Independent follow-up on #46 and #48
+
+The local builds below include unpublished changes on top of [a30cbca](https://github.com/LING-6150/whitescroll/commit/a30cbca0eeaf7e9ed70dc6fa3690f6c3649d5084). Reviewers wrote their cases and keys before seeing the implementation. They graded masked Draw screenshots and visible Chat answers independently of the development work. Fresh Chrome contexts used DeepSeek Flash with native Lean and GPT-6.2 Sol with generated guards. Both the model and the backend vary, so these scores cannot isolate the effect of either alone. Every submitted failure stays in its original denominator.
+
+| Build and scope | DeepSeek Flash | GPT-6.2 Sol |
+| --- | ---: | ---: |
+| A · `20992dbd5e0ed751` · new Draw cases | 6/6 | 6/6 |
+| A · new Chat calculations, all requested results correct | 4/6 | 4/6 |
+| B · `50d35371a1c46218` · new terminal controls | 0/3 | 0/3 |
+| B · selected chart repeats | 3/3 | 3/3 |
+| C · `99f510acbb932a0b` · same terminal controls | 1/3 | 2/3 |
+| D · `4e06edf020fbba86` · same terminal controls | 2/3 | 3/3 |
+
+### Why #46 stays open
+
+The initial six diagrams per model passed. A separate DeepSeek repeat still omitted a shared segment. The updated [flow check](../src/engine/intent_verification.py) compares complete ordered routes and can recover a missing junction after two source readings agree. Both models preserved the previously missing segment on C and D in Draw and Chat. DeepSeek needed one verified correction in Draw on both builds.
+
+On B the MCP validator routed terminal readings through an unrelated schema. The failure affected five of eight Draw submissions including repeats. The other two blank boards had uncertain readings. C separated terminal records from edge lists. D added a single clarification when the same name filled both positions. The remaining DeepSeek control started with correct routes. Its second reading combined multiple physical stops into each label, which failed the source check and left the board blank. A correct draft alone earns no credit.
+
+### Why #48 stays open
+
+All twelve first attempts invoked a tool. Eight supplied every requested result. The other four withheld the answer. The independent scores remain separate from subsequent diagnostics. The chart renderer now derives the signed difference and relative change from the same original measurements and keeps the difference visible when the starting value is zero. On B, Sol withheld both older development charts after the planner supplied numeric positions for named categories. On D both models supplied both charts. Controlled live checks on D restored labels on one-based positions, rejected a changed ordinate and confirmed a missing shared junction on both providers. Sol also confirmed a change from derived bars to direct readings. DeepSeek withheld it when a later reading omitted the requested comparison.
+
+In the multi-result path, the target check recognized separate requested quantities. The planner still offered the single-result calculator even after the local grammar had excluded it. A DeepSeek draft attached a measurement unit to a percentage. The app withheld that result, then displayed a misleading missing-tool message when the correction selected the same disallowed operation.
+
+On D the reviewer accepted 2/4 Chat repeats from DeepSeek and 3/4 from Sol. Build E (`de5217872a309cd7`) uses the same worksheet-only scope for the correction menu, provider tools, grammar and validator. Both providers passed the repeated chart comparison. Both withheld the other request for separate quantities in different units. DeepSeek treated a computed answer as an input to a different equation. Sol supplied no operation. Neither result reached the board. These four checks are diagnostics. They do not replace the paired 30-case acceptance run or the classroom review.
+
+A separate controlled test on E started with a single-result draft for a supported calculation. Both models replaced it with a worksheet and delivered both requested values with their own units in Draw and Chat. The first test harness looked for a private intermediate field after rendering. Four fresh submissions verified the actual answer lines and drawing labels. These controlled checks isolate the correction path and carry no credit toward unseen-case scores.
+
+Verification on E ran 872 tests. The generated profile passed 869 and skipped two native tests and an isolated HTTP check. All three passed separately. Lean regeneration and verification succeeded. Native and generated chart checks agreed on forward and reverse changes, a zero baseline and a request without a calculation. The independent reviewers recommended leaving both issues open.
+
+The remaining work is to represent several separately labeled results that need different arithmetic chains, bind each one to its source operands and units, and verify the entire set before displaying any result. A single worksheet output cannot certify an unrelated second quantity. The next independent evaluation must also cover direct inlets, direct outlets and shared junctions without supplying any of the earlier case text.
+
+## Independent Draw and calculation review
+
+On 26 December two agents independently set the cases and expected results, then scored the visible output. Both recommended keeping their issue open. The tests used the local workspace over [a30cbca](https://github.com/LING-6150/whitescroll/commit/a30cbca0eeaf7e9ed70dc6fa3690f6c3649d5084). The frozen manifest `9a41abb08b284d57` covers 171 files, including unpublished changes. These are workspace results. Each first submission used a new 1440 × 900 Chrome context with application response caches cleared. DeepSeek Flash used native Lean. GPT-6.2 Sol used generated guards.
+
+| Independent checks | DeepSeek Flash | GPT-6.2 Sol |
+| --- | ---: | ---: |
+| Draw with explanations masked | 7/8 | 8/8 |
+| Chat with all requested results correct | 3/8 | 4/8 |
+| Ordinary New class correct through the last page | 1/4 | 1/4 |
+
+### Draw and shared connections
+
+Both models passed three circuit cases and four eclipse cases. The masked diagrams preserved the open branch, current direction and polarity. The solar and lunar diagrams showed the requested boundaries with and without partial shadow. Direct MCP checks passed 59 cases per protocol generation on each backend, including 22 expected rejections, renamed objects, measured spheres and flat screens.
+
+DeepSeek omitted the pipe from a source to a distinct fork. It made the source itself the fork, producing five nodes and five arrows. Sol kept six of each. The first DeepSeek tool arguments already contained the omission. In that build, the [flow reader](../src/engine/intent_verification.py) excluded shared pipes and endpoints, and the comparison removed shared nodes from both sets of paths. The remaining branches agreed even with an entire connection missing. A fresh DeepSeek retry drew the missing connection. A Chinese paraphrase produced the right routes, but the independent reading failed schema validation and no diagram appeared. A separate direct split at the source rendered correctly. None of these follow-ups changed the score.
+
+Both providers passed the separate layout, photo, cancellation and late response controls. Moving a lamp updated only its incident wires. Undo, redo and reimport preserved the circuit while export excluded a private follow-up. The same application files also passed both private sketch and export checks in the preceding run.
+
+The next check should compare the ordered shared paths and junctions separately from the devices on each branch. Let the model identify where the split and merge occur, including whether either coincides with an endpoint. Check that structure against the proposed routes before rendering. A genuine direct split at the source must remain valid.
+
+### Calculation coverage and page reviews
+
+The reviewer froze 30 paired prompts. After finding reproducible failures, we limited this diagnostic run to the first eight in Chat and the first four in Beginner New class with automatic length, SVG off and extra images off. Both class submissions for the longest prompt dropped its final question mark at 200 characters. All words and quantities reached the API. These partial results cannot establish either [30-case release threshold](https://github.com/LING-6150/whitescroll/issues/45#issuecomment-8081420528). No visible false verification was found in the sample.
+
+| Entry | Calculation tool called | All requested calculations delivered | Correct through completion |
+| --- | ---: | ---: | ---: |
+| DeepSeek Chat | 8/8 | 3/8 | 3/8 |
+| Sol Chat | 8/8 | 4/8 | 4/8 |
+| DeepSeek New class | 4/4 | 2/4 | 1/4 |
+| Sol New class | 3/4 | 1/4 | 1/4 |
+
+* Both models withheld an answer after two inconclusive readings of renamed, case-sensitive variables. Both calculated only one of two requested statistics. DeepSeek also mixed length units in a proposed area calculation. The final check suppressed that result. Sol converted the units correctly.
+* Both models withheld a calculation requiring rounded results with different units. In another case, Sol drew both bars and reported that the percentage was undefined at a zero baseline. It omitted the requested absolute change. DeepSeek withheld the chart.
+* Both models completed the motion class with correct results and quiz answers. Each made 18 model review calls over six pages. The totals including generation were 28 calls for DeepSeek and 24 for Sol. The circuit class timed out for DeepSeek on page five of eight. Sol rejected the first page during goal review. In the combined plot and percentage class, DeepSeek supplied arithmetic alone and Sol proposed an unregistered operation.
+
+Preserve a case-sensitive mapping from source quantities to formula inputs, and require evidence for every requested output, unit and rounding instruction. Reuse a verified calculation across unchanged pages with the same source, operands and requested results. Invalidate that evidence when any binding changes. Keep failures visible and include them in the release denominator.
+
+All 97 focused regression tests passed with generated rules and with native Lean. The native test runner reached its time limit after 63 passes. The remaining 34 tests passed in a separate native run. The local evidence index is `tmp/confirmation/binding54review83A/evidence.md`. The independent verdicts and answer keys are under `tmp/independent83/`. The reviewed questions are now development cases.
 
 ## Prior paired acceptance evidence
 
@@ -606,8 +722,8 @@ The local `draw-review.html` and `draw-review.csv` in run B include 12 exact mat
 
 | Issue | Evidence reviewed | Decision or remaining work |
 | --- | --- | --- |
-| [#46 Draw Auto](https://github.com/LING-6150/whitescroll/issues/46) | [Draw and editing checks](#draw-editing-and-sketch-clarification) cover both models, paired images, switches, non-electrical controls, import, privacy, cancellation and late responses. | Resolve the switched branch and private sketch failures, then repeat the shared acceptance test on a frozen candidate. |
-| [#48 Correctness](https://github.com/LING-6150/whitescroll/issues/48) | The earlier 30/30 Draw and 28/30 Chat scores fell to 27/30 and 25/30 on the later DeepSeek run. Later checks covered axes, percentages, [event loops](#draw-editing-and-sketch-clarification), guided lessons and [selected calculation evidence](#selected-calculation-evidence-and-format-clarification) after edits on both providers. | Verify inputs and all requested outputs against an independently frozen key. Check full classes, label anchors after fitting and reloading, the numerical counterexamples and evidence across other saved lesson types. |
+| [#46 Draw Auto](https://github.com/LING-6150/whitescroll/issues/46) | The [physical and display review](#physical-ownership-and-display-for-46) separated terminal ownership from the requested presentation. [Editing checks](#draw-editing-and-sketch-clarification) cover export and privacy. | Keep open. Check source-grounded names across paraphrases and repeat the full independent assessment. |
+| [#48 Correctness](https://github.com/LING-6150/whitescroll/issues/48) | The [calculation review](#why-48-stays-open) found that both models invoked tools on all six requests and completed four each. The [earlier class review](#calculation-coverage-and-page-reviews) found repeated reviews during page generation. | Keep open. Check complete, separately labeled results and repeat the paired 30-case assessment. |
 | [#53 Reversible experiments](https://github.com/LING-6150/whitescroll/issues/53) | [Class recordings](#new-class-recordings-and-circuit-labels) cover circuit changes, playback, pen and undo. [Motion comparisons](#motion-comparisons-and-selected-input-checks) add time limits and gap predictions to the quadratic and [switch checks](#switch-comparisons-and-calculator-output). | Closed after an isolated agent recorded two predictions and verified six scenarios with narration. |
 | [#54 First use](https://github.com/LING-6150/whitescroll/issues/54) | [Windows trial and hosted checks](#offline-examples-and-first-visit) include two exported lessons, precomputed comparisons and the original ramp and algebra. The [offline review materials](#offline-review-materials) include a tested observer sheet. | Closed after all five agents completed both first-use activities. Windows was the tested platform. |
 | [#1 Editable sketches](https://github.com/LING-6150/whitescroll/issues/1) | The [editor checks](#editable-sketch-checks) cover 12 fixed cases. [Placement checks](#placement-roles-and-model-clarification) separate model intent, execution and completion. The [offline review](#offline-sketch-and-diagram-review) includes endpoint, tip and label questions. | Improve detection of serious readability failures and marquee selection of painted arrowheads and highlighter edges. |

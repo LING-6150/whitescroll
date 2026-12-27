@@ -1,6 +1,5 @@
 """Check independent, typed readings of hosted automatic diagrams before publication."""
 from collections import Counter
-from contextlib import closing, nullcontext
 from fractions import Fraction
 from itertools import pairwise
 import json
@@ -39,28 +38,42 @@ leaving the state unchanged is one event with that same ID twice. Include that e
 requires no state change. Returning to another state changes the destination.
 An initial condition never implies a transition into that state. Count only the explicitly
 requested actions from their stated starting conditions. Reuse an edge for repeated traversals."""
-_FLOW = """Return {"blocked":["ID"],"placements":[["valveID","deviceID","side"]],"branches":[["ID"]]}.
-blocked is a flat array of strings. List only the components themselves explicitly shut, closed
-or unavailable. Never mark other devices blocked merely because water cannot reach them.
-For a valve positioned relative to a device, give its placement. Side is "before" for upstream,
-"after" for downstream, "unknown" for unspecified adjacency. Never guess the side.
-Then group the devices by physical path. One array per route, with all its devices in travel
-order, even on idle routes. Include every filter and pump. A valve recorded in placements can
-be omitted from its device's array. Never add a route for a junction, valve or flow status.
-Exclude shared pipes, inlet and outlet. Separate parallel devices into different arrays.
-Use only the request for facts. Use exact IDs from the vocabulary throughout. If no blockages
-or placements are mentioned, the corresponding list is empty."""
-_BRANCHES = """Return only {"branches":[["ID"]]} using the supplied identifiers. Trace the separate
-physical paths from split to rejoin. On each path list its devices in order, including any that
-receive no flow. Retain each filter. Include a valve on the path it controls. Exclude shared
-boundaries and junctions. An empty array means an explicitly described pipe bypassing all devices.
-If the number or grouping of paths is unclear return {"branches":null}."""
-_BLOCKED = """First identify each component that is explicitly closed, shut or unavailable,
-including its type and position, from the request alone. Then find its ID in the unordered
-vocabulary. Never substitute a nearby device that receives no flow. If a named component
-or its control is missing, or if ownership is ambiguous, return status unclear. Otherwise
-return only {"blocked":["ID"]} with the exact IDs of the closed components, each once.
-Use an empty list when nothing is closed."""
+_FLOW = """Trace the physical routes independently from the original request.
+Return blocked, placements and branches. Use exact source names as references.
+For each branch give an array of names in source-to-sink order. Start at the actual
+source. Follow every shared segment to the point of division. Include that point
+on every path, even if the request gives it a descriptive noun instead of a proper
+name. Trace each path through every device and valve, even on a closed route.
+Repeat the shared collector and final sink on each path when they are separate.
+Include a stop only once when the terminal itself splits or collects. Multiple
+ports on a device do not create a separate junction. A connecting segment alone
+is not a device. Use consistent, short verbatim names, preserving distinguishing
+words. Never invent IDs, translate names or omit stops to fit an assumed layout.
+List in blocked only explicitly shut or unavailable components. A device downstream
+of a closed valve is not itself closed. Give placements only for valves positioned
+relative to another device as [valve,device,side], with side "before" for upstream
+or "after" for downstream. Never guess the side. Use empty arrays for absent
+blockages or placements. If any required fact is ambiguous return status unclear."""
+_FLOW_SECTIONS = """Read only the original request. Return flowSections with five fields.
+Trace the complete route in physical order, regardless of sentence order.
+fromSource: list the common source first, followed by every common device up to AND
+INCLUDING the point where the paths separate. If the source itself divides the flow,
+this array has only the source. Always include a separate fork when one is stated.
+paths: list each path between the split and merge as an array of its own stops,
+including idle devices and valves. Use [] for an empty bypass. Exclude shared stops.
+toSink: start with the common joining point and list every common device through
+the sink. For separate arrivals directly at the sink, list just the sink.
+Use short verbatim source names with all distinguishing words. Do not create nodes
+for unnamed ports or passive connecting lines. Treat them as edges. Retain named
+or controlled parts and all junctions. Never invent labels or translate names.
+blocked: list only devices explicitly closed. placements: give [valve,device,side]
+for each valve specified relative to another device, with "before" for upstream and
+"after" for downstream. Use [] for absent blockages or placements. If ambiguous
+return status unclear."""
+_BLOCKED = """Identify each explicitly closed, shut or unavailable component from the request.
+Return blocked as an array of exact source names, each once. Never substitute a nearby
+device that receives no flow. Use an empty list if nothing is closed. If ownership is
+ambiguous return status unclear."""
 _DIRECTION = """Set directed to true for arrows, dependencies, transitions, flows or
 other directional relations. Set directed to false for undirected connections,
 including paths depicted as lines without arrows regardless of the order of endpoint names.
@@ -158,21 +171,20 @@ def scope(op, args):
 
 
 def _reference(kind, source, args):
-    # Stable ordering prevents leaking path order. For a flow even a display
-    # label can disclose the switch state, so provide only its identifiers.
+    # Flow routes must be independently enumerated. A candidate vocabulary
+    # could make a missing stop invisible to the reader.
     data = {"request": source}
     if kind in ("events", "links"):
         data["nodes"] = dict(sorted(args["labels"].items()))
         data["eventNames"] = sorted({link[2] for link in args["links"] if len(link) == 3})
         if kind == "links":
             data["ordered"] = "ordered" in args["checks"]
-    elif kind == "flow":
-        data["identifiers"] = sorted(args["labels"])
     return data
 
 
 def _read(kind, instructions, data, complete, *, verification_tool=None, component=None, evidence=None):
-    from ..mcp.readings import ExcerptFormat
+    from .completeness import structured_reply
+    from ..mcp.readings import ConnectorFormat, ExcerptFormat
     from ..mcp_tools import COMPONENT_TOOL, SKETCH_TOOL, SOURCES_TOOL, VERIFICATION_TOOLS, verification_contract
     if verification_tool is None:
         verification_tool = COMPONENT_TOOL
@@ -192,32 +204,46 @@ def _read(kind, instructions, data, complete, *, verification_tool=None, compone
     request["verification_tool"] = verification_tool
     if component is not None:
         request["verification_component"] = component
-    stream = complete(request)
-    chunks, size = [], 0
-    with closing(stream) if hasattr(stream, "close") else nullcontext():
-        for token, metadata in stream:
-            if evidence is not None:
-                if metadata.get("transportRetries"):
-                    evidence["transportRetries"] = metadata["transportRetries"]
-                evidence[VERIFICATION_TOOLS[verification_tool]] = (
-                    "strict_tool" if metadata.get("strict_tool") == verification_tool else "json")
-            size += len(token)
-            if size > 8192:
-                raise GraphError("Relation check exceeded the response limit. " + _HINT[kind])
-            chunks.append(token)
-    try:
-        result = json.loads("".join(chunks), object_pairs_hook=_unique)
-    except (ValueError, RecursionError):
-        raise GraphError("The reading was incomplete or contained duplicate JSON fields.") from None
+
+    def observe(metadata):
+        if evidence is not None:
+            if metadata.get("transportRetries"):
+                evidence["transportRetries"] = metadata["transportRetries"]
+            evidence[VERIFICATION_TOOLS[verification_tool]] = (
+                "strict_tool" if metadata.get("strict_tool") == verification_tool else "json")
+
+    error = GraphError("The reading was incomplete or contained duplicate JSON fields.")
+    result = structured_reply(request, complete, error, observe=observe, evidence=evidence, limit=8192)
     if not isinstance(result, dict):
         raise GraphError("Expected one structured reading.")
     for attempt in range(3):
         try:
             validated = contract.call(result)["reading"]
+            if component == "flowSections" and evidence is not None and result["reading"] != validated:
+                evidence["joinedBoundaries"] = True
             if (verification_tool == COMPONENT_TOOL and component != "support"
                     and validated == {"status":"unclear"}):
                 raise GraphError("The disputed component is unclear.")
             return validated
+        except ConnectorFormat as dispute:
+            row = dispute.row
+            pairs = [(r["start"], r["end"]) for r in result["reading"]["flowLinks"]]
+            if (attempt or component != "flowLinks" or not same_facts(pairs, data["pairs"])
+                    or not guards.selection(["port", "segment"], [row["kind"]])):
+                raise
+            # Preserve every endpoint, role and existing quote. The only
+            # writable field is a missing excerpt for one passive connection.
+            if evidence is not None:
+                evidence.setdefault("formatClarifications", []).append(["flowLinks", "literal"])
+            part = _read(kind, 'Return {"exact":"..."} with just the head noun naming the '
+                         'reported part between start and end, copied from the request. '
+                         'If it is absent or unclear return status unclear.',
+                         dict(request=data["request"], start=row["start"], end=row["end"],
+                              kind=row["kind"]), complete, component="exact", evidence=evidence)
+            if not guards.quoted(data["request"], part.get("exact")):
+                raise
+            row["literal"] = part["exact"]
+            continue
         except ExcerptFormat:
             quote = result["reading"]["evidence"]
             if attempt or not guards.quoted(data.get("request"), quote):
@@ -286,6 +312,27 @@ def _read(kind, instructions, data, complete, *, verification_tool=None, compone
             reading = result["reading"]
             if any(reading.get(k) != "match" for k in spatial.AXES):
                 raise
+            gaps = spatial.pointer_gaps(reading, data)
+            if gaps:
+                # No candidate assignment is supplied. A new mapping must agree
+                # with the existing labels, then pass MCP and the geometry check.
+                selection = _read(kind,
+                    'Return {"captions":[...]} with one caption ID per pointer, in the given order. '
+                    'Confirm from the original request that each connector explicitly links a caption '
+                    'to its own named shape. Match the requested wording and actual direction. '
+                    'For an arrow between subjects or a reversed, crossed or ambiguous pointer '
+                    'return status unclear.',
+                    dict(request=data["request"], captions=data["captions"],
+                         pointers=[context for _, _, _, context in gaps]), complete, evidence=evidence)
+                wanted = [str(label) for _, _, label, _ in gaps]
+                if not guards.ordered_rows(wanted, list(map(str, selection.get("captions", [])))):
+                    raise GraphError("Independent pointer labels disagree.")
+                for row, endpoint, label, _ in gaps:
+                    row[endpoint] = label
+                    row["kind"] = "pointer"
+                if evidence is not None:
+                    evidence["pointerClarifications"] = len(gaps)
+                continue
             available = _free_captions(reading, data)
             absent = _unbound_labels(reading, data, available)
             if not absent:
@@ -328,13 +375,6 @@ def _unbound_labels(reading, data, free=None):
             for r in reading["relations"]):
         return absent
     return []
-
-
-def _unique(pairs):
-    data = dict(pairs)
-    if len(pairs) != len(data):
-        raise ValueError
-    return data
 
 
 def _linear_components(statement):
@@ -382,10 +422,32 @@ def clarified_read(kind, instructions, data, complete, *, clarification, evidenc
     def read(prompt):
         return _read(kind, prompt, data, complete, evidence=evidence, **contract)
 
-    from ..mcp.readings import EditListFormat, QuestionFormat
+    from ..mcp.readings import EditListFormat, FlowEvidenceFormat, JunctionFormat, QuestionFormat
 
+    component = contract.get("component")
+    flow_fields = {"flowOwnership": ("flowOwnership", "kind"), "flowDisplay": ("flowDisplay",)}
+    invalid_citation = False
     try:
         first = read(instructions)
+    except FlowEvidenceFormat as dispute:
+        if component not in flow_fields:
+            raise
+        first = dispute.reading
+        invalid_citation = True
+    except JunctionFormat as dispute:
+        if contract.get("component") != "flowStops":
+            raise
+        if evidence is not None:
+            evidence.setdefault("formatClarifications", []).append(dispute.repeated)
+        fresh = read(instructions + "\n" + clarification +
+                     " A terminal cannot be its own separate junction. Quote two distinct stops "
+                     "for each shared connection. If this is impossible, return status unclear.")
+        ends = {r["side"]: [r["terminal"], r["junction"]] for r in fresh.get("flowStops", [])}
+        if not guards.same_rows(list(ends), list(dispute.ends)) or any(
+                not guards.ordered_rows(pair, ends[side])
+                for side, pair in dispute.ends.items() if side not in dispute.repeated):
+            raise GraphError("The unchanged terminal readings must agree.") from None
+        return fresh
     except EditListFormat as dispute:
         original = dispute.reading
         if contract.get("component") != "studyAction" or not guards.quoted(quote_source, original["evidence"]):
@@ -422,15 +484,23 @@ def clarified_read(kind, instructions, data, complete, *, clarification, evidenc
     axes = [first.get(key) for key in ("goal", "givens", "conditions", "units")]
     unresolved = (kind == "statement" and "unclear" in axes and "mismatch" not in axes
                   and guards.quoted(data["request"], first.get("evidence")))
-    bad_quote = (quote_source is not None and "evidence" in first
-                 and not guards.quoted(quote_source, first["evidence"]))
+    silent = component == "flowDisplay" and first.get("flowDisplay") == "unspecified"
+    bad_quote = invalid_citation or (quote_source is not None and "evidence" in first and not silent
+                                    and not guards.quoted(quote_source, first["evidence"]))
+    if component == "flowOwnership" and "evidence" in first:
+        bad_quote = bad_quote or not guards.quoted(first["evidence"], data["term"])
     uncertain = "status" in first and guards.uncertain_reading(list(first), [first["status"]])
     if not uncertain and not unresolved and not bad_quote:
         return first
     if evidence is not None:
         evidence.setdefault("clarifications", []).append(contract.get("component") or kind)
-    return read(instructions + "\n" + clarification +
-                " Keep the original contract. If still uncertain return a reading with status unclear.")
+    fresh = read(instructions + "\n" + clarification +
+                 " Keep the original contract. If still uncertain return a reading with status unclear.")
+    if bad_quote and component in flow_fields:
+        keys = flow_fields[component]
+        if not guards.ordered_rows([first[k] for k in keys], [fresh.get(k, "") for k in keys]):
+            raise GraphError("Clarifying the citation changed the flow decision.")
+    return fresh
 
 
 def _locate_replacement(reading, complete, trace):
@@ -569,7 +639,7 @@ def confirm_qualitative(source, fields, read, trace=None):
 def _presentation_choice(prompt, data, read, field, choices, trace, *, verification_tool=None):
     """Clarify one well-formed but unavailable choice without exposing any draft values."""
     for attempt in range(2):
-        reading = _read("statement", prompt, data, read, component=field,
+        reading = _read("statement", prompt, data, read, component=field, evidence=trace,
                         verification_tool=verification_tool)
         if "evidence" in reading and not guards.quoted(data["request"], reading["evidence"]):
             raise GraphError("The format reading lacks a source excerpt.")
@@ -705,6 +775,10 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
             instructions += (" The output shows numeric equations and the final result. It supplies "
                              "no equation names, symbolic variables or custom step labels. Check "
                              "every requested part of the presentation, even for correct arithmetic.")
+        elif style == "diagram":
+            instructions += (" The renderer draws every calculation step with operand boxes, operator, "
+                             "arrow and result, including the final unit. Reject requests for a specific "
+                             "scene, graph or explanation that this cannot show.")
         else:
             instructions += (" The renderer implements the specified format exactly as described. "
                              "Number words, quantity and value formats suppress intermediate working. "
@@ -836,9 +910,15 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
         fixed = dict(proposal, args=arguments)
         candidate = TOOLS["calculate"].call(fixed)
         continuation = field == "args.steps"
+        conversions = scale_reading if field == "args.format" else None
         if continuation:
             from .completeness import check_continuation, scalar_targets
-            check_continuation(proposal["args"], arguments, source, reading["givens"] == "mismatch")
+            # New steps may convert an additional operand. Establish its source
+            # before testing which givens were used by the complete calculation.
+            conversions = arithmetic_units(arguments, source, request, read, lesson=True,
+                                           established=scale_reading)
+            check_continuation(proposal["args"], arguments, source, reading["givens"] == "mismatch",
+                               conversions)
             if scalar_targets(arguments, source, request, complete, trace):
                 raise GraphError("A scalar continuation cannot answer multiple requested quantities.")
         checked = review_statement(fixed, source, request, complete, trace, lesson=lesson, on_board=on_board,
@@ -846,7 +926,7 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
                                    teaching_language=teaching_language, selected=selected,
                                    bound_inputs=bound_inputs, extended=extended or continuation,
                                    formats=formats if continuation else (),
-                                   scale_reading=scale_reading if field == "args.format" else None)
+                                   scale_reading=conversions)
         proposal["args"] = fixed["args"]
         if trace is not None:
             trace.setdefault("repaired", []).append(field)
@@ -904,10 +984,10 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
     if not approved and op == "calculate" and can_clarify and not extended:
         from .completeness import continue_calculation, unfinished_calculation
         # Preserve the rejection. Only a new, longer call can supply a missing goal.
-        if unfinished_calculation(args, source, reading):
+        if unfinished_calculation(args, source, reading, scale_reading or {}):
             if trace is not None:
                 trace["goalClarification"] = dict(disputed=disputed, initialSteps=len(args["steps"]))
-            revised = continue_calculation(args, source, request, complete)
+            revised = continue_calculation(args, source, request, complete, scale_reading)
             return recheck(revised, "args.steps")
     if not approved:
         raise GraphError("The independent statement check disagreed on " +
@@ -1600,46 +1680,420 @@ def _speaker_part(args, reading, source, complete):
         return dict(args, lines=probe["lines"])
 
 
-def _check_flow(args, reading, source, complete):
-    """Recheck at most one incomplete field without exposing the proposed diagram."""
-    from .completeness import preserved_branches
+def _flow_literal(source, label):
+    if guards.quoted(source, label):
+        return label
+    folded = label.casefold()
+    return folded if guards.spelling(source, label, folded) else None
 
+
+def _flow_names(source, labels):
+    """Keep the mapping from source names to internal IDs on the host."""
+    names = []
+    for label in labels.values():
+        # A quoted internal key cannot legitimize an invented display name.
+        literal = _flow_literal(source, label)
+        if literal is None:
+            raise GraphError("Each flow stop needs a name from the original request.")
+        names.append(literal)
+    if not guards.distinct(names):
+        raise GraphError("Give each flow stop a distinct name from the request.")
+    return dict(zip(names, labels, strict=True))
+
+
+def _bind_flow_names(names, reading):
+    """Validate every reference before translating any of the reader's fields."""
+    branches, placements = reading.get("branches", []), reading.get("placements", [])
+    refs = [name for path in branches for name in path]
+    refs.extend(name for pair in placements for name in pair[:2] if name)
+    refs.extend(name for name in reading["blocked"] if name)
+    if not guards.bound_references(list(names), refs):
+        raise GraphError("The flow reading contains an unknown stop.")
+    # The empty reference denotes an unnamed valve. Its placement must
+    # still uniquely determine a device in the subsequent flow check.
+    bound = dict(names)
+    bound[""] = ""
+    result = dict(blocked=[bound[name] for name in reading["blocked"]])
+    if "branches" in reading:
+        result.update(branches=[[bound[name] for name in path] for path in branches],
+                      placements=[[bound[a], bound[b], side] for a,b,side in placements])
+    return result
+
+
+def _flow_alias(names, reading, source, complete, evidence):
+    """Clarify one longer or shorter source name without changing the graph."""
+    seen = {s for path in reading["branches"] for s in path}
+    seen.update(s for s in reading["blocked"] if s)
+    seen.update(s for placement in reading["placements"] for s in placement[:2] if s)
+    extra, missing = seen.difference(names), names.keys() - seen
+    if len(extra) != 1 or len(missing) != 1:
+        return names
+    old, new = missing.pop(), extra.pop()
+    if not guards.quoted(source, new):
+        return names
+    # The shorter expression must identify just one possible longer name.
+    short, long = sorted((old, new), key=len)
+    rest = sorted(seen.intersection(names))
+    if not guards.stage_labels(source, [short, *rest], [long, *rest]):
+        return names
+    verdict = _read("flow", """Do these two literal excerpts unambiguously name
+the same physical stop? Return support explicit only if they refer to one device
+with identical ownership and function. For a port and its owner, two distinct
+devices, or any uncertain identity, return support absent.""",
+        dict(request=source, excerpts=[short, long]), complete, component="support", evidence=evidence)
+    if verdict.get("support") != "explicit":
+        return names
+    evidence["confirmedFlowName"] = True
+    bound = dict(names)
+    bound[new] = bound.pop(old)
+    return bound
+
+
+def _network_owners(args, source, complete, evidence):
+    """Check competing terminal identities before exposing any network vocabulary."""
+    from ..mcp_tools import RELATIONS_TOOL
+
+    if not args.get("directed", True):
+        return
+    starts = {a for a, *_ in args["links"]}
+    ends = {b for _, b, *_ in args["links"]}
+    inspect = {}
+    for side, keys in (("sources", starts - ends), ("sinks", ends - starts)):
+        if not guards.branching(sorted(keys)):
+            continue
+        labels = [args["labels"][k] for k in keys]
+        if not guards.distinct(labels):
+            raise GraphError("Distinct network terminals need distinct names.")
+        if not all(guards.quoted(source, label) for label in labels):
+            inspect[side] = labels
+    if not inspect:
+        return
+    data = clarified_read("links", """Read the original request independently.
+Return networkOwners with sources and sinks. List the distinct physical owners
+of outgoing-only and incoming-only connections respectively. Inspect only the
+listed sides and use [] for the other side. Count a device once regardless of
+how many ports it has. Drawing instructions, port positions, lines and repeated
+mentions do not create extra owners. Use exact source names. Never invent numbers
+or IDs. If the identities are uncertain return status unclear.""",
+        dict(request=source, inspect=sorted(inspect)), complete, verification_tool=RELATIONS_TOOL,
+        component="networkOwners", evidence=evidence,
+        clarification="Check the distinct owners of the endpoints, preserving the original spelling.")
+    owners = data.get("networkOwners", {})
+    if not guards.same_rows(sorted(inspect), [side for side, names in owners.items() if names]):
+        raise GraphError("The requested terminal groups could not be verified.")
+    for side, labels in inspect.items():
+        original = sorted(owners[side], key=str.casefold)
+        if not guards.label_series(source, sorted(labels, key=str.casefold), original):
+            raise GraphError("The network terminals disagree with their source owners.")
+    evidence["networkOwners"] = sorted(inspect)
+
+
+def _flow_display(source, terms, complete, evidence):
+    """Read drawing instructions independently of the physical classification."""
+    from ..mcp_tools import RELATIONS_TOOL
+
+    result = clarified_read("flow", """Read only how the listed terms must be drawn.
+Return flowDisplay and evidence. Use showPart if ANY needs its own symbol, label,
+value or other visible detail. Use plainLink for an explicit instruction to draw
+them as bare connections or omit their separate symbols. A requirement to show
+only the equipment can leave passive connectors as plain links. For either
+choice quote the display instruction exactly in evidence. Without a display
+instruction for these terms use unspecified and evidence "". Separate ownership
+alone says nothing about display. If ambiguous return status unclear.""",
+        dict(request=source, terms=sorted(set(terms))), complete, verification_tool=RELATIONS_TOOL,
+        component="flowDisplay", evidence=evidence, quote_source=source,
+        clarification="Quote only the drawing instruction verbatim, or use empty evidence for unspecified.")
+    if ("flowDisplay" not in result or result["evidence"]
+            and not guards.quoted(source, result["evidence"])):
+        raise GraphError("The display instruction could not be verified.")
+    evidence["flowDisplay"] = result["flowDisplay"]
+    return result["flowDisplay"]
+
+
+def _separate_links(args, parts, source, complete, evidence):
+    """Disambiguate one generic word repeated by the independent reader only."""
+    from ..mcp_tools import RELATIONS_TOOL, verification_contract
+
+    paths = parts["paths"]
+    counts = Counter(s for path in paths for s in path)
+    if not any(n > 1 for n in counts.values()):
+        return None
+    names = {k: _flow_literal(source, v) for k, v in args["labels"].items()}
+    candidates = [s for s, n in counts.items() if n > 1 and s not in names.values()]
+    if len(candidates) != 1 or None in names.values():
+        return None
+    word, = candidates
+    protected = parts["fromSource"] + parts["toSink"] + parts["blocked"]
+    protected.extend(s for row in parts["placements"] for s in row[:2])
+    if (not guards.quoted(source, word) or not guards.disjoint([word], protected)
+            or not guards.distinct(list(names.values()))):
+        return None
+    # Never rewrite the draft. Every route must already agree, with no
+    # missing or extra stops other than this repeated description.
+    stripped = [[s for s in path if s != word] for path in paths]
+    if [word] in paths:
+        return None
+    projected = [parts["fromSource"] + path + parts["toSink"] for path in stripped]
+    if not same_facts(projected, [[names[k] for k in path] for path in args["routes"]]):
+        return None
+    # Distinct occurrences must connect distinct pairs. One shared segment
+    # is covered by the ordinary connector check.
+    pairs = []
+    for path in paths:
+        if word in path:
+            route = [parts["fromSource"][-1], *path, parts["toSink"][0]]
+            i = route.index(word)
+            pairs.append(encode([route[i - 1], route[i + 1]]).decode())
+    if not guards.distinct(pairs):
+        return None
+
+    def physical(focus):
+        # A separate sentence can describe instrumentation or a shared
+        # function. Both readers need the full source, without each other's
+        # answer, the proposed labels or the requested display decision.
+        verdict = clarified_read("flow", focus + """
+Return flowOwnership, kind and evidence. Use individual when each branch
+has its own instance, shared for one common instance. For kind use stop if
+the part is a junction or device, has a distinct name, or is monitored,
+measured, controlled or equipped with another component anywhere in the
+request. Otherwise use port for an unnamed opening or segment for a passive
+conduit. Ignore instructions about drawing, labeling and omission. Quote the
+physical ownership phrase including the term verbatim in evidence. If unclear
+return status unclear.""",
+            dict(request=source, term=word), complete, verification_tool=RELATIONS_TOOL,
+            component="flowOwnership", evidence=evidence, quote_source=source,
+            clarification="Copy the term and the phrase establishing physical ownership exactly.")
+        quote = verdict.get("evidence")
+        if not guards.quoted(source, quote) or not guards.quoted(quote, word):
+            raise GraphError("Separate passive connections need explicit ownership.")
+        return verdict["flowOwnership"], verdict["kind"]
+
+    owner, kind = physical("Identify the physical arrangement of the quoted term across the branches.")
+    evidence["flowOwnership"] = owner
+    evidence["flowKind"] = kind
+    display = _flow_display(source, [word], complete, evidence)
+    if not guards.separate_link([owner], [kind], [display]):
+        raise GraphError("Physical ownership or display requirements prevent merging these parts.")
+    verified = physical("Inspect every clause for a function beyond carrying flow, including "
+                        "attributes stated separately from ownership. Classify the part first, "
+                        "then check whether each branch explicitly has its own instance.")
+    # Both classifications must independently prove the same eligibility
+    # for a bare edge. Neither port nor conduit is published as a node type.
+    verified_owner, verified_kind = verified
+    if not guards.separate_link([verified_owner], [verified_kind], [display]):
+        raise GraphError("Physical ownership or component type differs between readings.")
+    evidence["confirmedFlowKind"] = verified_kind
+    contract = verification_contract(RELATIONS_TOOL, "flowSections")
+    result = contract.call(dict(reading=dict(flowSections=dict(parts, paths=stripped))))
+    evidence["separateLinks"] = len(pairs)
+    return result["reading"]
+
+
+def _flow_connectors(args, reading, source, complete, evidence):
+    """Resolve only intermediate stops that one reading represents by an edge."""
+    from ..mcp_tools import RELATIONS_TOOL
+
+    labels = args["labels"]
+    paths = reading["branches"]
+    reported = {s for path in paths for s in path}
+    if len(labels) == len(reported):
+        return args, reading
+
+    # Compare complete ordered paths in source space. Never disclose a
+    # generated caption or an internal ID to the independent readers.
+    names = {key: _flow_literal(source, name) or name
+             for key, name in labels.items()}
+    if not guards.distinct(list(names.values())):
+        raise GraphError("Flow names must identify distinct stops.")
+    draft = [[names[k] for k in path] for path in args["routes"]]
+    longer_draft = len(labels) > len(reported)
+    longer, shorter = (draft, paths) if longer_draft else (paths, draft)
+    retained = {s for path in shorter for s in path}
+    extra = {s for path in longer for s in path} - retained
+    projected = [[s for s in path if s not in extra] for path in longer]
+    if not same_facts(projected, shorter) or not all(guards.quoted(source, s) for s in retained):
+        raise GraphError("A connector cannot change the ordered device paths.")
+
+    protected = [names[k] for k in args["blocked"]]
+    protected.extend(names[args[k]] for k in ("split", "merge") if k in args)
+    protected.extend(reading["blocked"])
+    protected.extend(s for row in reading["placements"] for s in row[:2])
+    protected.extend(s for path in longer for s in (path[0], path[-1]))
+    edges = [edge for path in longer for edge in pairwise(path)]
+    disputed = {}
+    for stop in sorted(extra):
+        left = [a for a, b in edges if b == stop]
+        right = [b for a, b in edges if a == stop]
+        if not guards.inline_stop([stop], left, right, protected):
+            raise GraphError("A terminal, junction or controlled device cannot become a link.")
+        pair = left[0], right[0]
+        if not guards.bound_references(sorted(retained), list(pair)) or pair in disputed:
+            raise GraphError("Each connector needs one unambiguous pair of adjacent devices.")
+        disputed[pair] = stop
+
+    def review(instruction):
+        data = clarified_read("flow", instruction + """
+Return flowLinks with exactly one row per entry of pairs. Do not list other
+connections. Each row has start, end, kind and literal. Copy start and end exactly.
+Read only the physical parts, even when the flow is described as direct. Ignore
+display instructions. Check the entire request for functions and equipment,
+including those described later. Use stop for a device, junction, named,
+monitored, measured, controlled or instrumented part. Use segment for a passive
+conduit and port for an unnamed opening on either endpoint. For each
+of these three kinds literal must be nonempty. Quote only the head noun from
+the request for an unnamed part, without its owner or modifiers. Use direct
+with literal "" only if no part is mentioned. If unclear return status unclear.""",
+            dict(request=source, pairs=sorted(disputed)), complete,
+            verification_tool=RELATIONS_TOOL, component="flowLinks", evidence=evidence,
+            clarification="Check each directed connection for a quoted part and its ownership.")
+        rows = data.get("flowLinks", [])
+        if not same_facts(list(disputed), [(r["start"], r["end"]) for r in rows]):
+            raise GraphError("The flow connection review did not cover the disputed links.")
+        return rows
+
+    first = review("Read what carries the flow between each pair, in order.")
+    for row in first:
+        a, b, part = row["start"], row["end"], row["literal"]
+        stop = disputed[a, b]
+        if (not guards.selection(["port", "segment"], [row["kind"]])
+                or not guards.quoted(source, part) or part in retained):
+            raise GraphError("Only an explicitly described passive connection can replace a stop.")
+        # Derived port captions may consist of an owner and a quoted noun.
+        # Never discard a distinct name that the request explicitly supplied.
+        def caption(noun):
+            return any(rules.reflow(x, gap, y, stop) for owner in (a, b)
+                       for x, y in ((owner, noun), (noun, owner)) for gap in ("", " "))
+
+        if guards.spelling(source, stop, part):
+            continue
+        if guards.quoted(source, stop):
+            raise GraphError("A named stop cannot be replaced by another part.")
+        if not caption(part):
+            # Ask only about the verified source excerpt. Never send the
+            # generated caption or let the reply replace the physical reading.
+            noun = _read("flow", 'Return {"exact":"..."} containing only the head noun '
+                         'of the supplied phrase. Copy it verbatim, omitting modifiers. '
+                         'If there is no unambiguous noun return status unclear.',
+                         dict(phrase=part), complete, component="exact", evidence=evidence).get("exact")
+            if not guards.quoted(part, noun) or not caption(noun):
+                raise GraphError("The connection description must match the disputed stop.")
+    if not same_facts(first, review("Check all physical constraints on each connection before assigning its kind.")):
+        raise GraphError("The independent readings disagree on the physical connections.")
+    display = _flow_display(source, [r["literal"] for r in first], complete, evidence)
+    if not all(guards.plain_link([r["kind"]], [display]) for r in first):
+        raise GraphError("A requested display detail cannot be replaced by a plain connection.")
+    evidence["confirmedConnectors"] = len(disputed)
+    if not longer_draft:
+        return args, dict(reading, branches=projected)
+    keep = {k: v for k, v in labels.items() if names[k] not in extra}
+    return dict(args, labels=keep, routes=[[k for k in path if k in keep] for path in args["routes"]]), reading
+
+
+def _flow_ends(args, source, complete, evidence):
+    """Resolve missing shared segments without exposing the proposed graph."""
+    from ..mcp_tools import RELATIONS_TOOL
+
+    paths = args["routes"]
+    ends = guards.endpoint_pair(paths)
+    if not ends:
+        return args
+    sides = [(name, role, terminal, step)
+             for (name, role, step), terminal in zip(
+                 (("inlet", "split", 1), ("outlet", "merge", -1)), ends, strict=True)
+             if guards.branching([path[::step][1] for path in paths])]
+    if not sides:
+        return args
+
+    # Ask about both sides without telling the reader where the draft
+    # branched. A split near the source says nothing about the final merge.
+    topology = clarified_read("flow", """Trace the complete flow from source to sink.
+Return flowTopology. Decide the two ends independently. Supply no names.
+For inlet, first locate the device where paths diverge. If the source feeds a
+separate branching point, choose splitAfterSource even when no connecting pipe
+is named. Only choose splitAtSource if the source itself has the separate exits.
+For outlet choose mergeAtSink when separate paths enter the same sink directly.
+Choose mergeBeforeSink only if the paths first combine and a single common segment
+then carries the combined flow to the sink. A shared destination alone is mergeAtSink.
+If either end is ambiguous return status unclear.""",
+        dict(request=source), complete, verification_tool=RELATIONS_TOOL,
+        component="flowTopology", evidence=evidence,
+        clarification="Trace the first and last segments. Check for a segment common to every path at each end.")
+    roles = topology.get("flowTopology", {})
+    candidates = [name for name, *_ in sides]
+    direct = [k for k, v in roles.items() if v in ("splitAtSource", "mergeAtSink")]
+    shared = [k for k in candidates if roles.get(k) in ("splitAfterSource", "mergeBeforeSink")]
+    if not guards.scoped_partition(candidates, direct, shared):
+        raise GraphError("Clarify which terminals have a separate shared connection.")
+    evidence["terminalReview"] = roles
+    if not shared:
+        return args
+
+    def read():
+        result = clarified_read("flow", """Read only the sides listed in inspect. Return flowStops
+with one object per side containing side, terminal and junction. Copy both names verbatim.
+For inlet the terminal is the source and the junction is a separate fork. For outlet the
+terminal is the sink and the junction is a separate collector. Use the full terminal name
+and the shortest unambiguous name of the shared stop. Multiple independent ports are
+not a common stop. If a separate junction is absent or ambiguous, return status unclear.""",
+            dict(request=source, inspect=shared), complete, verification_tool=RELATIONS_TOOL,
+            component="flowStops", evidence=evidence,
+            clarification="Verify the distinct shared stop and its connection to the terminal.")
+        rows = result.get("flowStops", [])
+        if not guards.same_rows([r["side"] for r in rows], shared):
+            raise GraphError("Each shared connection needs a separate source reference.")
+        return {r["side"]: [r["terminal"], r["junction"]] for r in rows}
+
+    first = read()
+    proposed = []
+    labels = args["labels"]
+    for name, role, terminal, step in sides:
+        if name not in first:
+            continue
+        end, junction = first[name]
+        if (not guards.quoted(source, end) or not guards.quoted(source, junction)
+                or _node(labels, end) != terminal
+                or not guards.disjoint([junction], list(labels) + list(labels.values()))
+                or args.get(role, terminal) != terminal):
+            raise GraphError("A separate junction needs its own unambiguous source reference.")
+        proposed.append((role, step, junction))
+    additions = [label for _, _, label in proposed]
+    if (len(labels) + len(additions) > MAX_NODES or not guards.distinct(additions)
+            or not agree([first], [read()], [], [], [])):
+        raise GraphError("The shared flow segments could not be confirmed.")
+    fixed = dict(args, labels=dict(labels), routes=[list(path) for path in paths])
+    for role, step, label in proposed:
+        # Internal IDs remain local. Re-read the paths using only source names.
+        used = set(fixed["labels"]) | set(fixed["labels"].values()) | set(additions)
+        key = next(f"j{i}" for i in range(len(used) + 1) if f"j{i}" not in used)
+        fixed["labels"][key] = label
+        fixed[role] = key
+        for path in fixed["routes"]:
+            path.insert(step, key)
+    evidence["confirmedLeads"] = len(proposed)
+    return fixed
+
+
+def _check_flow(args, reading, source, complete):
+    """Check the closed devices independently of their effect on downstream paths."""
     if reading.keys() != {"blocked", "placements", "branches"}:
-        return reading
-    branches = reading["branches"]
-    blocked = reading["blocked"]
-    if (not isinstance(blocked, list) or len(blocked) > len(args["labels"])
-            or not all(isinstance(k, str) for k in blocked)
-            or not _valid_branches(branches)):
         return reading
     placements = _rows(reading["placements"], 3, MAX_EDGES)
     if any(side not in ("before", "after") for _, _, side in placements):
         return reading
-    named = {k for path in branches for k in path}
     placed = {v for v, _, _ in placements}
-    required = (set(blocked) - placed) | {n for _, n, _ in placements}
     if args["blocked"] and not set(args["blocked"]) <= placed:
-        # Withhold the draft's states and routes. Identifiers alone can hide
-        # a missing device if a generic key is used for its neighbor.
-        reply = _read("flow", _BLOCKED, dict(request=source, nodes=dict(sorted(args["labels"].items()))), complete)
-        if "blocked" not in reply or not guards.same_rows(reply["blocked"], args["blocked"]):
+        # An identifier alone can hide a missing device when a generic key
+        # is used for its neighbor. Withhold proposed states and routes.
+        names = _flow_names(source, args["labels"])
+        reply = _read("flow", _BLOCKED, dict(request=source), complete)
+        if "blocked" not in reply:
+            raise GraphError("The closed components could not be confirmed.")
+        reply = _bind_flow_names(names, reply)
+        if not guards.same_rows(reply["blocked"], args["blocked"]):
             raise GraphError("The closed components differ from the independent reading.")
-        if not blocked:
-            reading = dict(reading, blocked=reply["blocked"])
-            required.update(set(reply["blocked"]) - placed)
-    if required <= named and ([] not in branches or len(branches) == len(args["routes"])):
-        return reading
-    # Withhold the proposed graph, original grouping and disputed branch count.
-    reply = _read("flow", _BRANCHES, _reference("flow", source, args), complete)
-    if not isinstance(reply, dict) or reply.keys() != {"branches"}:
-        raise ValueError
-    paths = reply["branches"]
-    if not _valid_branches(paths) or len(paths) != len(args["routes"]):
-        raise ValueError
-    if ({k for path in paths for k in path} - (named | required | placed)
-            or not preserved_branches([path for path in branches if path], paths)):
-        raise GraphError("The independent readings disagree about which devices share a branch.")
-    return dict(reading, branches=paths)
+        if not reading["blocked"]:
+            return dict(reading, blocked=reply["blocked"])
+    return reading
 
 
 def _valid_branches(paths):
@@ -1664,8 +2118,8 @@ def _flow(args, reading):
     branches = reading["branches"]
     if not _valid_branches(branches):
         raise ValueError
-    # The independent reader may include boundary IDs in its paths. Compare
-    # both projections on the same domain, retaining every branch-local device.
+    # The caller has already compared complete routes. Isolate local
+    # devices for the separate valve ownership and adjacency checks.
     visits = Counter(k for route in args["routes"] for k in route)
     shared = {k for k, count in visits.items() if count > 1}
     shared.update((args["routes"][0][0], args["routes"][0][-1]))
@@ -2912,7 +3366,9 @@ def _confirm_unit_name(kind, source, draft, requested, complete, evidence):
     def assess(context, _shared):
         return _read(kind, _SUBJECTS + """
 For each measurement unit, accept only an unambiguous alternative spelling or
-standard abbreviation of the exact requested unit. One unit must equal exactly
+standard abbreviation of the exact requested unit. If shown is an axis caption, compare
+its complete unit, including any prefix, power or denominator. A quantity name alongside
+that unit is allowed only if it describes the same measurement. One unit must equal exactly
 one of the other. Reject differences in prefix, scale, offset or dimension.
 Never convert numbers. If uncertain choose unclear.""",
                      dict(request=source, **context), complete, evidence=evidence)
@@ -2968,6 +3424,49 @@ point. For ambiguous or unrelated forms return status unclear.
     return None, None if fixed is args else fixed
 
 
+def _direct_bar_comparison(args, source, complete, evidence):
+    """Resolve an uncertain derived chart only if the final heights are original readings."""
+    from ..drawing.data_plots import computed_values
+    from ..drawing.graphics import chart_points
+    from ..mcp_tools import OPERANDS_TOOL
+    if args["orientation"] != "vertical" or args["highlight"] != "none":
+        raise GraphError(_HINT["computed_bars"])
+    if args["unit"] and not guards.quoted(source, args["unit"]):
+        raise GraphError("The proposed unit must be supplied in the request.")
+    heights = computed_values(args)
+    for row, height in zip(args["rows"], heights, strict=True):
+        operands = [str(Fraction(str(row[key]))) for key in ("left", "right")]
+        if not guards.selection(operands, [str(height)]):
+            raise GraphError("A calculated height cannot stand in for a supplied reading.")
+    evidence.setdefault("clarifications", []).append("bar operands")
+    data = _read("chart", """Identify only a plain vertical bar chart of supplied readings
+and a separate percentage change between the first and last. This can also request the
+signed difference. Return chartType, points in order, change, categorySpan and verbatim
+evidence. Each point uses the exact category x and original reading y. Use an empty
+categorySpan for individual labels. If the bar heights require arithmetic, a unit conversion,
+a guide, another comparison or any other type of chart, return status unclear.""",
+        dict(request=source), complete, verification_tool=OPERANDS_TOOL, component="chartType",
+        evidence=evidence)
+    if (data.get("chartType") != "bar" or data.get("categorySpan")
+            or data.get("change") != dict(kind="percent", unit="")
+            or not guards.quoted(source, data.get("evidence"))):
+        raise GraphError(_HINT["computed_bars"])
+    points = chart_points(data)
+    expected = [[r["name"], str(v)] for r, v in zip(args["rows"], heights, strict=True)]
+    actual = [[x, str(Fraction(str(y)))] for x, y in points]
+    if not agree(expected, actual, [], [], []) or not all(
+            guards.quoted(source, x) for x, _ in points if isinstance(x, str)):
+        raise GraphError("A direct comparison must preserve every category and bar height.")
+    chart = dict(type="bar", points=points, showValues=True, change=data["change"])
+    if args["unit"]:
+        chart["yLabel"] = args["unit"]
+    # Recheck the requested form independently with the ordinary chart contract.
+    revised, comparison = _verify_data_plot("chart", chart, source, complete, evidence)
+    if revised is not None:
+        raise GraphError("The independent comparison readings disagree.")
+    return chart, comparison
+
+
 def _verify_calculated(kind, args, source, complete, evidence):
     """Compare source operands, independently of the rendered results."""
     from ..drawing.figures import number
@@ -2990,9 +3489,12 @@ operands directly under reading with evidence copied verbatim. Do not calculate 
 Use status unclear for direct measurements, unrelated requests, ambiguous inputs or extra
 requirements that the form cannot represent. Choose one form without op, title or args.
 """ + OPERATIONS["intercepts"] + "\n" + OPERATIONS["computed_bars"]
-    def read():
+    def read(*, initial=False):
         data = _read(kind, instructions, dict(request=source), complete,
                      verification_tool=OPERANDS_TOOL, evidence=evidence)
+        if initial and kind == "computed_bars" and "status" in data and guards.uncertain_reading(
+                list(data), [data["status"]]):
+            return data
         if not guards.quoted(source, data.get("evidence")):
             raise GraphError(_HINT[kind])
         if kind == "intercepts":
@@ -3043,7 +3545,10 @@ requirements that the form cannot represent. Choose one form without op, title o
                 row["name"] = name
         return data
 
-    fixed = confirm_display(kind, args, read(), protected=inputs, choices=choices,
+    first = read(initial=True)
+    if "status" in first:
+        return _direct_bar_comparison(args, source, complete, evidence)
+    fixed = confirm_display(kind, args, first, protected=inputs, choices=choices,
                             reread=read, revise=revise, evidence=evidence)
     count = (sum(bool(args[k]) for k in ("xName", "yName")) if kind == "intercepts"
              else len(args["rows"]))
@@ -3063,6 +3568,8 @@ Return one reading. Include evidence copied verbatim from the request. Copy data
 exactly in requested order or order of mention. Preserve all units. Do not calculate results.
 When comparing two or more original totals, keep one point per total, even if a single
 percentage change is also requested. Use chartType, points, change and categorySpan for that.
+The percent comparison includes the signed difference as a step. Use it also when both
+are requested or the user asks if a rate exists at a zero baseline. Retain the zero.
 A percentage CHANGE between totals is not the percent operation on a derived bar.
 Only for a separate calculation INSIDE each category return rows of {name,operation,left,right},
 unit, orientation and highlight with the source operands. Never substitute computed readings or points.
@@ -3101,6 +3608,19 @@ For incompatible requirements, ambiguous data or any other form return status un
             return [x for x,_ in data[key] if isinstance(x,str)]
         return [row["name"] for row in data[key]]
 
+    # A numbered bar draft can stand for named categories only at positions
+    # 1..n. Treat these as display slots only when the reader supplied literal
+    # names. Numeric coordinates on other plots remain protected inputs.
+    slots = None
+    if kind == "chart" and args["type"] == "bar" and all(
+            not isinstance(x, str) for x, _ in args["points"]):
+        slots = [str(Fraction(str(x))) for x, _ in args["points"]]
+
+    def positional_labels(labels):
+        return (slots is not None and bool(labels) and guards.distinct(labels) and
+                guards.ordered_rows(slots, [str(i + 1) for i in range(len(labels))]) and
+                guards.label_series(source, labels, labels))
+
     # An independent enumeration belongs to the original request. Recheck it
     # against each reading, including any reread needed for a display correction.
     enumeration = None
@@ -3124,8 +3644,11 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
             raise GraphError("The independent readings disagree on the ordered categories.")
 
     def read():
-        data = _read(kind, instructions, dict(request=source), complete,
-                     verification_tool=OPERANDS_TOOL, evidence=evidence)
+        data = clarified_read(kind, instructions, dict(request=source), complete,
+            verification_tool=OPERANDS_TOOL, evidence=evidence,
+            clarification="Check which values are actually plotted and which are comparisons. "
+                          "Retain all original units and marks. A comparison may be undefined "
+                          "without making the original readings ambiguous.")
         if data.get("status") == "unclear":
             raise GraphError(_HINT[kind])
         if not guards.quoted(source, data.get("evidence")):
@@ -3176,6 +3699,10 @@ For a derived quantity, extra comparison, or uncertain form return status unclea
             if change["unit"] and not guards.quoted(source,change["unit"]):
                 raise GraphError("Copy the original change unit.")
             data = dict(points=chart_points(data),change=change)
+            if not span and positional_labels(names(data)):
+                # confirm_display independently rereads all labels, values and
+                # comparison marks before replacing any positions.
+                return data
             if not span:
                 _clarify_axis(args, data, source, complete, evidence)
         before, after = names(args), names(data)
@@ -3205,7 +3732,8 @@ For a derived quantity, extra comparison, or uncertain form return status unclea
     def inputs(data):
         if kind == "chart":
             # The chart contract accepts a wider numeric range than geometry.
-            return [[None if isinstance(x,str) else str(Fraction(str(x))), str(Fraction(str(y)))]
+            positions = data is args and replace_slots
+            return [[None if positions or isinstance(x,str) else str(Fraction(str(x))), str(Fraction(str(y)))]
                     for x,y in data[key]]
         if kind in ("bars", "pie"):
             # Keep the location of an unknown and every supplied quantity.
@@ -3235,6 +3763,9 @@ For a derived quantity, extra comparison, or uncertain form return status unclea
         return data
 
     reading = read()
+    replace_slots = slots is not None and positional_labels(names(reading))
+    if replace_slots and evidence is not None:
+        evidence["categoryPositions"] = len(slots)
     fixed = confirm_display(kind,args,reading,protected=inputs,
         choices=choices,reread=read,revise=revise,evidence=evidence)
     return (None if fixed is args else fixed), (kind,len(args[key]))
@@ -3794,6 +4325,8 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
 
     original = args
     try:
+        if kind in ("links", "events"):
+            _network_owners(args, source, complete, evidence)
         if kind == "shadow":
             fixed, comparison = _verify_shadow(args, source, complete, evidence)
         elif kind in ("sketch","attachments"):
@@ -3803,31 +4336,39 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
                     from .operations import compose_board
                     drawing = compose_board(proposal)["drawing"]
                 instructions = spatial.SCENE
-                reference = spatial.sketch_reference(source, drawing)
+                reference = dict(spatial.sketch_reference(source, drawing), title=proposal.get("title", ""))
             else:
                 instructions = spatial.STATIONS
                 reference = dict(request=source, labels=spatial.station_labels(args))
             def read():
                 if kind == "sketch":
-                    return clarified_read(kind, instructions, reference, complete,
+                    result = clarified_read(kind, instructions, reference, complete,
                         verification_tool=SKETCH_TOOL, evidence=evidence,
                         clarification="Identify the subjects first. Partition the marks into subjects and their "
                                       "parts, captions, notes and connectors. Distinguish pointers from arrows.")
+                    return spatial.confirm_literals(result, reference, complete, evidence)
                 return _read(kind, instructions, reference, complete, verification_tool=SKETCH_TOOL, evidence=evidence)
 
             if kind == "sketch":
+                def component(field, prompt, context):
+                    return _read(kind, prompt, context, complete, component=field, evidence=evidence)
+
                 def checked(data=None):
                     if data is None:
                         data = read()
                     if any(row["mark"] not in reference["shapes"] for row in data.get("objects", [])):
                         raise GraphError("Select a representative shape for each object.")
-                    spatial.check_drawing(drawing, data, source)
+                    try:
+                        spatial.check_drawing(drawing, data, source)
+                    except spatial.MissingCaptions as gap:
+                        data = spatial.complete_captions(data, gap.pending, reference, component, evidence)
+                        spatial.check_drawing(drawing, data, source)
                     return data
 
                 reading = read()
                 conflict = None
                 try:
-                    checked(reading)
+                    reading = checked(reading)
                 except spatial.CoverageMismatch as exc:
                     conflict = exc
                 subjects = list(_icons(reference["shapes"], reading))
@@ -3838,10 +4379,11 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
                     from .operations import sketch
                     args = changed
                     drawing = sketch(args)
-                    reference = spatial.sketch_reference(source, drawing)
+                    reference = dict(spatial.sketch_reference(source, drawing), title=proposal.get("title", ""))
                     reading = checked()
                     confirm_subjects(_icons(reference["shapes"], reading), assess, evidence)
                     rechecked = "illustrations"
+                spatial.check_explanation(reference, component, evidence)
                 fixed = spatial.confirm_owners(args,drawing,reading,checked,evidence)
                 comparison = kind, len(reading["relations"])
                 evidence.update(objects=len(reading["objects"]), marks=len(drawing),
@@ -3871,6 +4413,12 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
             comparison = (kind, 1)
         elif kind in ("intercepts", "computed_bars"):
             fixed, comparison = _verify_calculated(kind, args, source, complete, evidence)
+            if comparison[0] != kind:
+                if trace is not None:
+                    trace.setdefault("repaired", []).extend(["op", "args"])
+                    trace["verification"] = dict(kind=comparison[0], relations=comparison[1],
+                        originalOperation=kind, ms=round((monotonic()-start)*1000), **evidence)
+                return dict(proposal, op=comparison[0], args=fixed)
         elif kind in _DATA_PLOTS:
             fixed, comparison = _verify_data_plot(kind, args, source, complete, evidence)
         elif kind == "plane":
@@ -3895,8 +4443,28 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
             from ..mcp_tools import RELATIONS_TOOL
             instructions = ("Use a single reading object. Inside reading follow the format below. "
                             "If any required fact is uncertain use reading with status unclear.\n" + _FORMAT[kind])
-            reading = _read(kind, instructions, _reference(kind, source, args), complete,
-                            verification_tool=RELATIONS_TOOL, evidence=evidence)
+            if kind == "flow":
+                args = _flow_ends(args, source, complete, evidence)
+                context = _reference(kind, source, args)
+                grouped = len(args["routes"]) > 1 and guards.endpoint_pair(args["routes"])
+                from ..mcp.readings import CommonBoundary
+                try:
+                    reading = clarified_read(kind, _FLOW_SECTIONS if grouped else instructions, context, complete,
+                        verification_tool=RELATIONS_TOOL, component="flowSections" if grouped else "branches",
+                        evidence=evidence,
+                        clarification="Trace each path from its first to last stop. Distinguish a junction "
+                                      "at a terminal from a junction connected to it by a shared segment. "
+                                      "Use only names copied from the request.")
+                except CommonBoundary as dispute:
+                    reading = _separate_links(args, dispute.parts, source, complete, evidence)
+                    if not reading:
+                        raise
+                else:
+                    if grouped and "flowSections" in reading:
+                        reading = _separate_links(args, reading["flowSections"], source, complete, evidence) or reading
+            else:
+                reading = _read(kind, instructions, _reference(kind, source, args), complete,
+                                verification_tool=RELATIONS_TOOL, evidence=evidence)
             if not isinstance(reading, dict) or reading == {"status":"unclear"}:
                 raise ValueError
             mark = reading.pop("nodeMark", "none")
@@ -3905,6 +4473,19 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
                 if kind == "events" and not args.get("directed", True):
                     raise GraphError("Event transitions require directed links.")
             if kind == "flow":
+                # Bind complete paths before projecting onto branch-local devices.
+                # A successful interior check cannot justify a missing shared lead.
+                if grouped:
+                    parts = reading["flowSections"]
+                    reading = dict(blocked=parts["blocked"], placements=parts["placements"],
+                                   branches=[parts["fromSource"] + p + parts["toSink"] for p in parts["paths"]])
+                args, reading = _flow_connectors(args, reading, source, complete, evidence)
+                names = _flow_names(source, args["labels"])
+                names = _flow_alias(names, reading, source, complete, evidence)
+                reading = _bind_flow_names(names, reading)
+                if not same_facts(args["routes"], reading["branches"]):
+                    raise GraphError("The complete flow paths disagree. Check each source, junction and outlet.")
+                evidence["completePaths"] = len(reading["branches"])
                 checked = _check_flow(args, reading, source, complete)
                 rechecked = next((key for key in checked if checked[key] != reading[key]), None)
                 reading = checked

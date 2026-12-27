@@ -13,6 +13,63 @@ from .operation_spec import JSON_GRAMMAR, format_guide
 from ..planner import encode
 
 
+def _strict_json(response):
+    def unique(items):
+        result = dict(items)
+        if len(result) != len(items):
+            raise ValueError("Duplicate component key.")
+        return result
+
+    def invalid_number(_):
+        raise ValueError("Invalid JSON number.")
+
+    return json.loads(response, object_pairs_hook=unique, parse_constant=invalid_number)
+
+
+def _extra_delimiters(error):
+    """Only a complete object followed exclusively by surplus closing delimiters."""
+    suffix = error.doc[error.pos:].strip()
+    if not suffix or not all(c in "]} \t\r\n" for c in suffix):
+        return False
+    try:
+        return isinstance(_strict_json(error.doc[:error.pos]), dict)
+    except (ValueError, RecursionError):
+        return False
+
+
+def structured_reply(request, complete, error, *, observe=None, evidence=None, limit=None):
+    """Ask once for fresh JSON on surplus delimiters. Never salvage partial data."""
+    for attempt in range(2):
+        stream = complete(request)
+        chunks, size = [], 0
+        with closing(stream) if hasattr(stream, "close") else nullcontext():
+            for token, metadata in stream:
+                if observe:
+                    observe(metadata)
+                if token:
+                    size += len(token)
+                    if limit is not None and size > limit:
+                        raise type(error)("Relation check exceeded the response limit.")
+                    chunks.append(token)
+        response = "".join(chunks)
+        try:
+            return _strict_json(response)
+        except json.JSONDecodeError as exc:
+            if attempt or not _extra_delimiters(exc):
+                raise error from None
+        except (ValueError, RecursionError):
+            raise error from None
+        # Never splice a partial reply, include it in the prompt, retry a
+        # rejected verdict, or catch a provider/worker failure here.
+        system, *rest = request["messages"]
+        prompt = system["content"] + (
+            "\nThe response could not be decoded. Read the original data afresh. "
+            "Return exactly one valid JSON object with balanced delimiters and no trailing text.")
+        request = dict(request, messages=[dict(system, content=prompt), *rest])
+        if evidence is not None:
+            evidence["jsonClarifications"] = evidence.get("jsonClarifications", 0) + 1
+
+
 class Missing:
     """Names in the reply are opaque keys, never model-supplied object paths."""
 
@@ -59,18 +116,13 @@ class Missing:
         return request
 
     def merge(self, document, response):
-        def invalid_number(_):
-            raise InvalidFigure("Invalid JSON number.")
-
-        def unique(items):
-            result = dict(items)
-            require(len(result) == len(items), "Duplicate component key.")
-            return result
-
         try:
-            values = json.loads(response, object_pairs_hook=unique, parse_constant=invalid_number)
+            values = _strict_json(response)
         except (ValueError, RecursionError):
             raise InvalidFigure("Invalid component JSON.") from None
+        return self._apply(document, values)
+
+    def _apply(self, document, values):
         keys = [f"value{i}" for i in range(1,len(self.fields)+1)]
         require(isinstance(values, dict) and values.keys() == set(keys),
                 "The correction must supply only the requested components.")
@@ -88,10 +140,9 @@ class Missing:
         return result
 
     def fill(self, document, original, complete, context):
-        stream = complete(self.request(original, context))
-        with closing(stream) if hasattr(stream, "close") else nullcontext():
-            response = "".join(token for token, _ in stream if token)
-        return self.merge(document, response)
+        values = structured_reply(self.request(original, context), complete,
+                                  InvalidFigure("Invalid component JSON."))
+        return self._apply(document, values)
 
 
 def clarify_format(document, domains, source, request, complete, trace=None, *, keep=None, field_hint=None):
@@ -155,7 +206,7 @@ def clarify_format(document, domains, source, request, complete, trace=None, *, 
 
 
 def clarify_contact(args, source, request, complete, trace):
-    """Factor exactly one repeated end contact, preserving every full path."""
+    """Factor shared end contacts, preserving every full path after each move."""
     from ..drawing.figures import array, fields
     from ..drawing.graphics import MAX_NODES
 
@@ -174,29 +225,32 @@ def clarify_contact(args, source, request, complete, trace):
         return [record(tree["feed"] + branch + tree["tail"]) for branch in tree["branches"]]
 
     before = paths(args)
-    choices = {}
+    fixed = args
+    sides = []
     for side, index in (("feed", 0), ("tail", -1)):
+        branches = fixed["branches"]
         contacts = [row[index] for row in branches]
         roles = [item["role"] for item in contacts]
         require(all(isinstance(role, str) for role in roles), "Invalid component role.")
         if side == "feed":
-            fixed = dict(args, feed=args["feed"] + [contacts[0]], branches=[row[1:] for row in branches])
+            candidate = dict(fixed, feed=args["feed"] + [contacts[0]], branches=[row[1:] for row in branches])
         else:
-            fixed = dict(args, tail=[contacts[0]] + tail, branches=[row[:-1] for row in branches])
-        if guards.shared_junction(roles, list(map(record, contacts)), before, paths(fixed)):
-            choices[side] = fixed
-    require(guards.one_target(list(choices)), "Declare each common junction once on a single lead.")
-    side, fixed = next(iter(choices.items()))
-    # Validate the entire partition before spending a clarification request.
-    # A second collision, invalid device or missing load remains an error.
+            candidate = dict(fixed, tail=[contacts[0]] + tail, branches=[row[:-1] for row in branches])
+        if guards.shared_junction(roles, list(map(record, contacts)), before, paths(candidate)):
+            fixed = candidate
+            sides.append(side)
+    require(sides, "Declare each common junction once on a single lead.")
+    side = "both" if len(sides) == 2 else sides[0]
+    # Reject any remaining collision, invalid device or missing load before asking.
     expanded = circuits.expand(fixed)
     gaps = Missing(instruction="Determine where the repeated junction occurs in traversal order "
                    "from positive to negative. If every branch STARTS with the junction at the "
                    "common split return feed. If every branch ENDS with it at the common merge "
-                   "return tail. Check the order in each branch, not the position of the source. "
+                   "return tail. For two distinct shared junctions at BOTH ends return both. "
+                   "Check traversal order in every branch. "
                    "If the original request conflicts with this interpretation or it is ambiguous, "
                    "return null. Do not change any circuit device or switch.")
-    gaps.add(("side",), dict(type="string", enum=["feed", "tail"]))
+    gaps.add(("side",), dict(type="string", enum=["feed", "tail", "both"]))
     if trace is not None:
         trace.setdefault("formatClarifications", []).append(["junction"])
     reply = gaps.fill({}, request, complete, dict(request=source, tree=args))
@@ -230,8 +284,58 @@ def clarify_ratings(args, source, request, complete, trace):
     return {k:v for k,v in args.items() if k not in omitted}
 
 
+def clarify_sketch_format(proposal, source, request, complete, trace):
+    """Scope clarification to an overlong generated title and missing label references."""
+    from ..drawing.drawing_commands import sketch_draft
+    from ..drawing.figures import array
+    from ..planner import verbatim
+    from .operations import MAX_MARKS
+
+    title, args = proposal["title"], proposal["args"]
+    if not isinstance(title, str) or set(args) != {"commands"}:
+        verbatim(title, 110)
+        return proposal
+    commands = array(args["commands"], 1, MAX_MARKS)
+    gaps = Missing(instruction="Keep the sketch unchanged except for the listed fields. "
+                   "Return null if the correction would alter any required text or association.")
+    if not rules.contains(1, 110, True, True, len(title)):
+        require(title.strip() and title.isprintable() and not guards.quoted(source, title),
+                "An explicit or invalid sketch title cannot be shortened.")
+        gaps.add(("title",), dict(type="string", minLength=1, maxLength=110,
+                 description="Write a concise title in the original language. Preserve any requested "
+                             "explanation in one short sentence, without a heading or extra facts."))
+    # Only a complete text primitive with a missing owner slot is eligible.
+    # The explicit MCP parser still rejects a malformed label command.
+    missing = {}
+    for i, command in enumerate(commands):
+        if sketch_draft(command, pending_caption=True):
+            continue
+        fields = command.split(None, 1) if isinstance(command, str) else []
+        require(len(fields) == 2 and fields[0].lower() == "label", "Invalid sketch command.")
+        candidate = "text " + fields[1]
+        require(sketch_draft(candidate, pending_caption=True), "Invalid sketch label.")
+        missing[i] = candidate
+        gaps.add(("commands", i, "kind"), dict(type="string", enum=["text"],
+                 description="Confirm text only for writing that needs no icon ID, including captions "
+                             "of geometric strokes. Return null if an attached icon label was intended."))
+    if not gaps:
+        return proposal
+    if trace is not None:
+        trace.setdefault("formatClarifications", []).append(list(gaps.fields))
+    patch = gaps.fill(dict(commands=[{} for _ in commands]), request, complete,
+                      dict(request=source, title=title, commands=commands))
+    if "title" in patch:
+        title = verbatim(patch["title"], 110)
+    fixed = commands.copy()
+    for i, command in missing.items():
+        require(guards.ordered_rows(["text"], [patch["commands"][i]["kind"]]),
+                "Unconfirmed sketch label type.")
+        fixed[i] = command
+    return dict(proposal, title=title, args=dict(commands=fixed))
+
+
 def clarify_sketch(args, source, request, complete, trace):
-    """Expose only unbound IDs and rejected anchor coordinates in a complete draft."""
+    """Expose only unbound IDs, invalid anchors and overlong generated captions."""
     import re
     from ..drawing.drawing_commands import rejected_positions, sketch_draft
     from ..drawing.figures import array
@@ -240,22 +344,42 @@ def clarify_sketch(args, source, request, complete, trace):
     if "commands" not in args:
         return args  # The strict MCP boundary rejects missing input.
     commands = array(args["commands"], 1, MAX_MARKS)
-    marks = [sketch_draft(c) for c in commands]
+    marks = [sketch_draft(c, pending_caption=True) for c in commands]
     if not all(marks):
         return args  # No recovery of malformed or truncated command strings.
     declared = [m["id"] for m in marks if "id" in m]
     require(guards.distinct(declared), "Duplicate drawing ID.")
     gaps = Missing(instruction="Use only the declared IDs. Reposition only the listed out-of-bounds "
-                   "coordinates. Use centres for circles and text, top-left corners for boxes. "
+                   "coordinates. Shorten a caption only when specifically listed. "
+                   "Use centres for circles and text, top-left corners for boxes. "
                    "Preserve all requested positions, alignments and connections. Return null for "
                    "an ambiguous owner, endpoint or position, or if the request cannot be satisfied.")
     slots = {}
     limits = {}
+    frames = {}
     for i, mark in enumerate(marks):
         offset = 3 if "owner" in mark else 2
         if mark["type"] == "text":
             literal = commands[i].split(None, offset + 2)[-1].rstrip()
-            require(len(literal) <= 48 and literal.isprintable(), "Use one printable sketch caption.")
+            require(literal.isprintable(), "Use one printable sketch caption.")
+            pair, body = literal[0] + literal[-1], literal[1:-1]
+            if (guards.caption_frame([pair], [body], [body]) and body == body.strip()
+                    and guards.quoted(source, body) and not guards.quoted(source, literal)):
+                # Ask only about the two delimiters. Preserve an explicitly
+                # quoted original and never normalize internal spaces.
+                gaps.add(("commands", i, "literal"), dict(type="string", enum=[body],
+                         description="Confirm only if the extra outer quotes are unintended and "
+                                     "the exact enclosed wording is requested. Otherwise return null."))
+                slots[i, "literal"] = offset + 2
+                frames[i] = pair, body
+            elif not guards.sketch_captions([literal]):
+                require(not guards.quoted(source, literal), "A requested literal exceeds the sketch caption limit.")
+                gaps.add(("commands", i, "caption"), dict(type="string", minLength=1,
+                         maxLength=guards.SKETCH_CAPTION_LIMIT,
+                         description="Use a brief phrase of about 4 to 6 words in the original language. "
+                                     "Shorten only generated prose. Preserve facts and exact names. "
+                                     "Return null if any requested wording would change."))
+                slots[i, "caption"] = offset + 2
         for j, lo, hi in rejected_positions(mark):
             axis = ("x", "y")[j]
             gaps.add(("commands", i, axis), dict(type="integer", minimum=lo, maximum=hi))
@@ -279,6 +403,10 @@ def clarify_sketch(args, source, request, complete, trace):
         return args
     if trace is not None:
         trace.setdefault("formatClarifications", []).append(list(gaps.fields))
+    if any(key == "caption" for _, key in slots):
+        gaps.instruction += (
+            " For a listed caption use a short phrase, ideally under 30 characters including spaces. "
+            "You may rephrase a generated explanation. Never alter an exact requested label.")
     patch = gaps.fill(dict(commands=[{} for _ in commands]), request, complete,
                       dict(request=source, commands=commands, declared=declared))["commands"]
     fixed = commands.copy()
@@ -289,6 +417,15 @@ def clarify_sketch(args, source, request, complete, trace):
         spans = [m.span() for m in re.finditer(r"\S+", commands[i])]
         for key in sorted(changes, key=lambda k: slots[i, k], reverse=True):
             value = changes[key]
+            if key in ("caption", "literal"):
+                require(isinstance(value, str) and value == value.strip() and value.isprintable()
+                        and guards.sketch_captions([value]), "Invalid clarified sketch caption.")
+                if key == "literal":
+                    pair, body = frames[i]
+                    require(guards.caption_frame([pair], [body], [value]),
+                            "The confirmed caption must preserve the exact source text.")
+                fixed[i] = fixed[i][:spans[slots[i, key]][0]] + value
+                continue
             if (i, key) in limits:
                 lo, hi = limits[i, key]
                 require(type(value) is int and value.bit_length() <= 10 and
@@ -302,10 +439,20 @@ def clarify_sketch(args, source, request, complete, trace):
     return dict(commands=fixed)
 
 
-def _magnitudes(steps):
+def _magnitudes(steps, conversions):
+    """Project certified inputs back to their original magnitude, excluding scale factors."""
     from fractions import Fraction
-    return sorted({str(abs(Fraction(str(step[k])))) for step in steps for k in ("left", "right")
-                   if type(step[k]) in (int, float)})
+    values = set()
+    for i, step in enumerate(steps, 1):
+        key = f"r{i}"
+        for side in ("left", "right"):
+            proof = conversions.get(key) or conversions.get(f"{key}.{side}")
+            if proof:
+                literal = proof["quote"].removesuffix(proof["unit"]).rstrip().replace("−", "-")
+                values.add(str(abs(Fraction(literal))))
+            elif type(step[side]) in (int, float):
+                values.add(str(abs(Fraction(str(step[side])))))
+    return sorted(values)
 
 
 def _available(source):
@@ -314,18 +461,19 @@ def _available(source):
     return sorted({str(Fraction(n)) for n in decimal_literals(source)})
 
 
-def unfinished_calculation(args, source, reading):
+def unfinished_calculation(args, source, reading, conversions):
     """Only determinate, quoted disagreements qualify. Unused givens can explain a mismatch."""
     from ..subjects.calculations import MAX_STEPS
     axes = [[reading.get(k, "")] for k in ("goal", "givens", "conditions", "units")]
     return len(args["steps"]) < MAX_STEPS and guards.incomplete_goal(
-        *axes, _available(source), _magnitudes(args["steps"]))
+        *axes, _available(source), _magnitudes(args["steps"], conversions))
 
 
-def continue_calculation(args, source, request, complete):
+def continue_calculation(args, source, request, complete, conversions=None):
     """Ask only for omitted steps, without disclosing a computed value or prior verdict."""
     from ..mcp.visual import calculation_schema
     from ..subjects.calculations import MAX_STEPS
+    from .worksheet_units import denominator_steps
     steps = args["steps"]
     fields = calculation_schema()["properties"]["args"]["properties"]
     gaps = Missing(instruction=(
@@ -334,12 +482,40 @@ def continue_calculation(args, source, request, complete):
         "multiple answers are needed or the calculation is already complete, return null. "
         "Otherwise supply ONLY the additional calculate steps needed to reach that answer. "
         "Numbering continues from the existing steps. Use r1 for the first result, r2 for the "
-        "second and so on. Use every previous result in reaching the answer. Use only givens or "
-        "references, never a computed value. Supply the final answer unit, not an intermediate unit."))
+        f"second and so on. You MUST use r{len(steps)} directly as a left or right operand. "
+        "Each previous step must contribute to the answer. When the previous result is a converted "
+        "input, keep its new unit. Convert any other necessary operands to compatible units, including "
+        "denominators. Never start over in the original units. Use only givens or references, never "
+        "a computed value. Supply the final answer unit, not an intermediate unit."))
     gaps.add(("steps",), dict(fields["steps"], maxItems=MAX_STEPS-len(steps)))
     gaps.add(("unit",), fields["unit"])
     gaps.add(("goal",), "One exact excerpt from the original task requesting the final result.")
-    reply = gaps.fill({}, request, complete, dict(request=source, steps=steps, lastResult=f"r{len(steps)}"))
+    context = dict(request=source, steps=steps, requiredOperand=f"r{len(steps)}",
+                   previousUnit=args.get("unit", ""))
+    choices = denominator_steps((conversions or {}).get(context["requiredOperand"]))
+    if choices:
+        from fractions import Fraction
+        from .confirmation import decimal_literals
+        original = context["requiredOperand"]
+        other = f"r{len(steps)+1}"
+        known = _magnitudes(steps, conversions)
+        context["convertedInput"] = conversions[original]
+        context["unusedMagnitudes"] = [n for n in decimal_literals(source)
+                                       if str(Fraction(n)) not in known]
+        context["denominatorConversions"] = [
+            dict(unit=row["unit"], target=row["target"], steps=[
+                dict(kind=row["kind"], left="<source coefficient>", right=row["right"]),
+                dict(kind="multiply", left=original, right=other)])
+            for row in choices]
+        gaps.instruction += (
+            " When multiplying the converted input by a coefficient stated per ORIGINAL unit, "
+            "copy the matching denominatorConversions steps first. Replace only the placeholder "
+            f"with the original numeric coefficient. Keep both references {original} and {other} "
+            "literally as strings. Never reuse the raw value of the converted input. "
+            "This product may be an intermediate quantity. Check the unit it produces against "
+            "the requested final unit and append all remaining steps. Account for every relevant "
+            "unused magnitude with its original sign. Ignore unrelated conversion rows and data.")
+    reply = gaps.fill({}, request, complete, context)
     extra = reply["steps"]
     require(isinstance(extra, list) and 0 < len(extra) <= MAX_STEPS-len(steps) and
             isinstance(reply["unit"], str) and guards.quoted(source, reply["goal"]),
@@ -347,14 +523,15 @@ def continue_calculation(args, source, request, complete):
     return dict(args, steps=steps + extra, unit=reply["unit"])
 
 
-def check_continuation(original, revised, source, missing):
+def check_continuation(original, revised, source, missing, conversions):
     """Project the actual tool-validated call. All references already point backwards."""
     from ..subjects.calculations import REFERENCES
     def rows(steps):
         return [json.dumps(s, sort_keys=True, allow_nan=False) for s in steps]
     seen, steps = rows(original["steps"]), revised["steps"]
     if missing:
-        known, included = _magnitudes(original["steps"]), _magnitudes(steps)
+        known = _magnitudes(original["steps"], conversions)
+        included = _magnitudes(steps, conversions)
         require(guards.more_givens(included, known) and guards.selection(_available(source), included),
                 "The continuation must use an omitted given and preserve the original inputs.")
     used = [step[k] for step in steps for k in ("left", "right") if isinstance(step[k], str)]
@@ -407,13 +584,60 @@ def bind_targets(targets, proposal, result, source, request, complete, trace):
         trace["targetBindings"] = ids
 
 
-def clarify_worksheet(op, args, source, request, complete, trace):
+def clarify_numeric_types(args, source, request, complete, trace):
+    """A complete numeric string is neither a reference nor a valid calculator literal."""
+    from fractions import Fraction
+    from ..drawing.figures import array, fields
+    from ..subjects.calculations import MAX_STEPS, REFERENCES, SYMBOLS, operand
+
+    fields(args, "steps", "unit format")
+    gaps = Missing(instruction="Return JSON numbers for the indicated operands only. Match the "
+                   "original task and the exact signed value. Keep all references unchanged. "
+                   "Return null for an absent, conflicting or ambiguous quantity.")
+    amounts = {}
+    for i, step in enumerate(array(args["steps"], 1, MAX_STEPS)):
+        fields(step, "kind left right")
+        require(isinstance(step["kind"], str) and step["kind"] in SYMBOLS, "Unknown arithmetic operation.")
+        for side in ("left", "right"):
+            item = step[side]
+            if not isinstance(item, str) or item in REFERENCES[:i]:
+                continue
+            # Only decimal syntax is eligible. Never parse expressions, exponents
+            # or a broken reference as a quantity.
+            unsigned = item.removeprefix("-")
+            if (not 0 < len(item) <= 32 or not unsigned.isascii() or
+                    not unsigned.replace(".", "", 1).isdecimal() or not guards.quoted(source, item)):
+                return args
+            try:
+                number = json.loads(item)
+            except ValueError:
+                return args
+            value = operand(number, {})
+            if not rules.unit_scale(Fraction(item), 1, value, 1) or not guards.selection(
+                    _available(source), [str(abs(value))]):
+                return args
+            amounts[i, side] = value
+            gaps.add(("steps", i, side), dict(type="number", enum=[number]))
+    if not gaps:
+        return args
+    if trace is not None:
+        trace.setdefault("formatClarifications", []).append(list(gaps.fields))
+    fixed = gaps.fill(args, request, complete, dict(request=source))
+    for (i, side), expected in amounts.items():
+        actual = operand(fixed["steps"][i][side], {})
+        require(rules.unit_scale(expected, 1, actual, 1), "The clarified operand changed value.")
+    return fixed
+
+
+def clarify_worksheet(op, args, source, request, complete, trace, *, selected=False):
     """Resolve a complete draft mixing input signatures of one registered tool."""
     from ..drawing.figures import number
     from ..mcp_tools import OPERATION_TOOLS
     from ..subjects.science import QUANTITIES
     from .operation_spec import OPERATIONS
 
+    if op == "calculate" and not selected and request.get("json_object") and isinstance(args, dict):
+        return op, clarify_numeric_types(args, source, request, complete, trace)
     if op not in QUANTITIES or not isinstance(args, dict):
         return op, args
     required, supplied = list(QUANTITIES[op]), list(args)

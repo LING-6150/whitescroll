@@ -260,8 +260,8 @@ def planner_tools(mode):
         return ("measure_study", "compose_reply")
     if mode == "explanation":
         return ("compose_reply",)
-    if mode == "measured_review":
-        # A positional expression cannot bind values to the displayed entities.
+    if mode in ("measured_review", "multiple_results"):
+        # These requests require named inputs or separately bound outputs.
         return tuple(name for name in CALCULATION_TOOLS if name != "calculate")
     if mode in ("calculation", "calculation_cards", "calculation_text"):
         return CALCULATION_TOOLS
@@ -322,7 +322,9 @@ def verification_contract(name, component=None):
         schema = OPERAND_READING
     elif name == MARKS_TOOL and component in ("characters", "literals"):
         schema = MARK_READING
-    elif name == RELATIONS_TOOL and component in ("pairs", "services", "gates"):
+    elif name == RELATIONS_TOOL and component in (
+            "pairs", "services", "gates", "branches", "flowEnds", "flowTopology", "flowStops", "flowSections",
+            "networkOwners", "flowLinks", "flowOwnership", "flowDisplay", "flowUsage"):
         schema = RELATION_READING
     else:
         raise ValueError("This tool does not support a restricted reading.")
@@ -354,8 +356,9 @@ def verification_contract(name, component=None):
 
 # Validate network edges with the same registered command used for relation readings.
 _relations = reading_tool(
-    "Validate colored routes, logic gates, links, decision requirements, transitions, flow branches or circuit device paths "
-    "including switch states and supplied ratings. Preserve multiplicity and direction.", RELATION_READING)
+    "Validate colored routes, logic gates, links, decision requirements, transitions, flow terminals, complete paths or circuit devices "
+    "including switch states and supplied ratings. Read physical ownership and display instructions separately. "
+    "Preserve multiplicity and direction.", RELATION_READING)
 
 TOOLS = {
     RESPONSE_TOOL: reading_tool("Validate a language review, calculation requirement and explicit self-loop verdicts. "
@@ -393,7 +396,7 @@ TOOLS = {
                                  "steps, curves, line coefficients and intercept names, per-category arithmetic, "
                                  "guides, reflections, translations, scale readings, named numeric formula inputs, "
                                  "requested output symbols, study input edits, switch positions or region dimensions. Include a verbatim excerpt.", OPERAND_READING),
-    COMPONENT_TOOL: reading_tool("Validate a proposed clarification, heading, shadow geometry, coordinate axis, evidence component, link direction, assessments of visible subjects, categories by occurrence ID, a pair of junction names and roles, or an insertion. "
+    COMPONENT_TOOL: reading_tool("Validate a proposed clarification, heading, caption roles, explanation citations, shadow geometry, coordinate axis, evidence component, link direction, assessments of visible subjects, categories by occurrence ID, a pair of junction names and roles, or an insertion. "
                                   "Return unclear when indeterminate.", COMPONENT_READING),
     "render_algebra": Tool("Mark where a line crosses either coordinate axis, including vertical x=c (a=1,b=0) "
                            "or horizontal y=c (a=0,b=1). Use intercepts with a*x+b*y=c. "
@@ -402,7 +405,8 @@ TOOLS = {
                            operation_schema(dict(intercepts=obj(**INTERCEPTS))), CHECKED, render_algebra),
     "render_derived_chart": Tool("Draw bars from a separate pair of source operands for each category. "
                                  "Independent starting values belong in separate rows, even for identical operations. "
-                                 "Use computed_bars with rows in source order. Each row has name, operation, "
+                                 "Use computed_bars only with two supplied operands per bar. Use render_plot to compare "
+                                 "direct readings. Do not invent operands. Each row in source order has name, operation, "
                                  "left and right operands. Copy just the category name without quantities or units. "
                                  "Put rate first for multiply. Give the result unit or "
                                  "empty string, orientation (default vertical), highlight (default none). "
@@ -457,6 +461,7 @@ TOOLS = {
                         "membership use render_geometry with piecewise. Use chart with "
                         "change to compare adjacent increases or decreases. For a chart plus percentage change "
                         "use chart with change:{kind:'percent',unit:''} and the original data in one call. "
+                        "It displays the signed difference too, including at a zero baseline. "
                         "Keep a zero baseline. The chart reports the percentage as undefined. "
                         "Put physical units on yLabel. Leave change.unit empty, even for percentages. Use square for "
                         "the graph of y = x². Use secant only for requested secants, tangents or slopes. "
@@ -498,12 +503,15 @@ TOOLS = {
                       "r2 for the second and so on. Percent means left percent of right. For a spelled-out "
                       "answer choose format words_en or words_zh. Draw a rectangular array and total with one "
                       "multiply step, rows first. Choose dots_en or dots_zh for individual dots, grid_en or "
-                      "grid_zh for empty cells. Use render_plot for charts.",
+                      "grid_zh for empty cells. Choose diagram to illustrate each operation with operand boxes, "
+                      "an arrow and its result. Use render_plot for charts.",
                       calculation_schema(), optional(obj(answer=STRING,
                           steps=sequence(STRING,1,calculations.MAX_STEPS)), drawing=ARRAY_DRAWING),
                       calculations.calculate),
     "compose_board": Tool("Compose a sequence, annotation, image proposal or free sketch. " + MARK_OWNERS + " "
-                          "For sketch captions belonging to icons use label COLOR ownerID cx cy text. "
+                          "Use one matching icon per subject when available. For attached captions use "
+                          "label COLOR ownerID cx cy text. For strokes use text COLOR cx cy content. "
+                          "Put a requested short explanation in the title, at most 110 characters. "
                           "For a single copied word with one arrow and no other marks use annotate with "
                           "args.copy alone. For other annotations use lines, spans and pointers. "
                           "Partition each literal in reading order. Preserve repeated characters and internal punctuation. "

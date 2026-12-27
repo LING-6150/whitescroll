@@ -333,7 +333,17 @@ For a sentence with a single copied word, read `whitescroll://schema/word-copy` 
 
 For an isolated direction check, read `whitescroll://schema/copy-link` and call `validate_copy_link` with `{"reading":{"evidence":"Point back to the printed verb.","tail":"inserted","head":"printed"}}`. The tool checks the endpoint roles and excerpt format. In Chat and Draw the independent verifier also checks that the excerpt occurs verbatim in the request.
 
+### Sketch objects and pointers
+
+When the sketch reviewer leaves text unassigned, the planner can ask `validate_component` for a reading such as `{"reading":{"captionRoles":[{"mark":4,"owner":1,"literal":"A","evidence":"label it A"}]}}`. Use the main shape number for an identifying caption and zero for an independent note. Both readings must agree on every pending ID, owner and literal. Existing assignments stay fixed and the complete reading must pass `validate_sketch` and the rendered inventory check.
+
+For explanatory text, a separate `validate_component` call accepts `{"reading":{"explanation":{"status":"supported","evidence":"explain the changes","cited":[0,5]}}}`. Zero cites the visible title and positive IDs cite actual text marks. Use `missing` with a request excerpt and no citations for incomplete explanations. Use `unrequested` with an empty excerpt and no citations when the user requested no explanation. The host binds these references to the current drawing.
+
 Use `validate_sketch` with `whitescroll://schema/sketch` for a reading of the final drawing. Number the marks from one. Give each object a shape number, a caption number or zero, the requested literal label or an empty string, and a verbatim excerpt. For each relation, `first` is positioned relative to `second`. Use `via` for an arrow's connector and zero for a position.
+
+For a composite subject, make a single object row such as `{"mark":1,"parts":[2,3],"label":4,"literal":"Inlet","evidence":"Label the inlet"}`. The optional `parts` array excludes the main shape. Number each mark once across all subjects, their parts, labels, notes and connectors. The automatic reviewer binds these IDs to the actual drawing. It sees the displayed title separately. A short explanation in the title cannot supply a missing shape or label. Keep each caption within 48 characters, including spaces. Add quotation marks only when they belong to the requested text. The standalone validation tool can check only the reading's internal references.
+
+A relation such as `{"first":4,"second":1,"via":5,"kind":"pointer","evidence":"point from the label to the inlet"}` runs from the caption to its subject. Reverse the two endpoints for the opposite direction. The connector has its own mark number. A pointer must connect the two members of one caption association. Object-to-object connections use `arrow` instead.
 
 List free-standing text separately in `notes`, for example `[{"mark":4,"literal":"Draft","evidence":"write Draft above both symbols"}]`. A note can be a position reference. Arrows require two shape numbers. For an editable caption on an icon, use `label COLOR ownerID cx cy text` in `compose_board`. In automatic sketches two agreeing readings can restore a missing owner reference to an existing icon. Explicit MCP commands keep their supplied bindings.
 
@@ -488,6 +498,56 @@ For signed changes, call `render_geometry` with `{"op":"bars","title":"Water lev
 For running totals, use `render_geometry` with `{"op":"bars","title":"Water levels","args":{"initial":12,"changes":[4,-3,4],"unit":"cm","labels":["Start","Morning","Noon","Evening"],"highlight":"max"}}`. This displays 12, 16, 13 and 17 cm. Supply 1–7 signed changes, omitting `readings`. Include the initial stage in the labels or use `[]` for numbering. The independent `validate_operands` reading uses the same data plus a verbatim `evidence` excerpt. Keep every signed change in order. A shortened stage name can expand only to a unique source caption at the same position after two independent readings agree.
 
 For transport with several origins or destinations, call `render_relationships` with `op` set to `network` and `directed` set to `true` inside `args`. Give one link per immediate connection. Reuse each junction ID across all incoming and outgoing links. Use `flow` for physical paths with shared terminals and `circuit` for a single DC supply. Omit electrical ratings unless specified.
+
+For a physical flow, start with `validate_relations` and `{"reading":{"flowTopology":{"inlet":"splitAfterSource","outlet":"mergeAtSink"}}}`. The inlet is `splitAtSource` or `splitAfterSource`. The outlet is `mergeAtSink` or `mergeBeforeSink`. Both are required. A common destination does not imply a separate collector. This reading takes no names or IDs. If either end is uncertain, use `{"reading":{"status":"unclear"}}`.
+
+When the draft may lack a separate stop, read only the affected sides. Send `{"reading":{"flowStops":[{"side":"inlet","terminal":"Reservoir","junction":"Fork"}]}}`. For an outlet row, the terminal is the sink and the junction is the upstream collector. Each side occurs at most once. The hosted verifier checks exact source text, uniqueness and agreement of two readings before adding a missing stop. A valid MCP shape alone cannot certify the source. The earlier `flowEnds` list-pair format remains available to existing clients.
+
+For branches with common endpoints, a `flowSections` reading separates the shared inlet path, the individual paths and the shared outlet path. Include the split at the end of `fromSource` and the merge at the start of `toSink`. When the terminal itself splits or collects, its section contains that terminal alone. An empty inner path represents a bypass.
+
+```json
+{"reading":{"flowSections":{"fromSource":["Reservoir","Fork"],"paths":[["North filter"],["South filter"]],"toSink":["Tank"],"blocked":[],"placements":[]}}}
+```
+
+The host concatenates the three parts for each branch and compares complete ordered routes. It can ask whether two source excerpts refer to one stop only when a single unmatched name has a unique longer or shorter source phrase. The clarification sees those two phrases, never the internal keys. A missing stop or a changed path still fails.
+
+During hosted route review, use exact names from the request as identifiers. The reader receives the request alone. The vocabulary of proposed names, board IDs and mapping stay local. The verifier checks every branch, valve and placement reference against this vocabulary before binding it to the graph. The same names may appear on several paths. The model receives no proposed routes or blocked set.
+
+The tool removes one exact overlap at each cut between a shared section and a branch. It rejects internal repeats, a branch made entirely of overlaps and duplicate routes. Write an empty bypass explicitly as `[]`.
+
+For a disputed intermediate stop, call `validate_relations` with one `flowLinks` row per requested directed pair.
+
+```json
+{"reading":{"flowLinks":[{"start":"Reservoir","end":"Filter","kind":"segment","literal":"pipe"}]}}
+```
+
+Use `port` for an unnamed opening, `segment` for a passive conduit, `stop` for a device or junction and `direct` for a connection without a stated part. Only `direct` takes an empty `literal`. The hosted verifier can request a single missing quote for a port or segment. It preserves the other fields and requires a second matching reading.
+
+For a term repeated across branches, make separate `validate_relations` calls for the physical arrangement and the display request. Keep each excerpt verbatim. For example, a single request can say that the branches have separate pipes and ask for a label on each one.
+
+```json
+{"reading":{"flowOwnership":"individual","kind":"segment","evidence":"each branch has its own pipe"}}
+```
+
+```json
+{"reading":{"flowDisplay":"showPart","evidence":"label each pipe"}}
+```
+
+* `flowOwnership` records whether each branch has its own instance (`individual`) or the branches share one (`shared`). Choose `kind` from `port`, `segment` and `stop` using only the physical facts. Quote the term and the words establishing ownership.
+* `flowDisplay` uses `showPart` when any of the parts under review needs its own symbol, caption, value or other detail. Use `plainLink` for an explicit instruction to draw bare connections. Both choices need a quoted instruction. If there is no display requirement, return `{"reading":{"flowDisplay":"unspecified","evidence":""}}`.
+* Use `{"reading":{"status":"unclear"}}` for uncertainty. An uncertain instruction cannot establish that no instruction was given.
+
+Direct calls validate each reading independently. Hosted review also checks the quotes against the request. A clarification can repair a quote only while preserving the decision. An ordinary connection requires matching physical readings and a compatible display decision. For a repeated term, two separate calls read the full request. Both must establish individual ownership and a passive role. Either call may identify an unnamed opening or a passive conduit because the final plain line carries no part label. The proposed device paths must agree exactly. A request to draw bare lines cannot split a shared junction. The older combined `flowUsage` form remains available to direct clients. Hosted review uses the separate fields.
+
+For directed networks with several origins or destinations, the verifier checks whether the terminal names on each side appear in the request. If a side contains unverified labels, the verifier asks for `networkOwners` using only the original request and the names of the sides to inspect. Report each source or sink owner once. A device can have several openings. Use an empty list for a side outside the review.
+
+```json
+{"reading":{"networkOwners":{"sources":["Reservoir"],"sinks":["East tank","West tank"]}}}
+```
+
+The host compares the source-backed lists with the proposed endpoint labels before exposing a vocabulary to the relationship reader. An invented label or extra owner blocks publication.
+
+For physical flow diagrams, `validate_relations` accepts a reading with `branches`, `blocked` and `placements`. Write each branch as a complete ordered path of IDs. Include the source, outlet, shared junctions, valves and idle components wherever the path traverses them. The hosted check compares the full paths to the proposed routes. For the example below, the corresponding reading is `{"reading":{"branches":[["b","j","k","y"],["a","j","k","x"]],"blocked":[],"placements":[]}}`.
 
 For complete unblocked paths, `render_relationships` also accepts `{"op":"flow","title":"Water routes","args":{"labels":{"a":"North","b":"South","j":"Collector","k":"Header","x":"East","y":"West"},"routes":[["a","j","k","x"],["b","j","k","y"]],"blocked":[],"merge":"j","split":"k"}}`. The two source paths share a directed segment. The five distinct edges are retained once each. Paths must form one connected, acyclic flow. Use `network` for independent routes. Closed valves, explicit parallel branches and circuits require common terminals.
 
@@ -732,6 +792,7 @@ The optional `args.format` controls presentation. MCP retains the ordered workin
 | Format | Presentation |
 | --- | --- |
 | `working` | Show working and answer. This is the default. |
+| `diagram` | Illustrate each ordered operation with operand boxes and an arrow to the computed result. The last result includes the unit. Each box holds up to 48 characters. This is available on the board and in unselected Chat. |
 | `value` | Show only the number, without a unit. |
 | `quantity` | Show only the answer with the supplied unit. |
 | `words_en`, `words_zh` | Spell the exact decimal in English or Chinese. The whole part can have up to 15 digits. The fractional part must terminate within 12 decimal places. |
@@ -747,6 +808,8 @@ The result includes `drawing`, `steps` and `answer`. Each `dots` mark holds one 
 To ask for missing data, `validate_response` accepts a reading with `clarification` and `evidence`. The question must fit on one line of at most 160 characters without decimal digits. The planner separately requires the evidence to appear verbatim in the request.
 
 ### Lean subject library
+
+When the Lean target count requires separate results, the correction request uses the same worksheet scope for the operation list, provider tools, local grammar and result check. It excludes the single-result `calculate` tool. The worksheet must supply a distinct named output for each confirmed target. A missing output blocks the response.
 
 For a worksheet with multiple outputs, the app asks two model calls to identify the requested symbols in order. Each call receives the list of available symbols. The first reports `outputs` alongside `quantities` through `validate_operands`. The second reports `outputs` with the four checks in `validate_statement`. Both readings require a verbatim excerpt. Use the exact symbols in the subject resource, including case and subscripts.
 

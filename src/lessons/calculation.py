@@ -30,6 +30,9 @@ each input to its named field unit, including any denominators. Never assign a d
 answer to an input field or use a heading to reinterpret a symbol. Include every
 requested output. Omit steps, notes, example, question and answer. The selected
 MCP tool supplies them. Prefer the applicable science formula over generic arithmetic.
+For calculate use only the necessary steps, even on a review page. Step count is independent
+of the page layout. Never pad a derivation with neutral operations or invented constants.
+Keep the original quantities and their units whenever compatible.
 For a qualitative page set calculation to null and complete the ordinary steps and
 quiz. Explain general relationships without evaluated examples, ratios or scale factors,
 including quantities written in words. When necessary quantities are missing,
@@ -143,7 +146,13 @@ def clarify_page(raw, data, request, complete, trace):
             raw = {k:v for k,v in raw.items() if k in HEADER}
             call = decision["calculation"]
         raw = dict(raw, calculation=call)
-    if isinstance(call, dict) and set(call) in ({"op", "args", "language"}, {"missing"}):
+    # An omitted presentation language leaves the tool and arguments intact.
+    # Only a complete registered operation may request a blind language reading.
+    missing_language = (uses_call(data) and isinstance(call, dict)
+                        and guards.same_rows(list(call), ["op", "args"])
+                        and isinstance(call["op"], str) and isinstance(call["args"], dict)
+                        and guards.selection(list(operations("calculation_cards")), [call["op"]]))
+    if isinstance(call, dict) and (missing_language or set(call) in ({"op", "args", "language"}, {"missing"})):
         if "missing" in call:
             # A complete question can have extra page fields. Never repair its content here.
             missing_question(call)
@@ -164,13 +173,17 @@ def clarify_page(raw, data, request, complete, trace):
                     or not guards.redundant_tag(extras, [tag], ["calculation"])):
                 raise SlideError("Unexpected fields on a calculation page.")
         language = ("calculation", "language")
-        if (language in domains and isinstance(call["language"], str)
+        if missing_language or (language in domains and isinstance(call["language"], str)
                 and guards.selection(list(domains[language]), [call["language"]])):
             from ..engine.intent_verification import review_client
             from ..engine.response_review import requested_language
             expected = requested_language(data["topic"], call, review_client(request, complete))
             if not guards.selection(list(domains[language]), [expected]):
                 raise SlideError("Choose a supported calculation language.")
+            if missing_language:
+                raw = dict(raw, calculation=dict(call, language=expected))
+                if trace is not None:
+                    trace.setdefault("formatClarifications", []).append(["calculation.language"])
             # A valid code can still disagree with the source. The same bounded
             # format clarification must confirm the assignment before any change.
             domains[language] = (expected,)

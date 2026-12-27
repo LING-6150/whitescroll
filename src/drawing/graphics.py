@@ -522,9 +522,15 @@ def _change_labels(graph):
     if query["kind"] == "percent":
         try:
             value = rules.percent_change(readings[0], readings[-1], allow_undefined=True)
+            # Use the same ordered endpoints for the signed numerator and the rate.
+            (difference, _), = rules.comparison_bars(readings[0], [readings[-1]], "none")
         except ValueError as exc:
             raise GraphError(str(exc)) from None
         yield _label(f"{_format(xs[0])} → {_format(xs[-1])}", 110)
+        amount = Decimal(difference.numerator) / difference.denominator
+        relation = "=" if Fraction(amount) == difference else "≈"
+        sign = "+" if difference > 0 else ""
+        yield _label(f"Δ {relation} {sign}{_format(amount)}", 110)
         if value is None:
             yield "Δ% undefined (start = 0) · 起始值为 0，变化率无定义"
             return

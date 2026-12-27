@@ -245,7 +245,7 @@ def validate_drawing(drawing):
             fields(stroke, "type color points", "text owner id cell" if kind == "text" else "id")
             require(stroke["color"] in INKS, "Unknown drawing color.")
         if kind == "text":
-            clean(stroke.get("text"), 48)
+            clean(stroke.get("text"), guards.SKETCH_CAPTION_LIMIT)
             if "cell" in stroke:
                 require(0 < number(stroke["cell"]) <= 900, "Invalid text width.")
         if "owner" in stroke:
@@ -292,7 +292,7 @@ def indexed_sketch(args):
         if stroke["type"] == "text":
             # The command prefix is whitespace-delimited. The caption is literal.
             caption = command.split(None, 5 if "owner" in stroke else 4)[-1].rstrip()
-            require(len(caption) <= 48 and caption.isprintable(), "Use one printable sketch caption.")
+            require(caption.isprintable() and guards.sketch_captions([caption]), "Use one printable sketch caption.")
             stroke["text"] = caption
         drawing.append((i, stroke))
     declared = [s["id"] for _, s in drawing if "id" in s]
@@ -470,8 +470,13 @@ def calculation_proposal(request, complete, source, trace, *, mode="calculation"
     """One calculator-only API call. Never include the discarded draft or its answer."""
     from .operation_spec import CALL_FORMAT, calculation_menu, calculation_operations
 
+    # Use one scope for the instructions, provider tools, grammar and validator.
+    if multiple:
+        mode = "multiple_results"
     names = calculation_operations(mode)
-    output = {"measured_review": "Choose a formula with named inputs for the requested quantities. "
+    output = {"multiple_results": "Select a worksheet that supplies every requested quantity with "
+                                  "its own label and unit. Use the original givens only.",
+              "measured_review": "Choose a formula with named inputs for the requested quantities. "
                                  "The renderer supplies the quiz. Omit format, drawing and layout.",
               "calculation_cards": "Use the requested text format on the cards. Omit drawing and layout.",
               "calculation_text": "Supply a calculation for a text answer about the selected object.",
@@ -482,10 +487,6 @@ def calculation_proposal(request, complete, source, trace, *, mode="calculation"
               "alone is insufficient if the converted quantity is a given. Normalize each given "
               "to the chosen input unit. No prose, invented values or answer in the title. " + output +
               "\n" + calculation_menu(mode=mode))
-    if multiple:
-        prompt += ("\nMultiple independent results are required. Select a worksheet that supplies "
-                   "each quantity with its own label and unit. Do not use a single arithmetic result.")
-        names = [name for name in names if name != "calculate"]
     if trace is not None:
         trace["calculationRequested"] = True
     return _fresh_proposal(request, complete, source, trace, mode, names, prompt)
@@ -509,8 +510,10 @@ def _fresh_proposal(request, complete, source, trace, mode, names, prompt):
                 pieces.append(token)
     proposal = generated_json("".join(pieces))
     fields(proposal, "op title args")
+    error = {"explanation": "A qualitative reply is required.",
+             "multiple_results": "Each requested quantity needs a separate worksheet output with its own unit."}
     require(proposal["op"] in names and isinstance(proposal["args"], dict),
-            "A qualitative reply is required." if mode == "explanation" else "A calculation tool call is required.")
+            error.get(mode, "A calculation tool call is required."))
     verbatim(proposal["title"], 110)
     if trace is not None:
         trace["transport"] = "native" if native else "structured"
@@ -528,7 +531,7 @@ def confirmed_calculation(proposal, source, request, complete, trace, chat, sele
     if set(proposal) == {"op", "title", "args"} and isinstance(proposal["op"], str):
         verbatim(proposal["title"], 110)
         proposal["op"], proposal["args"] = clarify_worksheet(
-            proposal["op"], proposal["args"], source, request, complete, trace)
+            proposal["op"], proposal["args"], source, request, complete, trace, selected=selection is not None)
     formats = ()
     if proposal["op"] == "calculate" and isinstance(proposal.get("args"), dict):
         from ..subjects.calculations import FORMATS, TEXT_FORMATS
@@ -899,9 +902,12 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                 local_defaults(proposal.get("op"), proposal.get("args"))
                 generated = hosted and isinstance(proposal.get("args"), dict)
                 if generated and proposal.get("op") == "sketch" and not attempt:
-                    from .completeness import clarify_sketch
+                    from .completeness import clarify_sketch, clarify_sketch_format
                     fields(proposal, "op title args")
-                    verbatim(proposal["title"], 110)
+                    checked = clarify_sketch_format(proposal, source, request, complete, trace)
+                    if checked is not proposal:
+                        proposal = checked
+                        attempt = 1
                     updated = clarify_sketch(proposal["args"], source, request, complete, trace)
                     if updated is not proposal["args"]:
                         proposal = dict(proposal, args=updated)

@@ -131,9 +131,17 @@ python -B -m src.server --no-model
 
 用 MCP 调用 `calculate` 时，可以把 `args.format` 设为 `grid_zh`，用一次乘法画出带标注的方格图。第一个因数为行数，第二个为列数。工具返回运算步骤、结果和可编辑的图形。要用中文数字显示结果，选 `words_zh`。只需要数值时选 `value`，需要保留单位时选 `quantity`。
 
-要用实心圆点逐个表示物品，可调用 `calculate` 并传入 `{"op":"calculate","title":"点阵","args":{"format":"dots_zh","steps":[{"kind":"multiply","left":4,"right":6}]}}`。图中有 4 行，每行 6 个可单独编辑的点。用 `render_plot` 绘制变化率图时，传入原始数据。起始值为零时，图中保留原始读数并标明变化率无定义。
+把 `args.format` 设为 `diagram` 可以逐行画出计算过程。每行显示两个操作数、运算符和指向结果的箭头，最后一行保留单位。调用 `validate_component` 时，用 `captionRoles` 确认遗漏的文字归属，用 `explanation` 标明哪些可见文字回答了用户的说明要求。
+
+要用实心圆点逐个表示物品，可调用 `calculate` 并传入 `{"op":"calculate","title":"点阵","args":{"format":"dots_zh","steps":[{"kind":"multiply","left":4,"right":6}]}}`。图中有 4 行，每行 6 个可单独编辑的点。用 `render_plot` 绘制变化率图时，传入原始数据，在 `args` 中设置 `"change":{"kind":"percent","unit":""}`，用 `yLabel` 标明计量单位。图中同时显示带正负号的变化量和变化率。起始值为零时，仍显示变化量，并标明变化率无定义。只要求作图时省略 `change`。
+
+用 `validate_relations` 复核流向图时，先说明分流和汇合的位置。例如 `{"reading":{"flowTopology":{"inlet":"splitAfterSource","outlet":"mergeAtSink"}}}` 表示离开源头后才分流，各支路直接抵达终点。用 [`flowStops` 和 `flowSections`](docs/mcp.md) 核对独立节点和连接顺序。对象的内部 ID 留在本地。
+
+用两次 [`validate_relations` 调用](docs/mcp.md) 分别核对实际归属和绘图要求。例如，`{"reading":{"flowOwnership":"individual","kind":"segment","evidence":"每条支路各有一根管道"}}` 表示管道各自独立，`{"reading":{"flowDisplay":"showPart","evidence":"标明每根管道的名称"}}` 表示需要单独标注。两次调用分别引用请求原文。
 
 已知电阻的电流和阻值，用 `lean_library` 的 `ohm_ir`。已知电压和阻值，用 `ohm_vr`。已知电压和电流的正值，用 `ohm_vi`。这三种运算都会给出剩余的物理量和功率。已知电源电压、需要按顺序核对各电阻分压时，用 `solve_science` 的 `series_dc`。
+
+调用 [`validate_sketch`](docs/mcp.md#sketch-objects-and-pointers) 时，每个物体用一个 `mark` 标明主体，其余组成图形的编号放在 `parts` 中。图注与所属图形之间的指示箭头用 `pointer`，两个物体之间的箭头用 `arrow`。连接线编号单独填在 `via` 中。
 
 计算的展示格式与要求不符时，复核方可调用 `validate_statement` 提交分歧，例如 `{"reading":{"requestedFormat":"working","evidence":"写出每一步。"}}`。Whitescroll 先用 Lean 检查格式，再让模型根据原文独立确认。只有两次解读一致，才会按原参数重新计算并复核。
 

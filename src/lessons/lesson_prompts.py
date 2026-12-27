@@ -671,6 +671,9 @@ def tutor_messages(data, detailed=False, *, plot=False):
     for label, reply in reversed(pairs):
         messages.extend([{"role": "user", "content": label}, {"role": "assistant", "content": reply}])
     question = f'Current page: {data["page"]}\n{focus}{data["question"]}'
+    if data.get("visuals") and not selected:
+        question = (f'Current page (reference only): {data["page"]}\n{focus}'
+                    f'Current question to answer now:\n{data["question"]}')
     if selected:
         if re.search(r"[\u4e00-\u9fff]", data["question"]) and not re.search(r"[\u3040-\u30ff]", data["question"]):
             if basis == "student":

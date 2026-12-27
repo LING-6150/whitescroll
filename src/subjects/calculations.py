@@ -18,7 +18,7 @@ WORDS = ("words_en", "words_zh")
 GRIDS = ("grid_en", "grid_zh")
 DOTS = ("dots_en", "dots_zh")
 TEXT_FORMATS = ("working", *ANSWER_ONLY)
-FORMATS = (*TEXT_FORMATS, *GRIDS, *DOTS)
+FORMATS = (*TEXT_FORMATS, "diagram", *GRIDS, *DOTS)
 
 
 def presentation(args, result):
@@ -88,6 +88,23 @@ def _words(value, zh):
     return text
 
 
+def _diagram(steps, answer):
+    """One row per executed operation, using the calculator's exact display strings."""
+    marks = []
+    pitch = min(88, 384 // len(steps))
+    for i, (left, symbol, right, result) in enumerate(steps):
+        y = 200 + (2*i + 1 - len(steps)) * pitch / 2
+        output = answer if i == len(steps)-1 else result
+        for x, width, content, color in ((132, 228, left, "ink"), (436, 228, right, "ink"),
+                                         (750, 264, output, "green")):
+            require(guards.sketch_captions([content]), "A diagram value exceeds the caption limit.")
+            marks.append(dict(type="box", color=color, points=[x-width/2, y-19, width, 38]))
+            marks.append(dict(type="text", color=color, points=[x, y], cell=width-12, text=content))
+        marks.append(dict(type="text", color="blue", points=[284,y], cell=68, text=symbol))
+        marks.append(dict(type="arrow", color="blue", points=[556,y,610,y]))
+    return marks
+
+
 def _grid(rows, cols, total, answer, style):
     """Derive every boundary, point and caption from the same two factors."""
     require(counted_grid(rows, cols, total), f"Use whole row and column counts from 1 to {GRID_LIMIT}.")
@@ -152,7 +169,7 @@ def calculate(value):
     unit = args.get("unit", "")
     if unit != "":
         verbatim(unit, 12)
-    results, lines = {}, []
+    results, steps = {}, []
     for i, step in enumerate(array(args["steps"], 1, MAX_STEPS)):
         fields(step, "kind left right")
         kind = step["kind"]
@@ -170,11 +187,14 @@ def calculate(value):
             left = f"({left})"
         if b < 0 or "/" in right:
             right = f"({right})"
-        lines.append(f"{left} {SYMBOLS[kind]} {right} = {display(result)}")
+        steps.append((left, SYMBOLS[kind], right, display(result)))
+    lines = [f"{left} {symbol} {right} = {total}" for left, symbol, right, total in steps]
     number = _words(result, style == "words_zh") if style in WORDS else display(result)
     answer = number + (" " + unit if unit and guards.shows_unit(style) else "")
     output = dict(answer=answer, steps=lines)
-    if style in GRIDS or style in DOTS:
+    if style == "diagram":
+        output["drawing"] = _diagram(steps, answer)
+    elif style in GRIDS or style in DOTS:
         require(len(lines) == 1 and kind == "multiply", "An array requires one row-by-column product.")
         output["drawing"] = _grid(a, b, result, answer, style)
     return output

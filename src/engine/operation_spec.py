@@ -43,10 +43,14 @@ TEXT_FORMAT_GUIDE = """working shows one numeric equation per operation and the 
 Each line contains the operands, operator and result. Step references are internal. The calculator
 cannot add custom names, symbolic variables, captions or explanatory prose to its equations.
 Use value for bare digits without a unit and quantity for the final number with a unit but no steps.
+Asking for a unit alone does not exclude steps. Keep working unless the request restricts the output.
 For a spelled-out result use words_en for English number words or words_zh for ordinary Chinese
 numerals. Both show only the result in words and retain any unit unless explicitly excluded.
 Choose the requested presentation. Never supply a result as a unit or label."""
-GRID_FORMAT_GUIDE = f"""For an explicitly requested rectangular drawing, choose dots_en or dots_zh
+DRAWING_FORMAT_GUIDE = f"""Choose diagram for an illustrated calculation process. Each row shows the
+two numeric operands and operator in order, with an arrow to the computed result and the final unit.
+It does not draw the physical scene, graphs, custom pictures, or prose explanations.
+For an explicitly requested rectangular drawing, choose dots_en or dots_zh
 to show one filled dot per item (at most {DOT_LIMIT} dots). Choose grid_en or grid_zh for empty
 cells separated by lines. Both forms label the dimensions and show the multiplication equation
 with the total, in English or Chinese. Supply one multiply step with left = rows, right = columns,
@@ -61,7 +65,7 @@ def format_guide(allowed, *, unavailable="null"):
     if allowed == TEXT_FORMATS:
         return guide + f" Text only. Return {unavailable} if a drawing is essential."
     if allowed == FORMATS:
-        return guide + " " + GRID_FORMAT_GUIDE
+        return guide + " " + DRAWING_FORMAT_GUIDE
     return ""
 
 
@@ -85,7 +89,7 @@ Outputs only total resistance, current, ordered voltage drops and voltage sum. I
 args: volts, ohms (ordered array of 1–6 resistances). Follow the stated physical path from
 positive to negative. When no position is specified, preserve the order of first mention.
 For a replacement include change:{index:zero-based resistor position,ohms:new resistance}. Use the original values in ohms.""",
-    "calculate": TEXT_ARITHMETIC + "\n" + GRID_FORMAT_GUIDE,
+    "calculate": TEXT_ARITHMETIC + "\n" + DRAWING_FORMAT_GUIDE,
     "vectors": """measured arrows. args: arrows array of {origin:[x,y],length,angle,color}.
 Use a 900 by 400 board, y increasing downwards. Angle is in degrees counterclockwise from right.
 Copy lengths exactly. The tool calculates endpoints. Colors ink, blue, green, orange, red, purple.""",
@@ -130,7 +134,16 @@ args: routes (list of COMPLETE paths of short string IDs, each from a real sourc
 labels (ID to displayed name), blocked (unavailable IDs NOW,
 [] if all open), optional parallel (boolean). A closed component is an existing ID, never add a
 node for a condition. Reuse IDs at junctions. Keep each supplied component ID exactly as written.
-Include all routes in physical order. Give a separate ID to each specified device, including
+Use a distinct verbatim source name as the label for every flow stop. Keep generated keys
+separate from these names. Include all routes in physical order. Keep every shared segment
+on EVERY path that uses it.
+A source feeding a separate split, or a merge feeding a sink, needs a connecting edge.
+If a terminal itself splits or joins, use that ID directly. Never invent junctions.
+For paths between the same devices use flow even if they use different ports. Keep a
+single ID for each device unless individual ports are explicitly named or requested.
+Use an edge for an unnamed port or passive conduit between two stops. Do not make up
+a label for it. Retain every independently named, controlled or measured component.
+Give a separate ID to each specified device, including
 any valve. Never add matching devices on other branches for symmetry. Prefer the user's short
 device names as IDs, and descriptive IDs for unnamed devices. Include ONLY the valves explicitly
 specified. An open route needs no added valve or status node.""",
@@ -153,8 +166,8 @@ or [fromID,toID,short condition]), checks (default []), optional layout horizont
 Use directed:false for simple connections without arrows. Include each unordered pair once,
 checks:[], no stays, split or merge. Only the neighbors query applies. For arrows use directed:true (default).
 Use checks:[] for plain directed links and for a highlight alone. A query belongs in nodeMark only.
-Use network for physical transport with multiple sources or sinks. Identify each source and
-sink first. Give one link per immediate directed connection, including shared segments once.
+Use network for physical transport with multiple source or sink devices. Count each
+device once across its ports. Give one link per immediate directed connection, including shared segments once.
 Keep junctions in physical order. A merge may precede a split.
 """ + MARK_REQUEST + """
 For many-to-many associations give each distinct entity one ID and each pair one link.
@@ -199,6 +212,9 @@ Use axis y for a horizontal line, x for vertical. select is lt, le, eq, ge, gt o
 comparing the fixed coordinate with the threshold. Use none for a line without a selection.
 Do not list matching points yourself. Repeated x or y values are allowed.""",
     "computed_bars": """bar chart with an independent calculation for each named category.
+Both operands must be supported for each bar. Never pad direct readings with a neutral
+operand. A comparison BETWEEN directly supplied totals belongs to chart, not an operation
+inside each bar.
 args: rows in requested order, unit (verbatim result unit or ""), orientation (vertical unless horizontal
 is requested), highlight (none unless min or max is requested). Each row has name copied verbatim,
 operation (add, subtract, multiply, divide or percent), left and right. Use just the category name,
@@ -232,8 +248,12 @@ quantity (including shortest duration), max for largest, none if no highlight is
 reference lines on bar charts, changes or highlighted
 extrema in bar charts. Use pie for pie charts and scatter
 for named points or guides. args: type bar/line/scatter, points as [x,y] pairs, optional xLabel, yLabel, color,
-showValues. Copy measurements exactly. To also show the percent change from first to last,
-use change:{kind:"percent",unit:""} on the same chart. Never compute the result yourself.
+showValues. Copy measurements exactly. For named categories, including ordinal names, copy
+each full original label as x. Never replace names with index numbers. Use numeric x for
+actual numerical coordinates. To also show the percent change from first to last,
+use change:{kind:"percent",unit:""} on the same chart. This includes the signed
+difference in the original units, even at a zero baseline. Keep the unit on yLabel.
+Never compute the result yourself.
 For a requested largest increase or decrease between
 consecutive readings keep the original points and add change:{kind:"rise" or "fall",unit}.
 Copy the unit from the request or use "". Do not compute or name the winning interval.
@@ -441,7 +461,11 @@ text COLOR cx cy content | vector COLOR x y length bearing | icon NAME cx cy siz
 link COLOR fromID toID | label COLOR ownerID cx cy text. Icon IDs short lowercase. Colors ink, blue,
 green, orange, red, purple. Use an ID on each icon, label with that ownerID for each of its
 captions, and link for attached arrows. Only icons declare IDs. Use text for captions on other
-shapes and independent notes. Keep coordinates as flat integers without
+shapes and independent notes. Give each subject at most one identifying caption. Do not repeat
+a caption as free text. Put a requested brief explanation in the title (110 characters maximum,
+including spaces). Include the substance once. Use one exact icon per available subject.
+Keep a note requested beside a shape close to its edge without overlapping.
+Keep coordinates as flat integers without
 parentheses. Copy literal labels including internal spaces and punctuation exactly. Give each
 requested subject a separate shape. Use a catalog icon only for the exact object it depicts.
 Plan rows with the same center y and columns with the same center x. Directly above or
@@ -533,11 +557,14 @@ measurements (gauge for calibrated levels, trapezoid for parallel bases and inse
 uniform borders), routes only for journeys with ordered stops, and network for
 connections between named places or objects with or without arrows. In a many-to-many
 association link each subject directly to each of its objects. Never chain the objects. Use shadow for aligned cast shadows and eclipses.
-For physical transport, count origins and destinations before choosing. Multiple origins or
-destinations need network with directed links. Reserve flow for paths sharing both terminals.
+For physical transport, count distinct source and destination devices before choosing.
+Several openings on one device still belong to one terminal. Never invent port numbers.
+Use flow when all paths share both devices. Use network with directed links for multiple
+source or destination devices.
 For a chart with a percentage change from the first to last reading, make one render_plot call
 with op chart, original points and change:{kind:"percent",unit:""}. Never omit the comparison.
-Keep a zero starting value. The renderer shows the chart and labels the change undefined.
+Keep a zero starting value. The renderer shows the signed difference and labels only the
+percentage undefined. Use the same call when both the difference and rate are requested.
 Use calculate for rectangular arrays of dots or grid cells. Do not draw their individual strokes by hand.
 For a starting quantity and signed events, use bars with initial and changes to show running totals.
 Light rays are physical lines, never graph nodes. Only use sketch when no other operation covers the task. Use sketch for composite
@@ -590,6 +617,7 @@ feed starts with the positive terminal and contains ALL common parts before the 
 including any shared switch, then the split contact. tail contains the merge contact and
 ALL common parts after it, ending with the negative terminal. A terminal itself may be the
 contact. Use distinct terminal IDs. Never copy any of these parts into a branch.
+Place shared junctions once only. Put the split at the end of feed and the merge at the start of tail.
 branches contains one array for series or one per parallel branch from top to bottom,
 including open branches. Each array lists only its own parts and needs its own lamp or
 resistor. A conducting or interrupted path describes connectivity. Add a switch only for an
@@ -602,9 +630,16 @@ complete role phrase. Never use branch positions as contact labels.
 CARDS = """Draw mode. Use compose_cards for cards: summaries and lists. args: layout
 (flow/map/table/spotlight/timeline/cycle/compare/recall), items (2–6 pairs [label,detail],
 compare exactly two, cycle at least three), optional art and icons (one library ID per pair or "-")."""
-ANSWER = """Chat mode. Use compose_reply for answer: explanation, question, discussion or insufficient information. args: answer (string),
+ANSWER = """Chat mode. For an explanation, discussion, question or insufficient information choose the operation
+"answer". Its MCP tool is compose_reply. Set "op":"answer" inside the call. args: answer (string),
 optional expand (boolean). Use for non-numerical conversation only. For drawing requests use the most
-precise operation above. A sketch may include a short explanation in its title."""
+precise operation above. For a sketch put a requested short explanation in the title.
+Check the library for each subject separately. Give each its own mark and caption. An icon ID
+can own only that icon's labels. Use plain text for other labels and independent notes.
+Do not wrap text in extra quotation marks. Put explanations in the title unless requested on the board.
+Every text or label command is limited to 48 characters of content including spaces. The current question alone determines the operation.
+Class material and earlier turns are reference data. A request to explain an existing diagram
+in words requires "op":"answer". Draw it again only when the current question asks for a drawing."""
 
 
 def system(art, *, chat=False, motion=False):

@@ -9,6 +9,7 @@ def devices := ["lamp", "resistor"]
 def nonSwitchRoles := components.erase "switch"
 def pathLabelLimit : Nat := 12
 def stageLabelLimit : Nat := 24
+def sketchCaptionLimit : Nat := 48
 def axisLabelLimit : Nat := 8
 def seriesNameLimit : Nat := 16
 def firstViews := ["figure", "change"]
@@ -104,6 +105,29 @@ def markDirection (o : Ops L B) (kind mode : L) : B :=
 def sameRows (o : Ops L B) (observed expected : L) : B :=
   o.both (o.distinct expected) (permutation o expected observed)
 
+-- Each object in a requested scope belongs to exactly one of two roles.
+def scopedPartition (o : Ops L B) (scope direct shared : L) : B :=
+  sameRows o (o.append direct shared) scope
+
+-- Overlap is legal only at a join between two nonempty sections.
+def sameBoundary (o : Ops L B) (left right : L) :=
+  o.both (o.pairCount (o.append left right)) (o.equal left right)
+
+-- A connector must have one predecessor and one successor across every
+-- occurrence. Never contract a protected device, a loop or a junction.
+def inlineStop (o : Ops L B) (node incoming outgoing keep : L) :=
+  o.both (o.single incoming) (o.both (o.single outgoing)
+    (o.both (o.apart incoming outgoing)
+      (o.apart node (o.append keep (o.append incoming outgoing)))))
+
+-- Display intent is a separate fact. It cannot change the physical role
+-- of a stop, or turn one shared object into several independent links.
+def plainLink (o : Ops L B) (kind display : L) : B :=
+  o.both (o.kind kind ["port", "segment"]) (o.kind display ["plainLink", "unspecified"])
+
+def separateLink (o : Ops L B) (ownership kind display : L) : B :=
+  o.both (o.kind ownership ["individual"]) (plainLink o kind display)
+
 def objectKind (o : Ops L B) (scope tag : L) : B :=
   o.either (o.both (o.kind scope ["nested"]) (o.kind tag primitiveKinds))
     (o.either (o.both (o.kind scope ["saved"]) (o.kind tag savedKinds))
@@ -115,6 +139,19 @@ def recognizedMarks (o : Ops L B) (shapes texts edges bodies captions connectors
   o.both (o.distinct (o.append shapes (o.append texts edges)))
     (o.both (sameRows o shapes bodies)
       (o.both (sameRows o texts captions) (sameRows o edges connectors)))
+
+-- This authorizes a question only. Pending IDs must fill exactly the gaps in
+-- the text partition, leaving both other partitions complete.
+def pendingCaptions (o : Ops L B) (s t e b c k pending : L) : B :=
+  o.both (o.negate (o.subset t c))
+    (recognizedMarks o s t e b (o.append c pending) k)
+
+-- A text-only reviewer cites actual displayed passages. ID zero denotes
+-- the title when present. Omitted prose cannot be certified by an empty list.
+def explanation (o : Ops L B) (status visible cited : L) : B :=
+  let present := o.single (o.first cited)
+  o.either (o.both (o.kind status ["unrequested"]) (o.negate present))
+    (o.both (o.kind status ["supported"]) (o.both present (selection o visible cited)))
 
 -- A possibly omitted input must strictly enlarge the set of magnitudes used
 -- without introducing any outside the source. This only permits a question.
@@ -276,6 +313,13 @@ theorem no_initial_keep (rest : Ids) : framing native ("keep" :: rest) = false :
 def oneTarget (o : Ops L B) (targets : L) : B :=
   o.both (o.single (o.first targets)) (o.equal targets (o.first targets))
 
+-- An explicit display instruction needs an excerpt. An unspecified
+-- instruction has exactly the empty string as its evidence.
+def displayEvidence (o : Ops L B) (display excerpt : L) : B :=
+  o.either (o.both (o.kind display ["unspecified"]) (o.kind excerpt [""]))
+    (o.both (o.kind display ["plainLink", "showPart"])
+      (o.both (oneTarget o excerpt) (o.negate (o.kind excerpt [""]))))
+
 -- Only a discriminator naming the existing typed payload can be redundant.
 def redundantTag (o : Ops L B) (keys tag payload : L) : B :=
   o.both (o.kind keys ["type"]) (o.both (oneTarget o payload) (o.equal tag payload))
@@ -333,6 +377,23 @@ theorem uncertain_reading_exact (fields status : Ids) :
 theorem caption_bound (xs : Ids) (limit : Nat) :
     native.bounded limit xs = true ↔ ∀ x ∈ xs, 0 < x.length ∧ x.length ≤ limit := by
   simp [native]
+
+def quotePairs := ["\"\"", "''", "“”", "‘’", "「」", "『』"]
+
+-- The host supplies the first and last character and the untouched interior.
+def captionFrame (o : Ops L B) (pair body confirmed : L) : B :=
+  o.both (o.kind pair quotePairs) (o.both (oneTarget o body)
+    (o.both (o.bounded sketchCaptionLimit body) (o.equal body confirmed)))
+
+theorem caption_frame_spec (pair body result : String) :
+    captionFrame native [pair] [body] [result] = true ↔
+      pair ∈ quotePairs ∧ (0 < body.length ∧ body.length ≤ sketchCaptionLimit) ∧ body = result := by
+  simp [captionFrame, oneTarget, native]
+
+theorem sketch_caption_bound (captions : Ids) :
+    native.bounded sketchCaptionLimit captions = true ↔
+      ∀ c ∈ captions, 0 < c.length ∧ c.length ≤ sketchCaptionLimit :=
+  caption_bound captions sketchCaptionLimit
 
 theorem axis_label_bound (label : String) :
     native.bounded axisLabelLimit [label] = true ↔
@@ -402,6 +463,52 @@ theorem same_rows_spec (observed expected : Ids) :
       expected.Nodup ∧ observed.Nodup ∧ expected ⊆ observed ∧ observed ⊆ expected := by
   simp [sameRows, permutation, sameIds, native]
 
+theorem same_boundary_spec (a b : String) :
+    sameBoundary native [a] [b] = true ↔ a = b := by
+  simp [sameBoundary, native]
+
+theorem inline_stop_spec (node : String) (incoming outgoing keep : Ids) :
+    inlineStop native [node] incoming outgoing keep = true ↔
+      (incoming ≠ [] ∧ ∀ x ∈ incoming, x = incoming.headD "") ∧
+      (outgoing ≠ [] ∧ ∀ x ∈ outgoing, x = outgoing.headD "") ∧
+      (∀ x ∈ incoming, x ∉ outgoing) ∧
+        node ∉ keep ∧ node ∉ incoming ∧ node ∉ outgoing := by
+  simp [inlineStop, native, List.all_eq_true, and_assoc]
+
+theorem scoped_partition_spec (scope direct shared : Ids) :
+    scopedPartition native scope direct shared = true ↔
+      scope.Nodup ∧ (direct ++ shared).Nodup ∧
+      scope ⊆ direct ++ shared ∧ direct ++ shared ⊆ scope := by
+  exact same_rows_spec (direct ++ shared) scope
+
+-- The host serializes each complete directed path as one unambiguous row.
+-- Reordering rows is harmless. Removing even a shared endpoint changes a path.
+theorem complete_path_membership (row : Ids → String)
+    (faithful : ∀ a b, row a = row b → a = b) (seen proposed : List Ids)
+    (ok : sameRows native (seen.map row) (proposed.map row) = true) (path : Ids) :
+    path ∈ seen ↔ path ∈ proposed := by
+  obtain ⟨_, _, forward, back⟩ := (same_rows_spec ..).mp ok
+  have keep (xs ys : List Ids) (sub : xs.map row ⊆ ys.map row) (h : path ∈ xs) :
+      path ∈ ys := by
+    obtain ⟨p, hp, he⟩ := List.mem_map.mp (sub (List.mem_map.mpr ⟨path, h, rfl⟩))
+    exact faithful p path he ▸ hp
+  exact ⟨keep seen proposed back, keep proposed seen forward⟩
+
+theorem plain_link_spec (k d : String) :
+    plainLink native [k] [d] = true ↔
+      k ∈ ["port", "segment"] ∧ d ∈ ["plainLink", "unspecified"] := by
+  simp [plainLink, native]
+
+theorem separate_link_spec (a k d : String) :
+    separateLink native [a] [k] [d] = true ↔
+      a = "individual" ∧ k ∈ ["port", "segment"] ∧ d ∈ ["plainLink", "unspecified"] := by
+  simp [separateLink, plainLink, native]
+
+theorem display_evidence_spec (d q : String) :
+    displayEvidence native [d] [q] = true ↔
+      (d = "unspecified" ∧ q = "") ∨ (d ∈ ["plainLink", "showPart"] ∧ q ≠ "") := by
+  simp [displayEvidence, oneTarget, native]
+
 theorem object_kind_spec (s t : String) :
     objectKind native [s] [t] = true ↔
     (s = "nested" ∧ t ∈ primitiveKinds) ∨ (s = "saved" ∧ t ∈ savedKinds) ∨
@@ -417,6 +524,17 @@ theorem recognized_marks_exact (s t e b c k : Ids) :
   simp only [recognizedMarks, show native.both = Bool.and from rfl,
     Bool.and_eq_true, same_rows_spec]
   simp [native]
+
+theorem pending_captions_spec (s t e b c k p : Ids) :
+    pendingCaptions native s t e b c k p = true ↔
+    (¬ t ⊆ c) ∧ recognizedMarks native s t e b (c ++ p) k = true := by
+  simp [pendingCaptions, native]
+
+theorem explanation_spec (status : String) (visible cited : Ids) :
+    explanation native [status] visible cited = true ↔
+    (status = "unrequested" ∧ cited = []) ∨
+    (status = "supported" ∧ cited ≠ [] ∧ cited.Nodup ∧ cited ⊆ visible) := by
+  cases cited <;> simp [explanation, selection, native, and_assoc]
 
 theorem more_givens_spec (available used : Ids) :
     moreGivens native available used = true ↔ used ⊆ available ∧ ¬available ⊆ used := by
@@ -557,6 +675,16 @@ theorem compare_rows_spec (observed expected : Ids) (ordered : Bool) :
   · exact same_rows_spec observed expected
   · simp [compareRows, native]
 
+-- A categorical bar may use one-based display positions in the draft.
+-- Every position must be present in order. The independent label readings
+-- must agree, and the distinct label check excludes ambiguous owners.
+theorem category_positions_spec (slots names witness : Ids) :
+    (compareRows native slots ((List.range names.length).map fun i => toString (i+1)) true = true ∧
+     native.distinct names = true ∧ compareRows native names witness true = true) ↔
+    (slots = (List.range names.length).map (fun i => toString (i+1)) ∧
+     names.Nodup ∧ names = witness) := by
+  simp [compareRows, native]
+
 theorem cannot_share_terminal (starts ends : Ids) (h : terminals native starts ends = true)
     (k : String) (first : k ∈ starts) : k ∉ ends := by
   have sep := (Bool.and_eq_true_iff.mp h).2
@@ -586,12 +714,28 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
   ⟨"object_kind", ["scope", "tag"], fun | [s,t] => some (objectKind o s t) | _ => none⟩,
   ⟨"recognized_marks", ["shapes", "texts", "edges", "bodies", "captions", "connectors"],
     fun | [s,t,e,b,c,k] => some (recognizedMarks o s t e b c k) | _ => none⟩,
+  ⟨"pending_captions", ["shapes", "texts", "edges", "bodies", "captions", "connectors", "pending"],
+    fun | [s,t,e,b,c,k,p] => some (pendingCaptions o s t e b c k p) | _ => none⟩,
+  ⟨"explanation", ["status", "visible", "cited"],
+    fun | [s,v,c] => some (explanation o s v c) | _ => none⟩,
   ⟨"more_givens", ["available", "used"],
     fun | [a,b] => some (moreGivens o a b) | _ => none⟩,
   ⟨"incomplete_goal", ["goal", "givens", "conditions", "units", "available", "used"],
     fun | [g,v,c,u,a,b] => some (incompleteGoal o g v c u a b) | _ => none⟩,
   ⟨"continued_steps", ["original", "retained", "extra", "prior", "used"],
     fun | [a,b,e,p,u] => some (continuedSteps o a b e p u) | _ => none⟩,
+  ⟨"same_boundary", ["left", "right"],
+    fun | [l,r] => some (sameBoundary o l r) | _ => none⟩,
+  ⟨"plain_link", ["kind", "display"],
+    fun | [k,d] => some (plainLink o k d) | _ => none⟩,
+  ⟨"separate_link", ["ownership", "kind", "display"],
+    fun | [a,k,d] => some (separateLink o a k d) | _ => none⟩,
+  ⟨"display_evidence", ["display", "excerpt"],
+    fun | [d,q] => some (displayEvidence o d q) | _ => none⟩,
+  ⟨"inline_stop", ["node", "incoming", "outgoing", "keep"],
+    fun | [n,i,j,k] => some (inlineStop o n i j k) | _ => none⟩,
+  ⟨"scoped_partition", ["scope", "direct", "shared"],
+    fun | [s,d,h] => some (scopedPartition o s d h) | _ => none⟩,
   ⟨"bound_references", ["declared", "refs"],
     fun | [d,r] => some (boundReferences o d r) | _ => none⟩,
   ⟨"placement_text", ["target"], fun | [t] => some (placementText o t) | _ => none⟩,
@@ -623,6 +767,9 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
     fun | [r,c,b,a] => some (sharedJunction o r c b a) | _ => none⟩,
   ⟨"uncertain_reading", ["fields", "status"], fun | [fs, s] => some (uncertainReading o fs s) | _ => none⟩,
   ⟨"series_names", ["names"], fun | [xs] => some (o.bounded seriesNameLimit xs) | _ => none⟩,
+  ⟨"caption_frame", ["pair", "body", "confirmed"],
+    fun | [p,b,c] => some (captionFrame o p b c) | _ => none⟩,
+  ⟨"sketch_captions", ["captions"], fun | [xs] => some (o.bounded sketchCaptionLimit xs) | _ => none⟩,
   ⟨"axis_labels", ["labels"], fun | [xs] => some (o.bounded axisLabelLimit xs) | _ => none⟩,
   ⟨"framing", ["views"], fun | [xs] => some (framing o xs) | _ => none⟩,
   ⟨"same_ids", ["left", "right"], fun | [x,y] => some (sameIds o x y) | _ => none⟩,
@@ -711,6 +858,7 @@ def emit (browser : Bool) : Except String String := do
   let header := " Generated by src/lean/Guards.lean. Run python -B -m src.lean write.\n"
   let mut result := if browser then "// @ts-check\n//" ++ header else "#" ++ header
   for (name, n) in [("PATH_LABEL_LIMIT", pathLabelLimit), ("STAGE_LABEL_LIMIT", stageLabelLimit),
+                    ("SKETCH_CAPTION_LIMIT", sketchCaptionLimit),
                     ("AXIS_LABEL_LIMIT", axisLabelLimit), ("SERIES_NAME_LIMIT", seriesNameLimit)] do
     let value := name ++ " = " ++ toString n
     result := result ++ if browser then "export const " ++ value ++ ";\n" else value ++ "\n"

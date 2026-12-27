@@ -267,6 +267,7 @@ def checked_bar(operation, left, right):
 suspended = Rule("geometry", geometry_rules.suspended, 9)
 UNITS = geometry_rules.UNITS
 WORKSHEET_SCALES = geometry_rules.WORKSHEET_SCALES
+WORKSHEET_BASES = geometry_rules.WORKSHEET_BASES
 unit_scale = Rule("geometry", geometry_rules.unit_scale, 4)
 inset = Rule("geometry", geometry_rules.inset, 3, 3)
 shared = Rule("geometry", geometry_rules.shared, 4, 3)

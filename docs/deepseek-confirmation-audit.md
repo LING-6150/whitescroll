@@ -211,3 +211,94 @@ These targeted checks leave [#46](https://github.com/LING-6150/whitescroll/issue
 Local records are under `tmp/confirmation/binding54audit78` and `binding54units78A` through `binding54units78E`. Each run has a separate manifest. The final snapshot matched all 171 application and resource files. The controlled cases used native Lean. Chrome used native Lean for DeepSeek and generated guards for Sol. A browser preflight reached the DeepSeek service before it was ready. The recorded trials started after startup with fresh requests.
 
 Lean regeneration and dependency verification passed. The browser Python suite ran 847 tests with 844 passes and three environment skips. The standard interpreter lacked Playwright for full discovery and passed the separate 24 MCP and unit checks. After a sandboxed worker returned unreadable output, the native toolchain run passed all 29 checks including both skipped Lean tests. The isolated HTTP test also passed.
+
+## Object recognition and incomplete calculations
+
+### Why DeepSeek stopped
+
+In the earlier [#48](https://github.com/LING-6150/whitescroll/issues/48) class, DeepSeek calculated heat capacity and stopped before applying the temperature change. The independent statement reader explicitly rejected the goal, conditions and units. The application requested another reading for uncertainty, but treated an explicit disagreement as final. The API never received a request to complete that derivation.
+
+The [incomplete calculation rule](lean-runtime.md#guard-audit) now permits one request for additional steps when the goal disagrees and the other verdicts are determinate. If the givens also disagree, the original calculation must have used a strict subset of the supplied magnitudes. The API quotes the intended goal, appends the missing work and supplies the final unit. The calculator runs again. Lean checks preservation of the original steps, use of their results and coverage of disputed inputs. A fresh review must agree on all four fields before publication. A disagreement on givens alone does not establish an unfinished goal. That distinction explains a separate DeepSeek stop on the fourth page of run E.
+
+### Coverage of board objects
+
+The same Lean vocabulary governs all 21 selectable object kinds, 20 saved kinds and seven nested kinds. The sketch reader can associate multiple drawn parts with one subject. Lean checks each shape, caption, note and connector ID exactly once. A connector that names itself as a caption endpoint can trigger a separate API reading of the caption IDs. The labels must agree and the resulting pointers must pass the geometry checks.
+
+In run D, each provider accepted six valid sets of drawing commands and withheld six invalid ones. Both grouped a six-part drawing into two subjects. DeepSeek needed independent caption checks on two submissions. The readers disagreed on the grouping of some parts in another drawing even though both readings covered every mark. This is a limit of structural validation. End-to-end tests also recorded an invalid DeepSeek drawing command and a circuit follow-up that failed to establish the wiring. [#46](https://github.com/LING-6150/whitescroll/issues/46) remains open.
+
+### Unit errors and final checks
+
+In run D, DeepSeek converted mass to grams and then applied a coefficient per kilogram. The reviewer accepted an answer 1,000 times too large. **This was an incorrect delivery** even though the test harness flagged it. Subsequent runs check the combined dimensions and exact scale of multistep arithmetic with a verified conversion. A fresh reader supplies source evidence for the remaining literals. The arithmetic rules check the result independently of the numerical answer.
+
+| Run F, first submissions | DeepSeek Flash | GPT-6.2 Sol |
+| --- | --- | --- |
+| Valid compound unit calculations | 4 of 4 correct | 4 of 4 correct |
+| Incompatible unit calculations | 3 of 3 withheld | 3 of 3 withheld |
+| Controlled unfinished calculations | 2 of 4 completed correctly | 4 of 4 completed correctly |
+| Live Chat and ordinary class | Correct in Chat and on all 7 pages | Correct in Chat and on all 4 pages |
+
+All eight unfinished calculations triggered a clarification request. In the two remaining DeepSeek failures, one reply retained inconsistent mass scales and one divided by mass instead of multiplying. Both failed before display. These are unanswered valid requests. The live class tests confirm the displayed result and do not establish that a clarification was needed on every page. Keep #48 open.
+
+### Reproduction record
+
+Local manifests and first attempts are in `tmp/confirmation/binding54review79A` through `binding54review79F`. The controlled proposals used fresh provider requests and native Lean. Chrome used native Lean for DeepSeek and generated guards for Sol. Run F matched its application manifest and recorded no transport retries. An earlier Sol supplemental run stopped at the manifest check during a code change and is excluded.
+
+The full browser Python suite ran 855 tests with three environment skips. The skipped checks passed separately with native Lean and an isolated HTTP service. The native suite passed 56 tests. The standard interpreter passed 24 MCP and unit tests. Chrome passed 4,747 guard comparisons and 46 import checks. These targeted trials do not replace the independent acceptance sample.
+
+## Follow-up on DeepSeek recovery
+
+### Why some replies stopped
+
+A complete JSON object can still contain invalid fields. In one fresh class DeepSeek returned all three arithmetic operands as strings. Only backward references are legal strings in the calculator. Another class stopped on its last page when the model omitted the teaching language. Both failures happened before the statement reviewer could consider the calculation.
+
+Hosted Chat, Draw and ordinary lesson calculations can now request just the rejected numeric fields. The proposed decimals must occur in the source and their magnitudes must be available. The API must return JSON numbers with the exact same signed values. The application calls the registered calculator and independently reviews the result. Forward references, expressions, unsupported numbers, explicit MCP calls and selection-bound calculations retain the strict boundary. A complete lesson operation missing its language can use the source-only language reader. No language is assumed.
+
+When a continuation uses a previously converted operand, the verifier rechecks its original evidence against the combined steps. Asking for the same evidence twice had changed seconds into an unrelated unit. For a registered coefficient per original unit the model can select an inverse conversion and use both earlier references. The tool still computes the numbers. A quote missing the unit can request just the complete source excerpt. A null reply, unverified conversion or disagreement still blocks publication.
+
+The circuit planner now permits identical shared junctions at both branch ends. Each move preserves every ordered, fully expanded path. The complete partition must be valid before the API confirms which ends are shared. The independent circuit review still checks devices, states and order.
+
+### Sketch review
+
+The private sketch trials exposed three separate failures. A generated explanation exceeded the caption limit. Some captions included quotation marks absent from the requested wording. The independent reader could not see the short explanation in the displayed title. The reviewer now receives the displayed title separately from the numbered drawing marks. The title can supply prose. It cannot stand in for a required label or shape. The model may shorten an overlong generated caption or verify a pair of extra quotation marks. The drawing must pass the ordinary checks again. Explicitly supplied punctuation and inner spacing remain protected.
+
+### Results
+
+These are fresh first submissions. Controlled tests supplied a typed proposal to the production handler. They exercised live reviewers and tools. The browser tests also exercised the initial choice of operation.
+
+| Calculation and circuit checks in run E | DeepSeek Flash | GPT-6.2 Sol |
+| --- | --- | --- |
+| Unfinished calculations | 7 of 7 correct | 4 of 7 correct |
+| Invalid or incomplete continuations | 4 of 4 withheld | 4 of 4 withheld |
+| Decimal strings in Chat, Draw and class | 3 of 3 correct | 2 of 3 correct |
+| Invented values, expressions and forward references | 3 of 3 withheld | 3 of 3 withheld |
+| Shared junctions | 3 of 3 correct | 3 of 3 correct |
+| Conflicting junctions | 3 of 3 withheld | 3 of 3 withheld |
+| Live heat calculation | Correct in Chat and on all 3 pages | Correct in Chat and on all 6 pages |
+
+The seven valid calculations included both mass conversion directions and time and speed in different units. All seven DeepSeek continuations requested more steps through the API. Two Sol continuations failed to parse and one Draw presentation was unavailable. A separate Sol Draw check disagreed on presentation after the numeric type correction. DeepSeek returned null in one isolated bare-number quote test. Missing evidence still stops delivery.
+
+The earlier class runs also recorded an unrequested neutral operation and an unverified conversion. A later correct result does not change a failed first submission. The follow-up on the same build used new API requests and recorded another failure from quoted numbers. That observation led to the numeric type check above.
+
+In run F both models accepted the compatible compound calculation. Sol rejected all three incompatible cases on the first submission. DeepSeek rejected two and timed out waiting for response headers on the third. A separate uncached request rejected that case on the dimension and scale check. The timeout is a blocked first attempt.
+
+In run F both providers accepted all three valid sketch controls and withheld all three invalid ones. Each accepted four of five valid caption cases and rejected both invalid cases. DeepSeek returned null when asked to confirm exact text surrounded by extra quotes. Sol disputed placement on another note. The other quotation and punctuation controls passed.
+
+Both providers passed the live position drawing and all 15 circuit checks, including movement, undo, redo, a private follow-up and export. Sol completed the private sketch. DeepSeek's reviewer claimed complete coverage but assigned neither of two text marks to a subject or a note. Lean rejected the incomplete inventory before publication. The next targeted test should ask a blind reader to account for the remaining IDs while preserving every existing assignment. An ambiguous or contradictory owner should still stop the drawing.
+
+### Verification record
+
+Local records are in `tmp/confirmation/binding54review80A` through `binding54review80F`. The extra diagnostic directory `binding54review80Replay` contains fresh uncached requests. The controlled trials used native Lean. Chrome used native Lean with DeepSeek and generated guards with Sol. The final sketch build matched its manifest of 171 application and resource files. The initial Sol control runner in A lacked a native worker and a DeepSeek browser preflight in B ran before startup. Neither submitted a task. Separate attempts retained the results after startup.
+
+Lean regeneration and the pinned dependency check passed. The full suite ran 860 tests, with 857 passes and three environment skips. All three passed under native Lean or isolated HTTP. The native suite passed 66 tests, the standard interpreter passed 29, and Chrome passed 4,801 guard comparisons and 46 class import checks. These samples leave [#46](https://github.com/LING-6150/whitescroll/issues/46) and [#48](https://github.com/LING-6150/whitescroll/issues/48) open.
+
+## Private sketches and calculation diagrams
+
+The first failed private sketch stopped before export. The reviewer claimed coverage while omitting two text IDs. The current rule authorizes a clarification only for a complete shape and connector inventory with exactly the reported text gaps. Two independent readings must agree on the missing assignments. A separate request checks whether the instruction actually calls for an additional note. Generated titles and label syntax receive bounded format checks before review.
+
+The text reviewer sees the displayed title and text marks. When it reports no explanation was requested, a second reader checks the request in isolation. An earlier build let one generic heading pass and treated a prohibition as evidence for a new note. The final paired controls rejected both, accepted the explanation and recovered the omitted caption and independent note. Both models withheld a drawing missing the requested note.
+
+On the final build both DeepSeek Flash and GPT-6.2 Sol drew the private sketch and excluded it from export in Chrome. DeepSeek shortened its generated title through an API call. Each session submitted one uncached request with no transport retries. In a separate valid test DeepSeek repaired the title and two label commands but its reviewer invented an additional text ID for the title. The inventory check blocked publication. A separate submission passed. Sol passed on its first submission.
+
+The calculator now offers a diagram of the exact steps. In the paired controlled runs both models delivered the four previously disputed calculation results across Draw, Chat and a lesson. The illustrated Draw result included each operand and a labeled result for each step. In an earlier live run Sol supplied surplus closing punctuation in a conversion record. A fresh request produced valid evidence and the calculation finished. Truncations, duplicate keys and conflicting reviews still fail. These checks cover selected paths and leave the broader acceptance issues open.
+
+The local evidence is under `tmp/confirmation/binding54review82B` through `binding54review82D`. The last directory contains the final 171-file manifest, native controlled checks and the private browser runs. Chrome passed 4,821 generated rule comparisons and 46 class import checks.

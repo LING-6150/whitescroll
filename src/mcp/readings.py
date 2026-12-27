@@ -128,7 +128,34 @@ CIRCUIT_READING = dict(feed=sequence(DEVICE_READING,0,graphics.MAX_NODES),
                        tail=sequence(DEVICE_READING,0,graphics.MAX_NODES), ordered={"type":"boolean"})
 CONTACTS = obj(split=text(48,0),merge=text(48,0))
 CONTACT_READING = dict(junctions=CONTACTS,contactRoles=CONTACTS)
+# Each optional pair names the terminal and a separate common junction, in travel order.
+FLOW_END = {"anyOf":[sequence(text(48), 0, 0), sequence(text(48), 2, 2)]}
+FLOW_TOPOLOGY = obj(inlet={"type":"string","enum":["splitAtSource","splitAfterSource"]},
+                    outlet={"type":"string","enum":["mergeAtSink","mergeBeforeSink"]})
+FLOW_STOP = obj(side={"type":"string","enum":["inlet","outlet"]}, terminal=text(48), junction=text(48))
+FLOW_LINK = obj(start=text(48), end=text(48), literal=text(48,0),
+                kind={"type":"string","enum":["port","segment","stop","direct"]})
+FLOW_SECTION = sequence(text(48), 1, graphics.MAX_NODES)
+FLOW_SECTIONS = obj(
+    fromSource=FLOW_SECTION,
+    paths=sequence(sequence(text(48), 0, graphics.MAX_NODES), 2, graphics.MAX_EDGES),
+    toSink=FLOW_SECTION,
+    blocked=sequence(text(48,0), 0, graphics.MAX_NODES),
+    placements=sequence(sequence(text(48,0), 3, 3), 0, graphics.MAX_EDGES))
 RELATION_READING = obj(reading={"anyOf":[
+    obj(networkOwners=obj(sources=sequence(text(64), 0, graphics.MAX_NODES),
+                          sinks=sequence(text(64), 0, graphics.MAX_NODES))),
+    obj(flowSections=FLOW_SECTIONS),
+    obj(flowOwnership={"type":"string","enum":["individual","shared"]},
+        kind={"type":"string","enum":["port","segment","stop"]}, evidence=text(600)),
+    obj(flowDisplay={"type":"string","enum":["plainLink","showPart","unspecified"]},
+        evidence=text(600,0)),
+    # Earlier direct MCP clients may still validate a combined reading.
+    obj(flowUsage={"type":"string","enum":["separateLinks","shared","devices"]}, evidence=text(600)),
+    obj(flowLinks=sequence(FLOW_LINK, 1, graphics.MAX_NODES)),
+    obj(flowTopology=FLOW_TOPOLOGY),
+    obj(flowStops=sequence(FLOW_STOP, 1, 2)),
+    obj(flowEnds=obj(inlet=FLOW_END, outlet=FLOW_END)),
     *_link_readings(links=TRIPLES), *_link_readings(events=TRIPLES), LOGIC, ROUTES,
     obj(edges=TRIPLES, decision=DECISION),
     obj(**CIRCUIT_READING, **CONTACT_READING, **RATING_READING),
@@ -212,6 +239,10 @@ COMPONENT_READING = obj(reading={"anyOf":[obj(at=text(4)),
     obj(categories=sequence(CATEGORY_ROW,1,10)),
     obj(**CONTACT_READING),
     obj(captions=sequence(OPTIONAL_MARK,1,MAX_MARKS)),
+    obj(captionRoles=sequence(obj(mark=MARK_NUMBER, owner=OPTIONAL_MARK, literal=text(48,0),
+                                  evidence=text(600)),1,MAX_MARKS)),
+    obj(explanation=obj(status={"type":"string", "enum":["supported","unrequested","missing"]},
+                        evidence=text(600,0), cited=sequence(OPTIONAL_MARK,0,MAX_MARKS+1))),
     obj(selections=sequence({"type":"string","enum":[f"r{i}" for i in range(1,21)]},1,10)),
     obj(bounds=sequence(POSITION,1,2)),
     obj(label=text(128)), obj(speaker=text(256)), obj(support={"type":"string","enum":["explicit","absent"]}),
@@ -251,6 +282,39 @@ def _conforms(value, spec):
     return (kind in ("integer","number") and (type(value) is int or kind == "number" and type(value) is float)
             and value <= spec["maximum"]
             and (value > spec["exclusiveMinimum"] if "exclusiveMinimum" in spec else value >= spec["minimum"]))
+
+
+class CommonBoundary(graphics.GraphError):
+    """Otherwise valid branches include a common first or last stop."""
+
+    def __init__(self, parts):
+        super().__init__("Put common stops outside the individual branches.")
+        self.parts = parts
+
+
+class FlowEvidenceFormat(graphics.GraphError):
+    """A complete flow decision needs its own correctly formatted citation."""
+
+    def __init__(self, reading):
+        super().__init__("Quote the relevant instruction. Only unspecified display has empty evidence.")
+        self.reading = reading
+
+
+class ConnectorFormat(graphics.GraphError):
+    """A well-typed connection has no excerpt for its reported part."""
+
+    def __init__(self, row):
+        super().__init__("A reported part needs a literal from the request.")
+        self.row = row
+
+
+class JunctionFormat(graphics.GraphError):
+    """A terminal is also listed as its own separate junction."""
+
+    def __init__(self, ends, repeated):
+        super().__init__("A terminal and its separate junction need distinct labels.")
+        self.ends = ends
+        self.repeated = repeated
 
 
 class QuestionFormat(graphics.GraphError):
@@ -323,6 +387,18 @@ def reading_tool(description, schema, *, contract=None, relations=None):
                 if (not row["evidence"].strip() if row["support"] == "explicit" else row["evidence"] != ""):
                     raise ValueError("Only confirmed self-loops require a verbatim excerpt.")
         elif schema is COMPONENT_READING:
+            if "captionRoles" in data:
+                rows = data["captionRoles"]
+                if (not guards.distinct([str(r["mark"]) for r in rows]) or
+                        not guards.distinct([str(r["owner"]) for r in rows if r["owner"]]) or
+                        any(not r["evidence"].strip() for r in rows)):
+                    raise ValueError("Identify each caption once with a distinct subject or an independent note.")
+            if "explanation" in data:
+                row = data["explanation"]
+                cited = list(map(str, row["cited"]))
+                if ((row["status"] == "unrequested") != (row["evidence"] == "") or
+                        (row["status"] == "supported") != bool(cited) or not guards.distinct(cited)):
+                    raise ValueError("Cite visible text only for supported explanations and quote each request.")
             if "heading" in data:
                 item = data["heading"]
                 if (item["verdict"] == "supported" and item["evidence"] != "" or
@@ -368,7 +444,87 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             if data["legend"] and not all(e[2] for e in edges):
                 raise ValueError("A key to edge types requires a caption on each edge.")
         elif schema is RELATION_READING:
-            if "services" in data:
+            if "networkOwners" in data:
+                owners = data["networkOwners"]
+                names = owners["sources"] + owners["sinks"]
+                if not names or not guards.distinct(names) or any(not name.strip() for name in names):
+                    raise ValueError("List each distinct terminal owner once.")
+                return args
+            if "flowDisplay" in data:
+                quote = data["evidence"]
+                if ((quote and not quote.strip())
+                        or not guards.display_evidence([data["flowDisplay"]], [quote])):
+                    raise FlowEvidenceFormat(data)
+                return args
+            if "flowOwnership" in data or "flowUsage" in data:
+                if not data["evidence"].strip():
+                    raise FlowEvidenceFormat(data)
+                return args
+            if "flowLinks" in data:
+                links = data["flowLinks"]
+                scope = [encode([r["start"], r["end"]]).decode() for r in links]
+                if not guards.distinct(scope):
+                    raise ValueError("Review each directed connection only once.")
+                direct, quoted, missing = [], [], []
+                for pair, row in zip(scope, links, strict=True):
+                    a, b = row["start"], row["end"]
+                    if not a.strip() or not b.strip() or not guards.distinct([a, b]):
+                        raise ValueError("Each connection needs two distinct endpoints.")
+                    if row["kind"] == "direct":
+                        direct.append(pair)
+                    if row["literal"]:
+                        if not row["literal"].strip():
+                            raise ValueError("A part name cannot be blank.")
+                        quoted.append(pair)
+                    elif row["kind"] != "direct":
+                        missing.append(row)
+                if not guards.scoped_partition(scope, direct, quoted):
+                    if len(missing) == 1 and guards.disjoint(direct, quoted):
+                        raise ConnectorFormat(missing[0])
+                    raise ValueError("Only a direct connection takes an empty part name.")
+                return args
+            if "flowSections" in data:
+                parts = data["flowSections"]
+                paths = []
+                for path in parts["paths"]:
+                    # Some readers include the common boundary on both sides
+                    # of a cut. Remove one exact overlap at that cut only.
+                    branch = path
+                    if guards.same_boundary(parts["fromSource"][-1:], branch[:1]):
+                        branch = branch[1:]
+                    if guards.same_boundary(branch[-1:], parts["toSink"][:1]):
+                        branch = branch[:-1]
+                    if path and not branch:
+                        raise ValueError("Use an explicit empty path for a bypass.")
+                    paths.append(branch)
+                if not guards.distinct([encode(p).decode() for p in paths]):
+                    raise ValueError("Separate paths must be distinct.")
+                for path in paths:
+                    route = parts["fromSource"] + path + parts["toSink"]
+                    if len(route) > graphics.MAX_NODES or not guards.distinct(route) or any(
+                            not name.strip() for name in route):
+                        raise ValueError("Each complete route needs distinct named stops within the limit.")
+                parts = dict(parts, paths=paths)
+                if not all(guards.branching([p[i] if p else "" for p in paths]) for i in (0, -1)):
+                    raise CommonBoundary(parts)
+                return dict(reading=dict(flowSections=parts))
+            if "flowTopology" in data:
+                # Both sides are required with disjoint, side-specific enums.
+                return args
+            if "flowEnds" in data or "flowStops" in data:
+                if "flowStops" in data:
+                    rows = data["flowStops"]
+                    if not guards.distinct([r["side"] for r in rows]):
+                        raise ValueError("Each shared side needs exactly one stop.")
+                    ends = {r["side"]: [r["terminal"], r["junction"]] for r in rows}
+                else:
+                    ends = data["flowEnds"]
+                if any(not label.strip() for pair in ends.values() for label in pair):
+                    raise ValueError("Supply a name for each separate terminal and junction.")
+                repeated = [side for side, pair in ends.items() if pair and not guards.distinct(pair)]
+                if repeated:
+                    raise JunctionFormat(ends, repeated)
+            elif "services" in data:
                 graphics.normalize(routes.graph(data))
             elif "gates" in data:
                 logic.parse(data)

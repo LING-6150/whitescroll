@@ -2,7 +2,7 @@
 import logging
 import re
 
-from ..lean import runtime as rules
+from ..lean import guards, runtime as rules
 from ..planner import ART
 from .plots import MAX_LINE_POINTS
 from .vectors import measured_vector
@@ -155,8 +155,8 @@ def sketch_stroke(line, *, width=900, references=False):
     return stroke
 
 
-def sketch_draft(line, *, width=900, references=False):
-    """Parse one complete command. Check fixed-size anchors with rejected_positions."""
+def sketch_draft(line, *, width=900, references=False, pending_caption=False):
+    """Parse a complete draft. Only the hosted clarifier can defer the caption bound."""
     if not isinstance(line, str) or len(line) > 12 + 8 * MAX_LINE_POINTS:
         return None
     # split() would silently turn control characters into coordinate separators.
@@ -204,7 +204,7 @@ def sketch_draft(line, *, width=900, references=False):
     stroke = {"type":kind, "color":style, "points":points}
     if kind == "text":
         label = " ".join(fields[4:])
-        if not label or len(label) > 48 or not label.isprintable():
+        if not label or not label.isprintable() or (not pending_caption and not guards.sketch_captions([label])):
             return None
         stroke["text"] = label
         if ref:

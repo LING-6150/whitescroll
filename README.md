@@ -101,7 +101,17 @@ For [text annotations](docs/mcp.md#annotation-spans-and-references), use `compos
 
 For a labeled array, call `calculate` with `{"op":"calculate","title":"Array","args":{"format":"grid_en","steps":[{"kind":"multiply","left":4,"right":6}]}}`. The first factor counts rows. The second counts columns. The response includes an editable drawing and the same exact result used in the working. For [other arithmetic formats](docs/mcp.md#arithmetic-and-plots), use `words_en`, `words_zh`, `value` or `quantity`.
 
-Choose `dots_en` or `dots_zh` to draw one filled dot per item. The same factors give four rows of six editable dots. For a chart with a percentage change, pass the original values to `render_plot`. A zero starting value keeps both readings visible and labels the percentage change undefined.
+Choose `dots_en` or `dots_zh` to draw one filled dot per item. The same factors give four rows of six editable dots. For a chart with a percentage change, pass the original values to `render_plot` with `"change":{"kind":"percent","unit":""}` inside `args`. Put any measurement unit on `yLabel`. The chart displays the signed difference and rate. At a zero baseline the difference remains visible and the rate is undefined. Omit `change` for a chart alone.
+
+With `validate_relations`, first report where branches split and merge. For example, `{"reading":{"flowTopology":{"inlet":"splitAfterSource","outlet":"mergeAtSink"}}}` describes a separate fork and a direct arrival. Use [`flowStops` and `flowSections`](docs/mcp.md) to identify a separate stop and check the routes. Keep internal object IDs local.
+
+Use separate [`validate_relations` readings](docs/mcp.md) for physical ownership and drawing instructions. For example, `{"reading":{"flowOwnership":"individual","kind":"segment","evidence":"each branch has its own pipe"}}` and `{"reading":{"flowDisplay":"showPart","evidence":"label each pipe"}}` keep the physical connection and its requested label distinct. Quote each instruction from the original request.
+
+Choose `args.format` of `diagram` in `calculate` for an editable diagram of every arithmetic step. The inputs, operator, result and final unit come from the tool. A custom scene or graph needs its own supported renderer.
+
+When calling [`validate_sketch`](docs/mcp.md#sketch-objects-and-pointers), give each subject one main `mark`. Put any additional shape IDs in `parts`. Use `pointer` for a connector between a caption and its own shape and `arrow` between two shapes. Keep the connector ID in `via`.
+
+Use `validate_component` with [`captionRoles` or `explanation`](docs/mcp.md#sketch-objects-and-pointers) to identify unassigned text or cite the visible text that explains the drawing.
 
 For a calculation with the wrong presentation, a reviewer can call `validate_statement` with `{"reading":{"requestedFormat":"working","evidence":"Show each step."}}`. This reports a disagreement. Whitescroll checks the format in Lean before asking the model for independent clarification. Only an agreed change can proceed to recalculation and review.
 
