@@ -486,7 +486,9 @@ def _replace_prose(raw, title, data, request, complete, *, continuation=False):
         raise SlideError("Expected complete qualitative steps.")
     recall = data["layout"] == "recall"
     speech = "spoken question" if recall else "spoken sentence"
-    step_fields = dict(say=f"{speech}, 24 to 85 characters", label="short caption", fact="brief explanation")
+    step_fields = dict(say=f"{speech}, 24 to 85 characters",
+                       label="open question" if recall else "short caption",
+                       fact="answer with a reason" if recall else "brief explanation")
     fields = dict(notes="summary, 12 to 220 characters", example="concrete nonnumerical situation",
                   question="conceptual question", answer="brief reason")
     shape = {k:v for k,v in fields.items() if k in raw}
@@ -506,6 +508,9 @@ def _replace_prose(raw, title, data, request, complete, *, continuation=False):
         "Keep the sentences short and give each step a distinct purpose. "
         "Give conclusions valid across the full stated range. Explicitly qualify any "
         "assumption in an example. Distinguish a relative change from an absolute sign."))
+    if recall:
+        gaps.instruction += (" Ask open questions without implying a unique answer or excluding "
+                             "alternatives. Put each answer in the corresponding fact alone.")
     gaps.add(("prose",), dict(type="object", shape=shape))
     context = dict(request=data["topic"], title=title, layout=data["layout"])
     if continuation:
@@ -533,6 +538,7 @@ def review_page(raw, title, data, request, complete, trace, *, continuation=Fals
     """Resolve a conflict once, without publishing any part of a rejected draft."""
     from ..engine.intent_verification import ProseConflict, review_client
     from ..engine.response_review import CalculationRequired
+    from .lesson_claims import review_claims
 
     topic = data["topic"]
     history = position = None
@@ -547,8 +553,8 @@ def review_page(raw, title, data, request, complete, trace, *, continuation=Fals
         check_draft(page, title, topic, request, complete, trace, route=False,
                     position=position, history=history)
         if continuation:
-            from .lesson_claims import review_claims
-            review_claims(topic, title, page, review_client(request, complete), trace)
+            review_claims(topic, title, dict(page, layout=data["layout"]),
+                          review_client(request, complete), trace)
 
     try:
         return audit(raw)
@@ -849,6 +855,83 @@ def _chart_call(call, data, title, request, complete, trace, drawing, teaching):
                             teaching_language=call["language"],bound_inputs=True)
 
 
+def _occurrence(text, phrase):
+    """The host locates an exact, unambiguous half-open character range."""
+    if not guards.quoted(text,phrase) or text.find(phrase) != text.rfind(phrase):
+        raise SlideError("Identify the occurrence with a unique, exact excerpt.")
+    start = text.index(phrase)
+    return start, start + len(phrase)
+
+
+def _interval_facts(source, rows, *, revised=None, expected=()):
+    """Check original events or project them inside a separately located duration."""
+    from ..lean import runtime
+    from ..subjects.calculations import MAX_STEPS
+
+    if not isinstance(rows,list) or len(rows) > MAX_STEPS:
+        raise SlideError("Supply the changed intervals in question order.")
+    if revised is not None and len(rows) != len(expected):
+        raise SlideError("Identify every varied duration in the revised question.")
+    keys = {"start","end"} if revised is None else {"first","varied"}
+    facts = []
+    for index,row in enumerate(rows):
+        if (not isinstance(row,dict) or row.keys() != keys
+                or any(not isinstance(v,str) or len(v)>_TEACHING_LIMITS["question"] for v in row.values())):
+            raise SlideError("Each changed interval needs both boundary events.")
+        if revised is None:
+            start, end = row["start"], row["end"]
+            text = source
+        else:
+            _, start, end = expected[index]
+            text = row["varied"]
+            _occurrence(revised,text)
+        left, right = _occurrence(text,start), _occurrence(text,end)
+        if not runtime.separate(0,*left,0,*right):
+            raise SlideError("The two boundary events must be distinct.")
+        if revised is not None:
+            # The reader identifies the first event's role, without seeing
+            # either proposed anchor. Bind the exact spans inside its quote.
+            if row["first"] == "end":
+                left,right = right,left
+            elif row["first"] != "start":
+                raise SlideError("Identify which boundary appears first.")
+            if not runtime.within_line(0,left[1],right[0],len(text)):
+                raise SlideError("The interval reverses the start and end events.")
+        facts.append((index,start,end))
+    return facts
+
+
+def _changed_intervals(source, question, request, client, trace, *, projection=None):
+    """Read the intervention without seeing a candidate answer or a prior interval."""
+    from ..engine.completeness import Missing
+    from ..subjects.calculations import MAX_STEPS
+    from ..planner import obj
+
+    phrase = dict(type="string",minLength=1,maxLength=_TEACHING_LIMITS["question"])
+    task = ("Identify only durations VARIED as inputs in the question, in order. "
+            "Exclude durations that are outcomes, fixed quantities or merely being measured. "
+            "A state and the action that precedes it can have different durations. ")
+    if projection is not None:
+        fields = obj(varied=phrase,first=dict(type="string",enum=["start","end"]))
+        task += ("Copy into varied the single exact phrase naming each time interval being "
+                 "changed, including its two boundaries. Set first to the role of the event "
+                 "mentioned first INSIDE that phrase. Do not include other conditions or "
+                 "infer a boundary from background information. Return null if ambiguous. ")
+    else:
+        fields = obj(start=phrase,end=phrase)
+        task += ("The question is disputed. Where timing is ambiguous, identify the "
+                 "observable phase in the source that could be varied as a hypothesis. "
+                 "For a phase between two distinct events, copy the shortest unique verbatim "
+                 "event phrases from the source into start and end. Use words, not numbers. ")
+    gap = Missing(instruction=task + "Return [] when no bounded duration is varied. No answers.")
+    gap.add(("intervals",),dict(type="array",minItems=0,maxItems=MAX_STEPS,items=fields))
+    rows = gap.fill({},request,client,dict(source=source,question=question),
+                    trace=trace,confirm_record=True)["intervals"]
+    if projection is None:
+        return _interval_facts(source,rows)
+    return _interval_facts(source,rows,revised=question,expected=projection)
+
+
 def _learning_questions(topics, topic, title, request, client, trace):
     """Recover a neutral question per disputed topic. Never provide the old key."""
     from ..engine.completeness import Missing
@@ -857,17 +940,285 @@ def _learning_questions(topics, topic, title, request, client, trace):
         "in the original language, including the item called notes. Preserve the exact "
         "teaching objective, variables, comparison, hypothetical change and fixed conditions. "
         "Remove any assumed answer. For a change, ask its effect with all other independent "
-        "inputs held fixed. Never ask how to make a disputed conclusion true. For an asserted "
-        "requirement, ask if it is necessary. Ask about meaning or reasoning only. Exclude "
+        "inputs held fixed. For a duration, name both boundary events in the question. "
+        "Use the interval between those events. An action and its effect may last "
+        "for different lengths of time. Make any proposed change a hypothesis. "
+        "Keep the original event sequence. Never ask how to make a disputed conclusion "
+        "true. For an asserted requirement ask whether it is necessary or another approach "
+        "works. Do not ask the reader to justify a premise under dispute. Ask about "
+        "meaning or reasoning only. Exclude "
         "numbers, calculation requests, answer hints and conclusions."))
     for name in topics:
         draft.add((name,), dict(type="string",minLength=1,maxLength=_TEACHING_LIMITS["question"]),
                   shorten=True)
-    questions = draft.fill({},request,client,dict(request=topic,heading=title,targets=topics),
-                           trace=trace,reviewed_text=True)
+    context = dict(request=topic,heading=title,targets=topics)
+    protected = [topic,title,*topics.values()]
+    intervals = (_changed_intervals(topic,topics["question"],request,client,trace)
+                 if "question" in topics else [])
+    if intervals:
+        context["intervals"] = [dict(start=a,end=b) for _,a,b in intervals]
+        draft.instruction = (
+            "Rewrite each disputed target as ONE concise, neutral question in the original language. "
+            "For question, vary only the time BETWEEN the supplied events, using the exact start "
+            "and end phrases together. Keep the requested direction of change, comparison and "
+            "other fixed inputs. State it as a hypothesis. Do not substitute the duration of "
+            "an action. Ask what happens to the original outcome. Do not add a second task, "
+            "an answer, a calculation or an assumed result. Keep any notes topic separate.")
+    questions = draft.fill({},request,client,context,trace=trace,reviewed_text=True)
     if not guards.same_rows(list(topics),list(questions)):
         raise SlideError("Keep the teaching topics separate.")
-    return {k:lesson_text(v,_TEACHING_LIMITS["question"]) for k,v in questions.items()}
+    result = {k:lesson_text(v,_TEACHING_LIMITS["question"]) for k,v in questions.items()}
+    if intervals:
+        from ..engine.confirmation import agree
+        witness = _changed_intervals(topic,result["question"],request,client,trace,projection=intervals)
+        shown = [(i,row["start"],row["end"]) for i,row in enumerate(context["intervals"])]
+        if not agree(protected,[topic,title,*topics.values()],intervals,witness,shown):
+            raise SlideError("The revised question changed the boundaries of the interval.")
+        if trace is not None:
+            trace["confirmedIntervals"] = len(witness)
+    return result
+
+
+def _extends_unit_quotes(source, questions, narrow, wide):
+    """Only a complete reading can extend a unique occurrence with the same codes."""
+    from ..lean import runtime
+    from ..engine.confirmation import same_facts
+
+    def codes(items):
+        return [(field,i,row["source"],row["target"]) for field,i,row in items]
+
+    if not same_facts(codes(narrow),codes(wide)):
+        return False
+    lookup = {(field,i):row for field,i,row in wide}
+    changed = False
+    for field,i,old in narrow:
+        for key in ("sourceText","targetText"):
+            short, long = old[key], lookup[field,i][key]
+            if short == long:
+                continue
+            origins = [s for s in (source,questions[field]) if guards.quoted(s,short)]
+            if len(origins) != 1 or not guards.quoted(long,short):
+                return False
+            # Host indices are code-point offsets, as in the annotation reader.
+            a,b = _occurrence(origins[0],long)
+            c,d = _occurrence(origins[0],short)
+            if not runtime.within_line(a,c,d,b):
+                return False
+            changed = True
+    return changed
+
+
+def _teaching_methods(source, questions, request, client, trace):
+    """Bind a required change of units from the task alone, before seeing any answer."""
+    from ..engine.completeness import Missing
+    from ..engine.confirmation import same_facts
+    from ..engine.worksheet_units import _physical_label, conversion_method, unit_symbol
+    from ..lean.runtime import WORKSHEET_SCALES, COORDINATE_UNITS
+    from ..subjects.calculations import MAX_STEPS
+    from ..planner import encode, obj
+
+    # Each requested conversion is a method step, never an invitation to
+    # solve the worksheet. Use the same step bound as the calculator.
+    text = dict(type="string", minLength=1, maxLength=48)
+    step = obj(field=dict(type="string", enum=list(questions)), source=text, target=text,
+               sourceText=text, targetText=text, instruction=dict(type="string",minLength=1,maxLength=250))
+    gap = Missing(instruction=(
+        "Start with each question alone. Does it explicitly ask HOW to change a unit? "
+        "A question asking whether an approach is necessary, why it works, or what a "
+        "quantity means does not require a conversion procedure. For each explicit request "
+        "for a procedure, copy its exact wording from the question into instruction. "
+        "Only then consult the background for the units. Give field (question key), "
+        "source and target (standard unit symbols, preserving scale), sourceText and "
+        "targetText (verbatim unit words or symbols from the original text). If asked to "
+        "convert one input before taking a ratio, give that input's units alone, using "
+        "the corresponding part of the requested rate. Keep conversions in order per field. "
+        "Do not include optional alternatives, dimensions without a change of scale, "
+        "or a conversion needed only for the background calculation. Use [] for none, "
+        "including a request to keep or restate the same unit. "
+        "Use null if uncertain. Do not provide factors, operations or answers."))
+    gap.add(("conversions",),dict(type="array",minItems=0,maxItems=MAX_STEPS,items=step))
+
+    clarified = False
+
+    def read():
+        nonlocal clarified
+        pending, codes, quotes = set(), [], []
+        context = dict(background=source, questions=questions)
+        rows = gap.fill({},request,client,context,trace=trace,confirm_record=True)["conversions"]
+        if not isinstance(rows,list) or len(rows) > MAX_STEPS:
+            raise SlideError("Supply an ordered list of required unit conversions.")
+        facts = []
+        for row in rows:
+            if (not isinstance(row,dict) or row.keys() != step["properties"].keys()
+                    or any(not isinstance(x,str) or not x.strip()
+                           or len(x) > step["properties"][k].get("maxLength",48) for k,x in row.items())
+                    or row["field"] not in questions):
+                raise SlideError("Each conversion must belong to a requested teaching field.")
+            field = row["field"]
+            index = sum(f == field for f,_,_ in facts)
+            row = dict(row)
+            if not guards.quoted(questions[field], row.pop("instruction")):
+                raise SlideError("Identify the conversion request in the question itself.")
+            for side in ("source","target"):
+                quoted = row[side+"Text"]
+                code = row[side] = unit_symbol(row[side])
+                slot = (field,index,side)
+                if not any(guards.quoted(s,quoted) for s in (source,questions[field])):
+                    quotes.append(slot)
+                    pending.add((field,index,side+"Text"))
+                if not _physical_label(quoted,code):
+                    # A registered symbol that contradicts a literal is a
+                    # disagreement, even if the literal also needs correction.
+                    if guards.selection(sorted(WORKSHEET_SCALES.keys() | COORDINATE_UNITS.keys()),[code]):
+                        raise SlideError("Keep the exact registered unit in a conversion.")
+                    codes.append(slot)
+                    pending.add(slot)
+            facts.append((field,index,row))
+        if not pending:
+            return facts
+
+        # A role can lose its quote OR its code, never both. Partition
+        # by occurrence so repeated units cannot exchange permissions.
+        def ids(slots):
+            return [encode(slot).decode() for slot in slots]
+
+        if clarified or not guards.scoped_partition(ids(sorted(set(codes + quotes))),ids(codes),ids(quotes)):
+            raise SlideError("A unit needs an exact quotation or a known symbol before clarification.")
+        clarified = True
+        if codes:
+            for side in ("source","target"):
+                step["properties"][side] = dict(text,enum=sorted(WORKSHEET_SCALES))
+            gap.instruction += " Choose codes from the supplied catalogue at the same scale, respecting case."
+        gap.instruction += (" Read the questions afresh. Copy each unit from the original wording "
+                            "as written, even inside a rate. Preserve its grammatical form and spacing.")
+        if trace is not None:
+            if codes:
+                trace.setdefault("unitCodeClarifications",[]).append(codes)
+            if quotes:
+                trace.setdefault("unitQuoteClarifications",[]).append(quotes)
+        fresh = read()
+
+        def protected(items):
+            return [(field,index,k,v) for field,index,row in items for k,v in row.items()
+                    if (field,index,k) not in pending]
+
+        if not same_facts(protected(facts),protected(fresh)):
+            raise SlideError("Unit clarification changed the quoted method or a confirmed symbol.")
+        return fresh
+
+    first = read()
+    if not first:
+        return []
+    gap.instruction += " Independently identify the units before and after each required step."
+    other = read()
+    if not same_facts(first,other):
+        # Two exact excerpts can name one occurrence with different extents.
+        # Never merge different drafts or ask again about an earlier dispute.
+        error = SlideError("The unit conversion readings disagree.")
+        if clarified:
+            raise error
+        if _extends_unit_quotes(source,questions,first,other):
+            first = other
+        elif not _extends_unit_quotes(source,questions,other,first):
+            raise error
+        clarified = True
+        gap.instruction += " Copy each complete unit expression, preserving every character as written."
+        if trace is not None:
+            trace["unitExtentClarification"] = True
+        if not same_facts(first,read()):
+            raise error
+    methods = [dict(field=field, source=r["source"], target=r["target"],
+                    **conversion_method(r["source"],r["target"])) for field,_,r in first]
+    if trace is not None:
+        trace["teachingConversions"] = methods
+    return methods
+
+
+def _check_teaching_methods(methods, fixed, request, client, trace):
+    """Project the writer's actual operation without showing it the expected direction."""
+    from ..engine.completeness import Missing
+    from ..engine.confirmation import confirm, same_facts
+    from ..engine.worksheet_units import unit_symbol, _physical_label
+    from ..lean.runtime import WORKSHEET_SCALES, COORDINATE_UNITS
+    from ..mcp.readings import _conforms
+    from ..planner import obj
+    from ..subjects.calculations import MAX_STEPS
+
+    fields = {m["field"]:fixed[m["field"]] for m in methods}
+    symbol = dict(type="string", minLength=1, maxLength=48)
+    step = obj(field=dict(type="string",enum=list(fields)),source=symbol,target=symbol,
+               operation=dict(type="string",enum=["divide","multiply"]),count=symbol,per=symbol)
+    gap = Missing(instruction=(
+        "Extract only the conversion instructions actually stated in the supplied text, "
+        "in order per field. Never correct them or infer an omitted operation. Use the "
+        "field key, original and new unit symbols in source and target, and the stated "
+        "operation on the reading. For the factor give the counted unit in count and "
+        "the enclosing unit in per. Use standard symbols. Exclude subsequent calculations "
+        "on different quantities. Use null if incomplete, ambiguous or unsupported."))
+    spec = dict(type="array",items=step,minItems=0,maxItems=MAX_STEPS)
+    gap.add(("conversions",),spec)
+    error = SlideError("The written method changed a confirmed unit or conversion direction.")
+    units = ("source","target","count","per")
+
+    def indexed(items):
+        positions = {}
+        result = {}
+        for row in items:
+            key = row["field"]
+            positions[key] = positions.get(key,0)+1
+            result[key,positions[key]] = row
+        return result
+
+    def read():
+        rows = gap.fill({},request,client,dict(text=fields),trace=trace,confirm_record=True)["conversions"]
+        if not _conforms(rows,spec) or len(rows) != len(methods):
+            raise error
+        return indexed(rows)
+
+    def canonical(rows):
+        return [(key,dict(r, **{k:unit_symbol(r[k]) for k in units})) for key,r in rows.items()]
+
+    expected = indexed(methods)
+    prior = read()
+    if not same_facts(expected.keys(),prior.keys()):
+        raise error
+    # A localized label can be echoed in a symbol slot. Only a literal
+    # from this very field is eligible. Protect every other slot, including
+    # the operation and the order within each field, before asking again.
+    pending = []
+    codes = sorted(WORKSHEET_SCALES.keys() | COORDINATE_UNITS.keys())
+    for key, row in prior.items():
+        if row["operation"] != expected[key]["operation"]:
+            raise error
+        for slot in units:
+            label = row[slot]
+            code = unit_symbol(label)
+            if code == expected[key][slot]:
+                continue
+            if (not guards.quoted(fields[key[0]],label)
+                    or not guards.clarify_echo([label],[code],codes,[])
+                    or not _physical_label(label,expected[key][slot])):
+                raise error
+            pending.append((key,slot))
+
+    witness = {}
+
+    def reread():
+        gap.instruction += (" Read the text independently. In all four unit slots use standard "
+                            "symbols at the original scale. Never spell out the unit names.")
+        witness.update(read())
+        return canonical(witness)
+
+    def revise(rows):
+        for key, slot in pending:
+            rows[key][slot] = witness[key][slot]
+        return rows
+
+    confirm("conversion instructions",prior,expected.items(),project=canonical,
+            protected=lambda rows:[{k:fixed[k] for k in fields}],
+            reread=reread,revise=revise,evidence=trace)
+    if trace is not None:
+        trace["confirmedTeachingConversions"] = len(prior)
 
 
 def _review_teaching(teaching, topic, title, request, complete, trace):
@@ -902,14 +1253,29 @@ def _review_teaching(teaching, topic, title, request, complete, trace):
                 context["explain"] = questions["notes"]
             if "question" in questions:
                 fields["question"] = context["question"] = questions["question"]
+        tasks = {key:context[task] for key,task in (("answer","question"),("notes","explain"))
+                 if key in replace}
+        methods = _teaching_methods(topic,tasks,request,client,trace)
+        if methods:
+            context["methods"] = methods
         gaps = Missing(instruction=(
             "Answer only the supplied questions, in the user's language. The original request "
             "is background. For notes answer explain. For answer respond to question. "
             "Do not also answer the background task. Give one direct reason. For each unit "
-            "conversion specify the operation and its direction. For a change, hold all other "
-            "independent inputs fixed and state any condition needed for the conclusion. "
-            "For necessity, justify it or give a valid alternative. Exclude numerical results "
-            "and requests for calculation. Respect maxLength."))
+            "conversion specify the operation and direction using the unit relationship "
+            "as the factor. Use no digits, numerical factors, examples or results. "
+            "If methods are supplied, state the exact operation on the source amount. "
+            "Use the number of count units in one per unit as the factor. Name both units "
+            "naturally. Preserve the method order and do not reverse the ratio. "
+            "Notes must stand alone. Restate the hypothetical change and which inputs stay "
+            "fixed. Preserve the given events "
+            "and their order. Do not invent a cause, event, timing or extra premise. "
+            "State the direction of a relative change independently of its final sign. "
+            "Cover each possible sign if it can vary. For necessity, justify it or give a "
+            "single complete alternative with the operands in order. Take any alternative "
+            "through to the requested units. Distinguish obtaining a quantity from "
+            "expressing it in the requested unit. Do not request "
+            "calculation. Respect maxLength."))
         for key,limit in _TEACHING_LIMITS.items():
             if key in replace and key not in fields:
                 gaps.add((key,),dict(type="string",minLength=12 if key=="notes" else 1,
@@ -927,7 +1293,13 @@ def _review_teaching(teaching, topic, title, request, complete, trace):
             raise SlideError("Only the disputed explanation or quiz may change.")
         if len(fixed["notes"]) < 12 or not supplied_literals(topic,fixed.values()):
             raise SlideError("Keep the explanation grounded in the original task.")
-        review_claims(topic,title,fixed,client,trace,opening=True,topics=topics)
+        if methods:
+            _check_teaching_methods(methods,fixed,request,client,trace)
+        # The factual reviewer must never see the false premise. A separate
+        # check compares the objective only when its wording was replaced.
+        review_claims(topic,title,fixed,client,trace,opening=True)
+        if topics:
+            review_claims(topic,title,fixed,client,trace,opening=True,topics=topics)
         return fixed
 
 

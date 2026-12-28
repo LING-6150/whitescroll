@@ -257,26 +257,52 @@ class Missing:
                 and all(isinstance(v,str) and v.strip() for v in values.values())
                 and guards.same_rows(list(self.fields),list(values)))
 
-    def _confirm_record(self, values, request, complete):
-        """A complete but unwrapped record can request a fresh source reading."""
+    def _confirm_record(self, values, request, complete, trace=None):
+        """A misplaced envelope permits a new reading only for a complete record or list."""
         from .confirmation import same_facts
-        if not isinstance(values, dict) or len(self.fields) != 1 or "value1" in values:
+        if not isinstance(values, dict) or len(self.fields) != 1:
             return values
-        (_, spec), = self.fields.values()
-        if (not isinstance(spec, dict) or spec.get("type") != "object"
-                or spec.get("additionalProperties") is not False
-                or set(spec["required"]) != spec["properties"].keys()
-                or not guards.clarify_record(["value1"], spec["required"], list(values), [])):
+        (name, (path, spec)), = self.fields.items()
+        if not isinstance(spec, dict):
             return values
+        many = spec.get("type") == "array"
+        record = spec.get("items") if many else spec
+        if (not isinstance(record, dict) or record.get("type") != "object"
+                or record.get("additionalProperties") is not False
+                or set(record["required"]) != record["properties"].keys()):
+            return values
+        required = [name] if many else record["required"]
+        supplied = values
+        nested = "value1" in values
+        if nested:
+            # One extra named envelope can occur inside the correct slot.
+            # Inspect its keys, never recursively unwrap an arbitrary object.
+            if not many or values.keys() != {"value1"} or not isinstance(values["value1"], dict):
+                return values
+            supplied = values["value1"]
+        if not guards.clarify_record(["value1"], required, list(supplied), []):
+            return values
+        expected = supplied
+        if many:
+            from ..mcp.readings import _conforms
+            # An echoed field name is data only. Accept no partial records,
+            # nested paths, extra keys or unbounded arrays for clarification.
+            if (len(path) != 1 or "minItems" not in spec or "maxItems" not in spec
+                    or not _conforms(supplied[name], spec)):
+                return values
+            expected = supplied[name]
         system, *rest = request["messages"]
         instruction = system["content"] + (
-            " Read the original data again. The previous response omitted the outer key. "
+            " Read the original data again. The previous response used the wrong envelope. "
             "Use exactly one top-level key, value1. Its value must be the entire requested "
-            "object with every required field inside it. Return null for uncertain data.")
+            + ("array in order" if many else "object") +
+            " with every required field inside it. Return null for uncertain data.")
+        if trace is not None:
+            trace.setdefault("formatClarifications", []).append([name])
         fixed = structured_reply(dict(request, messages=[dict(system, content=instruction), *rest]),
                                  complete, InvalidFigure("Invalid component JSON."))
         require(isinstance(fixed, dict) and fixed.keys() == {"value1"}
-                and same_facts([values], [fixed["value1"]]),
+                and same_facts([expected], [fixed["value1"]]),
                 "The clarified record changed the supplied facts.")
         return fixed
 
@@ -297,7 +323,7 @@ class Missing:
             retry = dict(request,messages=[dict(system,content=system["content"]+reminder),*rest])
             values = structured_reply(retry,complete,InvalidFigure("Invalid text clarification."))
         if confirm_record:
-            values = self._confirm_record(values, request, complete)
+            values = self._confirm_record(values, request, complete, trace)
         absent = self._absence(values,source,original,complete,trace)
         result = self._apply(document, values, absent=absent)
         if not self.shortenable:

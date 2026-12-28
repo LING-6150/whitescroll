@@ -47,7 +47,8 @@ name. Trace each path through every device and valve, even on a closed route.
 Repeat the shared collector and final sink on each path when they are separate.
 Include a stop only once when the terminal itself splits or collects. Multiple
 ports on a device do not create a separate junction. A connecting segment alone
-is not a device. Use consistent, short verbatim names, preserving distinguishing
+is not a device. Include any part explicitly requested as its own visible stop
+or labeled node, even if passive. Use short verbatim names, preserving distinguishing
 words. Never invent IDs, translate names or omit stops to fit an assumed layout.
 List in blocked only explicitly shut or unavailable components. A device downstream
 of a closed valve is not itself closed. Give placements only for valves positioned
@@ -65,8 +66,9 @@ toSink: start with the common joining point and list every common device through
 the sink. For separate arrivals directly at the sink, list just the sink.
 Use the shortest unambiguous verbatim name of each device. Keep distinguishing words.
 Exclude surrounding locations and modifiers that do not distinguish devices. Do not create nodes
-for unnamed ports or passive connecting lines. Treat them as edges. Retain named
-or controlled parts and all junctions. Never invent labels or translate names.
+for unnamed ports or passive connecting lines unless explicitly required as visible
+nodes. Retain named, monitored or controlled parts, requested symbols and all
+junctions. Never invent labels or translate names.
 blocked: list only devices explicitly closed. placements: give [valve,device,side]
 for each valve specified relative to another device, with "before" for upstream and
 "after" for downstream. Use [] for absent blockages or placements. If ambiguous
@@ -2428,27 +2430,37 @@ def _flow_identity(source, before, after, complete, *, qualifier=None, alias=Non
     return read(), read()
 
 
-def _flow_alias(names, reading, source, complete, evidence):
+def _flow_alias(names, reading, source, complete, evidence, *, display=None):
     """Clarify one longer or shorter source name without changing the graph."""
-    seen = {s for path in reading["branches"] for s in path}
-    seen.update(s for s in reading["blocked"] if s)
-    seen.update(s for placement in reading["placements"] for s in placement[:2] if s)
+    if display is None:
+        seen = {s for path in reading["branches"] for s in path}
+        seen.update(s for s in reading["blocked"] if s)
+        seen.update(s for placement in reading["placements"] for s in placement[:2] if s)
+    else:
+        seen = set(display)
     extra, missing = seen.difference(names), names.keys() - seen
-    if len(extra) != 1 or len(missing) != 1:
+    if not extra or not missing or (len(extra) != 1 and len(missing) != 1):
         return names
-    old, new = missing.pop(), extra.pop()
-    if not guards.quoted(source, new):
+    # A single alias can coexist with extra inline parts on one side.
+    # Include those parts when testing uniqueness and binding neighbors.
+    candidates = []
+    for old in sorted(missing):
+        for new in sorted(extra):
+            short, long = sorted((old, new), key=len)
+            rest = sorted((seen | names.keys()) - {old, new})
+            if guards.quoted(source, new) and guards.stage_labels(source, [short, *rest], [long, *rest]):
+                candidates.append((old, new, short, long, rest))
+    if len(candidates) != 1:
         return names
-    # The shorter expression must identify just one possible longer name.
-    short, long = sorted((old, new), key=len)
-    rest = sorted(seen.intersection(names))
-    if not guards.stage_labels(source, [short, *rest], [long, *rest]):
-        return names
+    old, new, short, long, rest = candidates[0]
     # The name in the first complete path reading identifies an occurrence,
     # never a license to rename a device. Resolve it again from neighbors alone.
     edges = {pair for branch in reading["branches"] for pair in pairwise(branch)}
-    before = sorted({a for a, b in edges if b == new})
-    after = sorted({b for a, b in edges if a == new})
+    # A display citation names a stop on paths already verified in the
+    # caption vocabulary. A path reading uses its own source vocabulary.
+    center = new if display is None else old
+    before = sorted({a for a, b in edges if b == center})
+    after = sorted({b for a, b in edges if a == center})
     if not (before or after) or not guards.bound_references(rest, before + after):
         return names
     from .confirmation import agree
@@ -2457,7 +2469,7 @@ def _flow_alias(names, reading, source, complete, evidence):
     bound[new] = bound.pop(old)
 
     def protected(mapping, term):
-        return [dict(source=source, paths=reading, owner=mapping[term],
+        return [dict(source=source, paths=reading, display=display, owner=mapping[term],
                      other={name: key for name, key in mapping.items() if name != term})]
 
     if not agree(protected(names, old), protected(bound, new), first, witness,
@@ -2513,6 +2525,65 @@ or IDs. If the identities are uncertain return status unclear.""",
         if not guards.label_series(source, sorted(labels, key=str.casefold), original):
             raise GraphError("The network terminals disagree with their source owners.")
     evidence["networkOwners"] = sorted(inspect)
+
+
+def _required_flow_parts(source, names, complete, evidence, *, routes=None):
+    """Independently check display obligations even when both paths omit the same stop."""
+    from ..planner import obj
+    from .completeness import Missing
+
+    gap = Missing(instruction=(
+        "Read only the original request. Find every component the user explicitly directs "
+        "the illustrator to show separately as a node, symbol or labeled object. Include "
+        "ports and passive connections when their own depiction is required. Distinguish "
+        "drawing instructions from a description of the physical route. Exclude ordinary "
+        "arrows, a general instruction to draw the network, and parts requested only as "
+        "plain links. For each required object give its shortest unambiguous verbatim "
+        "name, omitting articles and surrounding descriptions. In evidence copy only the drawing "
+        "instruction. Never join separate sentences or include the physical description "
+        "to justify a name. List each once. Use [] when none are separately required "
+        "and null if uncertain."))
+    gap.add(("parts",), dict(type="array", minItems=0, maxItems=MAX_NODES, items=obj(
+        name=dict(type="string", minLength=1, maxLength=48),
+        evidence=dict(type="string", minLength=1, maxLength=600))))
+
+    def read():
+        return gap.fill({}, dict(json_object=True), complete, dict(request=source))["parts"]
+
+    def references(rows):
+        if (not isinstance(rows, list) or len(rows) > MAX_NODES or any(
+                not isinstance(r, dict) or r.keys() != {"name", "evidence"}
+                or any(not isinstance(r[k], str) or not r[k].strip() or len(r[k]) > limit
+                       for k, limit in (("name", 48), ("evidence", 600)))
+                or not guards.quoted(source, r["name"]) for r in rows)):
+            raise GraphError("Quote each separately required component and its display instruction.")
+        return [r["name"] for r in rows]
+
+    rows = read()
+    required = references(rows)
+    if not all(guards.quoted(source, r["evidence"]) for r in rows):
+        # A new source-only reading may repair citations, never drop a
+        # required component or change a citation that already passed.
+        gap.instruction += " Copy each instruction exactly, without any omissions or inserted text."
+        verified = [r for r in rows if guards.quoted(source, r["evidence"])]
+        witness = read()
+        if (not guards.same_rows(required, references(witness))
+                or not all(guards.quoted(source, r["evidence"]) for r in witness)
+                or not selected_facts(witness, verified)):
+            raise GraphError("The display instructions could not be confirmed.")
+        evidence["flowCitationClarified"] = True
+    if routes and set(required).difference(names):
+        # The same stop can already have two independently verified names.
+        # Use one source spelling per ID to locate its physical neighbors.
+        by_id = {key:name for name,key in names.items()}
+        paths = [[by_id[key] for key in route] for route in routes]
+        canonical = {name:key for key,name in by_id.items()}
+        names = names | _flow_alias(canonical, dict(branches=paths), source, complete,
+                                    evidence, display=required)
+    if (not guards.selection(list(names), required) or
+            not guards.distinct([names[n] for n in required])):
+        raise GraphError("Every separately requested component needs its own visible stop.")
+    evidence["requiredFlowParts"] = len(required)
 
 
 def _flow_display(source, terms, complete, evidence):
@@ -2623,7 +2694,7 @@ return status unclear.""",
     return result["reading"]
 
 
-def _flow_connectors(args, reading, source, complete, evidence):
+def _flow_connectors(args, reading, source, complete, evidence, *, confirmed=None):
     """Resolve only intermediate stops that one reading represents by an edge."""
     from ..mcp_tools import RELATIONS_TOOL
 
@@ -2639,6 +2710,18 @@ def _flow_connectors(args, reading, source, complete, evidence):
              for key, name in labels.items()}
     if not guards.distinct(list(names.values())):
         raise GraphError("Flow names must identify distinct stops.")
+    # Bind a uniquely confirmed source alias before projecting inline
+    # parts. Preserve every position, placement and blocked reference.
+    literals = {name: key for key, name in names.items()}
+    aliases = _flow_alias(literals, reading, source, complete, evidence)
+    if aliases is not literals:
+        canonical = {s: names[aliases[s]] if s in aliases else s for s in reported}
+        if not guards.distinct(list(canonical.values())):
+            raise GraphError("A flow alias cannot merge distinct stops.")
+        reading = _bind_flow_names(canonical, reading)
+        paths = reading["branches"]
+        if confirmed is not None:
+            confirmed.update(aliases)
     draft = [[names[k] for k in path] for path in args["routes"]]
     longer_draft = len(labels) > len(reported)
     longer, shorter = (draft, paths) if longer_draft else (paths, draft)
@@ -5578,14 +5661,19 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
                     parts = reading["flowSections"]
                     reading = dict(blocked=parts["blocked"], placements=parts["placements"],
                                    branches=[parts["fromSource"] + p + parts["toSink"] for p in parts["paths"]])
-                args, reading = _flow_connectors(args, reading, source, complete, evidence)
+                aliases = {}
+                args, reading = _flow_connectors(args, reading, source, complete, evidence,
+                                                  confirmed=aliases)
                 args = _flow_caption(args, reading, source, complete, evidence)
-                names = _flow_names(source, args["labels"])
-                names = _flow_alias(names, reading, source, complete, evidence)
+                captions = _flow_names(source, args["labels"])
+                names = _flow_alias(captions, reading, source, complete, evidence)
                 reading = _bind_flow_names(names, reading)
                 if not same_facts(args["routes"], reading["branches"]):
                     raise GraphError("The complete flow paths disagree. Check each source, junction and outlet.")
                 evidence["completePaths"] = len(reading["branches"])
+                visible = {name:key for name,key in aliases.items() if key in args["labels"]}
+                _required_flow_parts(source, visible | names | captions, complete, evidence,
+                                     routes=args["routes"])
                 checked = _check_flow(args, reading, source, complete)
                 rechecked = next((key for key in checked if checked[key] != reading[key]), None)
                 reading = checked

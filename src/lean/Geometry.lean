@@ -674,6 +674,33 @@ theorem unit_scale_spec (x p y q : Int) :
       (0 < p ∧ 0 < q) ∧ x * p = y * q := by
   simp [unitScale, ops, intOrder]
 
+-- A verbal conversion uses the count of smaller units in one larger
+-- unit. A flag of one means multiplication and zero means division.
+-- Equal scales have no such directional instruction.
+def unitDirection {A B} (ord : Order A B) (zero one p q flag : A) :=
+  ord.either
+    (ord.both (ord.eq flag one) (ord.both (ord.lt zero q) (ord.lt q p)))
+    (ord.both (ord.eq flag zero) (ord.both (ord.lt zero p) (ord.lt p q)))
+
+theorem unit_direction_spec (p q flag : Int) :
+    unitDirection intOrder 0 1 p q flag = true ↔
+      (flag = 1 ∧ 0 < q ∧ q < p) ∨ (flag = 0 ∧ 0 < p ∧ p < q) := by
+  simp [unitDirection, intOrder]
+
+-- Clear the common denominator of the two readings and use n/d
+-- for the larger-to-smaller scale ratio. No rounding is allowed.
+theorem unit_direction_preserves (p q flag x y n d : Int) (hd : d ≠ 0)
+    (ok : unitDirection intOrder 0 1 p q flag = true)
+    (multiply : flag = 1 → p * d = n * q ∧ y * d = x * n)
+    (divide : flag = 0 → q * d = n * p ∧ x * d = y * n) :
+    x * p = y * q := by
+  suffices x * p * d = y * q * d from Int.eq_of_mul_eq_mul_right hd this
+  rcases (unit_direction_spec ..).mp ok with h | h
+  · obtain ⟨hp, hy⟩ := multiply h.1
+    grind
+  · obtain ⟨hq, hx⟩ := divide h.1
+    grind
+
 -- A divisor in a scaled dimensionless unit has physical magnitude d*p/q.
 -- The old unitScale rule certifies f copies of that unit equal one ratio.
 -- Both orders of multiplication and division have the same cleared equation.
@@ -1237,6 +1264,7 @@ def python : String :=
   "def nearest_magnitude(n, d, k):\n    return " ++ nearestMagnitude o ord "0" "n" "d" "k" ++ "\n\n\n" ++
   drawPython ++
   "def draw_weight(total, group, drawn, seen, remove, permute):\n    return " ++ drawNum ++ ", " ++ drawDen ++ "\n\n\n" ++
+  "def unit_direction(p, q, flag):\n    return " ++ unitDirection ord "0" "1" "p" "q" "flag" ++ "\n\n\n" ++
   "def unit_scale(x, p, y, q):\n    return " ++ unitScale o ord "0" "x" "p" "y" "q" ++ "\n\n\n" ++
   "BAR_OPERANDS = {\n" ++ String.intercalate "\n" pairs ++ "\n}\n\n\n" ++
   "BAR_CHECKS = {\n" ++ String.intercalate "\n" checks ++ "\n}\n\n\n" ++

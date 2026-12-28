@@ -146,6 +146,9 @@ def dispatch (subject op : String) (args : List Json) : Result := do
   | "geometry", "nearest_magnitude", [n, d, k] =>
     return toJson (Geometry.nearestMagnitude plane order 0
       (← rational n) (← rational d) (← rational k))
+  | "geometry", "unit_direction", [p, q, flag] =>
+    return toJson (Geometry.unitDirection order 0 1
+      (← rational p) (← rational q) (← rational flag))
   | "geometry", "unit_scale", [x, p, y, q] =>
     return toJson (Geometry.unitScale plane order 0
       (← rational x) (← rational p) (← rational y) (← rational q))

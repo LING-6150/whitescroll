@@ -502,6 +502,16 @@ export function reviewed(before, after, requested, witness, verdicts) {
  * @param {readonly string[]} verdict
  * @param {readonly string[]} scope
  */
+export function reversed_veto(priorVerdict, priorScope, verdict, scope) {
+  return ((verdict.length === 1 && ["match"].includes(verdict[0]) && scope.length === 1 && ["supported"].includes(scope[0])) && ((priorVerdict.length === 1 && ["mismatch"].includes(priorVerdict[0]) && priorScope.length === 1 && ["unclear"].includes(priorScope[0])) || (priorVerdict.length === 1 && ["unclear"].includes(priorVerdict[0]) && priorScope.length === 1 && ["assumption"].includes(priorScope[0]))));
+}
+
+/**
+ * @param {readonly string[]} priorVerdict
+ * @param {readonly string[]} priorScope
+ * @param {readonly string[]} verdict
+ * @param {readonly string[]} scope
+ */
 export function confirmed_rejection(priorVerdict, priorScope, verdict, scope) {
   return (priorVerdict.length === verdict.length && priorVerdict.every((x, i) => x === verdict[i]) && (priorScope.length === scope.length && priorScope.every((x, i) => x === scope[i]) && ((verdict.length === 1 && ["mismatch"].includes(verdict[0]) && scope.length === 1 && ["unclear"].includes(scope[0])) || (verdict.length === 1 && ["unclear"].includes(verdict[0]) && scope.length === 1 && ["assumption"].includes(scope[0])))));
 }
@@ -850,6 +860,15 @@ export function loaded_branch(branch, devices) {
  */
 export function simple_edges(forward, reverse, requirements) {
   return (new Set(forward.concat(reverse)).size === forward.concat(reverse).length && requirements.every(id => !requirements.includes(id)));
+}
+
+/**
+ * @param {readonly string[]} proposed
+ * @param {readonly string[]} endpoint
+ * @param {readonly string[]} delta
+ */
+export function stage_vertex(proposed, endpoint, delta) {
+  return (endpoint.length === 2 && (delta.length === 2 && (endpoint.slice(0, 1).length === delta.slice(0, 1).length && endpoint.slice(0, 1).every((x, i) => x === delta.slice(0, 1)[i]) && (proposed.length === endpoint.length && proposed.every((x, i) => x === endpoint[i]) || proposed.length === delta.length && proposed.every((x, i) => x === delta[i])))));
 }
 
 /**

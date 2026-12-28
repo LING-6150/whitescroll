@@ -165,7 +165,9 @@ python -B -m src.server --no-model
 
 需要标注单位时，在 `args.unit` 中填写完整的标签，最多 12 个字符。复合单位须保留分母，例如 `"千米/小时"`。这个字段只标注结果，不会换算数值。
 
-复核引导式课堂时，调用 `validate_statement` 并提交 `claimChecks`。每组内容独立检查事实和适用范围。例如 `{"reading":{"claimChecks":[{"id":1,"constraint":"反向作用占优时结果可变号。","verdict":"match","scope":"assumption"}],"evidence":"比较两种作用。"}}` 表示基础事实无误，但结论缺少前提。只有每组都返回 `match` 和 `supported` 才能展示。
+复核引导式课堂时，调用 `validate_statement` 并提交 `claimChecks`。若请求中有 `inspect`，请结合本次提供的内容判断，只返回指定编号的结果，保留原编号。每组内容独立检查事实和适用范围。例如 `{"reading":{"claimChecks":[{"id":1,"constraint":"反向作用占优时结果可变号。","verdict":"match","scope":"assumption"}],"evidence":"比较两种作用。"}}` 表示基础事实无误，但结论缺少前提。只有每组都返回 `match` 和 `supported` 才能展示。
+
+复习卡片先隐藏答案，单独核对口头提问和标题。问某个说法是否成立时，答案可以是否定的。问它为什么成立时，需要先验证这个前提。随后再复核整页内容。若改写后的讲解涉及单位换算，还要核对运算方向、单位和换算比的分子与分母。
 
 如果模型生成的计算请求缺少 `args.unit`，且显示格式允许标注单位，调用 `validate_statement` 时须同时给出四项判断和题目所要求的单位。例如 `{"reading":{"resultUnit":"千克","goal":"match","givens":"match","conditions":"match","units":"match","evidence":"总质量是多少千克？"}}`。无单位时填 `""`，无法确定时返回 `{"reading":{"status":"unclear"}}`。Whitescroll 核对原文后，会用补全的单位重新调用 `calculate`，再次独立核验通过后才显示结果。
 

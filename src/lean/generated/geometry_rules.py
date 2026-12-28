@@ -493,6 +493,10 @@ def draw_weight(total, group, drawn, seen, remove, permute):
     return ((group - (remove * seen)) * (1 + (permute * drawn))), ((total - (remove * drawn)) * (1 + (permute * seen)))
 
 
+def unit_direction(p, q, flag):
+    return (((flag == 1) and ((0 < q) and (q < p))) or ((flag == 0) and ((0 < p) and (p < q))))
+
+
 def unit_scale(x, p, y, q):
     return (((0 < p) and (0 < q)) and ((x * p) == (y * q)))
 

@@ -129,8 +129,32 @@ def _stage_facts(source, data):
     return facts, points
 
 
+def _stage_vertices(proposed, verified):
+    """Retain absolute readings. Only a local signed change can stand in for a level."""
+    from ..drawing import graphics
+
+    if len(proposed) != len(verified):
+        raise GraphError("The line must include each verified endpoint in order.")
+    actual = [_numbers([graphics._number(x), graphics._number(y)]) for x,y in proposed]
+    if not guards.ordered_rows(actual[0], _numbers(verified[0])):
+        raise GraphError("The starting point must match the original line.")
+    points = list(proposed)
+    for i, (x, y) in enumerate(verified[1:], 1):
+        endpoint = _numbers((x, y))
+        if actual[i] == endpoint:
+            continue
+        _, _, change = runtime.span_values(verified[i-1][1], y)
+        if not guards.stage_vertex(actual[i], endpoint, _numbers((x, change))):
+            raise GraphError("The line must include each verified endpoint in order.")
+        number = int(y) if y.denominator == 1 else float(y)
+        if Fraction(str(number)) != y:
+            raise GraphError("The verified line needs more precision than the chart supports.")
+        points[i] = [proposed[i][0], number]
+    return points
+
+
 def review_stages(kind, args, source, complete, evidence, reading, reread):
-    """Only worksheet fields can change. Never repair a proposed line by guessing vertices."""
+    """Bind the source twice before deriving levels or worksheet fields."""
     from ..drawing import graphics
     from .intent_verification import _confirm_unit_name
     if (kind != "chart" or args.get("type") != "line" or
@@ -142,23 +166,23 @@ def review_stages(kind, args, source, complete, evidence, reading, reread):
 
     def requested(data):
         facts, points = _stage_facts(source,data)
-        if not same_facts(coordinates(points),coordinates(args["points"])):
-            raise GraphError("The line must include each verified endpoint in order.")
         work = data["stageWork"]
-        return [*facts,("work",work),("scales",data["scales"])]
+        return [*facts,("work",work),("scales",data["scales"])], points
 
-    first = requested(reading)
-    second = requested(reread())
-    if not same_facts(first,second):
+    first, points = requested(reading)
+    second, witness = requested(reread())
+    if not same_facts(first,second) or not same_facts(coordinates(points),coordinates(witness)):
         raise GraphError("Independent readings of the line intervals disagree.")
+    vertices = _stage_vertices(args["points"], points)
     work, scales = reading["stageWork"], reading["scales"]
     for axis in ("x","y"):
         _confirm_unit_name(kind,source,args.get(axis+"Label",""),work[axis+"Unit"],complete,evidence)
 
     def protected(graph):
-        return [{k:v for k,v in graph.items() if k not in ("work","scales")}]
+        return [{k:v for k,v in graph.items() if k not in ("work","scales","points")},
+                graph["points"][0], [x for x,_ in graph["points"]]]
 
-    target = dict(protected(args)[0])
+    target = dict(protected(args)[0], points=vertices)
     if work["queries"]:
         target["work"] = {k:v for k,v in work.items() if k != "resultsOnly" or v}
     if scales:
@@ -168,14 +192,15 @@ def review_stages(kind, args, source, complete, evidence, reading, reread):
     projected.update(result.get("work",{}))
     projected["queries"] = result.get("work",{}).get("queries",[])
     projected["resultsOnly"] = result.get("work",{}).get("resultsOnly",False)
-    facts, points = _stage_facts(source,reading)
-    if (not same_facts(coordinates(points),coordinates(result["points"])) or
+    facts, derived = _stage_facts(source,reading)
+    if (not same_facts(coordinates(derived),coordinates(result["points"])) or
             not agree(protected(args),protected(target),first,second,
                       [*facts,("work",projected),("scales",result.get("scales",[]))])):
         raise GraphError("The rendered chart must preserve every confirmed measurement.")
     if evidence is not None:
         evidence.setdefault("confirmations",[]).append(
-            dict(subject="constant rate intervals",facts=len(first),readings=2,revised=target!=args))
+            dict(subject="constant rate intervals",facts=len(first),readings=2,revised=target!=args,
+                 endpointCorrections=sum(a != b for a,b in zip(args["points"], vertices))))
     return args if target == args else target
 
 

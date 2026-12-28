@@ -48,6 +48,22 @@ def equivalent(raw, unit, normalized, target):
             and rules.unit_scale(Fraction(str(raw)), p, Fraction(str(normalized)), q))
 
 
+def conversion_method(source, target):
+    """Name the operation on one quantity, without evaluating a numerical answer."""
+    source, target = unit_symbol(source), unit_symbol(target)
+    if source not in _SCALES or target not in _SCALES:
+        raise GraphError("A conversion method needs two registered multiplicative units.")
+    family, p = _SCALES[source]
+    other, q = _SCALES[target]
+    if not guards.ordered_rows([family], [other]):
+        raise GraphError("A conversion cannot change the quantity being measured.")
+    if rules.unit_direction(p, q, 1):
+        return dict(operation="multiply", count=target, per=source)
+    if rules.unit_direction(p, q, 0):
+        return dict(operation="divide", count=source, per=target)
+    raise GraphError("A directional conversion needs distinct positive unit scales.")
+
+
 def denominator_steps(conversion):
     """Project registered inverse-scale choices for a converted operand.
 

@@ -283,6 +283,13 @@ def confirmedRejection (o : Ops L B) (oldVerdict oldScope verdict scope : L) : B
     (o.either (o.both (o.kind verdict ["mismatch"]) (o.kind scope ["unclear"]))
               (o.both (o.kind verdict ["unclear"]) (o.kind scope ["assumption"]))))
 
+-- A second reader can reverse a veto while completing the other
+-- axis. Such a draft must be discarded, even if the new row is positive.
+def reversedVeto (o : Ops L B) (priorVerdict priorScope verdict scope : L) : B :=
+  o.both (o.both (o.kind verdict ["match"]) (o.kind scope ["supported"]))
+    (o.either (o.both (o.kind priorVerdict ["mismatch"]) (o.kind priorScope ["unclear"]))
+              (o.both (o.kind priorVerdict ["unclear"]) (o.kind priorScope ["assumption"])))
+
 -- Each reviewed statement must hold throughout the domain it asserts.
 -- Project the verdict and scope from the same row in the witness order.
 def groundedReview (o : Ops L B) (before after requested witness verdicts scopes : L) : B :=
@@ -354,6 +361,13 @@ def simpleEdges (o : Ops L B) (forward reverse requirements : L) : B :=
 
 -- A row represents one complete observation. Ordered comparison preserves
 -- multiplicity. An unordered set must contain distinct observations.
+-- For a rate-defined line the proposed ordinate may be the local
+-- signed change. Both alternatives must use the same verified abscissa.
+def stageVertex (o : Ops L B) (proposed endpoint delta : L) : B :=
+  o.both (o.pairCount endpoint) (o.both (o.pairCount delta)
+    (o.both (o.equal (o.first endpoint) (o.first delta))
+      (o.either (o.equal proposed endpoint) (o.equal proposed delta))))
+
 def compareRows (o : Ops L B) (observed expected : L) (ordered : Bool) : B :=
   if ordered then o.equal observed expected
   else sameRows o observed expected
@@ -850,6 +864,11 @@ theorem reviewed_spec (before after subjects reviews verdicts : Ids) :
       ∀ v ∈ verdicts, v = "match" := by
   simp [reviewed, agreement, sameRows, permutation, sameIds, native, and_assoc]
 
+theorem stage_vertex_spec (proposed : Ids) (x y t d : String) :
+    stageVertex native proposed [x,y] [t,d] = true ↔
+      x = t ∧ (proposed = [x,y] ∨ proposed = [x,d]) := by
+  by_cases h : x = t <;> simp [stageVertex, native, h]
+
 theorem review_batch_spec (before after pending requested rest witness : Ids) :
     reviewBatch native before after pending requested rest witness = true ↔
       pending.Nodup ∧ pending = requested ++ rest ∧
@@ -866,6 +885,12 @@ theorem review_batch_progress {before after pending requested rest witness : Ids
   rw [List.length_append]
   omega
 
+theorem reversed_veto_spec (v s v' s' : String) :
+    reversedVeto native [v] [s] [v'] [s'] = true ↔
+      (v' = "match" ∧ s' = "supported") ∧
+      ((v = "mismatch" ∧ s = "unclear") ∨ (v = "unclear" ∧ s = "assumption")) := by
+  simp [reversedVeto, native]
+
 theorem confirmed_rejection_spec (oldVerdict oldScope verdict scope : String) :
     confirmedRejection native [oldVerdict] [oldScope] [verdict] [scope] = true ↔
       oldVerdict = verdict ∧ oldScope = scope ∧
@@ -880,6 +905,15 @@ theorem grounded_review_spec (before after subjects reviews verdicts scopes : Id
       (∀ v ∈ verdicts, v = "match") ∧ reviews.length = scopes.length ∧
       ∀ s ∈ scopes, s = "supported" := by
   simp [groundedReview, reviewed, agreement, sameRows, permutation, sameIds, native, and_assoc]
+
+theorem reversed_veto_excludes_approval
+    {before after subjects reviews verdicts scopes : Ids} {v s v' s' : String}
+    (h : reversedVeto native [v] [s] [v'] [s'] = true) (member : v ∈ verdicts) :
+    groundedReview native before after subjects reviews verdicts scopes ≠ true := by
+  intro ok
+  have accepted := ((grounded_review_spec ..).mp ok).2.2.2.2.2.2.1 v member
+  obtain ⟨_, prior⟩ := (reversed_veto_spec ..).mp h
+  simp [accepted] at prior
 
 theorem confirmed_rejection_excludes_approval
     {before after subjects reviews verdicts scopes : Ids}
@@ -1318,6 +1352,8 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
     fun | [c,a,d,r,w,p] => some (confirmedSubset o c a d r w p) | _ => none⟩,
   ⟨"reviewed", ["before", "after", "requested", "witness", "verdicts"],
     fun | [a,b,r,w,v] => some (reviewed o a b r w v) | _ => none⟩,
+  ⟨"reversed_veto", ["priorVerdict", "priorScope", "verdict", "scope"],
+    fun | [a,b,v,s] => some (reversedVeto o a b v s) | _ => none⟩,
   ⟨"confirmed_rejection", ["priorVerdict", "priorScope", "verdict", "scope"],
     fun | [a,b,v,s] => some (confirmedRejection o a b v s) | _ => none⟩,
   ⟨"review_batch", ["before", "after", "pending", "requested", "rest", "witness"],
@@ -1378,6 +1414,8 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
     fun | [b,d] => some (loadedBranch o b d) | _ => none⟩,
   ⟨"simple_edges", ["forward", "reverse", "requirements"],
     fun | [f,r,c] => some (simpleEdges o f r c) | _ => none⟩,
+  ⟨"stage_vertex", ["proposed", "endpoint", "delta"],
+    fun | [p,f,d] => some (stageVertex o p f d) | _ => none⟩,
   ⟨"ordered_rows", ["observed", "expected"],
     fun | [a,b] => some (compareRows o a b true) | _ => none⟩,
   ⟨"same_rows", ["observed", "expected"],

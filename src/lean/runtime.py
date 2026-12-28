@@ -345,6 +345,7 @@ PRODUCT_LAWS = geometry_rules.PRODUCT_LAWS
 ADDITIVE_IDENTITIES = geometry_rules.ADDITIVE_IDENTITIES
 root_floor = Rule("geometry", geometry_rules.root_floor, 3)
 nearest_magnitude = Rule("geometry", geometry_rules.nearest_magnitude, 3)
+unit_direction = Rule("geometry", geometry_rules.unit_direction, 3)
 unit_scale = Rule("geometry", geometry_rules.unit_scale, 4)
 draw_weight = Rule("geometry", geometry_rules.draw_weight, 6, 2)
 inset = Rule("geometry", geometry_rules.inset, 3, 3)

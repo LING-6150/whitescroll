@@ -919,6 +919,7 @@ def api_instructions(kind, data, detailed, *, compact_measured=False):
                 step.update(say="full spoken question about a specific earlier step", label="short question",
                             fact="answer and reason")
                 rules += (" Ask a complete question about a different earlier step in each spoken sentence. "
+                          "Do not presuppose a unique answer or rule out valid alternatives. "
                           "Use at least 6 characters per question. Keep answers in the card facts.")
             if data.get("svg"):
                 step.pop("add", None)

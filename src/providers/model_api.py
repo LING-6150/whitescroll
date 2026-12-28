@@ -250,13 +250,17 @@ class RemoteModel:
             if self.provider == "deepseek":
                 body["thinking"] = {"type": "enabled"}
                 if verification_tool is not None:
-                    from ..mcp_tools import verification_contract
+                    from ..mcp_tools import STATEMENT_TOOL, verification_contract
                     if visual_tools:
                         raise ModelError("The independent verifier requires exactly one permitted tool.")
                     try:
                         tool = verification_contract(verification_tool, verification_component)
                     except ValueError as exc:
                         raise ModelError(str(exc)) from None
+                    # These bounded claim batches share the output limit with
+                    # reasoning. Choose the effort before the first reading.
+                    if verification_tool == STATEMENT_TOOL and verification_component == "claimChecks":
+                        body["reasoning_effort"] = MODEL_API["deepseek_claim_effort"]
                     endpoint = spec.base_url + "/beta" + spec.generation_path
                     body["tools"] = [dict(type="function", function=dict(
                         name=verification_tool, description=tool.description, strict=True,

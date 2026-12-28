@@ -216,6 +216,10 @@ def reviewed(before, after, requested, witness, verdicts):
     return ((before == after and (len(set(requested)) == len(requested) and (len(set(witness)) == len(witness) and (set(requested) <= set(witness) and set(witness) <= set(requested))))) and len(witness) == len(verdicts) and all(v == "match" for v in verdicts))
 
 
+def reversed_veto(priorVerdict, priorScope, verdict, scope):
+    return ((len(verdict) == 1 and verdict[0] in ["match"] and len(scope) == 1 and scope[0] in ["supported"]) and ((len(priorVerdict) == 1 and priorVerdict[0] in ["mismatch"] and len(priorScope) == 1 and priorScope[0] in ["unclear"]) or (len(priorVerdict) == 1 and priorVerdict[0] in ["unclear"] and len(priorScope) == 1 and priorScope[0] in ["assumption"])))
+
+
 def confirmed_rejection(priorVerdict, priorScope, verdict, scope):
     return (priorVerdict == verdict and (priorScope == scope and ((len(verdict) == 1 and verdict[0] in ["mismatch"] and len(scope) == 1 and scope[0] in ["unclear"]) or (len(verdict) == 1 and verdict[0] in ["unclear"] and len(scope) == 1 and scope[0] in ["assumption"]))))
 
@@ -370,6 +374,10 @@ def loaded_branch(branch, devices):
 
 def simple_edges(forward, reverse, requirements):
     return (len(set((forward + reverse))) == len((forward + reverse)) and set(requirements).isdisjoint(requirements))
+
+
+def stage_vertex(proposed, endpoint, delta):
+    return (len(endpoint) == 2 and (len(delta) == 2 and (endpoint[:1] == delta[:1] and (proposed == endpoint or proposed == delta))))
 
 
 def ordered_rows(observed, expected):

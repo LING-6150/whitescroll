@@ -245,6 +245,67 @@ The latest browser retest used different subsets for the two models. Flash reach
 
 Independent review found no definite mistaken approval among the 26 controls. Ten of the twelve needed corrections produced new text. Both models sometimes changed the subject of the explanation. Both replaced a faulty claim about duration without explaining the horizontal displacement, and both dropped a comparison involving a longer hold. Flash named a time conversion factor without explicitly saying to divide. These focused results leave the wider acceptance requirements unchanged.
 
+### Independent review of revised questions and line plots
+
+The review used fresh requests to DeepSeek Flash (`deepseek-flash`) and GPT-6.2 Sol (`gpt-6.2-sol`). An isolated agent graded the first delivered results and the teaching objectives. Class screenshots cover the opening page. The reviewer used recorded lesson text and objects for subsequent pages. A withheld repair counts as unsuccessful. A correct opening alone cannot pass a three-page lesson.
+
+| Build | Opening calculations | Pages delivered | Complete lessons | Teaching controls |
+| --- | ---: | ---: | ---: | ---: |
+| FF | 5/6 | 9/18 | 2/6 | 17/28 |
+| FG | 6/6 | 12/18 | 2/6 | 27/34 |
+| FH | 5/6 | 13/18 | 4/6 | 25/32 |
+| FI, line lesson only | 2/2 | 5/6 | 1/2 | 28/32 |
+
+The control sets changed between builds. Only FH and FI used the same 32 teaching controls. FI preserved all eight sound drafts. Both models accepted the four method-only examples and required calculation tools for all four computed answers and both calculation requests. Ten of fourteen corrections kept the original objective and passed review. Flash withheld one unclear conversion method. Sol withheld three proposed repairs involving a conditional change, calculation order and duration. A disputed question and its answer must now pass a review without the earlier false premise before the original objective is checked separately.
+
+The Flash temperature plot on FH used an interval's signed rise as the final temperature. FI passed twelve independent plot controls. Each model preserved absolute values, corrected a single local change and then three such changes in a different chart, and withheld a changed origin, shifted point and unrelated ordinate. All four Chat and Draw trials displayed the correct extrema, last value and net change. Flash withheld the last class page when the reader changed a definite mismatch to a match while clarifying the scope of a claim about a constant interval. Sol delivered all three pages.
+
+On FI, the independent diagram review passed all six Draw trials covering parallel grain paths, a studio layout and a switched circuit. An additional counterexample showed why matching paths alone cannot authorize publication. Sol and its route reader both omitted a separately requested labeled connection. Flash withheld that same proposal. FJ added a separate reading of explicit display requirements. Both models then withheld the omission and rendered a draft containing the required node. When a display instruction shortened a source name, the first implementation could reject a valid path even after the physical route was verified.
+
+FK applied the same two-reader identity check to a shorter name in a display instruction. Three of four browser runs passed. The withheld Flash drawing had the right topology but the reader joined two nonadjacent passages as one citation. FL requires a continuous excerpt. A fresh source-only reading can replace a bad citation only when the required names and every previously valid citation remain fixed.
+
+On FL the independent reviewer passed the four fresh grain-route drawings in Draw and Chat. Flash used ten and seven provider requests, taking 38.8 and 20.4 seconds respectively. Sol used seven per entry, taking 82.7 and 90.8 seconds. All four were cache misses with no transport retries or recorded corrections. Both providers withheld the version missing a required labeled hose and accepted the version containing it.
+
+The FL reviewer verified 19 of 20 control decisions. Sol returned null for an ambiguous display request, so it never reached the selection check. The same happened on a separate rerun. The supplementary display checks verified 11 of 12 decisions. Flash returned empty JSON for one missing outlet. A fresh run reached the intended check and rejected the omission. The review keeps first attempts and reruns separate.
+
+Eight additional live checks used line breaks and different kinds of spacing in English, German and Chinese. Flash needed one new reading in three of four cases. Each restored the missing whitespace while retaining every required name and every previously correct quotation. Sol returned exact quotations on all four initial readings. These checks verified source fidelity separately from the independent diagram scores.
+
+### Unit methods and questions with hidden answers
+
+An isolated agent graded three lessons on density, scale and changes over time. Each required three pages. The following scores distinguish a correct calculation on the opening page from a complete lesson whose questions and explanations also passed review. The 36 teaching controls include 14 disputed drafts and four direct checks of clarification. A withheld replacement counts as a failed repair.
+
+| Build | Correct openings | Pages delivered | Delivered lessons | Independently accepted lessons | Teaching controls | Repairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| FM | 5/6 | 13/18 | 4/6 | 3/6 | 32/36 | 10/14 |
+| FN | 4/5 | 9/15 | 2/5 | 2/5 | 34/36 | 12/14 |
+| FO | 6/6 | 14/18 | 3/6 | 2/6 | 33/36 | 11/14 |
+
+On FM, Flash correctly plotted a minimum that lasted across a horizontal segment. Its spoken question wrongly excluded points inside that interval. On FN the reviewer saw the questions and captions first with the answers hidden. Both providers rejected the three false exclusions and accepted a question about the *first* occurrence. Both withheld a valid open question. Sol treated the possibility of a negative answer as a defect. Flash required a justification for a direct observation. Both providers independently restored a list of unit changes under its requested key, giving ten correct decisions out of twelve across these checks.
+
+On FN, Sol timed out after two temperature pages. The density lesson never started on that client. The table excludes that unavailable submission. Flash completed the temperature lesson, stopped at the output limit during the density lesson and withheld a map explanation that left out the final change of area units. Across twenty separate unit-method controls, both providers passed all four actual corrections and six correct supplied methods. Seven faulty methods reached a substantive rejection. Flash returned an extra JSON wrapper for the eighth and gave inconsistent readings for a request that left the unit unchanged. Sol correctly identified that no change of scale was needed.
+
+FO added an independent rereading for unregistered unit words quoted from a revised explanation. This addresses an FN refusal where Flash described the correct operation but copied full words into symbol fields. Twelve separate live format tests deliberately requested full words or an extra wrapper on the first reading. Both providers confirmed the English and Chinese instructions and the ordered list, then rejected a wrong operation, a reversed ratio and a different scale. The isolated reviewer passed all twelve decisions. These tests constrain the initial reply format and do not measure how often either model makes those mistakes.
+
+On the 68 ordinary FO controls, the reviewer accepted 30/34 decisions for Flash and 33/34 for Sol. The 36 teaching controls in the table are part of that total. The other controls covered conversion methods (19/20) and questions and list formatting (11/12). The five misses were all withholds.
+
+Flash delivered the FO density lesson. Its explanation presented the estimate and actual count as necessarily unequal. The independent reviewer withheld full credit because an estimate can coincide with the true count. Flash stopped after two map pages at the provider output limit. Its temperature lesson stopped after the opening when two separate reviews of the next page found an incomplete explanation and an unstated condition. Sol passed density and temperature. Its map lesson timed out on the third page. No first-attempt lesson used a response cache or a transport retry. Startup failures before submission were tracked separately.
+
+The separate FP experiment used the same product with a 16,384-token limit in an isolated Flash profile. The map lesson reached all three pages in 427 seconds and 48 calls. The first-page calculations were correct. The reviewer withheld full credit for ambiguous statements about relative perimeter change. At fixed positive width, a change in length has the same fractional effect on area and a smaller fractional effect on perimeter. A single fresh run cannot isolate the effect of a larger token allowance.
+
+The FQ retest focused on unit codes, questions and comparisons. Flash passed 14/16 ordinary decisions and Sol passed 15/16. Both models blocked all 14 incorrect inputs and accepted all 12 valid inputs. Three of six disputed explanations were corrected. Flash quoted a plural unit where the request used a singular one and conflated the time a pump was off with the time the water level stayed constant. Sol supplied a correct alternative method but the subsequent reader flagged a missing step in the unchanged quiz answer. None of these three replacements reached the student.
+
+The FQ readers could choose a new symbol from the Lean catalogue for an unregistered code. The first eight deliberately constrained requests reproduced five intended inputs, including the lowercase volume codes. Four supplementary requests reproduced one more. These six decisions passed. In four final transcription tests, each model read a conflicting registered unit and a proposed change to a protected target. Both rejected both conflicts. The reviewer counted only cases where the model actually returned the intended input. The 48 control runs used 119 fresh provider requests without transport retries.
+
+Neither FQ density lesson finished. Flash displayed two pages with correct opening calculations and hit the output limit during the last claim review. Its run used 32 calls with one transport retry. Sol made 17 calls and exceeded the browser's 240-second limit before the opening page arrived. These targeted runs use separate frozen inputs and records under `tmp/confirmation/binding54review84FM` through `binding54review84FQ`. They do not replace a fresh independent acceptance set.
+
+### Verification of disputed quotations and time intervals
+
+FR tested a lower reasoning effort on DeepSeek's bounded claim reviews. Both providers kept the 8,192-token ceiling. An independent reviewer passed 51/56 ordinary decisions, including ten of fourteen repairs. One approved question conflated the duration of an action with the duration of the state that followed it. Three repairs were withheld and one other review was incomplete. All 22 expected rejections held. Four of six lessons had correct opening results, three reached the end and two passed the teaching review. Flash finished the temperature lesson with a clipped time axis at the inspected zoom and an example outside the stated range. Its map lesson stopped during generation after two pages. This run did not establish a quality benefit from changing the default effort.
+
+A separate test used four-column editor annotations to force incorrect citations on the first reading. Both providers recovered three of four valid cases and blocked all four unsafe ones. Both withheld the same singular substring of a plural unit name. A later revision checks whether the quotations identify the same unique occurrence and asks a new reader to confirm the complete unit expression. The earlier free-form transcription test also produced malformed records. Those failures were recorded separately and cannot demonstrate correct rejection of an otherwise valid annotation.
+
+The broader independent acceptance requirements for #46 and #48 remain open.
+
 ## Area, density and repeated quantities
 
 The independent reviewer checked two previously blocked questions in the original calculation set. One asks for density and a total in Chinese. The other asks for two real lengths, an area and a perimeter in English. Each build used one fresh browser submission per question, route and model. Chat, Draw and Class count separately. A partially delivered class earns no full credit. These are development checks on known questions. The independent 30-question results above still govern closure.
