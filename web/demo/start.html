@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<!-- src/demo.py publishes this file as index.html, so its links start at the site root. -->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whitescroll · Write a sentence, get a science diagram</title>
+<meta name="description" content="Whitescroll turns a sentence into a science diagram. Change a word or drag the drawing and the other one follows.">
+<meta property="og:title" content="Whitescroll turns a sentence into a science diagram">
+<meta property="og:description" content="Change a word or drag the drawing. The other one follows. No install and no key.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ling-6150.github.io/whitescroll/demo/start-card.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23079078' d='M2 7l8-3v16l-4 7-4-2zM12 8l8-4v16l-8 8z'/%3E%3Cpath fill='%2319b295' d='M22 8l8-4v16l-8 8z'/%3E%3C/svg%3E">
+<link rel="preload" href="demo/fonts/literata-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="demo/start.css">
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="#"><svg width="27" height="27" viewBox="0 0 32 32" aria-hidden="true"><path fill="#079078" d="M2 7l8-3v16l-4 7-4-2zM12 8l8-4v16l-8 8z"/><path fill="#19b295" d="M22 8l8-4v16l-8 8z"/><path fill="#056654" d="M2 25l8-7 2 1v9zm10 3 8-10 2 1v9z"/></svg>Whitescroll</a>
+  <a href="#check">What it checks</a><a href="board.html">Whiteboard</a><a href="#run">Run it yourself</a>
+  <a class="star" href="https://github.com/LING-6150/whitescroll" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5L7 14.3l-5.3-5 7.2-.9z"/></svg>Star on GitHub</a>
+</header>
+<main>
+<section class="stage" aria-label="Try Whitescroll">
+  <h1><strong>Whitescroll turns a sentence into a science diagram.</strong> Change a yellow word or drag the drawing<span class="far">. The other one follows</span>.</h1>
+  <div class="sentence">A Moon of radius 30 passes 250 from Earth. Where does its shadow fall?</div>
+  <noscript><p>This demo needs JavaScript to draw.</p></noscript>
+  <div class="view"><div class="figure"></div><dl class="facts" hidden></dl></div>
+  <div class="say"><div class="message" aria-live="polite"></div><div class="links"><button id="showCall" aria-expanded="false">Show the tool call</button><button id="copyLink">Copy link</button><button id="saveFigure">Save SVG</button></div></div>
+  <div class="tries" hidden></div>
+  <pre class="call" hidden></pre>
+  <div class="scenes" role="tablist" aria-label="Examples">
+    <button role="tab" data-scene="eclipse" aria-selected="true"><svg viewBox="0 0 44 28" aria-hidden="true"><circle cx="7" cy="14" r="6"/><circle cx="25" cy="14" r="3" fill="currentColor"/><circle cx="37" cy="14" r="6"/><path d="M8 8L36 12M8 20L36 16"/></svg>Eclipse</button>
+    <button role="tab" data-scene="circuit" aria-selected="false"><svg viewBox="0 0 44 28" aria-hidden="true"><path d="M20 6H3v16h7M24 6h17v16h-7M20 2v8M24 4v4M10 18h9v8h-9zM25 18h9v8h-9zM19 22h6"/></svg>Circuit</button>
+    <button role="tab" data-scene="friction" aria-selected="false"><svg viewBox="0 0 44 28" aria-hidden="true"><path d="M4 4v21h37zM16 11l7-9 9 5-7 9z"/></svg>Friction</button>
+    <button role="tab" data-scene="parabola" aria-selected="false"><svg viewBox="0 0 44 28" aria-hidden="true"><path d="M3 24h38M22 27V1M10 1q12 36 24 0"/></svg>Parabola</button>
+    <button role="tab" data-scene="own" aria-selected="false"><svg viewBox="0 0 44 28" aria-hidden="true"><path d="M8 24h30M10 18L28 2l5 5-17 14-8 2z"/></svg>Write your own</button>
+  </div>
+</section>
+<section id="check">
+  <h2>A correct number can still answer the wrong question.</h2>
+  <p class="ask">A cart starts at 7 m/s and accelerates at −2 m/s² for 5 seconds.</p>
+  <div class="pair">
+    <div><h3>The question asks for</h3><div class="choice"><button data-side="asked" data-output="Δx"><b>displacement</b></button><button data-side="asked" data-output="v"><b>final velocity</b></button></div></div>
+    <div class="sign" aria-hidden="true">≠</div>
+    <div><h3>The answer gives</h3><div class="choice"><button data-side="given" data-output="Δx"><b>Δx = 10 m</b>displacement</button><button data-side="given" data-output="v"><b>v = −3 m/s</b>final velocity</button></div></div>
+  </div>
+  <p class="verdict" aria-live="polite"></p>
+  <p class="fine">In the full app, one model call proposes the answer and another reads the question without seeing it. A rule written in Lean 4 compares the two. Here you set both sides, and the verdicts are saved results of that rule. Two readings can still share a mistake.</p>
+</section>
+<section id="board">
+  <div>
+    <h2>Work it through on the whiteboard.</h2>
+    <p>Take the ramp or a parabola step by step, compare values in two saved classes, sketch over everything and export your work. It runs in this browser with no account and no key.</p>
+  </div>
+  <a class="open" href="board.html">Open the whiteboard</a>
+</section>
+<section id="run">
+  <h2>Now ask it your own question.</h2>
+  <div class="cols">
+    <div>
+      <div class="command"><code>git clone https://github.com/LING-6150/whitescroll.git</code><button>Copy</button></div>
+      <div class="command"><code>cd whitescroll</code><button>Copy</button></div>
+      <div class="command"><code>python -B -m src.server --no-model</code><button>Copy</button></div>
+      <p style="margin-top:18px">Python 3.11 or later, no packages to install. Open the printed address and connect a teaching model to ask your own questions.</p>
+    </div>
+    <div>
+      <p>If the diagrams here made something click, a star helps other people find the project.</p>
+      <a class="star" href="https://github.com/LING-6150/whitescroll" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5L7 14.3l-5.3-5 7.2-.9z"/></svg>Star on GitHub</a>
+    </div>
+  </div>
+  <footer><span>No live AI on this page. Figures are saved from Whitescroll’s own engine. The exception is the parabola, which your browser computes.</span><a href="https://github.com/LING-6150/whitescroll/blob/main/LICENSE">Source available, MITNC-1.1</a></footer>
+</section>
+</main>
+<script type="application/json" id="figures">{}</script>
+<script type="module" src="demo/start.js"></script>
+</body>
+</html>

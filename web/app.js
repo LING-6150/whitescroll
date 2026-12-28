@@ -2271,8 +2271,7 @@ if(demo){
       };
     }
     if(!shelfError)persist();
-    if(!document.getElementById('demoData'))predict.click();
-    else if(!document.hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+    if(!document.hidden&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
       teacher.storyControl($('scroll').querySelector('.replay'));
   }
 }
