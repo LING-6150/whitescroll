@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/whitescroll-trailer.mp4"><img width="158" src="docs/preview/play-en.svg" alt="Watch the 30-second trailer"></a>
+  <a href="https://cdn.jsdelivr.net/gh/LING-6150/whitescroll@main/docs/whitescroll-trailer.mp4"><img width="158" src="docs/preview/play-en.svg" alt="Watch the 30-second trailer"></a>
   &nbsp;
   <a href="https://ling-6150.github.io/whitescroll/"><img width="158" src="docs/preview/try-en.svg" alt="Try in browser"></a>
 </p>
@@ -19,7 +19,7 @@
   <a href="#what-lean-4-checks">Lean 4 checks</a> · <a href="#set-up-the-full-app">Quick start</a> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-<a href="docs/whitescroll-trailer.mp4"><img width="100%" src="docs/preview/film.gif" alt="Watch the 30-second trailer · Friction, a moving parabola and a calculation edit"></a>
+<a href="https://cdn.jsdelivr.net/gh/LING-6150/whitescroll@main/docs/whitescroll-trailer.mp4"><img width="100%" src="docs/preview/film.gif" alt="Watch the 30-second trailer · Friction, a moving parabola and a calculation edit"></a>
 
 **A block slides uphill. Which way does friction point?** [Draw your prediction](https://ling-6150.github.io/whitescroll/), then select **Check prediction**. No installation or API key needed.
 
