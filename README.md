@@ -1,16 +1,32 @@
-# Whitescroll
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/preview/title-en-dark.svg">
+    <img width="100%" alt="Whitescroll — An AI whiteboard that checks its math." src="docs/preview/title-en.svg">
+  </picture>
+</p>
 
-**An AI whiteboard that checks its math.** Ask about a step, change a value and compare results. In the full app, Lean 4 rules check the inputs and results of supported calculations.
+<p align="center">
+  Turn a question into an interactive lesson. Change a value or ask about a step.
+</p>
 
-**[Try it in your browser →](https://ling-6150.github.io/whitescroll/)** · [30-second trailer](docs/whitescroll-trailer.mp4) · [Connect a model](#set-up-the-full-app) · [简体中文](README.zh-CN.md)
+<p align="center">
+  <a href="docs/whitescroll-trailer.mp4"><img width="158" src="docs/preview/play-en.svg" alt="Watch the 30-second trailer"></a>
+  &nbsp;
+  <a href="https://ling-6150.github.io/whitescroll/"><img width="158" src="docs/preview/try-en.svg" alt="Try in browser"></a>
+</p>
 
-**A block slides uphill. Which way does friction point?** Draw your arrow or pick a direction, then select **Check prediction**. No installation or API key needed.
+<p align="center">
+  <a href="#what-lean-4-checks">Lean 4 checks</a> · <a href="#set-up-the-full-app">Quick start</a> · <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-[![Try the ramp lesson. Compare your prediction with the red friction arrow.](docs/whitescroll-trailer.gif)](https://ling-6150.github.io/whitescroll/)
+<a href="docs/whitescroll-trailer.mp4"><img width="100%" src="docs/preview/film.gif" alt="Watch the 30-second trailer · Friction, a moving parabola and a calculation edit"></a>
+
+**A block slides uphill. Which way does friction point?** [Draw your prediction](https://ling-6150.github.io/whitescroll/), then select **Check prediction**. No installation or API key needed.
 
 *The [trailer](docs/demo.md#whitescroll-trailer) uses a pre-generated circuit reply. The Calculated mark is a preview feature.*
 
-## Try three more experiments
+<details>
+<summary>Three more experiments · Parabola, circuit and kinetic energy</summary>
 
 Select **Continue** after checking your prediction. The demo runs without a live model. The ramp and parabola are built in. The two saved classes offer precomputed comparisons for the listed values.
 
@@ -19,6 +35,18 @@ Select **Continue** after checking your prediction. The demo runs without a live
 | **Try algebra** | Open **Explore graph** and drag the vertex | Both forms of the quadratic update together |
 | **Examples → Series circuit** | Tap **4 Ω**, choose **8**, then **Compare** | Current falls from 1 A to 0.75 A |
 | **Examples → Kinetic energy** | Tap **v (m/s) = 4**, choose **6**, then **Compare** | Energy rises from 48 J to 108 J |
+
+</details>
+
+## What Lean 4 checks
+
+**The math can be right and still answer the wrong question.** A cart starts at 7 m/s and accelerates at −2 m/s² for 5 seconds. Ask for displacement. The answer is **10 m**. The cart’s final velocity, **−3 m/s**, is also correct, but it answers a different question.
+
+![Target check example. A request for displacement conflicts with a reading of final velocity.](docs/preview/motion-en.svg)
+
+For supported tasks, a second model call reads the prompt without seeing the proposed answer. [Lean rules](src/lean/Guards.lean) compare details such as the target quantity, sign and units. Unresolved disagreements block the result. Both readings can still be wrong. Ordinary prose and floating-point estimates have no formal proof.
+
+[Worked examples and limits](docs/verification.md) · [Native Lean and generated rules](docs/lean-runtime.md#choose-a-backend)
 
 ## Set up the full app
 
@@ -35,13 +63,8 @@ Choose **Replay** for silent playback, or set up [Kokoro](docs/guide.md#take-a-c
 
 Classes stay in your browser. [Export a copy](docs/guide.md#share-an-editable-class) before clearing site data. Hosted models receive questions and relevant lesson content. Cloud image services receive scene descriptions, even with a local tutor. Charges may apply.
 
-## What gets checked
-
-Ask for **displacement only** after 5 s at an initial velocity of 7 m/s and a constant acceleration of −2 m/s². The tool computes both displacement and final velocity. The board should show **10 m**. Even a correct **−3 m/s** would answer the wrong question.
-
-For supported tasks, a second model call reads the prompt without seeing the proposed answer. [Lean rules](src/lean/Guards.lean) compare details such as the target quantity, sign and units. Unresolved disagreements block the result. Both readings can still be wrong. Ordinary prose and floating-point estimates have no formal proof.
-
-[Worked examples and limits](docs/verification.md) · [Native Lean and generated rules](docs/lean-runtime.md#choose-a-backend)
+<details>
+<summary>Offline demo, MCP and local models</summary>
 
 ## Try it offline
 
@@ -56,6 +79,8 @@ MCP clients can draw diagrams, run calculations and edit a section you share thr
 ## Machine settings
 
 [Local Qwen](docs/guide.md#local-runtime) · [Machine settings](docs/guide.md#machine-settings) · [Full guide](docs/guide.md) · [Development checks](docs/guide.md#development-and-checks) · [Research](RESEARCH.md)
+
+</details>
 
 ## License
 
