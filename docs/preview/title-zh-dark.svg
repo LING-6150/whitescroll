@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 190" width="1080" height="190" font-family="Helvetica Neue, Arial, sans-serif">
+<defs><pattern id="p" width="19" height="19" patternUnits="userSpaceOnUse"><circle cx="5" cy="5" r="1.6" fill="#68e4c2" opacity=".28"/></pattern>
+<linearGradient id="wash" x2="0" y2="1"><stop stop-color="#49ecc2" stop-opacity=".28"/><stop offset="1" stop-color="#54ebc0" stop-opacity=".02"/></linearGradient></defs>
+<rect width="217" height="186" fill="url(#p)"/><rect x="859" width="220" height="186" fill="url(#p)"/>
+<g transform="translate(9 4) rotate(-10 100 90)" stroke="#68f3bc" fill="none">
+<circle cx="101" cy="91" r="74" stroke-width="1.7" opacity=".65"/>
+<path d="M27 91L136 25.82L175 91Z" stroke-width="3" fill="url(#wash)"/>
+<path d="M136 26V91M101 91L136 26" stroke-width="1.5" stroke-dasharray="5 4"/><path d="M125.7 32l6.2 10.3 10.3-6.2" stroke-width="2"/>
+<g fill="#68f3bc"><circle cx="27" cy="91" r="5"/><circle cx="175" cy="91" r="5"/><circle cx="101" cy="91" r="3.5"/></g>
+<circle cx="136" cy="25.82" r="7" fill="#ffae36" stroke="none"/>
+<text x="106" y="115" font-size="21" fill="#68f3bc" stroke="none" font-family="Georgia,serif" font-style="italic">O</text></g>
+<path d="M0 -10Q1 -1 10 0Q1 1 0 10Q-1 1 -10 0Q-1 -1 0 -10" fill="#ffae36" transform="translate(35 28) scale(0.85)"/><path d="M0 -10Q1 -1 10 0Q1 1 0 10Q-1 1 -10 0Q-1 -1 0 -10" fill="#68f3bc" transform="translate(193 128) scale(1)"/>
+<g transform="translate(859 0)">
+<path d="M4 145H210l-9-5m9 5-9 5M41 179V9l-5 9m5-9 5 9" stroke="#68f3bc" stroke-width="1.8" opacity=".75" fill="none"/>
+<path d="M12 172Q99 -104 186 172" fill="url(#wash)" stroke="#68f3bc" stroke-width="3.4"/>
+<path d="M99 34V145M41 34H99M138 61.7h49" fill="none" stroke="#68f3bc" stroke-width="1.6" stroke-dasharray="5 5"/>
+<circle cx="99" cy="34" r="7" fill="#ffae36"/><circle cx="138" cy="61.7" r="5" fill="#68f3bc"/>
+<text x="114" y="24" fill="#68f3bc" font-family="Georgia,serif" font-size="22" font-style="italic">f(x)</text></g><path d="M0 -10Q1 -1 10 0Q1 1 0 10Q-1 1 -10 0Q-1 -1 0 -10" fill="#68f3bc" transform="translate(1040 52) scale(1.25)"/><path d="M0 -10Q1 -1 10 0Q1 1 0 10Q-1 1 -10 0Q-1 -1 0 -10" fill="#ffae36" transform="translate(1074 96) scale(0.62)"/>
+<g transform="translate(264 34) scale(2.35)"><path fill="#009d80" d="M2 7l8-3v16l-4 7-4-2zM12 8l8-4v16l-8 8z"/><path fill="#18c995" d="M22 8l8-4v16l-8 8z"/><path fill="#056654" d="M2 25l8-7 2 1v9zm10 3 8-10 2 1v9z"/></g>
+<text x="345" y="104" font-weight="700" font-size="92" letter-spacing="-3.5" fill="#f2f8f3">Whitescroll</text>
+<text x="540" y="156" font-size="36" text-anchor="middle" fill="#f2f8f3" letter-spacing="-.8">一块<tspan fill="#68f3bc" font-weight="700">会验算</tspan>的 AI 白板</text>
+<path d="M426 169q58 -9 116 -4q-55 -1 -112 8Z" fill="#f6c34d"/>
+</svg>

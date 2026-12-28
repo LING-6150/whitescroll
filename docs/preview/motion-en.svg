@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 262" width="1080" height="262" font-family="Helvetica Neue, Arial, sans-serif"><defs>
+<linearGradient id="g" x2="1" y2=".4"><stop stop-color="#052925"/><stop offset="1" stop-color="#0b4941"/></linearGradient>
+<pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="5" cy="5" r="1.3" fill="#b4ffe8" opacity=".15"/></pattern>
+<linearGradient id="block" x2="0" y2="1"><stop stop-color="#ffd373"/><stop offset="1" stop-color="#f18b24"/></linearGradient></defs>
+<rect width="1080" height="262" rx="24" fill="url(#g)"/><rect width="1080" height="262" rx="24" fill="url(#dots)"/>
+<g fill="#e6fff1" font-size="23"><text x="43" y="53" font-size="30" font-weight="600">Displacement after 5 s?</text>
+<text x="43" y="92" fill="#c6e6d9" font-size="22">u = 7 m/s　 a = −2 m/s²</text></g>
+<path d="M48 166H614" stroke="#8fc9b7" stroke-width="3"/>
+<path d="M67 151H570l-9 -6m9 6-9 6" stroke="#9ccdb280" stroke-width="2.5" stroke-dasharray="6 4" fill="none"/>
+<path d="M67 169V218M477 169V218" stroke="#8fe4bd" stroke-width="1.5" stroke-dasharray="5 4"/>
+<path d="M77 200l-10 6 10 6m-10-6h137m135 0h138l-10-6m10 6-10 6" stroke="#76eeb5" stroke-width="2.6" fill="none"/>
+<text x="271" y="214" text-anchor="middle" font-size="26" fill="#8ef9be">Δx = 10 m</text>
+<rect x="430" y="119" width="94" height="34" rx="6" fill="url(#block)"/>
+<path d="M434 124h85" stroke="#fff1b2" stroke-width="2"/><path d="M445 134h16m-16 5h16" stroke="#ae5c21" stroke-width="2"/>
+<g fill="#082822" stroke="#c5ecdc" stroke-width="4"><circle cx="450" cy="155" r="10"/><circle cx="504" cy="155" r="10"/></g>
+<path d="M476 106H375l11-7m-11 7 11 7" fill="none" stroke="#ffc46d" stroke-width="3"/>
+<text x="388" y="88" fill="#ffd890" font-size="23">−3 m/s</text>
+<path d="M661 33V229" stroke="#78c1aa" opacity=".44"/>
+<g transform="translate(706 0)"><text y="60" fill="#a3ffd4" font-size="28" font-weight="650">Lean 4 · Target check</text>
+<text y="120" font-size="23" fill="#effff7">Displacement</text><text y="154" font-size="23" fill="#effff7">Final velocity</text>
+<text x="323" y="120" text-anchor="end" font-size="24" fill="#9fffc8">Δx</text><text x="323" y="154" text-anchor="end" font-size="24" fill="#ffd385">v</text>
+<path d="M0 175H325" stroke="#82b8ac" opacity=".6"/><circle cx="13" cy="209" r="12" stroke="#ffca7b" fill="none" stroke-width="2.4"/><path d="M8 204l10 10m-10 0 10-10" stroke="#ffca7b" stroke-width="2.4"/><text x="39" y="217" font-size="23" fill="#ffca7b" font-weight="600">Mismatch · blocked</text></g></svg>

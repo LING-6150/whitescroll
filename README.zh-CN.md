@@ -1,16 +1,32 @@
-# Whitescroll
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/preview/title-zh-dark.svg">
+    <img width="100%" alt="Whitescroll — 一块会验算的 AI 白板" src="docs/preview/title-zh.svg">
+  </picture>
+</p>
 
-**一块会验算的 AI 白板。** 听课时可以点选公式追问，也可以改个数，比较前后结果。对支持的计算题，完整版会用 Lean 4 规则核对已知条件和计算结果。
+<p align="center">
+  把一道题变成一堂互动课。改个数看结果，点选公式接着问。
+</p>
 
-**[打开浏览器试玩 →](https://ling-6150.github.io/whitescroll/)** · [看 30 秒宣传片](docs/whitescroll-trailer.mp4) · [接入模型](#接入模型自由追问) · [English](README.md)
+<p align="center">
+  <a href="docs/whitescroll-trailer.mp4"><img width="158" src="docs/preview/play-zh.svg" alt="观看 30 秒宣传片"></a>
+  &nbsp;
+  <a href="https://ling-6150.github.io/whitescroll/"><img width="158" src="docs/preview/try-zh.svg" alt="打开浏览器试玩"></a>
+</p>
 
-**木块沿斜面上滑，摩擦力指向哪里？** 画一支箭头或选个方向，点 **Check prediction** 核对。无需安装，无需 API 密钥。
+<p align="center">
+  <a href="#lean-4-验算什么">Lean 4 验算什么</a> · <a href="#接入模型自由追问">快速开始</a> · <a href="README.md">English</a>
+</p>
 
-[![点击试玩斜面课，看看你画的箭头和红色摩擦力箭头是否一致。](docs/whitescroll-trailer.gif)](https://ling-6150.github.io/whitescroll/)
+<a href="docs/whitescroll-trailer.mp4"><img width="100%" src="docs/preview/film.gif" alt="观看 30 秒宣传片 · 斜面摩擦力、拖动抛物线、修改计算结果"></a>
+
+**木块沿斜面上滑，摩擦力指向哪里？** [画出你的预测](https://ling-6150.github.io/whitescroll/)，点 **Check prediction** 揭晓答案。无需安装或 API 密钥。
 
 *[宣传片](docs/demo.md#whitescroll-trailer)中的电路问答使用预生成的 AI 回复，Calculated 标识是预览功能。*
 
-## 再试三个小实验
+<details>
+<summary>再试三个实验 · 抛物线、串联电路和动能</summary>
 
 核对预测后，点 **Continue** 进入白板。试玩版不调用模型。斜面和抛物线是内置课，电路和动能是保存好的课程，只能对比预先算好的几组数值。[中文操作指南](docs/guide.zh-CN.md)
 
@@ -19,6 +35,18 @@
 | **Try algebra** | 打开 **Explore graph**，拖动抛物线顶点 | 两种形式的二次函数表达式同步变化 |
 | **Examples → Series circuit** | 点 **4 Ω**，选 **8**，再点 **Compare** | 电流从 1 A 降到 0.75 A |
 | **Examples → Kinetic energy** | 点 **v (m/s) = 4**，选 **6**，再点 **Compare** | 动能从 48 J 升到 108 J |
+
+</details>
+
+## Lean 4 验算什么
+
+**算对了，也可能答非所问。** 小车初速度为 7 m/s，加速度恒为 −2 m/s²，求 5 秒内的位移。答案是 **10 m**。末速度 **−3 m/s** 也算对了，但题目没问速度。
+
+![核验示意图。两次读题对所求量的判断不同，结果被拦下。](docs/preview/motion-zh.svg)
+
+对支持独立复核的任务，模型会在看不到候选答案的情况下再次读题。[Lean 规则](src/lean/Guards.lean)核对所求量、正负号和单位等信息。分歧未解决时，白板会拦下该结果。模型仍可能两次都读错题。普通讲解和浮点近似值没有形式化证明。
+
+[核验示例与边界](docs/verification.md#中文说明) · [原生 Lean 与生成规则](docs/verification.md#lean-运行时)
 
 ## 接入模型，自由追问
 
@@ -35,13 +63,8 @@ python -B -m src.server --no-model
 
 课程保存在浏览器中，清除站点数据前请先[导出备份](docs/guide.zh-CN.md#改白板分享可编辑的课程)。云端教学模型会收到问题和相关课堂内容。即使教学模型在本机，云端配图服务也会收到场景描述。这些服务可能产生费用。
 
-## 白板能核对什么
-
-一辆小车初速度为 7 m/s，加速度恒为 −2 m/s²，**只求 5 秒内的位移**。工具会同时算出位移和末速度，白板应该回答 **10 m**。答 **−3 m/s** 即使数值正确，也答错了问题。
-
-对支持独立复核的任务，模型会在看不到候选答案的情况下再次读题。[Lean 规则](src/lean/Guards.lean)核对所求量、正负号和单位等信息。分歧未解决时，白板会拦下该结果。模型仍可能两次都读错题。普通讲解和浮点近似值没有形式化证明。
-
-[核验示例与边界](docs/verification.md#中文说明) · [原生 Lean 与生成规则](docs/verification.md#lean-运行时)
+<details>
+<summary>离线试玩、MCP 与本地模型</summary>
 
 ## 离线试玩
 
@@ -56,6 +79,8 @@ python -B -m src.server --no-model
 ## 更多文档
 
 [本地 Qwen](docs/guide.md#local-runtime) · [机器配置](docs/guide.md#machine-settings) · [完整指南](docs/guide.md) · [开发检查](docs/guide.md#development-and-checks) · [设计与实测](RESEARCH.md)
+
+</details>
 
 ## 许可证
 
