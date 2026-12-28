@@ -52,10 +52,24 @@ APP = (
 STATIC = {name: MIME[Path(name).suffix] for name in APP}
 # The live server never serves the offline API adapter or demo-specific styles.
 ASSETS = (*APP, "demo/demo-data.js", "demo/demo-start.css")
+# The hosted demo opens on its own first screen. The offline files start on the board.
+START = (
+    "demo/start.css",
+    "demo/start.js",
+    "demo/start-figures.js",
+    "demo/ramp-sentence.js",
+    "demo/start-card.png",
+    "demo/fonts/inter-latin-wght-normal.woff2",
+    "demo/fonts/literata-latin-500-normal.woff2",
+    "demo/fonts/literata-latin-400-italic.woff2",
+    "demo/fonts/literata-greek-500-normal.woff2",
+    "demo/fonts/OFL.txt",
+)
+START_PAGE = "demo/start.html"
 
 
 def read_asset(name):
-    if name not in ASSETS:
+    if name not in (*ASSETS, *START, START_PAGE):
         raise ValueError("Unknown web asset.")
     source = WEB / name
     if source.resolve() != source or not source.is_file():

@@ -23,9 +23,13 @@ python -B -m src.demo
 python -B -m http.server --bind 127.0.0.1 --directory tmp/demo
 ```
 
-Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). On the first visit the block slides uphill. Draw a friction arrow or choose a direction and check your prediction. **Continue** applies the change. **Cancel** leaves the downhill lesson intact. Reloading restores the saved class. Leave the terminal open while browsing. Press Ctrl+C to stop the server.
+Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). The first screen pairs one sentence with one figure. Drag, click or use the arrow keys on a yellow word, or drag the yellow part of the figure, and the other follows. The address keeps the scene and its values, so **Copy link** shares exactly what you see. Add `#friction`, `#circuit` or `#parabola` to open a scene directly.
 
-The demo bundles the ramp and algebra lessons with English and Chinese shortcuts. **Examples** opens saved English classes. Select a measured label in a fully revealed diagram, choose a listed value and press **Compare**. **Close** restores the original view. Choose **Resume** if playback was paused. The build uses the same measurement tool as the full app to precompute these choices. Free-form questions require a teaching model. To host the demo for others, publish only `tmp/demo/` on a static HTTPS site.
+The build saves each eclipse, circuit and friction figure from the Python engine, including the reasons it declines to draw a case. The browser computes the parabola. **Write your own** reads supported 30° ramp problems and leaves other sentences to the full app.
+
+**Open the whiteboard** leads to `board.html`, where the downhill lesson plays. Choose **Switch to uphill** to draw a friction arrow or pick a direction and check your prediction. **Continue** applies the change. **Cancel** leaves the downhill lesson intact. Reloading restores the saved class. Leave the terminal open while browsing. Press Ctrl+C to stop the server.
+
+The whiteboard bundles the ramp and algebra lessons with English and Chinese shortcuts. **Examples** opens saved English classes. Select a measured label in a fully revealed diagram, choose a listed value and press **Compare**. **Close** restores the original view. Choose **Resume** if playback was paused. The build uses the same measurement tool as the full app to precompute these choices. Free-form questions require a teaching model. To host the demo for others, publish only `tmp/demo/` on a static HTTPS site.
 
 ### Share a single offline file
 
