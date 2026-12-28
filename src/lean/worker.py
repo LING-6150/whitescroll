@@ -9,8 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from threading import Lock, Thread
 
-from ..planner import ROOT, TMP
-from ..settings import LEAN
+from ..settings import ROOT, TMP, LEAN
 
 SOURCE = ROOT / "src" / "lean"
 MODULES = ("Intent", "DirectedGraph", "Guards", "Geometry", "LessonHistory", "LessonGuard", "Science", "Shadow",

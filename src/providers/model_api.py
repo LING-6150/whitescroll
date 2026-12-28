@@ -540,8 +540,12 @@ def tokens(provider, response, *, visual_tools=False, verification_tool=None, on
                 reason = choice.get("finish_reason")
                 if use_tools:
                     parts = delta.get("tool_calls") or []
-                    if finished or len(parts) > 1 or reason not in (None, "tool_calls", "stop"):
-                        raise ModelError("Expected one complete tool call without text.")
+                    if finished:
+                        raise ModelError("The model sent another choice after finishing the tool response.")
+                    if len(parts) > 1:
+                        raise ModelError("The model returned multiple tool calls.")
+                    if reason not in (None, "tool_calls", "stop"):
+                        raise _early_stop(reason)
                     has_text |= bool(text.strip())
                     if parts:
                         if on_delta:
@@ -568,15 +572,19 @@ def tokens(provider, response, *, visual_tools=False, verification_tool=None, on
                         finished, tool_finish = True, reason
                     continue
                 if reason not in (None, "stop"):
-                    # Preserve the provider's standard reason without exposing response text.
-                    cause = {"length": "Output token limit reached.", "content_filter": "Content filtering.",
-                             "insufficient_system_resource": "Provider resources unavailable.",
-                             "tool_calls": "Unexpected tool call."}.get(reason) if isinstance(reason, str) else None
-                    raise ModelError("The model stopped early. " + (cause or "Unexpected finish reason."))
+                    raise _early_stop(reason)
                 yield text
                 finished |= reason == "stop"
     if not finished or use_tools and has_text:
         raise ModelError("The API stream was interrupted. Please retry.")
+
+
+def _early_stop(reason):
+    """Preserve a standard finish category without exposing provider text."""
+    cause = {"length": "Output token limit reached.", "content_filter": "Content filtering.",
+             "insufficient_system_resource": "Provider resources unavailable.",
+             "tool_calls": "Unexpected tool call."}.get(reason) if isinstance(reason, str) else None
+    return ModelError("The model stopped early. " + (cause or "Unexpected finish reason."))
 
 
 class VisualCall:

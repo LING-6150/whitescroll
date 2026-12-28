@@ -170,6 +170,81 @@ The mass-fraction retest improved from one to four complete passes out of six af
 
 These targeted results do not replace the 30-question runs. [Issue #48](https://github.com/LING-6150/whitescroll/issues/48) remains open. The next priorities are representing the provenance of derived factors, preserving the complete requested calculation through every lesson page and checking that each requested diagram and value is visible.
 
+## Rate-defined lines and guided lessons
+
+The same independent Chinese temperature question was run in Chat, Draw and Class with uncached DeepSeek Flash and GPT-6.2 Sol requests. The models must show every vertex and report the minimum, the final reading and the signed change. A correct opening alone cannot pass a class.
+
+| Build | Independently checked outcomes |
+| --- | --- |
+| EK | Both models withheld Chat and Draw. The tool could express a change over the entire graph but lacked a separate endpoint result. |
+| EM | All four Chat and Draw runs passed. Both classes stopped at the opening. Flash offered arithmetic without a graph. Sol requested a plot outside the lesson menu. |
+| EN | Both models delivered the right plot and results in all three routes. Sol passed all three. Flash passed Chat and Draw, but a later lesson incorrectly moved the beginning of a pause when changing only its duration. |
+| EO | Both three-page classes passed the independent review. One Flash caption described a change in the time of the minimum imprecisely. Its surrounding explanation distinguished an interval of minima from the first occurrence. |
+
+The mark reader now extracts the original durations and rates without seeing candidate points. Two readings must agree on signs, units, order and requested work. Lean checks each endpoint. Each model accepted the valid English line and the explicit Chinese readings, and refused a reversed rate, a missing vertex and a wrong measurement unit. These controls are separate from browser deliveries.
+
+The later lesson check requires one judgment per step, summary, example and quiz. In separate EO controls both models accepted a consistent prediction, withheld both false predictions and supplied a confirmed shorter explanation. Each model made five provider calls for these four controls. The isolated shortening result did not establish browser coverage. The EO Flash map lesson withheld its opening without invoking the shortening helper. Sol completed all three pages.
+
+These are focused regressions. They leave the broader gates open. In EK both models solved the mixture task in all three routes and withheld the gear question in all three. Direction, unsigned rotational speed and the number of turns still need separate verified outputs.
+
+### Independent review of the opening quiz and later claims
+
+The EV build (`e937dccb`) used fresh requests for three earlier problem statements. The independent agent checked the displayed plots, saved quiz keys, calculations and follow-up explanations. These six runs delivered 14 of 18 pages. Four lessons completed, of which three passed the full content review. All 137 provider calls returned without a transport retry. The calculations and quizzes can be correct even when a later teaching claim needs qualification.
+
+| Problem | DeepSeek Flash | GPT-6.2 Sol |
+| --- | --- | --- |
+| Density and total | Two correct pages. The third response did not supply a single tool call without accompanying text. | Three pages passed. |
+| Map scale | Three pages passed. A clarification replaced a question that presented one valid method as the only possible one. | Three pages passed. |
+| Line defined by rates | Three pages delivered with correct readings and quiz keys. A prediction about slower cooling omitted the condition for an overall decrease. An analogy also assumed an ideal hold. | Withheld before delivery. Both independent readings and the rendered axes agreed on units. The final statement check disputed units, a likely false rejection. |
+
+In six additional controls the two providers each replaced a false premise once, submitted the replacement for fresh review and preserved two valid questions unchanged. A negative answer was valid. In the preceding EU build each provider also passed four checks of a worksheet language code. Each preserved a correct declaration, reconciled a duplicate or misplaced code and withheld a conflict. These controls test the clarification workflow separately from full delivery.
+
+## Checking the scope of lesson claims
+
+The statement reader now separates factual correctness from the assumptions needed for the conclusion. A slower opposing process can change the sign of the net result. A change to a plateau can also move or shorten the interval of minima. Checking just the numerical answer on the opening page misses both errors.
+
+An independent agent fixed the expected answers for the density, scale and piecewise line prompts before inspecting the browser runs. Each of the three prompts was attempted once per model on each build. The figures count complete lessons and separate delivery from correctness across all pages. A browser timeout stayed in the denominator. The tests used the same 8,192-token provider limit and a 240-second slide timeout. None of these focused repeats substitutes for the broader release sets.
+
+| Build | Delivered pages | Complete lessons | Passed review | API requests |
+| --- | --- | --- | --- | --- |
+| EW | 6/18 | 1/6 | 1/6 | 86 |
+| EX | 12/18 | 2/6 | 2/6 | 124 |
+| EY | 11/18 | 3/6 | 2/6 | 111 |
+| EZ Sol and FA Flash | 10/18 | 2/6 | 2/6 | 100 |
+| FB | 12/18 | 4/6 | 2/6 | 104 |
+
+EW caught an unsupported prediction but the rewrite could replace valid parts of the quiz. EX separated the explanation from the question and its answer. EY added a focused reading for unresolved judgments. Flash completed the chart in EY with a correct plot. The next page assumed that any heat input necessarily raised the temperature.
+
+During EZ the worksheet unit catalogue was changing. The separate FA snapshot used the last checked Lean source for the native Flash worker. Its Python, generated files and browser code were identical to the Sol snapshot. Native compiler timeouts before submission were excluded from API counts. In the paired runs Sol completed the map and chart lessons, while its density opening timed out. Flash reached the output limit on two claim reviews. The chart stopped on page three after an earlier quiz claimed that replacing a plateau with a decline left the minimum in the same place. The minimum had occupied an entire interval.
+
+The controls check a different property. An invalid draft can be replaced, a valid one should remain unchanged, and a required calculation or a conflicting reading must still be withheld. A replacement can remove the false claim and still omit the intended lesson. In particular, both models replaced an unsupported prediction about a changed rate with a description of the original graph. The explanation should have stated that an overall decrease requires the total loss to exceed the gain.
+
+### What a complete answer requires
+
+On FB both providers delivered the map and line graph lessons with correct requested quantities. Independent review accepted both Sol lessons. In the Flash map lesson the answer key skipped the conversion from centimetres to metres and the operations needed to obtain area and perimeter. On the graph Flash described elapsed time using segment length. On a sloping segment the horizontal displacement gives elapsed time. The reviewer also found that the stated comparison changed within the page.
+
+The four direct chart attempts passed independent review across Chat and Draw. One Flash axis repeated the unit. All 22 controlled drafts produced the expected decisions across both providers. These controls include six rewrites, a protected negative answer, a conflicting judgment that must stop the page and a calculation that must use a tool. They check correction scope separately from lesson quality.
+
+Both density lessons stopped before page one on FB. Repeating the expanded vocabulary in each operand schema could put the clarification over 16,000 characters before the provider saw it. On FC a separate nine-field construction fell from 18,759 to 5,817 characters by sharing repeated schemas. Both providers then completed the density calculation in Chat and Draw on the first attempt. The four direct runs used 56 API requests in total. They are separate from the lesson results.
+
+On FC both density lessons completed all three pages in 52 API requests with no transport retries. Sol passed independent review. Flash correctly calculated 4.5 plants per square metre on the board but its quiz answer confused the mean count per plot with the density. More samples also need suitable sampling assumptions. Both standalone drawings would benefit from calling the projected total an estimate.
+
+On FD the quiz reader checks that a key covers the question and any required unit changes. Four answer-only corrections preserved the original question and notes across two providers. Of 34 controlled cases, 30 produced the required action. Flash withheld three flawed replacements. Its preliminary language and calculation check also classified an average speed written in words as qualitative. That isolated check stopped before the independent page review.
+
+The additional FD lessons used 32 API requests. Sol passed the map lesson. Flash hit the output cap during the map review. Its chart correction repeated the entire original exercise as a quiz and supplied only a qualitative explanation. The new question required numerical answers, so the second review withheld the page.
+
+### Keeping a quiz separate from the worksheet
+
+On FE, copying the original operands is an instruction for typed data completion. A prose rewrite has separate instructions and can touch only explicitly writable display fields. The follow-up calculation reader must count a computed result inside the proposed text even when it repeats the opening answer or spells out the number in words.
+
+In a new subset of 13 controls per model, Flash completed 11 required actions and Sol completed 13. Flash withheld two replacements after review. One continued to assert that a particular order was mandatory. The other failed a fresh check of the revised explanation. A passing action records a decision and the scope of the change. It does not guarantee that a revised explanation still teaches the same concept.
+
+Both first readers flagged the computed text and accepted a prediction of direction. The first refusal stops the normal workflow. To test the second reader independently, a separate pair of prompts supplied a spelled-out rate and a qualitative direction of change. Both models rejected the former and accepted the latter. Flash needed one clarification on the valid explanation. These four additional checks are separate from the 26 controls.
+
+The latest browser retest used different subsets for the two models. Flash reached the second page of both the density and graph lessons. In each case the provider stopped at the output limit during the claim review, before it returned a complete judgment. A shorter wording can be requested for a complete text field. An unfinished tool response cannot authorize a rewrite. In the map lesson, the rewritten explanation still claimed that conversion must precede multiplication. The guard withheld the opening page. Flash completed none of those three lessons. Sol was retested on the line graph and passed all three pages. Independent inspection found correct first-page results and quiz keys for both Flash openings that reached the screen, including the distinction between a mean plot count and density.
+
+Independent review found no definite mistaken approval among the 26 controls. Ten of the twelve needed corrections produced new text. Both models sometimes changed the subject of the explanation. Both replaced a faulty claim about duration without explaining the horizontal displacement, and both dropped a comparison involving a longer hold. Flash named a time conversion factor without explicitly saying to divide. These focused results leave the wider acceptance requirements unchanged.
+
 ## Area, density and repeated quantities
 
 The independent reviewer checked two previously blocked questions in the original calculation set. One asks for density and a total in Chinese. The other asks for two real lengths, an area and a perimeter in English. Each build used one fresh browser submission per question, route and model. Chat, Draw and Class count separately. A partially delivered class earns no full credit. These are development checks on known questions. The independent 30-question results above still govern closure.

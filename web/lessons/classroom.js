@@ -1281,12 +1281,13 @@ export function classroom(ui) {
     // An edit may still be waiting for the debounced shelf write. Read the
     // live pages both at submission and when committing the response.
     const pages=()=>owner===book()?ui.state().pages:owner.state?.pages;
-    const material=()=>({
-      ...storyContext(pages(),index),
-      stepHistory:stepHistory(owner,index,pages()),
-      outline:owner.outline.map((name,i)=>i<index?
-        excerpt(pages().find(p=>p.lesson?.index===i)?.name??name,90):name)
-    });
+    const material=()=>{
+      const current=pages(),history=stepHistory(owner,index,current);
+      const priorPage=i=>current.find(p=>p.lesson?.index===i);
+      return {...storyContext(current,index),stepHistory:history,
+        priorQuestions:history&&!owner.svgOnly?history.map((_,i)=>priorPage(i).lesson.question):undefined,
+        outline:owner.outline.map((name,i)=>i<index?excerpt(priorPage(i)?.name??name,90):name)};
+    };
     const current=material();
     const request={topic:owner.topic,level:owner.level,index,sequential:true,guided:true,sceneVersion:1,
                    slide_count:owner.slideCount??'auto',images,...current};

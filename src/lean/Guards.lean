@@ -15,6 +15,9 @@ def nonSwitchRoles := components.erase "switch"
 -- Class topics share the input budget of Draw and Chat. Count Unicode
 -- scalar values in the complete source before sending or saving it.
 def classTopicLimit : Nat := 600
+-- Independent requests may inspect a short prefix of the pending IDs.
+-- This bounds the number of judgments per call, not the size of the page.
+def reviewBatchLimit : Nat := 3
 def pathLabelLimit : Nat := 12
 def stageLabelLimit : Nat := 24
 def sketchCaptionLimit : Nat := 48
@@ -49,6 +52,7 @@ structure Ops (L B : Type) where
   firstViews : L
   allViews : L
   first : L → L
+  batchCount : Nat → L → B
   frameCount : L → B
   pairCount : L → B
   kind : L → List String → B
@@ -264,6 +268,27 @@ def confirmedSubset (o : Ops L B) (candidates optional omitted requested witness
 def reviewed (o : Ops L B) (before after requested witness verdicts : L) : B :=
   o.both (agreement o before after requested witness) (o.uniform witness verdicts "match")
 
+-- Only the requested prefix may be discharged. A reply can reorder the
+-- rows, but cannot borrow a later ID, drop a judgment or change the page.
+def reviewBatch (o : Ops L B) (before after pending requested rest witness : L) : B :=
+  o.both (o.distinct pending)
+    (o.both (o.equal pending (o.append requested rest))
+      (o.both (o.batchCount reviewBatchLimit requested)
+        (agreement o before after requested witness)))
+
+-- Both readers have already ruled out the claim on one axis. The other
+-- axis remains unresolved. This permits discarding the claim, never approval.
+def confirmedRejection (o : Ops L B) (oldVerdict oldScope verdict scope : L) : B :=
+  o.both (o.equal oldVerdict verdict) (o.both (o.equal oldScope scope)
+    (o.either (o.both (o.kind verdict ["mismatch"]) (o.kind scope ["unclear"]))
+              (o.both (o.kind verdict ["unclear"]) (o.kind scope ["assumption"]))))
+
+-- Each reviewed statement must hold throughout the domain it asserts.
+-- Project the verdict and scope from the same row in the witness order.
+def groundedReview (o : Ops L B) (before after requested witness verdicts scopes : L) : B :=
+  o.both (reviewed o before after requested witness verdicts)
+    (o.uniform witness scopes "supported")
+
 -- Equal labels imply equal roles. Within a single source, equal roles
 -- also require equal labels. The operands are unordered occurrence pairs.
 def captionGroups (o : Ops L B) (subjects classified repeated roles withinSource : L) : B :=
@@ -359,6 +384,7 @@ def native : Ops Ids Bool where
   firstViews := firstViews
   allViews := views
   first xs := xs.take 1
+  batchCount limit xs := decide (0 < xs.length ∧ xs.length ≤ limit)
   frameCount xs := decide (2 ≤ xs.length ∧ xs.length ≤ 6)
   pairCount xs := decide (xs.length = 2)
   kind xs kinds := match xs with
@@ -824,6 +850,48 @@ theorem reviewed_spec (before after subjects reviews verdicts : Ids) :
       ∀ v ∈ verdicts, v = "match" := by
   simp [reviewed, agreement, sameRows, permutation, sameIds, native, and_assoc]
 
+theorem review_batch_spec (before after pending requested rest witness : Ids) :
+    reviewBatch native before after pending requested rest witness = true ↔
+      pending.Nodup ∧ pending = requested ++ rest ∧
+      0 < requested.length ∧ requested.length ≤ reviewBatchLimit ∧
+      before = after ∧ requested.Nodup ∧ witness.Nodup ∧
+      requested ⊆ witness ∧ witness ⊆ requested := by
+  simp [reviewBatch, agreement, sameRows, permutation, sameIds, native, and_assoc]
+
+theorem review_batch_progress {before after pending requested rest witness : Ids}
+    (h : reviewBatch native before after pending requested rest witness = true) :
+    rest.length < pending.length ∧ ∀ id ∈ witness, id ∉ rest := by
+  obtain ⟨nd, rfl, pos, _, _, _, _, _, covered⟩ := (review_batch_spec ..).mp h
+  refine ⟨?_, fun id seen later => (List.nodup_append.mp nd).2.2 id (covered seen) id later rfl⟩
+  rw [List.length_append]
+  omega
+
+theorem confirmed_rejection_spec (oldVerdict oldScope verdict scope : String) :
+    confirmedRejection native [oldVerdict] [oldScope] [verdict] [scope] = true ↔
+      oldVerdict = verdict ∧ oldScope = scope ∧
+      ((verdict = "mismatch" ∧ scope = "unclear") ∨
+       (verdict = "unclear" ∧ scope = "assumption")) := by
+  simp [confirmedRejection, native]
+
+theorem grounded_review_spec (before after subjects reviews verdicts scopes : Ids) :
+    groundedReview native before after subjects reviews verdicts scopes = true ↔
+      before = after ∧ subjects.Nodup ∧ reviews.Nodup ∧
+      subjects ⊆ reviews ∧ reviews ⊆ subjects ∧ reviews.length = verdicts.length ∧
+      (∀ v ∈ verdicts, v = "match") ∧ reviews.length = scopes.length ∧
+      ∀ s ∈ scopes, s = "supported" := by
+  simp [groundedReview, reviewed, agreement, sameRows, permutation, sameIds, native, and_assoc]
+
+theorem confirmed_rejection_excludes_approval
+    {before after subjects reviews verdicts scopes : Ids}
+    {oldVerdict oldScope verdict scope : String}
+    (h : confirmedRejection native [oldVerdict] [oldScope] [verdict] [scope] = true)
+    (member : verdict ∈ verdicts) :
+    groundedReview native before after subjects reviews verdicts scopes ≠ true := by
+  intro ok
+  have accepted := ((grounded_review_spec ..).mp ok).2.2.2.2.2.2.1 verdict member
+  obtain ⟨_, _, either⟩ := (confirmed_rejection_spec ..).mp h
+  rcases either with ⟨v, _⟩ | ⟨v, _⟩ <;> simp [v] at accepted
+
 theorem caption_groups_spec (subjects classified repeated roles withinSource : Ids) :
     captionGroups native subjects classified repeated roles withinSource = true ↔
       (classified.Nodup ∧ subjects.Nodup ∧ classified ⊆ subjects ∧ subjects ⊆ classified) ∧
@@ -1121,6 +1189,18 @@ theorem clarify_collection_spec (e a : String) (r s t : Ids) :
         (s.Nodup ∧ r ⊆ s ∧ s ⊆ r) ∧ t = [] := by
   cases r <;> cases t <;> simp [clarifyCollection, completeRecord, permutation, sameIds, native]
 
+-- A copy of a display label can trigger an independent code reading once.
+-- A recognized code, a different label or an empty value is not an echo.
+def clarifyEcho (o : Ops L B) (label supplied codes attempts : L) : B :=
+  o.both (oneTarget o label) (o.both (o.negate (o.kind label [""]))
+    (o.both (o.equal label supplied) (o.both (o.apart supplied codes)
+      (o.negate (o.single (o.first attempts))))))
+
+theorem clarify_echo_spec (label value : String) (codes tried : Ids) :
+    clarifyEcho native [label] [value] codes tried = true ↔
+      label ≠ "" ∧ label = value ∧ value ∉ codes ∧ tried = [] := by
+  cases tried <;> simp [clarifyEcho, oneTarget, native]
+
 -- A bare object can identify exactly one requested component, only when
 -- its complete schema leaves no ambiguity with the enclosing field name.
 def clarifyRecord (o : Ops L B) (wrapper required supplied attempts : L) : B :=
@@ -1170,6 +1250,8 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
     fun | [k,xs,gs] => some (sourcePair o k xs gs) | _ => none⟩,
   ⟨"expand_operand", ["slots", "projected", "witness"],
     fun | [ss,ps,ws] => some (expandOperand o ss ps ws) | _ => none⟩,
+  ⟨"clarify_echo", ["label", "supplied", "codes", "attempts"],
+    fun | [l,s,cs,t] => some (clarifyEcho o l s cs t) | _ => none⟩,
   ⟨"clarify_record", ["wrapper", "required", "supplied", "attempts"],
     fun | [w,r,s,t] => some (clarifyRecord o w r s t) | _ => none⟩,
   ⟨"clarify_collection", ["expected", "actual", "required", "supplied", "attempts"],
@@ -1236,6 +1318,12 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
     fun | [c,a,d,r,w,p] => some (confirmedSubset o c a d r w p) | _ => none⟩,
   ⟨"reviewed", ["before", "after", "requested", "witness", "verdicts"],
     fun | [a,b,r,w,v] => some (reviewed o a b r w v) | _ => none⟩,
+  ⟨"confirmed_rejection", ["priorVerdict", "priorScope", "verdict", "scope"],
+    fun | [a,b,v,s] => some (confirmedRejection o a b v s) | _ => none⟩,
+  ⟨"review_batch", ["before", "after", "pending", "requested", "rest", "witness"],
+    fun | [a,b,p,r,s,w] => some (reviewBatch o a b p r s w) | _ => none⟩,
+  ⟨"grounded_review", ["before", "after", "requested", "witness", "verdicts", "scopes"],
+    fun | [a,b,r,w,v,s] => some (groundedReview o a b r w v s) | _ => none⟩,
   ⟨"caption_groups", ["subjects", "classified", "repeated", "roles", "within_source"],
     fun | [s,c,r,g,w] => some (captionGroups o s c r g w) | _ => none⟩,
   ⟨"mark_display", ["subjects", "styled", "visible", "assessed"],
@@ -1320,6 +1408,7 @@ def pythonOps : Ops String String where
   firstViews := "FIRST_VIEWS"
   allViews := "STEP_VIEWS"
   first a := a ++ "[:1]"
+  batchCount n a := "0 < len(" ++ a ++ ") <= " ++ toString n
   frameCount a := "2 <= len(" ++ a ++ ") <= 6"
   pairCount a := "len(" ++ a ++ ") == 2"
   kind a kinds := "len(" ++ a ++ ") == 1 and " ++ a ++ "[0] in " ++ (Lean.toJson kinds).compress
@@ -1341,6 +1430,7 @@ def browserOps : Ops String String where
   firstViews := "FIRST_VIEWS"
   allViews := "STEP_VIEWS"
   first a := a ++ ".slice(0, 1)"
+  batchCount n a := a ++ ".length > 0 && " ++ a ++ ".length <= " ++ toString n
   frameCount a := a ++ ".length >= 2 && " ++ a ++ ".length <= 6"
   pairCount a := a ++ ".length === 2"
   kind a kinds := a ++ ".length === 1 && " ++ (Lean.toJson kinds).compress ++ ".includes(" ++ a ++ "[0])"
@@ -1349,6 +1439,7 @@ def emit (browser : Bool) : Except String String := do
   let header := " Generated by src/lean/Guards.lean. Run python -B -m src.lean write.\n"
   let mut result := if browser then "// @ts-check\n//" ++ header else "#" ++ header
   for (name, n) in [("CLASS_TOPIC_LIMIT", classTopicLimit), ("PRODUCT_LIMIT", productLimit),
+                     ("REVIEW_BATCH_LIMIT", reviewBatchLimit),
                      ("PATH_LABEL_LIMIT", pathLabelLimit), ("STAGE_LABEL_LIMIT", stageLabelLimit),
                     ("SKETCH_CAPTION_LIMIT", sketchCaptionLimit),
                     ("AXIS_LABEL_LIMIT", axisLabelLimit), ("SERIES_NAME_LIMIT", seriesNameLimit)] do

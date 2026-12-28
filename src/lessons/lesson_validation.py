@@ -192,6 +192,8 @@ def normalize_request(kind, data):
         raise ValueError("Choose a class level.")
     # Topics can contain quoted passages, repeated spaces and ordered instructions.
     base = {"topic": verbatim(data.get("topic"), CLASS_TOPIC_LIMIT), "level": data["level"]}
+    if "priorQuestions" in data and (kind != "lesson" or "stepHistory" not in data):
+        raise ValueError("Prior quiz questions require a guided class history.")
     if "lessonIndex" in data and (kind != "chat" or "stepHistory" not in data):
         raise ValueError("A current lesson index requires board chat and its public steps.")
     if "stepHistory" in data and kind != "chat" and (kind != "lesson" or data.get("sequential") is not True):
@@ -284,6 +286,11 @@ def normalize_request(kind, data):
                     raise ValueError("Step history requires guided scene version 1.")
                 from .lesson_history import summarize
                 base.update(summarize(data["stepHistory"], index, svg, base.get("priorStudy")))
+                if "priorQuestions" in data:
+                    questions = data["priorQuestions"]
+                    if svg or not isinstance(questions, list) or len(questions) != index:
+                        raise ValueError("Expected one quiz question per preceding section.")
+                    base["priorQuestions"] = [lesson_text(q, 250) for q in questions]
             # Keep the opening and previous notes for narrative continuity and older clients.
             opening = clean(data.get("opening", ""), 240, True) if index else ""
             previous = clean(data.get("previous", ""), 220, True) if index else ""

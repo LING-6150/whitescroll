@@ -11,11 +11,10 @@ import threading
 import time
 from urllib.request import Request, build_opener, ProxyHandler
 
-from .settings import ROOT, CONFIG
+from .settings import ROOT, TMP, CONFIG
 from .engine import operation_spec
 from .lean.generated.graph_rules import MAX_NODES
 
-TMP = ROOT / "tmp"
 CACHES = ROOT / "caches"
 RESOURCES = CACHES / "resources"
 KV = CACHES / "kv"

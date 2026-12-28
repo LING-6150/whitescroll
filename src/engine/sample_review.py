@@ -4,7 +4,7 @@ from fractions import Fraction
 from ..drawing import GraphError
 from ..lean import guards, runtime
 from ..subjects import samples
-from .confirmation import confirm, same_facts
+from .confirmation import agree, confirm, decimal_literals, same_counts, same_facts
 
 
 _WORK = """Independently identify the requested chart and ALL additional calculations.
@@ -34,6 +34,8 @@ Do not change scales. Use "" for a dimensionless quantity.
 In queries preserve request order and include each required task once:
 ascending or descending only for explicit ordering, minimum, maximum, sum, mean
 (arithmetic average of individual observations), median, range (max minus min),
+initialValue or finalValue (first or last y on a numeric line, even if that
+reading is also an extreme, but only when explicitly requested),
 netChange (last y minus first y over the full span), averageRate (that change
 divided by last x minus first x), rates (signed slope of each
 successive interval, including acceleration), decreaseRates (positive rate of
@@ -60,8 +62,121 @@ numbers or calculate results.
 Use status unclear if other calculations, conversions, subsets, or scope are uncertain."""
 
 
+STAGE_INSTRUCTIONS = """First distinguish direct measurements from a line DEFINED by
+successive durations and constant rates. ONLY for the latter, use this alternative
+instead of chartType or points. Return lineStages {xStart,yStart,stages}, stageWork
+{queries,language,xUnit,yUnit,resultsOnly}, scales and evidence. Never calculate
+vertices. Give the numeric starting coordinates (xStart zero for elapsed time),
+then one {duration,rate,excerpt} per interval. Use the signed rate in the original
+units, negative for a decrease and zero for an explicit hold. Copy a nonoverlapping,
+verbatim excerpt containing just that stage including its duration and rate.
+Keep both axis units verbatim in stageWork. Use en or zh, resultsOnly true only if
+workings are explicitly excluded. List each requested calculation in order, including
+initialValue and finalValue for requested endpoint readings, minimum, maximum,
+range, netChange for the signed overall difference, averageRate, or rates for every
+interval slope. Use [] for no calculations. Use scales [] unless explicit bounds AND
+tick spacing were requested. Use unclear for conversions, subsets, comparisons
+outside these options, missing data or uncertain signs. For all other charts use
+the direct measurement instructions below.
+"""
+
+
 def _numbers(values):
     return [str(Fraction(str(n))) for n in values]
+
+
+def _stage_facts(source, data):
+    """Bind every operand to its occurrence before comparing derived vertices."""
+    if "lineStages" not in data or not guards.quoted(source, data.get("evidence")):
+        raise GraphError("The line definition needs an independent source reading.")
+    line, work = data["lineStages"], data["stageWork"]
+    points = samples.stage_points(line)
+    samples.validate(work, allow_empty=True)
+    if not all(guards.quoted(source,work[k]) for k in ("xUnit","yUnit")):
+        raise GraphError("Copy both original measurement units for the rates.")
+
+    def literals(text):
+        return [str(Fraction(token)) for token in decimal_literals(text)]
+
+    # Bind by ordinal number, independent of punctuation around the excerpt.
+    x, y = points[0]
+    facts = [("origin",str(x),str(y))]
+    cursor = 0
+    remaining = []
+    for i,stage in enumerate(line["stages"]):
+        quote = stage["excerpt"]
+        start = source.find(quote,cursor)
+        if start < 0 or not guards.quoted(source,quote):
+            raise GraphError("Quote each interval in source order without overlap.")
+        remaining.extend(literals(source[cursor:start]))
+        duration, rate = _numbers((stage["duration"],stage["rate"]))
+        tokens = literals(quote)
+        operands = [duration]
+        if rate != "0" or len(tokens) > 1:
+            operands.append(str(abs(Fraction(rate))))
+        if not same_counts(tokens,operands):
+            raise GraphError("A quoted interval does not establish its duration and rate.")
+        facts.append(("stage",i,len(literals(source[:start])),duration,rate))
+        cursor = start + len(quote)
+    remaining.extend(literals(source[cursor:]))
+    supplied = [str(abs(y))]
+    for tick in data["scales"]:
+        supplied.extend(str(abs(Fraction(str(tick[k])))) for k in ("lower","upper","step"))
+    if x or len(remaining) > len(supplied):
+        supplied.append(str(abs(x)))
+    if not same_counts(remaining,supplied):
+        raise GraphError("The declared origin and intervals must account for all measurements.")
+    return facts, points
+
+
+def review_stages(kind, args, source, complete, evidence, reading, reread):
+    """Only worksheet fields can change. Never repair a proposed line by guessing vertices."""
+    from ..drawing import graphics
+    from .intent_verification import _confirm_unit_name
+    if (kind != "chart" or args.get("type") != "line" or
+            args.get("change",graphics.NO_CHANGE) != graphics.NO_CHANGE):
+        raise GraphError("A sequence of rates needs a numeric line chart.")
+
+    def coordinates(points):
+        return [(i,*_numbers((x,y))) for i,(x,y) in enumerate(points)]
+
+    def requested(data):
+        facts, points = _stage_facts(source,data)
+        if not same_facts(coordinates(points),coordinates(args["points"])):
+            raise GraphError("The line must include each verified endpoint in order.")
+        work = data["stageWork"]
+        return [*facts,("work",work),("scales",data["scales"])]
+
+    first = requested(reading)
+    second = requested(reread())
+    if not same_facts(first,second):
+        raise GraphError("Independent readings of the line intervals disagree.")
+    work, scales = reading["stageWork"], reading["scales"]
+    for axis in ("x","y"):
+        _confirm_unit_name(kind,source,args.get(axis+"Label",""),work[axis+"Unit"],complete,evidence)
+
+    def protected(graph):
+        return [{k:v for k,v in graph.items() if k not in ("work","scales")}]
+
+    target = dict(protected(args)[0])
+    if work["queries"]:
+        target["work"] = {k:v for k,v in work.items() if k != "resultsOnly" or v}
+    if scales:
+        target["scales"] = scales
+    result = graphics.normalize(target)
+    projected = dict(work)
+    projected.update(result.get("work",{}))
+    projected["queries"] = result.get("work",{}).get("queries",[])
+    projected["resultsOnly"] = result.get("work",{}).get("resultsOnly",False)
+    facts, points = _stage_facts(source,reading)
+    if (not same_facts(coordinates(points),coordinates(result["points"])) or
+            not agree(protected(args),protected(target),first,second,
+                      [*facts,("work",projected),("scales",result.get("scales",[]))])):
+        raise GraphError("The rendered chart must preserve every confirmed measurement.")
+    if evidence is not None:
+        evidence.setdefault("confirmations",[]).append(
+            dict(subject="constant rate intervals",facts=len(first),readings=2,revised=target!=args))
+    return args if target == args else target
 
 
 def review_work(kind, args, source, complete, evidence, *, allow_change=True):

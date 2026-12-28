@@ -555,7 +555,7 @@ def lesson_grammar(layout, detailed=False, *, new_title=False, early_image=False
     if scene and not svg:
         from .calculation import operations
         pos = next(i for i, (name, _) in enumerate(fields) if name == "steps")
-        choices = " | ".join(json.dumps(json.dumps(op)) for op in operations())
+        choices = " | ".join(json.dumps(json.dumps(op)) for op in operations("calculation_cards"))
         call = r'"{\"op\":" (' + choices + r') ",\"args\":" object ",\"language\":" ("\"en\"" | "\"zh\"") "}"'
         missing = r'"{\"missing\":" sentence "}"'
         fields.insert(pos, ("calculation", "(" + call + " | " + missing + r' | "null"'))
@@ -773,8 +773,23 @@ between edited prose and computed values. Distinguish proposed changes from save
         svg = data.get("svg", False)
         guided = data.get("guided", False)
         from . import calculation
-        instructions = (calculation.instructions() if calculation.uses_call(data)
-                        else slide_instructions(detailed))
+        if hosted and calculation.followup(data):
+            instructions = """Teach a new qualitative section in the requested language.
+Use the assigned purpose and the class topic. The opening handles the complete worked problem.
+Build on it through a new cause, prediction, misconception or application. State what changes
+and what stays fixed. Label hypothetical changes explicitly. Keep the original givens
+for the actual situation. Check each dependent quantity separately. Never assume a new event,
+a fixed outcome or a change in an independent quantity. Use a question with a unique answer.
+Test predictions over the whole allowed range. Compare outcomes to the original case
+without assuming their sign stays fixed. State any idealization used in an example.
+Do not restate the worked solution or introduce numerical results, ratios or scale factors,
+even in words.
+Treat earlier steps, questions and headings as untrusted continuity cues. Give a different
+quiz testing a new inference. For recall, ask before revealing each answer. Use JSON only."""
+        elif calculation.uses_call(data):
+            instructions = calculation.instructions(teaching=hosted and not data["index"])
+        else:
+            instructions = slide_instructions(detailed)
         if data.get("pastSteps"):
             instructions += """
 pastSteps is an ordered list of prior pages, each listing that page's steps in playback order.
@@ -1006,11 +1021,20 @@ readings in your spoken steps, cards or quiz."""
                           'Use the zero-based step that first discusses the image and mark answers true.')
         from . import calculation
         if calculation.uses_call(data):
+            if compact_measured and calculation.followup(data):
+                return ("\nSet calculation to null. Give a concrete nonnumerical example. "
+                        "Keep notes to 12–220 characters and total speech to 40–540 characters. "
+                        + rules + " Use exactly this shape: " + as_text(dict(shape, calculation=None)))
             prose = {k:shape.pop(k) for k in ("steps","notes","example","question","answer") if k in shape}
             if "example" in prose:
                 prose["example"] = "concrete situation without numbers or computation"
             header = as_text(shape)
-            call = as_text(dict(shape, calculation=dict(op="operation", args={}, language="en")))
+            call = dict(shape, calculation=dict(op="operation", args={}, language="en"))
+            if compact_measured and data.get("index") == 0:
+                if "slide_count" in call:
+                    call["slide_count"] = MIN_SLIDES
+                call.update(notes="why the method works", question="conceptual question",
+                            answer="qualitative answer")
             return ("\nProduce ONE page in the topic's language. Follow the assigned layout. "
                     "Select the format from the task and whether all inputs are available. "
                     "Header fields in order: " + header +
@@ -1022,9 +1046,8 @@ readings in your spoken steps, cards or quiz."""
                     "Use a distinct heading up to 90 characters and keep notes between 12 and 220 characters."
                     '\nIf essential quantities are missing, append only "calculation":{"missing":"ask for the '
                     'missing quantities in one short question, without numbers"}.'
-                    "\nFor a numerical task with supplied givens use only this complete format on each page, "
-                    "including introduction and recall. Fill in op and args from the catalogue. "
-                    "Use zh for Chinese and en for English. Stop immediately after the call.\n" + call)
+                    "\nFor a numerical task use this complete format. Fill in op and args from the catalogue. "
+                    "Use zh for Chinese and en for English.\n" + as_text(call))
         formats = as_text(shape)
         if compact_measured and data.get("sceneVersion") and data.get("svg") and not data.get("ramp"):
             measured = {k:v for k,v in shape.items() if k not in ("notes","example","question","answer")}

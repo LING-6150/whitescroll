@@ -18,10 +18,53 @@ _LABELS = {
     "ascending": ("Ascending", "升序"), "descending": ("Descending", "降序"),
     "median": ("Median", "中位数"), "mean": ("Mean", "平均值"), "sum": ("Sum", "总和"),
     "range": ("Range", "极差"), "minimum": ("Min", "最小值"), "maximum": ("Max", "最大值"),
+    "initialValue": ("Initial value", "初始值"), "finalValue": ("Final value", "最终值"),
     "netChange": ("Net change", "净变化量"), "averageRate": ("Average rate", "平均变化率"),
     "rates": ("Slope", "斜率"), "decreaseRates": ("Decrease rate", "下降速率"),
     "area": ("Signed area", "有向面积"), "distance": ("Distance", "路程"),
 }
+
+
+def stage_points(line):
+    """An ordered chain of exact endpoints, including both ends of a hold."""
+    from ..drawing.graphics import LIMIT
+
+    def operand(value):
+        require(type(value) in (int, float) and -LIMIT <= value <= LIMIT,
+                "Use a finite numeric line operand within the chart bounds.")
+        return Fraction(str(value))
+
+    fields(line, "xStart yStart stages")
+    x, y = operand(line["xStart"]), operand(line["yStart"])
+    points = [(x, y)]
+    for stage in array(line["stages"], 1, runtime.SAMPLE_LIMIT - 1):
+        fields(stage, "duration rate excerpt")
+        duration, rate = operand(stage["duration"]), operand(stage["rate"])
+        require(duration > 0, "Each line interval needs a positive duration.")
+        x, y = runtime.rate_endpoint(x, y, duration, rate)
+        require(abs(x) <= LIMIT and abs(y) <= LIMIT, "Line endpoint exceeds the chart bounds.")
+        points.append((x, y))
+    return points
+
+
+def measured_intervals(graph):
+    """Recover exact widths and signed rates from a rendered numeric line."""
+    points = graph["points"]
+    if graph["type"] != "line" or not all(type(x) in (int,float) for x,_ in points):
+        return []
+    xy = [(Fraction(str(x)), Fraction(str(y))) for x,y in points]
+    # General polylines may backtrack or include vertical edges. Only a
+    # strictly increasing domain represents ordered positive durations.
+    if any(x >= u for (x,_),(u,_) in zip(xy,xy[1:])):
+        return []
+    rows = []
+    for (x,y),(u,v) in zip(xy,xy[1:]):
+        _,_,width = runtime.span_values(x,u)
+        rate,_,_ = runtime.interval(x,y,u,v)
+        require(runtime.rate_endpoint(x,y,width,rate) == (u,v),
+                "The interval must reconstruct its displayed endpoint.")
+        rows.append(dict(width=str(width),signedRate=str(rate)))
+    return rows
 
 
 def validate(work, *, allow_empty=False):
@@ -96,25 +139,35 @@ def derived_unit(x, y, rate):
     return y + ("/" if rate else "·") + factor
 
 
+def result_unit(work, query):
+    """The physical unit of each reported row, independent of axis captions."""
+    if query in runtime.SAMPLE_QUERIES or query in runtime.SPAN_QUERIES and query != "averageRate":
+        return work["yUnit"]
+    return derived_unit(work["xUnit"], work["yUnit"], query in ("rates","decreaseRates","averageRate"))
+
+
 def _span_line(query, label, segments, work):
     """Use the entire measured domain, including every flat interval."""
     x,y = segments[0][:2]
     u,v = segments[-1][2:4]
-    step = f"{display(v)} − {_term(y)}"
-    unit = work["yUnit"]
+    first, last, change = runtime.span_values(y, v)
+    unit = result_unit(work,query)
+    if query in ("initialValue", "finalValue"):
+        value = first if query == "initialValue" else last
+        return f"{label} = {display(value)}" + _suffix(unit)
+    step = f"{display(last)} − {_term(first)}"
     if query == "averageRate":
         value = runtime.interval(x,y,u,v)[0]
         step = f"({step}) / ({display(u)} − {_term(x)})"
-        unit = derived_unit(work["xUnit"],unit,True)
     else:
-        value = runtime.ARITHMETIC["subtract"](v,y)
+        value = change
     prefix = label if work.get("resultsOnly") else f"{label} = {step}"
     return f"{prefix} = {display(value)}" + _suffix(unit)
 
 
 def _interval_lines(query, label, segments, work):
     rate = query in ("rates","decreaseRates")
-    unit = _suffix(derived_unit(work["xUnit"],work["yUnit"],rate))
+    unit = _suffix(result_unit(work,query))
     backwards = query == "decreaseRates"
     total = Fraction()
     rows = []
@@ -161,7 +214,7 @@ def working(work, values, xs=None):
     for query in queries:
         label = _LABELS[query][work["language"]=="zh"]
         if query in runtime.SAMPLE_QUERIES:
-            lines.extend(_sample_lines(query,label,values,stats,_suffix(work["yUnit"]),work.get("resultsOnly")))
+            lines.extend(_sample_lines(query,label,values,stats,_suffix(result_unit(work,query)),work.get("resultsOnly")))
         elif query in runtime.SPAN_QUERIES:
             lines.append(_span_line(query,label,segments,work))
         else:

@@ -58,6 +58,12 @@ CALCULATION_REVIEW = dict(goal=REVIEW_AXIS, givens=REVIEW_AXIS, conditions=REVIE
 STATEMENT_FORMS = {
     "statement": obj(statement=LINEAR_STATEMENT, evidence=text(600)),
     "verdict": obj(**CALCULATION_REVIEW),
+    # Six steps, summary, example, question and answer on a guided page.
+    "claimChecks": obj(claimChecks=sequence(obj(id={"type":"integer","minimum":1,"maximum":10},
+                                                constraint=text(144),verdict=REVIEW_AXIS,
+                                                scope={"type":"string","enum":["supported","assumption","unclear"],
+                                                       "description":"Does the claim hold throughout its stated range without extra assumptions?"}),1,10),
+                       evidence=text(600)),
     "outputs": obj(outputs=OUTPUT_SYMBOLS, **CALCULATION_REVIEW),
     "resultUnit": obj(resultUnit={**text(12,0), "description": "Exact requested output unit or counted noun "
                                  "from evidence. Use an empty string for an unlabeled result."}, **CALCULATION_REVIEW),
@@ -183,6 +189,11 @@ CHART_READING = dict(chartType={"type":"string","enum":[*graphics.CHARTS,"unspec
                      points=sequence(obj(x={"anyOf":[graphics.NUMBER,text(32)]}, y=graphics.NUMBER),
                                      1,graphics.MAX_POINTS), evidence=text(1024))
 NAMED_INPUTS = dict(quantities=sequence(obj(field=text(80), value=OPERAND), 1, 32), evidence=text(1024))
+# One origin and one endpoint per phase must fit the worksheet sample limit.
+LINE_STAGES = obj(xStart=graphics.NUMBER, yStart=graphics.NUMBER,
+                  stages=sequence(obj(duration={**graphics.NUMBER, "exclusiveMinimum": 0},
+                                      rate=graphics.NUMBER, excerpt=text(256)),
+                                  1, runtime.SAMPLE_LIMIT - 1))
 OPERAND_READING = obj(reading={"anyOf":[
     obj(studyAction={"enum":["change","read","explain","unsupported"], "type":"string"},
         editsRequested=sequence(obj(target=text(8), literal=text(48)), 0, 8), evidence=text(1024)),
@@ -198,6 +209,8 @@ OPERAND_READING = obj(reading={"anyOf":[
     *(obj(**form,**display,evidence=text(1024)) for form in (BARS, LEVEL_BARS) for display in ({}, BAR_DISPLAY)),
     obj(**PIE,evidence=text(1024)),
     obj(**SCATTER,evidence=text(1024)),
+    obj(lineStages=LINE_STAGES, stageWork=graphics.work_schema(reading=True, detailed=True),
+        scales=graphics.SCALES, evidence=text(1024)),
     obj(**CHART_READING, change=graphics.CHANGE, categorySpan=text(256,0)), obj(**CHART_READING),
     obj(**RANGES,evidence=text(1024)),
     obj(curve=CURVE,evidence=text(1024)),
@@ -659,6 +672,12 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             data_plots.partition({k:data[k] for k in PIE})
         elif "samples" in data:
             data_plots.scatter_data({k:data[k] for k in SCATTER})
+        elif "lineStages" in data:
+            from ..subjects import samples
+            samples.stage_points(data["lineStages"])
+            samples.validate(data["stageWork"], allow_empty=True)
+            if data["scales"]:
+                graphics.axis_ticks(data["scales"], {"x": [], "y": []})
         elif "chartType" in data:
             graph = dict(points=graphics.chart_points(data))
             if data["chartType"] != "unspecified":

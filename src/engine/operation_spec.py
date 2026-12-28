@@ -338,7 +338,12 @@ quantity (including shortest duration), max for largest, none if no highlight is
 reference lines on bar charts, changes or highlighted
 extrema in bar charts. Use pie for pie charts and scatter
 for named points or guides. args: type bar/line/scatter, points as [x,y] pairs, optional xLabel, yLabel, color,
-showValues. Copy measurements exactly. For named categories, including ordinal names, copy
+showValues. Copy measurements exactly. For a line specified by its starting value and
+successive constant rates and durations, propose the start and every segment endpoint
+in order, including the end of each hold. The tool independently reconstructs all
+vertices. Copy both axis units verbatim into the axis labels, without translating or
+abbreviating them. Include all requested results in work.
+For named categories, including ordinal names, copy
 each full original label as x. Never replace names with index numbers. Use numeric x for
 actual numerical coordinates. To also show the percent change from first to last,
 use change:{kind:"percent",unit:""} on the same chart. This includes the signed
@@ -696,6 +701,28 @@ For a starting quantity and signed events, use bars with initial and changes to 
 Light rays are physical lines, never graph nodes. Only use sketch when no other operation covers the task. Use sketch for composite
 drawings beyond one typed operation. Use compact single-line labels. Verify all values and endpoints. Never add example values.
 """
+CHART_WORK = """For chart or bars with explicitly requested axis bounds AND tick spacing, supply
+scales as an array of {axis:"x" or "y",lower,upper,step} for those numeric axes.
+Choose one to ten equal intervals. Omit scales for automatic axes. Do not infer a
+tick step from the spacing of observations. Keep units in axis titles.
+A plot plus calculations on its readings takes a single chart or bars call. Supply original
+values only. In optional work use {queries,language,xUnit,yUnit} with language en or zh,
+and the original measured unit in yUnit (copy verbatim, preferring a supplied symbol).
+Only set xUnit to a horizontal unit for interval calculations, otherwise use "". Use
+numeric coordinates on a numeric scale, including time. List each requested statistic
+or interval calculation in order. For a measured line use rates for signed slope per interval including acceleration,
+decreaseRates for rate of decline. For a numeric line use initialValue and finalValue
+when asked for the first and last vertical readings. An endpoint remains a separate
+request even if it is also an extreme. For the entire domain choose netChange for final
+minus initial y and averageRate for that change divided by the full elapsed x.
+For cumulative measurements these give the total added and its overall rate,
+including pauses. Reserve sum and mean for statistics of individual samples.
+Select the requested result, once, independently of
+the method. On a velocity–time graph use distance alone for distance travelled, even
+when finding it by area. Use area for signed displacement or a signed integral.
+A rate unit specifies the scales of both axes. Only a line defined by rates needs endpoint proposals. Never add calculated
+statistics as points or place answers in labels."""
+
 RULES = ENVELOPE + MARK_OWNERS + """
 For network only set legend:true when a key is requested. In that case label every edge by type.
 Otherwise leave plain links as two IDs. For decisions include choice in checks and supply a distinct
@@ -715,25 +742,7 @@ linear_plot. Use the source data directly. Reserve intercepts for axis cuts of a
 equation without further calculation. For bars requiring per-category
 calculations call render_derived_chart with computed_bars. Always supply original operands.
 For chart, wave, square, rotary, vectors and secant call render_plot.
-For chart or bars with explicitly requested axis bounds AND tick spacing, supply
-scales as an array of {axis:"x" or "y",lower,upper,step} for those numeric axes.
-Choose one to ten equal intervals. Omit scales for automatic axes. Do not infer a
-tick step from the spacing of observations. Keep units in axis titles.
-A plot plus calculations on its readings takes a single chart or bars call. Supply original
-values only. In optional work use {queries,language,xUnit,yUnit} with language en or zh,
-and the original measured unit in yUnit (copy verbatim, preferring a supplied symbol).
-Only set xUnit to a horizontal unit for interval calculations, otherwise use "". Use
-numeric coordinates on a numeric scale, including time. List each requested statistic
-or interval calculation in order. For a measured line use rates for signed slope per interval including acceleration,
-decreaseRates for rate of decline. For the entire domain choose netChange for final
-minus initial y and averageRate for that change divided by the full elapsed x.
-For cumulative measurements these give the total added and its overall rate,
-including pauses. Reserve sum and mean for statistics of individual samples.
-Select the requested result, once, independently of
-the method. On a velocity–time graph use distance alone for distance travelled, even
-when finding it by area. Use area for signed displacement or a signed integral.
-A rate unit specifies the scales of both axes. Never calculate a
-derived value as a point or place answers in labels. For arithmetic, number words
+""" + CHART_WORK + """ For arithmetic, number words
 and rectangular grids with a count use calculate with the requested format.
 For a linear proof or theorem translation use formalize_linear. Never supply proof code.
 Use solve_science for statistics, amount, molarity, dilution, net_force, kinetic_energy, motion_1d, linear_equation,
@@ -808,13 +817,16 @@ operation ::= ''' + ' | '.join(map(json.dumps, names)) + "\n" + JSON_GRAMMAR)
 def calculation_operations(mode="calculation"):
     from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS, planner_tools
     tools = set(planner_tools(mode)).intersection(CALCULATION_TOOLS)
-    return [op for op in OPERATIONS if OPERATION_TOOLS[op] in tools]
+    names = [op for op in OPERATIONS if OPERATION_TOOLS[op] in tools]
+    if mode == "calculation_cards":
+        names.append("chart")
+    return names
 
 
 def calculation_menu(*, mode="calculation"):
     contracts = OPERATIONS
     if mode in ("calculation_cards", "calculation_text"):
-        contracts = dict(OPERATIONS, calculate=TEXT_ARITHMETIC)
+        contracts = dict(OPERATIONS, calculate=TEXT_ARITHMETIC, chart=OPERATIONS["chart"]+"\n"+CHART_WORK)
     return WORKSHEET_ROLES + "\n" + LIBRARY_SIGNATURES + "\n" + "\n".join(
         op + ": " + contracts[op] for op in calculation_operations(mode) if op not in LIBRARY)
 

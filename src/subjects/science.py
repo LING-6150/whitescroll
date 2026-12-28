@@ -161,19 +161,19 @@ def output_slots(proposal, result):
     return {f"out{i+1}": dict(name=name, unit=unit) for i,(name,unit) in enumerate(entries)}
 
 
-def series_schematic(proposal):
+def series_schematic(proposal, *, prefix="R"):
     """Project already validated ordered series inputs onto the normal circuit tool."""
     args = proposal["args"]
     volts = args["volts"]
-    ratings = {f"R{i}": r for i,r in enumerate(args["ohms"],1)}
-    labels = {"pos": "U", "neg": "U", **{k: k for k in ratings}}
+    ratings = {f"{prefix}{i}": r for i,r in enumerate(args["ohms"],1)}
+    labels = {"pos": "U", "neg": "U", **{k: f"R{i}" for i,k in enumerate(ratings,1)}}
     components = {"pos":"positive", "neg":"negative", **dict.fromkeys(ratings,"resistor")}
     return dict(op="circuit", title=proposal["title"],
                 args=dict(labels=labels, routes=[["pos",*ratings,"neg"]], blocked=[],
                           components=components, loads=list(ratings), ohms=ratings, volts=volts))
 
 
-def solve(value):
+def solve(value, *, include_readings=False):
     fields(value, "op title args")
     verbatim(value["title"], 110)
     op, args = value["op"], value["args"]
@@ -204,7 +204,11 @@ def solve(value):
 
     def finish(q, *steps):
         (symbol, unit, _), = library.OUTPUTS[op]
-        return dict(steps=list(steps), answer=library.result_line(reading(symbol, unit, q)))
+        row = reading(symbol, unit, q)
+        result = dict(steps=list(steps), answer=library.result_line(row))
+        if include_readings:
+            result["readings"] = [row]
+        return result
     x, y, *other = [quantity(k, args[k]) for k in keys]
     a, b = display(x), display(y)
     if op in ("amount", "molarity"):

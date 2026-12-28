@@ -566,7 +566,9 @@ def calculation_proposal(request, complete, source, trace, *, mode="calculation"
                                   "Honor requested equations, variable roles and solution method.",
               "measured_review": "Choose a formula with named inputs for the requested quantities. "
                                  "The renderer supplies the quiz. Omit format, drawing and layout.",
-              "calculation_cards": "Use the requested text format on the cards. Omit drawing and layout. "
+              "calculation_cards": "For a requested plot with calculations call render_plot with op chart "
+                                   "and include every result in work. Otherwise use the requested text "
+                                   "format on the cards. Omit drawing and layout. "
                                    "Supply every requested output in a single complete worksheet. "
                                    "Use only the steps needed to compute those outputs. For numbered "
                                    "labels use integer_draw. For explicit disjoint groups use finite_draws.",

@@ -48,14 +48,24 @@ theorem force_per_mass {R : Type} [Lean.Grind.CommRing R]
     (mass acceleration force : R) (law : force = mass * acceleration) :
     acceleration * mass = force := by grind
 
--- Only multiplicative scales belong here. Keep the chart vocabulary fixed.
--- Area factors count square millimetres per unit. Reciprocal areas share
--- a square kilometre as their reference. A count has no physical dimension.
-def areaFactors : List (String × Nat) :=
-  [("mm²",1), ("cm²",100), ("dm²",10000), ("m²",1000000),
-   ("dam²",100000000), ("hm²",10000000000), ("ha",10000000000), ("km²",1000000000000)]
+-- The chart tool keeps its fixed vocabulary above. Worksheet prefixes use
+-- integer nanounits, including both Unicode spellings of the micro sign.
+private def small : List (String × Nat) :=
+  [("n",1), ("µ",10^3), ("μ",10^3), ("m",10^6), ("",10^9)]
 
-def areaReference : Nat := 1000000000000
+private def engineering := small ++ [("k",10^12), ("M",10^15), ("G",10^18)]
+private def metric := small ++ [("c",10^7), ("d",10^8), ("da",10^10), ("h",10^11), ("k",10^12)]
+
+private def family (name suffix : String) (ticks : List (String × Nat)) :=
+  ticks.map fun (sym, scale) => (sym ++ suffix, name, scale)
+
+-- Length, area and volume share the same prefix. The reciprocal area
+-- denominator is a square kilometre, the largest supported surface.
+private def spatial (suffix : String) (power : Nat) :=
+  metric.map fun (sym, scale) => (sym ++ "m" ++ suffix, scale ^ power)
+
+def areaFactors := spatial "²" 2 ++ [("a",10^20), ("ha",10^22)]
+def areaReference : Nat := (10^12)^2
 
 def areaScales := areaFactors.map fun (symbol, scale) => (symbol, "area", scale)
 def perAreaScales := areaFactors.map fun (symbol, scale) =>
@@ -76,30 +86,46 @@ theorem count_per_area {R : Type} [Lean.Grind.CommRing R]
     _ = (density * surface) * (inverse * scale) := by grind
     _ = count := by rw [h, units] <;> grind
 
--- For quantities per unit mass the denominator reverses the prefix ratio.
-def worksheetScales : List (String × String × Nat) := units ++ areaScales ++ perAreaScales ++
+-- A litre is a cubic decimetre. One nanolitre contains 10^15 cubic
+-- nanometres. Per-second speeds use 3600 ticks per hourly tick.
+private def spatialScales :=
+  family "length" "m" metric ++ areaScales ++ perAreaScales ++
+  family "volume" "" (spatial "³" 3) ++
+  family "volume" "L" ((metric ++ [("M",10^15)]).map fun (p,s) => (p,s * 10^15)) ++
+  family "speed" "m/s" (metric.map fun (p,s) => (p,s * 3600)) ++
+  family "acceleration" "m/s²" metric ++
+  [("m/h","speed",10^9), ("km/h","speed",10^12),
+   ("m/min","speed",60*10^9), ("km/min","speed",60*10^12),
+   ("N/kg","acceleration",10^9), ("N/g","acceleration",10^12), ("kN/kg","acceleration",10^12)]
+
+-- Mass concentration uses the mass prefix in the numerator. Divide by
+-- litres, millilitres or their cubic equivalents at the same physical scale.
+private def densityScales :=
+  [("m³",1), ("L",1000), ("dm³",1000), ("mL",10^6), ("cm³",10^6)].flatMap
+    fun (denom, factor) => family "density" ("g/" ++ denom)
+      ((small ++ [("k",10^12)]).map fun (p,s) => (p,s * factor))
+
+def worksheetScales : List (String × String × Nat) :=
+  spatialScales ++ densityScales ++ family "mass" "g" metric ++
+  family "time" "s" small ++ family "amount" "mol" (small ++ [("k",10^12)]) ++
+  family "molar mass" "g/mol" metric ++
+  [("A","current"), ("V","voltage"), ("Ω","resistance"), ("W","power"),
+   ("J","energy"), ("N","force"), ("Pa","pressure"), ("Hz","frequency"),
+   ("N/m","force per length"), ("J/mol","molar energy")].flatMap
+    (fun (symbol, name) => family name symbol engineering) ++
   [("ratio","dimensionless",100), ("%","dimensionless",1),
    ("B","information",1), ("kB","information",1000), ("MB","information",1000000),
    ("GB","information",1000000000), ("KiB","information",1024), ("MiB","information",1048576),
    ("B/s","information rate",1), ("kB/s","information rate",1000), ("MB/s","information rate",1000000),
-   ("N/m","force per length",1), ("km","length",1000000), ("m³","volume",1000000), ("cm³","volume",1),
-   ("ms","time",1), ("s","time",1000), ("min","time",60000), ("h","time",3600000),
-   ("mA","current",1), ("A","current",1000), ("mV","voltage",1), ("V","voltage",1000),
-   ("kV","voltage",1000000), ("Ω","resistance",1), ("kΩ","resistance",1000),
-   ("W","power",1000), ("mW","power",1), ("kW","power",1000000),
-   ("J","energy",1), ("kJ","energy",1000), ("N","force",1), ("kN","force",1000),
-   ("Pa","pressure",1), ("kPa","pressure",1000), ("MPa","pressure",1000000),
-   ("m/s","speed",900), ("cm/s","speed",9), ("km/h","speed",250), ("km/s","speed",900000),
-   ("cm/s²","acceleration",1), ("m/s²","acceleration",100),
-   ("N/kg","acceleration",100), ("N/g","acceleration",100000), ("kN/kg","acceleration",100000),
-   ("Hz","frequency",1), ("kHz","frequency",1000), ("MHz","frequency",1000000),
-   ("GHz","frequency",1000000000), ("THz","frequency",1000000000000),
+   ("t","mass",10^15), ("min","time",60*10^9), ("h","time",3600*10^9),
+   ("hPa","pressure",10^11), ("mbar","pressure",10^11), ("bar","pressure",10^14),
+   ("Wh","energy",3600*10^9), ("kWh","energy",3600*10^12), ("MWh","energy",3600*10^15),
+   ("THz","frequency",10^21), ("1/s","frequency",10^9),
    ("eV","electron volts",1), ("keV","electron volts",1000), ("MeV","electron volts",1000000),
-   ("mol","amount",1000), ("mmol","amount",1), ("J/mol","molar energy",1),
-   ("kJ/mol","molar energy",1000), ("K","temperature interval",1), ("kg·m/s","momentum",1),
-   ("kg/m³","density",1), ("g/mL","density",1000), ("g/cm³","density",1000),
-   ("mol/m³","amount concentration",1), ("mmol/L","amount concentration",1),
-   ("mol/L","amount concentration",1000), ("mol/mL","amount concentration",1000000)] ++
+   ("GeV","electron volts",10^9), ("K","temperature interval",1),
+   ("kg·m/s","momentum",1000), ("g·m/s","momentum",1), ("N·s","momentum",1000),
+   ("mol/m³","amount concentration",1000000), ("mol/mL","amount concentration",10^12)] ++
+  family "amount concentration" "mol/L" small ++
   ("K" :: coordinateUnits.map Prod.fst).flatMap thermalScales
 
 -- Alternate spellings are generated only for the registered symbols.
@@ -126,11 +152,10 @@ theorem alias_owner (table : List (String × String × Nat)) (key unit : String)
     obtain ⟨rfl, rfl⟩ := eq
     exact ⟨rfl, by grind, family, scale, member⟩
 
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 800000 in
+-- Check every pair of spellings in the complete generated catalogue at build time.
 theorem unit_spelling_unique :
     (coordinateUnits.map Prod.fst ++ worksheetScales.map Prod.fst ++ (unitAliases worksheetScales).map Prod.fst).Nodup := by
-  decide
+  native_decide
 
 -- Each family has a coherent reference and integer exponents of kg, m, s,
 -- A, K, mol, eV and bytes. No conversion constant between eV and J is assumed.
@@ -146,7 +171,7 @@ private def physicalBases : List (String × List Int) :=
    ("W", [1,2,-3,0,0,0,0]), ("V", [1,2,-3,-1,0,0,0]), ("Ω", [1,2,-3,-2,0,0,0]),
    ("J/mol", [1,2,-2,0,0,-1,0]), ("J/(kg·K)", [0,2,-2,0,-1,0,0]),
    ("J/K", [1,2,-2,0,-1,0,0]), ("kg·m/s", [1,1,-1,0,0,0,0]), ("kg/m³", [1,-3,0,0,0,0,0]),
-   ("mol/m³", [0,-3,0,0,0,1,0])]
+   ("mol/m³", [0,-3,0,0,0,1,0]), ("kg/mol", [1,0,0,0,0,-1,0])]
 
 def worksheetBases : List (String × List Int) :=
   physicalBases.map (fun (unit, powers) => (unit, powers ++ [0])) ++
@@ -1003,6 +1028,25 @@ theorem span_refinement (x y t w u v first second average : R)
   rw [telescope]
   simp
 
+-- Signed rates act on durations in source order. Include both ends of
+-- a flat stage even when the vertical values are equal.
+def rateEndpoint {A} (o : Ops A) (x y duration rate : A) : A × A :=
+  (o.add x duration, affine o y rate duration)
+
+theorem rate_endpoint_spec (x y d r u v : R) :
+    rateEndpoint ops x y d r = (u,v) ↔ u - x = d ∧ v - y = r * d := by
+  simp only [rateEndpoint, affine, ops, Prod.mk.injEq]
+  grind
+
+def spanValues {A} (o : Ops A) (first last : A) : A × A × A :=
+  (first, last, o.sub last first)
+
+theorem span_values_spec (a b first last change : R) :
+    spanValues ops a b = (first, last, change) ↔
+    first = a ∧ last = b ∧ change + first = last := by
+  simp only [spanValues, ops, Prod.mk.injEq]
+  grind
+
 -- The rate on an interval is signed. The trapezoid integral is signed
 -- too. For absolute area a sign change splits it at the zero crossing.
 def intervalResults {A} (o : Ops A) (div : A → A → A) (abs : A → A)
@@ -1078,7 +1122,7 @@ theorem axis_tick_spec (lo hi step count i : R) (last : affine ops lo step count
 -- queries for all consecutive intervals. The display fits 12 observations.
 def sampleLimit : Nat := 12
 def sampleQueries := ["ascending","descending","minimum","maximum","sum","mean","median","range"]
-def spanQueries := ["netChange","averageRate"]
+def spanQueries := ["initialValue","finalValue","netChange","averageRate"]
 def intervalQueries := ["rates","decreaseRates","area","distance"] ++ spanQueries
 
 -- The numerator and reference value stay exact until the display step.
@@ -1152,6 +1196,8 @@ def python : String :=
   let (rate,integral,distance) := intervalResults o (bin "/") (fun a => "abs(" ++ a ++ ")")
     (fun sign yes no => "(" ++ yes () ++ " if " ++ sign ++ " < 0 else " ++ no ++ ")")
     "2" "x" "y" "u" "v"
+  let (nextX,nextY) := rateEndpoint o "x" "y" "duration" "rate"
+  let (firstY,lastY,deltaY) := spanValues o "first" "last"
   let (drawNum,drawDen) := drawWeight o "1" "total" "group" "drawn" "seen" "remove" "permute"
   let (w,h,area) := inset o "w" "h" "d"
   let (left,mid,right) := sections o "narrow" "wide" "left" "half_height"
@@ -1184,6 +1230,8 @@ def python : String :=
   "INTERVAL_QUERIES = " ++ (Lean.toJson intervalQueries).compress ++ "\n\n\n" ++
   "def sample(values):\n    ordered = sorted(values)\n    total = sum(values)\n    n = len(values)\n" ++
   "    return ordered, total, " ++ avg ++ ", " ++ midpoint ++ ", " ++ span ++ "\n\n\n" ++
+  "def rate_endpoint(x, y, duration, rate):\n    return " ++ nextX ++ ", " ++ nextY ++ "\n\n\n" ++
+  "def span_values(first, last):\n    return " ++ firstY ++ ", " ++ lastY ++ ", " ++ deltaY ++ "\n\n\n" ++
   "def interval(x, y, u, v):\n    return " ++ rate ++ ", " ++ integral ++ ", " ++ distance ++ "\n\n\n" ++
   "def root_floor(n, d, k):\n    return " ++ rootFloor o ord "0" "1" "n" "d" "k" ++ "\n\n\n" ++
   "def nearest_magnitude(n, d, k):\n    return " ++ nearestMagnitude o ord "0" "n" "d" "k" ++ "\n\n\n" ++

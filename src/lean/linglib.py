@@ -1,7 +1,7 @@
 """Project Linglib's finite UD vocabularies into the standalone Lean toolchain."""
 import subprocess
 
-from ..planner import ROOT
+from ..settings import ROOT
 from .worker import LeanError, SOURCE
 
 

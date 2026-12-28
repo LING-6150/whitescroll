@@ -361,6 +361,68 @@ def _read_scales(keys, pending, labels, read, focus):
     return data
 
 
+def _output_symbols(labels, answers, source, request, complete):
+    """Bind standardized codes to immutable display units at the requested positions."""
+    from .confirmation import confirm
+    error = GraphError("An exact output unit is required for combined conversions.")
+    if not answers or not guards.selection(list(labels), list(answers)):
+        raise error
+    pending = {}
+    for position, (key, label) in enumerate(labels.items(), 1):
+        if key not in answers:
+            continue
+        value = answers[key]
+        if _physical_label(label, value):
+            continue
+        # An incorrect registered code is a physical disagreement. A
+        # literal copied into the code field is a different, typed error.
+        if (not request or not complete or not isinstance(value, str)
+                or not isinstance(label, str) or len(label) > 12 or not label.isprintable()
+                or not guards.clarify_echo([label], [value], sorted(_SCALES), [])
+                or not guards.quoted(source, label)):
+            raise error
+        pending[key] = position
+    if not pending:
+        return answers
+
+    gap = Missing(instruction=(
+        "Read the original problem alone. Count all requested numerical outputs in request "
+        "order. Exclude intermediate values. At each indicated one-based output position, "
+        "copy its exact unit or counting word from the request into literal. In symbol choose "
+        "the standard code at exactly the same physical scale. A count uses ratio. Preserve "
+        "the entire numerator, denominator and powers for a rate. Never put a localized "
+        "word in symbol. Return null if a unit is unsupported, absent or ambiguous."))
+    fields = dict(literal=dict(type="string", minLength=1, maxLength=12),
+                  symbol=dict(type="string", enum=sorted(_SCALES)))
+    gap.add(("count",), dict(type="integer", minimum=1, maximum=16))
+    for position in pending.values():
+        gap.add((str(position),), dict(type="object", additionalProperties=False,
+                                     required=list(fields), properties=fields))
+
+    def read():
+        rows = gap.fill({}, request, complete, dict(request=source, positions=list(pending.values())))
+        if type(rows["count"]) is not int or rows["count"] != len(labels):
+            raise error
+        facts = []
+        for key, position in pending.items():
+            row = rows[str(position)]
+            if (not isinstance(row, dict) or row.keys() != fields.keys()
+                    or not isinstance(row["literal"], str)
+                    or not guards.ordered_rows([labels[key]], [row["literal"]])
+                    or not _physical_label(labels[key], row["symbol"])):
+                raise error
+            facts.append((position, key, labels[key], row["symbol"]))
+        return facts
+
+    wanted = read()
+    gap.instruction += " Recheck the requested object, unit and scale for each position."
+    return confirm("output unit codes", answers, wanted, reread=read,
+                   protected=lambda codes: [source, list(labels.items()),
+                                            [(k, v) for k, v in codes.items() if k not in pending]],
+                   revise=lambda codes: {**codes, **{k: unit for _, k, _, unit in wanted}},
+                   project=lambda codes: [(pos, k, labels[k], codes[k]) for k, pos in pending.items()])
+
+
 def _product_scopes(pending, args, labels, source, request, complete):
     """Only offer a common product scale if it can reach every final unit."""
     uses = {k: refs for k in pending if (refs := _product_uses(k, args["steps"], labels))}
@@ -370,16 +432,13 @@ def _product_scopes(pending, args, labels, source, request, complete):
         gap = Missing(instruction=(
             "Read the complete displayed output units at their original scale. For each "
             "give its exact standard symbol, including denominator and exponent. Use ratio "
-            "for a count, never for a rate. Return null if the unit is ambiguous."))
+            "for a count, never for a rate. Choose only a code from the supplied enum. "
+            "A copied local counting word is not a code. Return null if the unit is ambiguous."))
         for ref in needed:
             gap.add((ref,), dict(type="string", enum=sorted(_SCALES)))
         answers = gap.fill({}, request, complete,
                            dict(request=source, outputUnits={k: labels[k] for k in needed}))
-        for ref in needed:
-            symbol = answers[ref]
-            if not _physical_label(labels[ref], symbol):
-                raise GraphError("A shared scale needs a confirmed product unit.")
-            resolved[ref] = symbol
+        resolved.update(_output_symbols(labels, answers, source, request, complete))
     scopes = {}
     for key, refs in uses.items():
         _, (x, y) = pending[key]
@@ -565,7 +624,8 @@ def _named_scales(args, supplied, source, request, complete, constants=()):
         return labels, references
     gaps = Missing(instruction=(
         "For each complete output unit label return its exact standard symbol using "
-        "the original scale, dimension and denominator. Do not convert any quantity. "
+        "the original scale, dimension and denominator. Use ratio for a count. "
+        "Never copy a localized label into the standard symbol field. Do not convert any quantity. "
         "Return null for an ambiguous, missing or unavailable unit."))
     for i, step in enumerate(args["steps"], 1):
         key = f"r{i}"
@@ -584,11 +644,8 @@ def _named_scales(args, supplied, source, request, complete, constants=()):
             if request and labels.get(name) and labels[name] not in _SCALES and name not in gaps.fields:
                 gaps.add((name,), dict(type="string", enum=sorted(_SCALES)))
     if gaps:
-        fixed = gaps.fill(labels, request, complete, dict(request=source, outputUnits=labels))
-        for name in gaps.fields:
-            if not _physical_label(labels[name], fixed[name]):
-                raise GraphError("Unconfirmed unit symbol for " + name + ".")
-        labels = fixed
+        fixed = gaps.fill({}, request, complete, dict(request=source, outputUnits=labels))
+        labels.update(_output_symbols(labels, fixed, source, request, complete))
     checked = {key: dict(step=ref, unit=labels[ref], target=labels[key])
                for key, (ref, (x, y)) in references.items()
                if equivalent(x, labels[ref], y, labels[key])}
@@ -1388,10 +1445,8 @@ def _verify_measures(args, conversions, source, request, complete, named=None, c
     if gaps:
         reply = gaps.fill({}, request, complete, dict(request=source, operands=values,
                                                        resultLabel=labels or result), confirm_record=True)
-        for key in labels:
-            if not _physical_label(labels[key], reply[key]):
-                raise GraphError("An exact output unit is required for combined conversions.")
-            named[key] = reply[key]
+        if labels:
+            named.update(_output_symbols(named, {k: reply[k] for k in labels}, source, request, complete))
         amounts = {k:v for k,v in values.items()
                    if not (isinstance(reply[k], dict) and reply[k].get("unit") == "ratio")}
         reply = complete_amount_quotes(reply, amounts, source, request, complete)
@@ -1412,9 +1467,9 @@ def _verify_measures(args, conversions, source, request, complete, named=None, c
         if uncertain:
             confirmed = _original_symbols(uncertain, source, request, complete)
             units.update({k:row["unit"] for k, row in confirmed.items()})
-        result = reply.get("result", result)
-        if not named and not _physical_label(args.get("unit", ""), result):
-            raise GraphError("An exact output unit is required for combined conversions.")
+        if "result" in reply:
+            result = _output_symbols({"result": args.get("unit", "")}, {"result": reply["result"]},
+                                     source, request, complete)["result"]
     check_measures(args["steps"], units, named or result, conversions=conversions, implicit=constants or ())
 
 
@@ -1497,11 +1552,8 @@ def _preserves_count_unit(original, shown, symbol):
             or guards.quoted(shown, noun))
 
 
-def clarify_result_units(args, source, request, complete, *, translated=None):
-    """Resolve presentation only. Both readers see the original task and output count."""
-    from .confirmation import agree
-    from ..subjects.calculations import validate_plan
-    rows = args["results"]
+def _requested_units(rows, source, request, complete):
+    """Both readers see only the original task and output count."""
     error = GraphError("Could not independently verify equivalent result units.")
     fields = dict(unit=dict(type="string", minLength=1, maxLength=12),
                   symbol=dict(type="string", enum=["", *sorted(_SCALES)]))
@@ -1533,7 +1585,62 @@ def clarify_result_units(args, source, request, complete, *, translated=None):
         return list(enumerate(labels))
 
     first = reading("Identify the requested written units from the user's question.")
-    second = reading("Independently establish the object and unit for each answer.")
+    return first, reading("Independently establish the object and unit for each answer.")
+
+
+def _convert_exact(row, target, places):
+    """Keep the radical fixed and scale its exact coefficient before display rounding."""
+    from ..subjects import library, reporting
+    old, new = unit_symbol(row["unit"]), unit_symbol(target)
+    if old not in _SCALES or new not in _SCALES or "factor" not in row:
+        raise GraphError("Choose registered units for an exact worksheet result.")
+    factor, root = Fraction(row["factor"]), Fraction(row["radicand"])
+    scaled = factor * Fraction(_SCALES[old][1], _SCALES[new][1])
+    if not equivalent(factor, old, scaled, new):
+        raise GraphError("The requested unit is incompatible with the worksheet quantity.")
+    converted = dict(row, unit=target, factor=str(scaled), value=library.exact_text(scaled, root))
+    if "rounded" in row:
+        converted["rounded"] = reporting.display_exact(scaled, root, places[row["symbol"]])
+    return converted
+
+
+def convert_outputs(op, args, result, source, request, complete):
+    """Reproject only explicitly requested, independently confirmed exact output units."""
+    from .confirmation import agree
+    from ..subjects import library, science
+    rows = result.get("readings")
+    if not rows:
+        # A single science answer normally exposes only formatted working.
+        exact = science.solve(dict(op=op, args=args, title=op), include_readings=True)
+        if exact["steps"] != result["steps"] or exact["answer"] != result["answer"]:
+            raise GraphError("The exact worksheet no longer matches its original calculation.")
+        rows = exact["readings"]
+    first, second = _requested_units(rows, source, request, complete)
+    places = {r["symbol"]:r["places"] for r in args.get("report", {}).get("rounding", [])}
+    revised = [_convert_exact(row, label["unit"], places) for row, (_,label) in zip(rows, first, strict=True)]
+
+    def protected(values):
+        return [(i, row["symbol"], row["radicand"]) for i,row in enumerate(values)]
+
+    shown = [(i, dict(unit=row["unit"], symbol=unit_symbol(row["unit"]))) for i,row in enumerate(revised)]
+    if revised == rows or not agree(protected(rows), protected(revised), first, second, shown):
+        raise GraphError("Could not independently confirm the requested output units.")
+    if len(rows) == 1:
+        updated = dict(result, answer=library.result_line(revised[0]))
+        if "readings" in result:
+            updated["readings"] = revised
+    else:
+        updated = library.select_outputs(dict(result, readings=revised), args, [r["symbol"] for r in rows])
+    return updated, [dict(symbol=r["symbol"], unit=r["unit"]) for r in revised]
+
+
+def clarify_result_units(args, source, request, complete, *, translated=None):
+    """Resolve presentation only. Never rescale a named arithmetic step by relabeling it."""
+    from .confirmation import agree
+    from ..subjects.calculations import validate_plan
+    rows = args["results"]
+    error = GraphError("Could not independently verify equivalent result units.")
+    first, second = _requested_units(rows, source, request, complete)
     changed = []
     for old, (_, label) in zip(rows, first):
         new, symbol = label["unit"], label["symbol"]

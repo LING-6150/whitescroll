@@ -139,6 +139,8 @@ To validate an independent reading of formula inputs, call `validate_operands` w
 
 For a labeled result, put the complete label in `args.unit` (up to 12 characters). Keep any denominator, as in `"km/h"`. This field labels the answer without converting the value.
 
+For a guided lesson, call `validate_statement` with a `claimChecks` reading. Include one row per group, for example `{"reading":{"claimChecks":[{"id":1,"constraint":"The sign can reverse if the opposing effect dominates.","verdict":"match","scope":"assumption"}],"evidence":"Compare the two effects."}}`. This row flags a missing condition even though the underlying facts match. Each row needs a factual verdict and a separate scope check. Only `match` with `supported` passes.
+
 When a generated calculation can show a label and omits `args.unit`, call `validate_statement` with the four verdicts and the requested label. For example, send `{"reading":{"resultUnit":"kg","goal":"match","givens":"match","conditions":"match","units":"match","evidence":"Give the total mass in kg."}}`. Use `""` for a unitless result and `{"reading":{"status":"unclear"}}` for uncertainty. Whitescroll checks the excerpt, reruns `calculate` with the label and reviews the revised request before showing it. See the [MCP guide](docs/mcp.md) for the verification steps.
 
 To show a measured result at a chosen precision, use the operation's optional [`args.report`](docs/mcp.md#worksheet-units-and-precision). For example, call `lean_library` with `{"op":"vector_magnitude","title":"Displacement","args":{"x":2,"y":3,"report":{"lengthUnit":"cm","rounding":[{"symbol":"r","places":2}]}}}`. The result retains the exact radical and shows `r = √(13) cm ≈ 3.61 cm`.
@@ -147,7 +149,7 @@ For [uniform draws](docs/mcp.md#uniform-draws), call `solve_sampling` with `{"op
 
 For one draw from consecutive [numbered labels](docs/mcp.md#uniform-draws), call `solve_sampling` with `{"op":"integer_draw","title":"Winning labels","args":{"first":5,"last":16,"conditions":[{"kind":"remainder","divisor":3,"remainder":0},{"kind":"ending","digits":"6"}],"match":"any","language":"en"}}`. The label 6 satisfies both conditions and counts once. The five winning labels are 6, 9, 12, 15 and 16. The probability is 5/12.
 
-For an entire numeric line, call `render_plot` with `{"op":"chart","title":"Level","args":{"type":"line","points":[[2,5],[4,5],[8,14]],"work":{"queries":["netChange","averageRate"],"language":"en","xUnit":"h","yUnit":"cm"}}}`. The level rose 9 cm over 6 h, an average of 1.5 cm/h including the pause. Use `rates` for a separate slope on each interval.
+For an entire numeric line, call `render_plot` with `{"op":"chart","title":"Level","args":{"type":"line","points":[[2,5],[4,5],[8,14]],"work":{"queries":["netChange","averageRate"],"language":"en","xUnit":"h","yUnit":"cm"}}}`. The level rose 9 cm over 6 h, an average of 1.5 cm/h including the pause. Use `rates` for a separate slope on each interval. Add `initialValue` or `finalValue` to report the first or last vertical reading, even if that reading also equals the minimum or maximum.
 
 For [ordered observations and statistics](docs/mcp.md#calculations-on-measurements), call `solve_science` with `{"op":"statistics","title":"Lengths","args":{"values":[5,2,2,7],"work":{"queries":["ascending","median","range"],"language":"en","xUnit":"","yUnit":"cm"}}}`. Keep repeated values in source order. A `render_plot` chart or a `render_geometry` drawing of directly measured bars accepts the same `work` object.
 

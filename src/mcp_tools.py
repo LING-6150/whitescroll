@@ -263,7 +263,9 @@ def planner_tools(mode):
     if mode in ("measured_review", "multiple_results"):
         # These requests require named inputs or separately bound outputs.
         return tuple(name for name in CALCULATION_TOOLS if name not in ("calculate", "solve_sampling"))
-    if mode in ("calculation", "calculation_cards", "calculation_text"):
+    if mode == "calculation_cards":
+        return (*CALCULATION_TOOLS, OPERATION_TOOLS["chart"])
+    if mode in ("calculation", "calculation_text"):
         return CALCULATION_TOOLS
     if mode == "object":
         return (*CALCULATION_TOOLS, "compose_reply")
@@ -272,6 +274,8 @@ def planner_tools(mode):
 
 def planner_parameters(mode, name):
     """Narrow the registered schema to the already confirmed scope."""
+    if mode == "calculation_cards" and name == OPERATION_TOOLS["chart"]:
+        mode = RequiredOperation("chart")
     schema = TOOLS[name].input_schema
     if mode in ("calculation_cards", "calculation_text", "object") and name == "calculate":
         props = schema["properties"]
@@ -341,7 +345,7 @@ def verification_contract(name, component=None):
     elif name == OPERANDS_TOOL and component == "plotMarks":
         # Compare the requested plot before asking for any work on its data.
         # Include competing visual forms so a reader can contradict the draft.
-        marks = {"chartType", "readings", "changes", "rows", "samples", "parts", "bars"}
+        marks = {"chartType", "lineStages", "readings", "changes", "rows", "samples", "parts", "bars"}
         choices = [row for row in OPERAND_READING["properties"]["reading"]["anyOf"]
                    if marks.intersection(row["properties"])]
         return reading_tool("Report the original plotted data, form, marks and verbatim evidence "

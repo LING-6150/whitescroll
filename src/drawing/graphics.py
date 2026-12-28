@@ -626,6 +626,19 @@ def _change_labels(graph):
             yield _label(f"{_format(left)} → {_format(right)}    {amount}", 110)
 
 
+# The framing shared by the board SVG and the guided lesson viewport.
+CHART_WIDTH, CHART_HEIGHT = 1020, 600
+
+
+def axis_caption(graph, axis):
+    """Project the same measured axis text for rendering and statement review."""
+    caption = graph.get(axis+"Label","")
+    unit = graph.get("work",{}).get(axis+"Unit","")
+    if unit and not guards.quoted(caption,unit):
+        return f"{caption} ({unit})" if caption else unit
+    return caption
+
+
 def _chart_marks(graph):
     kind, points = graph["type"], graph["points"]
     color = COLORS[graph["color"]]
@@ -643,10 +656,7 @@ def _chart_marks(graph):
     # Axis titles and measured scales are independent fields. Preserve the
     # supplied titles, including when the unit alone identifies the axis.
     for axis,cx,cy in (("y",500,95),("x",(left+right)/2,568)):
-        caption = graph.get(axis+"Label","")
-        unit = graph.get("work",{}).get(axis+"Unit","")
-        if unit and not guards.quoted(caption,unit):
-            caption = f"{caption} ({unit})" if caption else unit
+        caption = axis_caption(graph,axis)
         if caption:
             yield _text_mark(caption,cx,cy,800,21,MUTED)
 
@@ -1114,15 +1124,20 @@ def render(graph, *, preview=None):
     return _render(normalize(graph), preview)
 
 
+def chart_captions(graph):
+    """Ordered worksheet rows shared by the board and guided pages."""
+    captions = list(_change_labels(graph)) if "change" in graph else []
+    if "work" in graph:
+        from ..subjects import samples
+        captions.extend(samples.chart(graph))
+    return captions
+
+
 def _render(graph, preview=None):
     if "points" in graph:
-        width, height = 1020, 600
+        width, height = CHART_WIDTH, CHART_HEIGHT
         marks = [_text_mark(graph["title"], width/2, 43, 980, 36, kind="title"), *_chart_marks(graph)]
-        captions = list(_change_labels(graph)) if "change" in graph else []
-        if "work" in graph:
-            from ..subjects import samples
-            captions.extend(samples.chart(graph))
-        for caption in captions:
+        for caption in chart_captions(graph):
             marks.append(_text_mark(caption,width/2,height+20,960,24,COLORS["green"]))
             height += 44
     else:

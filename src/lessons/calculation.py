@@ -1,4 +1,4 @@
-"""One typed calculation per ordinary guided page, independent of illustrations."""
+"""A checked worked example followed by qualitative teaching and recall."""
 from fractions import Fraction
 
 from ..lean import guards
@@ -11,21 +11,42 @@ def uses_call(data):
     return bool(data.get("sceneVersion") and not data.get("svg") and not data.get("ramp"))
 
 
-def instructions():
+def followup(data):
+    """Ordered public steps supply continuity only, never premises or numerical answers."""
+    return bool(uses_call(data) and data.get("pastSteps") and not data.get("priorStudy"))
+
+
+def instructions(*, teaching=False):
+    page = """
+For a numerical task, teach the reason behind the result on the opening page.
+Include notes (one concise spoken explanation, 24 to 150 characters), question
+(a conceptual check) and answer (its reasoning) alongside calculation. Explain
+the requested dependence and what is held fixed. State any necessary assumption
+and distinguish an estimate from an exact quantity. Limit each conclusion to the
+given situation. Use the teaching language.
+Use words for general laws. No numbers, numerical examples, evaluated ratios,
+specific scale factors or calculations in these fields. The tool supplies all
+working and results. Omit steps and example. For Auto use three pages for a
+single worked problem unless more distinct objectives are needed.
+""" if teaching else "For a calculation omit steps, notes, example, question and answer."
     return """
 You teach the requested topic by selecting a typed tool. Identify the task from topic
 before considering the purpose of the current slide. Build a separate heading for each
 page of the class. For Auto choose a slide_count from 3 to 12. Use only JSON.
 Choose the calculation field BEFORE composing a lesson. It is required on every page.
-When the topic asks for a numerical result, use the calculation format from the first
-page. Use it again on each page that works with the quantities, including the review.
-Never calculate in prose, supply computed operands or put an answer in a heading.
+When both a chart and numerical results are requested, choose calculation.op chart.
+Include type, original points or proposed segment endpoints, xLabel, yLabel and work
+in calculation.args. The tool verifies and renders the graph and every requested
+answer together. An arithmetic worksheet alone cannot supply a requested plot.
+When the topic asks for a numerical result, use the calculation format.
+Use only original operands for arithmetic. Never calculate in prose or put an answer in a heading.
 For a uniform draw from consecutive integer labels choose integer_draw and copy the
 conditions. The tool counts the matches. For given disjoint groups choose finite_draws.
 Supply sizes, replacement,
 events and their group IDs only. The worksheet counts orderings and computes the probabilities.
-For a calculation keep the same opening fields through layout and imageCue if needed,
-then end the JSON object with "calculation":{"op":"operation","args":{},"language":"code"}.
+For a calculation include "calculation":{"op":"operation","args":{},"language":"code"}.
+The renderer draws a requested series schematic from the original ordered resistances
+and supply voltage. Never draw it in prose or add a field for a diagram.
 Use the operation identifier from the menu for calculation.op. Never put the enclosing
 MCP tool name in that field. Use exactly the assigned header keys. Omit other metadata.
 Set the code to zh for Chinese or en for English. Follow the requested teaching language,
@@ -33,8 +54,9 @@ otherwise use the language of the question. Provide only the original named inpu
 units as required below. Preserve variable case and meaning across the class. Convert
 each input to its named field unit, including any denominators. Never assign a derived
 answer to an input field or use a heading to reinterpret a symbol. Include every
-requested output. Omit steps, notes, example, question and answer. The selected
-MCP tool supplies them. Choose a science formula only when it covers every requested result.
+requested output. Choose a science formula only when it covers every requested result.
+Use its declared input units. The renderer can convert exact results to explicitly
+requested compatible units. Never change an operand to force an output scale.
 For calculate use only the necessary steps, even on a review page. Step count is independent
 of the page layout. Never pad a derivation with neutral operations or invented constants.
 Keep the original quantities and their units whenever compatible.
@@ -45,19 +67,17 @@ end the header with "calculation":{"missing":"short question about the missing f
 Ask for just those inputs without numbers. End the page there, omitting all lesson
 prose and quiz fields. Do not substitute a result that can be calculated from a subset.
 Never invent a value or change a divisor to make an operation possible.
-Keep the complete worksheet on later pages. A different teaching focus does not change
-the inputs or outputs. Never replace a worksheet with arithmetic on earlier page results.
 For calculate, operands are JSON numbers from the topic (never quoted) or earlier result
-IDs within the same call. For multiple quantities keep all requested results on every page.
+IDs within the same call. Keep all requested results together.
 Only the calculate operation accepts steps and results. For formula worksheets supply
 only the declared input fields. Their output symbols are supplied by the tool.
 For arithmetic with multiple answers put BOTH steps and results inside calculation.args.
 Omit calculation.args.unit, even when empty. Each results row names the exact step ID,
 short quantity name and unit symbol. For counted objects put only the counting noun in
-unit. Include a row for each requested answer only. Use the same complete plan on each
-page. Every step must either answer a question or feed an answer. Never append practice
+unit. Include a row for each requested answer only. Every step must either answer a
+question or feed an answer. Never append practice
 calculations or split one task between pages. Keep the heading free of step counts.
-""" + calculation_menu(mode="calculation_cards")
+""" + page + "\n" + calculation_menu(mode="calculation_cards")
 
 
 def _cards(result, layout, zh, *, op=None):
@@ -161,7 +181,48 @@ class MissingInputs(SlideError):
 HEADER = {"slide_count", "title", "layout", "scene", "imageCue"}
 
 
-def clarify_page(raw, data, request, complete, trace, *, source_language=None):
+# The opening summary also serves as the first spoken cue.
+_TEACHING_LIMITS = {"notes":178,"question":250,"answer":250}
+
+
+def prepare_teaching(raw, topic, request, complete, trace):
+    """Separate the explanation and quiz before any repair of the typed worksheet."""
+    call = raw.get("calculation") if isinstance(raw, dict) else None
+    if not isinstance(call, dict) or "op" not in call:
+        return None
+    from ..engine.completeness import Missing
+    fields = {}
+    shorter = Missing(instruction="Keep the teaching explanation and quiz qualitative.")
+    for key, limit in _TEACHING_LIMITS.items():
+        value = raw.pop(key, None)
+        # Normalize whitespace before deciding whether a shorter reading is needed.
+        fields[key] = lesson_text(value, len(value) if isinstance(value, str) else limit)
+        if len(fields[key]) > limit:
+            shorter.add((key,), dict(type="string", maxLength=limit), shorten=True)
+    if shorter:
+        fields = shorter._shorten(fields, request, complete, dict(request=topic), trace)
+        fields = {k:lesson_text(fields[k], limit) for k, limit in _TEACHING_LIMITS.items()}
+    if len(fields["notes"]) < 12 or not supplied_literals(topic, fields.values()):
+        raise SlideError("Explain the relationship without introducing a numerical result.")
+    return fields
+
+
+def _presentation_language(call):
+    """Only a closed tool schema can establish that language belongs outside args."""
+    from ..mcp_tools import OPERATION_TOOLS, RequiredOperation, planner_parameters
+    op = call["op"]
+    if "language" not in call["args"] or op not in operations("calculation_cards"):
+        return False
+    schema = planner_parameters(RequiredOperation(op),OPERATION_TOOLS[op])
+    cases = schema.get("oneOf",[schema])
+    if len(cases) != 1:
+        return False
+    inputs = cases[0]["properties"]["args"]
+    return (inputs.get("additionalProperties") is False and "properties" in inputs
+            and "language" not in inputs["properties"])
+
+
+def clarify_page(raw, data, request, complete, trace):
     """Clarify complete declarations only. Broken JSON and invalid calls stay failures."""
     from ..engine.completeness import clarify_format
     from ..subjects.calculations import TEXT_FORMATS
@@ -224,10 +285,7 @@ def clarify_page(raw, data, request, complete, trace, *, source_language=None):
             from ..engine.intent_verification import review_client
             from ..engine.response_review import requested_language
             client = review_client(request, complete)
-            # A standalone tool proposal has no language field. Its language
-            # was assigned by the blind task reader in plan_review. A model
-            # page must still obtain that reading independently of its draft.
-            expected = source_language or requested_language(data["topic"], call, client)
+            expected = requested_language(data["topic"], call, client)
             if not missing_language and call["language"] != expected:
                 # A draft disagreement cannot itself establish the replacement.
                 # Read the original task again without either proposed code.
@@ -242,20 +300,19 @@ def clarify_page(raw, data, request, complete, trace, *, source_language=None):
                     raise SlideError("The independent readings disagree on the teaching language.")
             if not guards.selection(list(domains[language]), [expected]):
                 raise SlideError("Choose a supported calculation language.")
-            if missing_language:
-                # A calculator input cannot own a presentation language.
-                # Move the exact code only if two source readings agree.
-                if call["op"] == "calculate" and "language" in call["args"]:
-                    original = call["args"]
-                    code = original["language"]
-                    if (not isinstance(code, str) or not guards.ordered_rows([code], [expected])
-                            or not guards.ordered_rows([code], [
-                                requested_language(data["topic"], call, client)])):
-                        raise SlideError("The misplaced lesson language conflicts with the request.")
-                    args = {k:v for k,v in original.items() if k != "language"}
-                    if not guards.same_rows(list(original), [*args, "language"]):
-                        raise SlideError("The calculation arguments changed.")
-                    call = dict(call, args=args)
+            misplaced = _presentation_language(call)
+            if misplaced:
+                original = call["args"]
+                code = original["language"]
+                if (not isinstance(code,str) or not guards.ordered_rows([code],[expected])
+                        or not missing_language and not guards.ordered_rows([code],[call["language"]])
+                        or not guards.ordered_rows([code],[requested_language(data["topic"],call,client)])):
+                    raise SlideError("The misplaced lesson language conflicts with the request.")
+                args = {k:v for k,v in original.items() if k != "language"}
+                if not guards.same_rows(list(original),[*args,"language"]):
+                    raise SlideError("The calculation arguments changed.")
+                call = dict(call,args=args)
+            if missing_language or misplaced:
                 raw = dict(raw, calculation=dict(call, language=expected))
                 if trace is not None:
                     trace.setdefault("formatClarifications", []).append(["calculation.language"])
@@ -379,13 +436,13 @@ def pending_header(data):
     return pending
 
 
-def plan_review(data, request, complete, trace, *, standalone=False):
+def plan_review(data, request, complete, trace):
     """Choose a worksheet from the original task, without earlier work or answers."""
     from ..engine.intent_verification import review_client
     from ..engine.response_review import clarify_missing, source_decision
     topic = data["topic"]
     read = review_client(request, complete)
-    decision = source_decision(topic, read, trace, lesson=standalone)
+    decision = source_decision(topic, read, trace, lesson=True)
     kind = decision["calculation"]
     if kind == "missing":
         raise MissingInputs(clarify_missing(topic, read, trace))
@@ -400,12 +457,6 @@ def plan_review(data, request, complete, trace, *, standalone=False):
                     calculation=dict(op="study_reading", args={}, language=decision["language"]))
     title, call = request_call(request, complete, topic, trace, decision["language"],
                                measured=bool(prior and measured_review(prior)))
-    if standalone:
-        if not guards.worksheet_page([kind], [decision["language"]], [call["op"]],
-                                     list(operations("calculation_cards")), pending_header(data)):
-            raise SlideError("The calculation cannot supply the requested lesson page.")
-        if trace is not None:
-            trace["worksheetPage"] = call["op"]
     return dict(layout=data["layout"], title=title, calculation=call)
 
 
@@ -425,7 +476,7 @@ def distinct_heading(data, request, complete):
     return titles([*previous, header["title"]], len(previous)+1)[-1]
 
 
-def _replace_prose(raw, title, data, request, complete):
+def _replace_prose(raw, title, data, request, complete, *, continuation=False):
     """Keep page structure and metadata immutable. Request only the textual fields."""
     from copy import deepcopy
     from ..engine.completeness import Missing
@@ -446,15 +497,23 @@ def _replace_prose(raw, title, data, request, complete):
         shape["steps"].append({k:v for k,v in step_fields.items() if k in row})
 
     gaps = Missing(instruction=(
-        "The previous draft included an unrequested computation. Create a fresh qualitative "
+        "Create a fresh qualitative "
         "explanation in the requested language. Discuss causes and directions of change only. "
         "Exclude numerical illustrations, fractions, ratios and comparisons by specific factors "
         "even when spelled out. This includes the quiz and all card text. "
         f"Inside value1 include exactly {', '.join(shape)}. Use a nonnumerical illustration "
         f"for any example. Supply exactly {len(rows)} steps with the fields shown in shape. "
-        "Keep the sentences short and give each step a distinct purpose."))
+        "Keep the sentences short and give each step a distinct purpose. "
+        "Give conclusions valid across the full stated range. Explicitly qualify any "
+        "assumption in an example. Distinguish a relative change from an absolute sign."))
     gaps.add(("prose",), dict(type="object", shape=shape))
     context = dict(request=data["topic"], title=title, layout=data["layout"])
+    if continuation:
+        context.update(purpose=data["purpose"],priorQuestions=data.get("priorQuestions",[]))
+        gaps.instruction += (" Teach a new point consistent with the assigned purpose and title. "
+                             "Do not repeat a prior question. State which quantities are fixed. "
+                             "Use only effects that follow from the stated assumptions. "
+                             "Keep the combined spoken text between 40 and 540 characters.")
     prose = gaps.fill({}, request, complete, context)["prose"]
     if (not isinstance(prose, dict) or not guards.same_rows(list(shape), list(prose))
             or not isinstance(prose["steps"], list) or len(prose["steps"]) != len(rows)):
@@ -470,21 +529,35 @@ def _replace_prose(raw, title, data, request, complete):
     return fixed
 
 
-def review_page(raw, title, data, request, complete, trace):
+def review_page(raw, title, data, request, complete, trace, *, continuation=False):
     """Resolve a conflict once, without publishing any part of a rejected draft."""
-    from ..engine.intent_verification import ProseConflict
+    from ..engine.intent_verification import ProseConflict, review_client
     from ..engine.response_review import CalculationRequired
 
     topic = data["topic"]
+    history = position = None
+    if continuation:
+        position = (data["index"] + 1, data["slide_count"])
+        history = dict(purpose=data["purpose"], steps=data["pastSteps"],
+                       questions=data.get("priorQuestions", []), previous=data["previous"])
+
+    def audit(page):
+        if continuation and not guards.disjoint(history["questions"], [lesson_text(page.get("question"), 250)]):
+            raise SlideError("This quiz repeats an earlier question. Choose a different learning objective.")
+        check_draft(page, title, topic, request, complete, trace, route=False,
+                    position=position, history=history)
+        if continuation:
+            from .lesson_claims import review_claims
+            review_claims(topic, title, page, review_client(request, complete), trace)
+
     try:
-        return check_draft(raw, title, topic, request, complete, trace, route=False)
+        return audit(raw)
     except (ProseConflict, CalculationRequired) as exc:
         if trace is not None:
             trace["rejectedProse"] = trace.get("qualitativeChecks", type(exc).__name__)
 
-    # A calculation can be required by the task, or introduced only by the draft.
-    # Read the source without the draft before selecting either operation.
-    decision = plan_review(data, request, complete, trace)
+    # A conceptual continuation cannot switch back to solving the opening problem.
+    decision = None if continuation else plan_review(data, request, complete, trace)
     if decision:
         for key in raw.keys() - HEADER:
             del raw[key]
@@ -492,12 +565,13 @@ def review_page(raw, title, data, request, complete, trace):
 
     if trace is not None:
         trace["proseClarifications"] = 1
-    fixed = _replace_prose(raw, title, data, request, complete)
-    check_draft(fixed, title, topic, request, complete, trace, route=False)
+    fixed = _replace_prose(raw, title, data, request, complete, continuation=continuation)
+    audit(fixed)
     raw.update(fixed)
 
 
-def check_draft(raw, title, topic, request, complete, trace, missing=None, *, route=True, position=None):
+def check_draft(raw, title, topic, request, complete, trace, missing=None, *, route=True, position=None,
+                history=None):
     """Independently classify the final page, including repaired text and the quiz."""
     from ..engine.intent_verification import confirm_qualitative, review_client
     from ..engine.response_review import CalculationRequired, clarify_missing, review_prose
@@ -516,9 +590,11 @@ def check_draft(raw, title, topic, request, complete, trace, missing=None, *, ro
     try:
         visible = [str(missing)] if missing else [title, *texts(raw)]
         verdict = review_prose(topic, visible, review_client(request, complete), trace,
-                               missing=missing is not None, lesson=True)
+                               missing=missing is not None, lesson=True, continuation=history is not None)
     except CalculationRequired as need:
-        if not route:
+        # The page owner handles one replacement of conceptual prose. Only the
+        # initial worksheet can route an arithmetic requirement to a calculator.
+        if history is not None or not route:
             raise
         _, call = request_call(request, complete, topic, trace, need.language)
         for key in raw.keys() - HEADER:
@@ -528,7 +604,7 @@ def check_draft(raw, title, topic, request, complete, trace, missing=None, *, ro
         raise MissingInputs(clarify_missing(topic, review_client(request, complete), trace))
     if missing or verdict != "qualitative":
         raise SlideError("The independent check could not confirm a complete qualitative page.")
-    confirm_qualitative(topic, visible, review_client(request, complete), trace, position=position)
+    confirm_qualitative(topic, visible, review_client(request, complete), trace, position=position, history=history)
 
 
 def track_reading(study, title, language, trace):
@@ -541,10 +617,10 @@ def track_reading(study, title, language, trace):
 
 
 def checked_call(call, data, title, request, complete, trace, *, fixed_layout=False, measured=False,
-                 replacement_targets=None):
+                 replacement_targets=None, teaching=None, drawing=None):
     """Use the same registered tool and independent readings for cards and measured worksheets."""
     from ..engine.completeness import bind_targets, clarify_format, clarify_worksheet, plan_arithmetic
-    from ..engine.intent_verification import review_statement
+    from ..engine.intent_verification import review_statement, review_client, schematic_requested
     from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS, TOOLS
     op, args = call["op"], call["args"]
     tool = OPERATION_TOOLS.get(op)
@@ -589,11 +665,15 @@ def checked_call(call, data, title, request, complete, trace, *, fixed_layout=Fa
                 formats = ()
         proposal = dict(op=op, title=title, args=args)
         result = TOOLS[tool].call(proposal)
+        schematic = bool(teaching and op == "series_dc" and "change" not in args
+                         and schematic_requested(data["topic"], review_client(request, complete), trace))
 
         def presentation(checked):
             cards = _cards(checked, data["layout"], call["language"] == "zh", op=op)
             page = dict(layout=data["layout"], count=len(cards["steps"]))
-            if op == "series_dc":
+            if teaching:
+                page["teaching"] = teaching
+            elif op == "series_dc":
                 page["principle"] = cards["notes"]
             if prior:
                 page["previousDiagram"] = prior
@@ -609,7 +689,8 @@ def checked_call(call, data, title, request, complete, trace, *, fixed_layout=Fa
             result = review_statement(proposal, data["topic"], request, complete, trace, lesson=True,
                                       result=result, formats=formats, teaching_language=call["language"],
                                       bound_inputs=bool(measured or prior),
-                                      cards=presentation if fixed_layout or prior or op == "series_dc" else None)
+                                      schematic=schematic,
+                                      cards=presentation if teaching or fixed_layout or prior or op == "series_dc" else None)
             if replacement_targets:
                 bind_targets(replacement_targets, proposal, result, data["topic"], request, complete, trace,
                              exact_order=True)
@@ -625,7 +706,7 @@ def checked_call(call, data, title, request, complete, trace, *, fixed_layout=Fa
                 raise
             new_call = dict(op=corrected["op"], args=corrected["args"], language=call["language"])
             checked = checked_call(new_call, data, title, request, complete, trace, fixed_layout=fixed_layout,
-                                   replacement_targets=targets)
+                                   replacement_targets=targets, teaching=teaching, drawing=drawing)
             call.update(new_call)
             return checked
         args = proposal["args"]
@@ -641,6 +722,16 @@ def checked_call(call, data, title, request, complete, trace, *, fixed_layout=Fa
             call.update(corrected)
         if op == call["op"] and args is not call["args"]:
             call["args"] = args
+        if schematic:
+            from .study import render
+            from ..subjects.science import series_schematic
+            if drawing is None:
+                raise SlideError("A requested schematic needs a board drawing.")
+            # Use the same verified ratings for the full diagram and the worksheet.
+            # Lesson mark IDs start with lowercase letters, displayed labels retain case.
+            circuit = series_schematic(proposal, prefix="r")
+            marks, _, _ = render(circuit["op"], circuit["args"], len(result["steps"])+1)
+            drawing.extend(marks)
     except (ValueError, ArithmeticError) as exc:
         raise SlideError(str(exc)) from None
     if trace is not None:
@@ -680,11 +771,180 @@ def _worksheet_title(rows, data, zh):
     raise SlideError("Choose a distinct heading for the calculation.")
 
 
-def bind(raw, call, data, title, request, complete, trace, *, fixed_layout=False):
+def _plot_drawing(graph, marks):
+    """Project the tool's chart primitives into the square lesson viewport."""
+    from ..drawing import graphics
+    from ..drawing.figures import mark, text
+    from ..engine.operations import validate_drawing
+    sx, sy = 400 / graphics.CHART_WIDTH, 400 / graphics.CHART_HEIGHT
+    drawing = []
+    for row in marks:
+        kind = row["type"]
+        color = graph["color"] if row["color"] == graphics.COLORS[graph["color"]] else "ink"
+        if kind == "line":
+            stroke = mark("line",color,*(v * (sy if i % 2 else sx)
+                                        for i,v in enumerate(row["points"])))
+        else:
+            x, y = row["x"] * sx, row["y"] * sy
+            if kind == "text":
+                stroke = text(x,y,row["text"],color,cell=row["w"]*sx)
+            elif kind == "dot":
+                stroke = mark("circle",color,x,y,row["w"]*sx/2)
+            elif kind == "bar":
+                w, h = row["w"]*sx, row["h"]*sy
+                stroke = (mark("box",color,x-w/2,y-h/2,w,h) if h else
+                          mark("line",color,x-w/2,y,x+w/2,y))
+            else:
+                raise SlideError("Unsupported chart mark in a guided lesson.")
+        drawing.append(stroke)
+    if len(drawing) > 64:
+        raise SlideError("Reduce the chart to fit the lesson drawing limit.")
+    return validate_drawing(drawing)
+
+
+def _chart_call(call, data, title, request, complete, trace, drawing, teaching):
+    from ..drawing import graphics
+    from ..engine.intent_verification import review_statement, verify
+    from ..mcp_tools import OPERATION_TOOLS, TOOLS
+    if drawing is None or not uses_call(data) or data.get("priorStudy"):
+        raise SlideError("A plotted calculation needs a guided page without a previous study.")
+    proposal = dict(op="chart", title=title, args=call["args"])
+    graphics.normalize(proposal["args"], draft=True)
+    proposal = verify(proposal,data["topic"],complete,trace) or proposal
+    if proposal["op"] != "chart":
+        raise SlideError("The confirmed calculation requires a different chart.")
+    tool = OPERATION_TOOLS["chart"]
+    graphic = TOOLS[tool].call(proposal)["graphic"]
+    graph, marks = graphic["graph"], graphic["marks"]
+    if "work" in graph and graph["work"]["language"] != call["language"]:
+        raise SlideError("The chart and lesson languages must agree.")
+    lines = graphics.chart_captions(graph)
+    if (not lines or marks[0]["type"] != "title" or
+            not guards.ordered_rows(lines,[row.get("text","") for row in marks[-len(lines):]])):
+        raise SlideError("A plotted worksheet requires matching chart results.")
+    # The heading and answer cards already have their own places on the page.
+    # The recall layout keeps the quiz key hidden until explicitly revealed.
+    if data["layout"] != "recall":
+        drawing.extend(_plot_drawing(graph,marks[1:-len(lines)]))
+    if trace is not None:
+        trace.update(tool=tool,operation="chart",calculation=dict(inputs=proposal["args"],result=lines))
+    def presentation(result):
+        cards = _cards(result,data["layout"],call["language"]=="zh",op="chart")
+        page = dict(layout=data["layout"],count=len(cards["steps"]),plot=bool(drawing))
+        if "work" in graph:
+            from ..subjects.samples import result_unit
+            work = graph["work"]
+            if page["plot"]:
+                page["axes"] = {a:dict(caption=graphics.axis_caption(graph,a),unit=work[a+"Unit"])
+                                for a in ("x","y")}
+            page["resultUnits"] = [dict(query=q,unit=result_unit(work,q)) for q in work["queries"]]
+            # Interval queries can produce several rows, including a total.
+            page["worksheetRows"] = lines
+        if teaching:
+            page["teaching"] = teaching
+        return page
+
+    return review_statement(proposal,data["topic"],request,complete,trace,lesson=True,
+                            result=dict(steps=lines[:-1],answer=lines[-1]),cards=presentation,
+                            teaching_language=call["language"],bound_inputs=True)
+
+
+def _learning_questions(topics, topic, title, request, client, trace):
+    """Recover a neutral question per disputed topic. Never provide the old key."""
+    from ..engine.completeness import Missing
+    draft = Missing(instruction=(
+        "The statements in targets are unreliable. Turn EACH into a short open question "
+        "in the original language, including the item called notes. Preserve the exact "
+        "teaching objective, variables, comparison, hypothetical change and fixed conditions. "
+        "Remove any assumed answer. For a change, ask its effect with all other independent "
+        "inputs held fixed. Never ask how to make a disputed conclusion true. For an asserted "
+        "requirement, ask if it is necessary. Ask about meaning or reasoning only. Exclude "
+        "numbers, calculation requests, answer hints and conclusions."))
+    for name in topics:
+        draft.add((name,), dict(type="string",minLength=1,maxLength=_TEACHING_LIMITS["question"]),
+                  shorten=True)
+    questions = draft.fill({},request,client,dict(request=topic,heading=title,targets=topics),
+                           trace=trace,reviewed_text=True)
+    if not guards.same_rows(list(topics),list(questions)):
+        raise SlideError("Keep the teaching topics separate.")
+    return {k:lesson_text(v,_TEACHING_LIMITS["question"]) for k,v in questions.items()}
+
+
+def _review_teaching(teaching, topic, title, request, complete, trace):
+    """The model may replace opening prose once, without access to worksheet inputs."""
+    from ..engine.completeness import Missing
+    from ..engine.intent_verification import review_client
+    from .lesson_claims import ClaimConflict, review_claims
+
+    client = review_client(request,complete)
+    try:
+        review_claims(topic,title,teaching,client,trace,opening=True)
+        return teaching
+    except ClaimConflict as dispute:
+        # Replacing a question invalidates its key. A disputed key alone
+        # never authorizes changing what the student was asked.
+        replace = set(dispute.subjects)
+        context = dict(request=topic,heading=title)
+        if "question" in replace:
+            replace.add("answer")
+        elif "answer" in replace:
+            context["question"] = teaching["question"]
+        keep = sorted(teaching.keys() - replace)
+        if not guards.scoped_partition(list(teaching), sorted(replace), keep):
+            raise SlideError("The disputed explanation or quiz could not be identified.")
+        # Only the question writer sees the disputed wording. The answer
+        # writer gets a neutral task, never the earlier proposed solution.
+        topics = {k:teaching[k] for k in ("notes","question") if k in replace}
+        fields = {}
+        if topics:
+            questions = _learning_questions(topics,topic,title,request,client,trace)
+            if "notes" in questions:
+                context["explain"] = questions["notes"]
+            if "question" in questions:
+                fields["question"] = context["question"] = questions["question"]
+        gaps = Missing(instruction=(
+            "Answer only the supplied questions, in the user's language. The original request "
+            "is background. For notes answer explain. For answer respond to question. "
+            "Do not also answer the background task. Give one direct reason. For each unit "
+            "conversion specify the operation and its direction. For a change, hold all other "
+            "independent inputs fixed and state any condition needed for the conclusion. "
+            "For necessity, justify it or give a valid alternative. Exclude numerical results "
+            "and requests for calculation. Respect maxLength."))
+        for key,limit in _TEACHING_LIMITS.items():
+            if key in replace and key not in fields:
+                gaps.add((key,),dict(type="string",minLength=12 if key=="notes" else 1,
+                                     maxLength=limit),shorten=True)
+        if trace is not None:
+            trace["teachingClarifications"] = 1
+            trace["teachingFields"] = sorted(replace)
+        protected = [teaching[k] for k in keep]
+        fields.update(gaps.fill({},request,client,context,trace=trace,reviewed_text=True))
+        fixed = dict(teaching)
+        for key in replace:
+            fixed[key] = lesson_text(fields[key],_TEACHING_LIMITS[key])
+        if not guards.confirmation(protected, [fixed[k] for k in keep], sorted(replace),
+                                   list(fields), [k for k in fixed if k not in keep]):
+            raise SlideError("Only the disputed explanation or quiz may change.")
+        if len(fixed["notes"]) < 12 or not supplied_literals(topic,fixed.values()):
+            raise SlideError("Keep the explanation grounded in the original task.")
+        review_claims(topic,title,fixed,client,trace,opening=True,topics=topics)
+        return fixed
+
+
+def bind(raw, call, data, title, request, complete, trace, *, fixed_layout=False, teaching=None, drawing=None):
     """Publish only the result of a validated call with a confirmed statement."""
-    result = checked_call(call, data, title, request, complete, trace, fixed_layout=fixed_layout)
+    if teaching is not None:
+        teaching = _review_teaching(teaching,data["topic"],title,request,complete,trace)
+    if call["op"] == "chart":
+        result = _chart_call(call,data,title,request,complete,trace,drawing,teaching)
+    else:
+        result = checked_call(call, data, title, request, complete, trace, fixed_layout=fixed_layout,
+                              teaching=teaching, drawing=drawing)
     zh = call["language"] == "zh"
     raw.update(_cards(result, data["layout"], zh, op=call["op"]))
+    if teaching:
+        raw.update(teaching)
+        raw["steps"][0]["say"] = teaching["notes"]
     show_example = guards.solution_visible([data["layout"]], ["example"])
     if not show_example:
         del raw["example"]

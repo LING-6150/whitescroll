@@ -74,6 +74,10 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
   | "algebra", "quadratic_line", [a, b, c, u, v] =>
     return pair (LessonHistory.line history a b c u v)
   | "algebra", "toward", [u, v] => return number (LessonHistory.toward history u v (mkRat 1 2))
+  | "geometry", "rate_endpoint", [x, y, d, r] =>
+    let p := Geometry.rateEndpoint plane x y d r
+    return Json.arr #[number p.1, number p.2]
+  | "geometry", "span_values", [first, last] => return triple (Geometry.spanValues plane first last)
   | "geometry", "affine", [x, v, t] => return number (Geometry.affine plane x v t)
   | "geometry", "sections", [n, w, l, k] => return triple (Geometry.sections plane n w l k)
   | "geometry", "unit_normal", [t] => return triple (Geometry.unitNormal plane 1 t)

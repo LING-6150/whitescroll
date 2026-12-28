@@ -165,6 +165,8 @@ python -B -m src.server --no-model
 
 需要标注单位时，在 `args.unit` 中填写完整的标签，最多 12 个字符。复合单位须保留分母，例如 `"千米/小时"`。这个字段只标注结果，不会换算数值。
 
+复核引导式课堂时，调用 `validate_statement` 并提交 `claimChecks`。每组内容独立检查事实和适用范围。例如 `{"reading":{"claimChecks":[{"id":1,"constraint":"反向作用占优时结果可变号。","verdict":"match","scope":"assumption"}],"evidence":"比较两种作用。"}}` 表示基础事实无误，但结论缺少前提。只有每组都返回 `match` 和 `supported` 才能展示。
+
 如果模型生成的计算请求缺少 `args.unit`，且显示格式允许标注单位，调用 `validate_statement` 时须同时给出四项判断和题目所要求的单位。例如 `{"reading":{"resultUnit":"千克","goal":"match","givens":"match","conditions":"match","units":"match","evidence":"总质量是多少千克？"}}`。无单位时填 `""`，无法确定时返回 `{"reading":{"status":"unclear"}}`。Whitescroll 核对原文后，会用补全的单位重新调用 `calculate`，再次独立核验通过后才显示结果。
 
 需要指定单位和小数位数时，先检查该操作是否支持 [`args.report`](docs/mcp.md#worksheet-units-and-precision)。例如，调用 `lean_library` 时传入 `{"op":"vector_magnitude","title":"位移","args":{"x":2,"y":3,"report":{"lengthUnit":"cm","rounding":[{"symbol":"r","places":2}]}}}`，结果会同时显示精确值和近似值 `r = √(13) cm ≈ 3.61 cm`。
@@ -173,7 +175,7 @@ python -B -m src.server --no-model
 
 从[连续整数编号](docs/mcp.md#uniform-draws)中等可能地抽取一个号码时，可调用 `solve_sampling`，传入 `{"op":"integer_draw","title":"中奖号码","args":{"first":5,"last":16,"conditions":[{"kind":"remainder","divisor":3,"remainder":0},{"kind":"ending","digits":"6"}],"match":"any","language":"zh"}}`。号码 6 同时满足两个条件，只计一次。中奖号码为 6、9、12、15 和 16，中奖概率为 5/12。
 
-要求整段折线的净变化量和平均变化率，可调用 `render_plot` 并传入 `{"op":"chart","title":"水位","args":{"type":"line","points":[[2,5],[4,5],[8,14]],"work":{"queries":["netChange","averageRate"],"language":"zh","xUnit":"h","yUnit":"cm"}}}`。水位在 6 h 内升高了 9 cm，全程平均变化率为 1.5 cm/h，包含水位保持不变的时段。若要求每一段的斜率，请用 `rates`。
+要求整段折线的净变化量和平均变化率，可调用 `render_plot` 并传入 `{"op":"chart","title":"水位","args":{"type":"line","points":[[2,5],[4,5],[8,14]],"work":{"queries":["netChange","averageRate"],"language":"zh","xUnit":"h","yUnit":"cm"}}}`。水位在 6 h 内升高了 9 cm，全程平均变化率为 1.5 cm/h，包含水位保持不变的时段。若要求每一段的斜率，请用 `rates`。若还要求起点或终点的纵坐标，请添加 `initialValue` 或 `finalValue`，即使它恰好也是最小值或最大值。
 
 要[给读数排序并计算统计量](docs/mcp.md#calculations-on-measurements)，可调用 `solve_science`，传入 `{"op":"statistics","title":"长度","args":{"values":[5,2,2,7],"work":{"queries":["ascending","median","range"],"language":"zh","xUnit":"","yUnit":"cm"}}}`。按原顺序保留所有读数，包括重复值。用 `render_plot` 画图或用 `render_geometry` 绘制实测值的条形图时，也可传入同样的 `work` 对象。
 

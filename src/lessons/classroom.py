@@ -70,18 +70,11 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
     """Read hosted SVG requirements, then make one proposal and at most one component correction."""
     from . import calculation
     ordinary = calculation.uses_call(data)
+    continuation = bool(remote and calculation.followup(data))
     contract = presentation = None
-    source_language = None
-    if remote and ordinary:
-        diagram = calculation.review_diagram(data)
-        # Assigned, unillustrated pages need no slide envelope for a worksheet.
-        # Request a source-only decision, then the registered tool arguments.
-        standalone = not data.get("priorStudy") and not calculation.pending_header(data)
-        if diagram or standalone:
-            presentation = calculation.plan_review(data, request, complete, trace, standalone=standalone)
-        if standalone and presentation is not None:
-            source_language = presentation["calculation"]["language"]
-        if diagram and presentation is None:
+    if remote and ordinary and calculation.review_diagram(data):
+        presentation = calculation.plan_review(data, request, complete, trace)
+        if presentation is None:
             # The independent source reading chose a conceptual quiz. Previous
             # measurements remain bound for verification but are not new givens.
             system = request["messages"][0]
@@ -219,9 +212,13 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                 raise SlideError(f"Invalid slide JSON at line {exc.lineno}, column {exc.colno}.") from None
             except ValueError:
                 raise SlideError("The slide JSON was incomplete or malformed.") from None
+            teaching = None
+            if continuation and (not isinstance(raw, dict) or raw.get("calculation", False) is not None):
+                raise SlideError("A follow-up section needs a new teaching point without another calculation.")
+            if remote and ordinary and not data["index"]:
+                teaching = calculation.prepare_teaching(raw, data["topic"], request, complete, trace)
             if checked_preview:
-                raw = calculation.clarify_page(raw, data, request, complete, trace,
-                                               source_language=source_language)
+                raw = calculation.clarify_page(raw, data, request, complete, trace)
             try:
                 call = calculation.take_call(raw) if ordinary else None
             except calculation.MissingInputs as missing:
@@ -237,6 +234,7 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
             if raw.get("layout") != data["layout"]:
                 raise SlideError("Unexpected slide layout.")
             measured_count = 0
+            worksheet_drawing = []
             views = None
             if checked_preview:
                 from .lesson_completion import prepare
@@ -258,11 +256,13 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                         raw, title, measured_count = prepare(raw, data, title, need_title, require_example,
                                                              request, complete, trace, contract=contract)
                         if ordinary:
-                            call = calculation.review_page(raw, title, data, request, complete, trace)
+                            call = calculation.review_page(raw, title, data, request, complete, trace,
+                                                           continuation=continuation)
                             if call is not None:
                                 computed = require_example = True
                     if computed:
-                        title, require_example = calculation.bind(raw, call, data, title, request, complete, trace)
+                        title, require_example = calculation.bind(raw, call, data, title, request, complete, trace,
+                                                                  teaching=teaching, drawing=worksheet_drawing)
                 except (ValueError, TypeError, RecursionError) as exc:
                     raise SlideError(str(exc) if isinstance(exc, ValueError) else "Invalid slide components.") from None
                 if data.get("svg"):
@@ -303,6 +303,12 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                     raise SlideError(str(exc)) from None
             else:
                 drawing = slide_drawing(raw.pop("drawing", None)) if data.get("svg") else None
+            if worksheet_drawing:
+                if not steps or groups or drawing:
+                    raise SlideError("A guided worksheet requires its own drawing and steps.")
+                drawing = worksheet_drawing
+                for step in steps:
+                    step["strokes"] = len(drawing)
             if groups:
                 drawing = list(chain.from_iterable(groups))
                 raw["items"] = [[label, detail, "-"] for label, detail in cues]

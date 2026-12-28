@@ -172,6 +172,15 @@ absent and the question asks for it without asserting an answer. This takes prio
 even when the original request asks for a number. Give calculation=required only
 if the original givens suffice for the calculation without guessing. Return status
 unclear for an irrelevant question, an asserted answer or an ambiguous request."""
+    elif proposal["op"] == "lesson" and context:
+        component = "calculation"
+        # Keep the topic for factual grounding while making the inspected text
+        # explicit. A quantitative opening does not itself evaluate a later page.
+        data = dict(fields={k:value for k,(_,value,_) in fields.items()},
+                    request=source, reviewTarget="Only the current page in fields")
+        # This read has no candidates and never authorizes edits. Keep it focused
+        # on the page. The statement and per-claim checks run independently.
+        instructions = context
     elif proposal["op"] in ("answer", "cards", "sketch", "sequence", "lesson"):
         component = "calculation"
         instructions += """
@@ -185,11 +194,14 @@ or the draft provides one, even if the result appears correct, is written in wor
 or is only an intermediate result. Return qualitative for a purely
 conceptual explanation, verbatim data or reference facts. Inspect captions, quiz answers
 and all intermediate reasoning. If uncertain return status unclear."""
+    clarification = ("Read the question independently of the draft. Distinguish "
+                     "quoting a supplied quantity from deriving a new result. Check whether "
+                     "the supplied information already determines the requested quantities.")
+    if proposal["op"] == "lesson" and context:
+        clarification = ("Classify fields alone. A method explains how. A computed statement "
+                         "gives or asks for a specific derived value, even if written in words.")
     reply = clarified_read("response", instructions, data, complete, verification_tool=RESPONSE_TOOL,
-                           component=component, evidence=trace,
-                           clarification="Read the question independently of the draft. Distinguish "
-                           "quoting a supplied quantity from deriving a new result. Check whether "
-                           "the supplied information already determines the requested quantities.")
+                           component=component, evidence=trace, clarification=clarification)
     if "clarification" in reply:
         raise GraphError("Expected a complete response review.")
     # A full lesson has its own mandatory statement and input checks in check_draft.
@@ -218,14 +230,29 @@ and all intermediate reasoning. If uncertain return status unclear."""
     return reply
 
 
-def review_prose(source, texts, complete, trace=None, *, missing=False, lesson=False):
+def review_prose(source, texts, complete, trace=None, *, missing=False, lesson=False, continuation=False):
     """Read all visible text together, without granting permission to rewrite it."""
     fields = {f"f{i}": ((), text, len(text)) for i, text in enumerate(texts, 1)
               if isinstance(text, str) and text.strip()}
     if not fields:
         raise GraphError("Expected visible text for review.")
     intent = "missing_inputs" if missing else "lesson" if lesson else "answer"
-    verdict = _reading(source, {"op": intent}, fields, {}, complete, trace=trace)
+    scope = """
+Classify the current lesson page only. Use the request for language and givens.
+Return {language,edits,loops,calculation} inside reading. Use the requested output
+language code or the instruction language by default. Check all fields. Preserve
+names, formulas, units and literal quotations. If a field uses the wrong language
+return status unclear. Set edits=[] and loops=[] as no changes are authorized.
+Use request as background. An earlier page owns the worked problem.
+Inspect only the text in fields. Use required if ANY field supplies or asks
+for a specific derived numerical value, including a ratio, rate or factor.
+Include results spelled out in words and repeated solutions. Do not solve anything.
+Use qualitative for a general definition, an unevaluated formula, instructions
+on HOW to read or calculate a quantity, or a prediction of direction alone.
+Naming an operation does not evaluate it. Use missing only for essential inputs
+absent from the original task. An example cannot supply them.
+For uncertainty return status unclear.""" if continuation else ""
+    verdict = _reading(source, {"op": intent}, fields, {}, complete, trace=trace, context=scope)
     if verdict["loops"] or (verdict["edits"] and verdict["calculation"] != "missing"):
         raise GraphError("The draft did not pass the independent language check.")
     if trace is not None:
