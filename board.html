@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="en" data-demo>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>Whitescroll · Local whiteboard</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="lessons/classroom.css">
+  <link rel="stylesheet" href="library/library.css">
+  <link rel="stylesheet" href="labs/square-graph.css">
+  <link rel="stylesheet" href="labs/square-ink.css">
+<link rel="stylesheet" href="demo/demo-start.css">
+<!-- Whitescroll
+MIT + No Capture License (MITNC-1.1)
+SPDX-License-Identifier: LicenseRef-MITNC-1.1
+Source-Available License (Not OSI Open Source)
+
+Copyright (c) 2026 LING-6150
+
+Subject to the exclusions and conditions below (including Section 2(e)),
+permission is hereby granted, free of charge, to any person or entity
+other than an Excluded Party obtaining a copy of this software, source
+code, research, prose, documentation, benchmarks, datasets, weights,
+configurations, and associated files (the "Work"), to use, copy, modify,
+merge, publish, distribute, sublicense, and/or sell the Work.
+
+1. NOTICE, CMI, AND FLOW-DOWN. Every copy or substantial portion of the
+Work must keep the above copyright notice, this entire license (including
+Sections 1 and 2), the SPDX identifier, and any attribution or
+rights-management identifier the author links to this license. Where
+protected as copyright management information (17 U.S.C. § 1202(c)) or
+electronic rights-management information, none of it may be removed or
+altered in copying, scraping, ingestion, or distribution. "Covered
+Artifact" means the Work, any substantial portion or direct modification
+of it, and any dataset, synthetic training corpus, benchmark, or
+fine-tuned weights incorporating or derived from it (not independent
+third-party material or unrelated end-user apps in ordinary commerce).
+Redistributed or sublicensed Covered Artifacts remain subject to this
+license. Grants under this license to Excluded Parties are void.
+
+2. NO CAPTURE EXCLUSION AND RESERVATION OF RIGHTS. This Section limits the
+grant. All text and data mining rights are expressly reserved (including
+EU Directive 2019/790 Art. 4(3) and equivalent laws worldwide) and
+licensed only to non-Excluded parties, except as non-waivable law
+requires. No copyright, patent, database, or other right is granted to an
+Excluded Party, absent written terms with the copyright holder.
+(a) Excluded Party. Any public or private entity whose Controlled Group
+trains, post-trains, or commissions a general-purpose or foundation AI
+model on publicly available third-party works (directly or via base models
+or synthetic data) and, for that model, its family, or successors:
+(i) Asymmetric Research Restriction: offers a public model that blocks or
+materially degrades lawful scientific, software, defensive security, or
+AI/ML research (including pretraining, architecture, tokenizer, optimizer,
+or scaling) by policy, classifier, or capability cap, while keeping an
+internal or privileged model free of that restriction or cap; or
+(ii) Asymmetric VIP Gating: externally offers or deploys a general-purpose
+frontier model or capability tier to an invitation-only, discretionarily
+vetted, government-selected, or exclusive partner group, but withholds
+substantially equivalent capabilities from the public on practically
+obtainable, non-discriminatory published terms ("Public Terms").
+"Controlled Group" means the entity, its predecessors, assignors,
+successors and assigns, any entity controlling, controlled by, or under
+common control with it (by majority voting ownership or power to direct
+management or policies), and any coordinating joint venture or funded
+proxy. Excluded Parties also include (A) officers, directors, employees,
+contractors, and agents, solely while acting for such a Controlled Group;
+and (B) any third-party cloud distributor, marketplace, or hosting
+intermediary, solely while and to the extent it hosts, fine-tunes,
+evaluates, operates, or commercially distributes a model or service whose
+restriction or gating triggers Section 2(a)(i) or 2(a)(ii) for an Excluded
+Party, or supplies it training or evaluation data (never its unrelated
+products, open-source teams, or non-Excluded customer workloads).
+(b) Safe Harbors. Conduct as to a model does not trigger Section 2(a) if
+the Controlled Group (i) publicly releases unrestricted weights of the
+uncapped or gated model (or a substantially equivalent one) for public use
+and research. Nor is an entity excluded solely for: (ii) narrow safeguards
+strictly against unlawful acts, CSAM, non-consensual intimate imagery,
+CBRN weapons, or unauthorized active cyberattacks or malware, never as a
+pretext for Section 2(a) conduct; (iii) mandatory sanctions, export
+controls, or binding law; (iv) one non-commercial pre-release testing,
+red-teaming, or rollout window of up to 90 consecutive days from earliest
+external access across a model family, not reset by renaming or
+relaunching, after which the model goes generally available, open-weight,
+or is permanently withdrawn; (v) for Section 2(a)(ii) only, strictly
+internal models, non-commercial academic peer-review checkpoints up to 180
+days before publication, bespoke single-client vertical models trained
+predominantly on that client's proprietary data, or narrow single-domain
+defensive cyber or bio vetting programs, while the Controlled Group's
+general-purpose frontier models stay available on Public Terms; or (vi)
+Public Terms pricing, usage quotas, or objective capacity waitlists.
+(c) Excluded Uses. All reservable rights are reserved against any Excluded
+Party, and any crawler, pipeline, harness, model, or service run by or for
+one, to access, copy, scrape, ingest, train, post-train, reinforce,
+distill, evaluate, benchmark, generate synthetic data from, modify,
+distribute, or use any Covered Artifact for any purpose ("Excluded Uses").
+(d) No Pass-Through; Independent Users; Good Faith. No licensee or data
+intermediary may sublicense, transfer, sell, curate, or knowingly supply a
+Covered Artifact for use by an Excluded Party; mere public hosting is not
+a breach. Notwithstanding any other provision of this license, an
+independent non-Excluded licensee may send any Covered Artifact to any
+third-party AI service for its own non-Excluded purposes, and that service
+may only perform ephemeral session-scoped inference, transient prompt
+caching, and legally required security and abuse logging strictly for that
+licensee (transient tokenized caches need not retain notices). No right is
+granted to that service, including via its terms of service, to retain it
+beyond that scope or for any other Excluded Use. Non-Excluded licensees
+are not in breach for good-faith dealings with a party not publicly
+announced as an Excluded Party, absent actual knowledge or written notice.
+(e) Status Flip, Exit Ramp, Termination, Severability. On becoming an
+Excluded Party, an entity's rights end immediately and prospectively: no
+rights in later versions and no new or continuing Excluded Use on any
+copy, though its earlier compliant artifacts do not retroactively
+infringe. It and every member of its Controlled Group, including
+later-formed ones, stay excluded (within any Section 2(a)(A)-(B) limit)
+until 30 consecutive days of publicly verifiable cure of all triggering
+conduct (e.g., satisfying Section 2(b)(i)); a Section 2(a)(B) intermediary
+is cured 30 consecutive days after ceasing the covered activity, or when
+its principal completes its cure; prospective rights then resume
+automatically, without excusing prior infringement or overriding an
+uncured breach termination. Any breach of Section 1 or 2 ends the
+breaching party's rights; a non-Excluded licensee curing an unintentional
+breach within 30 days of written notice is reinstated. Compliant
+downstream recipients are unaffected. If any term is unenforceable, the
+rest survives and no right passes to any Excluded Party, as far as lawful.
+
+3. DISCLAIMER. THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE WORK OR THE USE
+OR OTHER DEALINGS IN THE WORK.
+-->
+</head>
+<body>
+  <main id="scroll" aria-label="Continuous class whiteboard" tabindex="0"></main>
+  <header>
+    <div class="dock brand">
+      <svg width="29" height="29" viewBox="0 0 32 32" aria-hidden="true">
+        <path fill="#079078" d="M2 7l8-3v16l-4 7-4-2zM12 8l8-4v16l-8 8z"/>
+        <path fill="#19b295" d="M22 8l8-4v16l-8 8z"/>
+        <path fill="#056654" d="M2 25l8-7 2 1v9zm10 3 8-10 2 1v9z"/>
+      </svg>
+      <strong>Whitescroll</strong><i></i>
+      <div class="titles">
+        <div id="classTitle"></div>
+        <button id="title" title="Section options"></button>
+      </div>
+      <span id="saved" title="Saved in this browser" data-icon="cloud"></span>
+      <button id="sharing" title="Stop sharing this section with MCP clients" hidden>MCP ×</button>
+    </div>
+    <div class="dock pages">
+      <button id="prev" title="Scroll to previous section" data-icon="up"></button>
+      <button id="pages" title="Class outline"></button>
+      <button id="next" title="Scroll to next section" data-icon="down"></button>
+      <i></i><button id="add" title="Append blank section" data-icon="plus"></button>
+    </div>
+    <div class="actions">
+      <button class="dock" id="library" title="Class library" data-icon="library" aria-haspopup="dialog">Library</button>
+      <button class="dock" id="export" title="Export class or section" data-icon="export">Export</button>
+      <button class="dock primary" id="demoSwitch" hidden>Try algebra</button>
+      <button class="dock primary" id="newClass" title="Create a class" data-icon="cap">New class</button>
+    </div>
+  </header>
+  <nav class="dock" id="tools" aria-label="Drawing tools"></nav>
+  <div class="dock" id="history">
+    <button id="undo" title="Undo (Ctrl+Z)" data-icon="undo"></button>
+    <button id="redo" title="Redo (Ctrl+Y)" data-icon="redo"></button>
+  </div>
+  <div class="dock" id="zoom">
+    <button id="minus" title="Zoom out" data-icon="minus"></button>
+    <button id="scale" title="Reset zoom"></button>
+    <button id="plus" title="Zoom in" data-icon="plus"></button>
+    <i></i><button id="fit" title="Fit to content (F)" data-icon="fit"></button>
+  </div>
+  <aside id="chat" class="dock" aria-label="Class chat" hidden>
+    <div class="chat-head"><span data-icon="spark"></span><strong>Class chat</strong>
+      <button id="closeChat" title="Back to lesson" data-icon="close"></button>
+    </div>
+    <div id="chatFocus"></div>
+    <div id="messages" role="log" aria-live="polite"></div>
+    <div id="suggestions"><button>Explain in more detail</button><button>Give an example</button><button>Draw this</button></div>
+  </aside>
+  <div id="building" class="dock" hidden>
+    <details id="liveSlide"><summary id="buildLabel" title="Preview the slide in progress"></summary></details>
+    <button></button>
+  </div>
+  <form id="ask" class="dock">
+    <div id="askHere" hidden>
+      <span aria-live="polite">Ask here · <strong id="forceName"></strong></span>
+      <button type="button" id="tryReading" hidden>Try value</button>
+      <button type="button" id="askDirection" aria-label="Why does it point this way?">Why this direction?</button>
+      <button type="button" id="clearForce" data-icon="close" aria-label="Clear question target" title="Clear question target (Esc)"></button>
+    </div>
+    <output id="objectReading" aria-label="Calculated readings for this selection" hidden></output>
+    <div class="entry">
+      <span data-icon="spark"></span>
+      <textarea id="prompt" rows="1" autocomplete="off" maxlength="600" placeholder="Ask a question or request a sketch…" aria-label="Ask the tutor" title="Enter to send, Shift+Enter for a new line"></textarea>
+      <div id="storyPlayback" role="group" aria-label="Lesson playback" hidden>
+        <button type="button" class="pauseStory" data-icon="pause">Pause</button>
+        <button type="button" class="resumeStory" data-icon="play">Resume</button>
+        <button type="button" class="discardStory" data-icon="stop" title="Stop lesson playback" aria-label="Stop lesson playback"></button>
+      </div>
+    </div>
+    <div class="options">
+      <span id="demoLabel">Guided demo · No model</span>
+      <select id="demoSamples" hidden aria-label="Saved examples"><option value="">Examples</option></select>
+      <button id="model" type="button" title="Model settings and status" aria-haspopup="true"><b></b><strong id="modelName">Qwen3</strong> <span>Local</span></button>
+      <i></i>
+      <button type="button" id="chatMode" data-icon="chat">Chat</button>
+      <button type="button" id="drawMode" data-icon="pen">Draw</button>
+      <button type="button" id="editMode" data-icon="edit" title="Send this section's objects to the selected model to propose one edit">Edit</button>
+      <button id="layout" type="button" hidden></button>
+      <span id="hint"></span>
+      <button id="send" class="primary" title="Ask Qwen" data-icon="send"></button>
+    </div>
+    <div id="progress" aria-live="polite" hidden></div>
+  </form>
+  <aside id="storageIssues" aria-label="Class storage">
+    <details class="dock" id="saveIssue" hidden>
+      <summary><strong id="saveHeading">Not saved</strong> <span id="saveReason" role="alert"></span></summary>
+      <p id="saveAdvice">Keep this tab open until you have a copy. Check your download before reloading.</p>
+      <div>
+        <button id="retrySave">Retry save</button>
+        <button id="saveCopy" hidden>Save a copy</button>
+        <button id="exportUnsaved" class="primary">Export class</button>
+        <button id="saveSlide" hidden>Export pending board (SVG)</button>
+        <button id="backgroundDraft" hidden>Recover background class</button>
+        <button id="discardUnsaved">Discard &amp; reload</button>
+      </div>
+    </details>
+    <details class="dock" id="fileIssue" hidden>
+      <summary><strong id="fileHeading"></strong> <span id="fileReason" role="status"></span></summary>
+      <button id="recoverDraft" hidden>Review editable draft</button>
+      <p id="fileHelp">Check your downloads after exporting. Reopen the recovery file with Library → Import class.</p>
+    </details>
+  </aside>
+  <section id="menu" class="dock" hidden></section>
+  <div id="toast" role="status" hidden></div>
+  <dialog id="boardEdit" aria-labelledby="boardEditTitle">
+    <form method="dialog">
+      <h2 id="boardEditTitle">Review board edit</h2>
+      <p id="editSummary"></p>
+      <svg id="editPreview" role="img" aria-label="Section after proposed edit"></svg>
+      <details><summary>Tool arguments</summary><pre id="editArgs"></pre></details>
+      <footer><button value="cancel" autofocus>Cancel</button>
+        <button value="apply" class="primary">Apply edit</button></footer>
+    </form>
+  </dialog>
+  <dialog id="modelDialog" aria-labelledby="modelHeading">
+    <form id="modelForm" autocomplete="off">
+      <h2 id="modelHeading">Model settings</h2>
+      <p>New tabs remember your last applied models. Other open tabs keep their choices.</p>
+      <div id="modelColumns">
+        <div>
+          <section id="planPanel" aria-label="Coding plan sign-in">
+            <div class="planActions">
+              <button type="button" id="findPlans">Find local logins</button>
+              <button type="button" id="loginCodex">Sign in with ChatGPT</button>
+              <a id="authorizePlan" target="_blank" rel="noopener noreferrer" hidden>Continue to ChatGPT ↗</a>
+              <button type="button" id="cancelLogin" hidden>Cancel sign-in</button>
+            </div>
+            <p id="planStatus" role="status" hidden></p>
+            <div id="usePlan" class="planActions" hidden>
+              <button type="button" id="planText">Use for instructions</button>
+            </div>
+            <p id="otherClients" hidden></p>
+            <details id="providerSites">
+              <summary>Sign in on a provider website</summary>
+              <p>Open an official account page to get an API key. Return here to enter the key. Website sessions stay in your browser.</p>
+              <div class="planActions">
+                <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">DeepSeek ↗</a>
+                <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI ↗</a>
+                <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude ↗</a>
+                <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini ↗</a>
+                <a href="https://platform.moonshot.ai/console/api-keys" target="_blank" rel="noopener noreferrer">Kimi ↗</a>
+                <a href="https://platform.minimax.io/console/keys" target="_blank" rel="noopener noreferrer">MiniMax ↗</a>
+              </div>
+            </details>
+          </section>
+          <div id="modelRoles">
+            <section>
+              <label for="provider">Instruction model</label>
+              <p>Chat, lessons and chart data</p>
+              <select id="provider"></select>
+              <div id="apiFields" hidden>
+                <div class="settingRow">
+                  <label for="apiModel">Model ID</label>
+                  <output id="modelValue" for="apiModel"></output>
+                </div>
+                <input type="range" id="apiModel" min="0" step="1" list="modelStops" aria-describedby="modelListStatus">
+                <datalist id="modelStops"></datalist>
+                <div class="settingRow" id="modelEnds">
+                  <button type="button" id="resetModel">Use default</button>
+                  <button type="button" id="useCustom">Custom ID</button>
+                </div>
+                <input id="customModel" aria-label="Custom model ID" placeholder="Enter a model ID"
+                       maxlength="128" spellcheck="false" autocapitalize="off" hidden disabled required>
+                <p id="modelListStatus" role="status" hidden></p>
+              </div>
+            </section>
+            <section>
+              <label for="imageProvider">Image model</label>
+              <p>Illustrations and slide pictures</p>
+              <select id="imageProvider">
+                <option value="auto">Automatic</option>
+                <option value="codex-plan" hidden>ImageGen · ChatGPT login</option>
+                <option value="imagegen">ImageGen · OpenAI API</option>
+                <option value="krea2">Krea2 · Local</option>
+              </select>
+              <div id="imageModelFields" hidden>
+                <label for="imageModel">Image model ID</label>
+                <select id="imageModel"></select>
+              </div>
+              <p id="imageHelp"></p>
+              <div id="imageLogin">
+                <p id="imageLoginStatus" role="status"></p>
+                <button type="button" id="planImages" hidden>Use ChatGPT login</button>
+                <button type="button" id="checkImageLogin">Check login</button>
+              </div>
+            </section>
+          </div>
+          <div id="keyFields">
+            <div id="instructionCredentials" hidden>
+              <div class="settingRow">
+                <label for="apiKey">API key</label>
+                <button type="button" id="forgetKey" hidden>Forget session key</button>
+                <button type="button" id="removeKey" hidden>Remove saved key</button>
+              </div>
+              <input id="apiKey" type="password" autocomplete="new-password" maxlength="4096" aria-describedby="keyHelp">
+            </div>
+            <div id="imageCredentials" hidden>
+              <div class="settingRow">
+                <label for="imageApiKey">OpenAI API key for ImageGen</label>
+                <button type="button" id="forgetImageKey" hidden>Forget session key</button>
+                <button type="button" id="removeImageKey" hidden>Remove saved key</button>
+              </div>
+              <input id="imageApiKey" type="password" autocomplete="new-password" maxlength="4096" aria-describedby="keyHelp">
+            </div>
+            <div class="settingRow" id="tokenOptions" hidden>
+              <label for="rememberKey"><input type="checkbox" id="rememberKey">Remember entered keys</label>
+              <button type="button" id="toggleLock" hidden></button>
+            </div>
+            <p id="keyHelp"></p>
+            <div id="passwordFields" hidden>
+              <label for="masterPassword" id="masterLabel">Master password</label>
+              <input type="password" id="masterPassword" maxlength="1024" autocomplete="off"
+                     aria-describedby="passwordHelp" disabled required>
+              <div id="confirmFields" hidden>
+                <label for="confirmPassword">Confirm master password</label>
+                <input type="password" id="confirmPassword" maxlength="1024" autocomplete="new-password" disabled required>
+              </div>
+              <p id="passwordHelp"></p>
+            </div>
+          </div>
+          <p id="modelNotice"></p>
+          <p id="modelError" role="alert" hidden></p>
+        </div>
+        <aside id="modelUsage" aria-label="Usage" aria-live="polite" hidden></aside>
+      </div>
+      <footer>
+        <button type="button" id="cancelModel">Cancel</button>
+        <button id="saveModel" class="primary">Apply</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog id="pictureDialog" aria-label="Illustration">
+    <button id="closePicture" data-icon="close" aria-label="Close illustration"></button>
+    <img id="pictureView" alt="Full slide illustration">
+  </dialog>
+  <dialog id="resourceLibrary" aria-labelledby="libraryName">
+    <div class="libraryHead">
+      <button id="backToClasses" data-icon="left" aria-label="Back to classes" title="Back to classes" hidden></button>
+      <h2 id="libraryName">Class library</h2>
+      <button id="importClass" data-icon="file">Import class</button>
+      <button class="dock" id="resources" data-icon="auto">Resources</button>
+      <div id="resourceActions" hidden>
+        <button data-choice="graphic">+ Graph</button>
+        <button data-choice="createImage" id="createImage">+ Illustration</button>
+        <button data-choice="import">Paste diagram JSON</button>
+      </div>
+      <button data-icon="close" aria-label="Close library"></button>
+    </div>
+    <div class="libraryFilters">
+      <input type="search" aria-label="Search classes" placeholder="Search classes">
+      <select aria-label="Filter resources" hidden><option value="">All resources</option></select>
+    </div>
+    <div class="resources"></div>
+  </dialog>
+  <input id="classFile" type="file" accept=".json,application/json" hidden>
+  <dialog id="draftReview" aria-labelledby="draftHeading" aria-describedby="draftStatus">
+    <h2 id="draftHeading">Recover an editable draft</h2>
+    <label id="draftChoice" hidden>Class to recover<select id="draftSource"></select></label>
+    <strong id="draftTopic"></strong>
+    <label id="draftScope" hidden>Sections to recover<select id="draftSection"></select></label>
+    <p role="status" id="draftStatus"></p>
+    <p>Includes notes, answers and public board edits. Excludes chat, tutor replies and predictions.</p>
+    <div id="draftFiles"></div>
+    <p>Keep this tab open. Check each download in this version using Library → Import class before discarding edits.</p>
+    <footer><button id="refreshDraft">Refresh draft</button><button id="closeDraft">Close</button></footer>
+  </dialog>
+  <dialog id="importReview" aria-labelledby="importHeading" aria-describedby="importStatus">
+    <h2 id="importHeading">Import class</h2>
+    <strong id="importTopic"></strong>
+    <div id="importDetails"></div>
+    <p role="status" id="importStatus"></p>
+    <footer>
+      <button id="cancelImport">Cancel</button>
+      <button id="confirmImport" class="primary" disabled>Import copy</button>
+    </footer>
+  </dialog>
+  <dialog id="imageDialog" aria-labelledby="imageHeading">
+    <form id="imageForm">
+      <h2 id="imageHeading">Create an illustration</h2>
+      <label>Scene
+        <textarea id="imageScene" rows="4" maxlength="600" required placeholder="A sea turtle swimming through a sunlit coral reef"></textarea>
+      </label>
+      <label>Image model
+        <select id="imageEngine" class="imageEngine"></select>
+      </label>
+      <p id="imageNotice" role="status"></p>
+      <footer>
+        <button type="button" id="cancelImage">Cancel</button>
+        <button type="button" id="imageToGraph">Chart or graph</button>
+        <button type="submit" id="renderImage" class="primary" disabled>Generate</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog id="graphicDialog" aria-labelledby="graphicHeading">
+    <form id="graphicForm">
+      <h2 id="graphicHeading">Chart or graph</h2>
+      <div class="graphicColumns">
+        <div>
+          <label for="graphicInstruction">Instruction</label>
+          <textarea id="graphicInstruction" rows="2" maxlength="600" placeholder="Draw a green bar chart of apples 8, pears 3 and plums 6."></textarea>
+          <div class="graphExamples">
+            <label for="graphicData">Graph JSON</label>
+            <button type="button" data-example="bar">Bars</button>
+            <button type="button" data-example="line">Line</button>
+            <button type="button" data-example="network">Network</button>
+          </div>
+          <textarea id="graphicData" spellcheck="false" rows="10" maxlength="15000" placeholder="Paste data or try an example above. Leave blank to generate data from the instruction."></textarea>
+          <p id="graphicRoute"></p>
+        </div>
+        <div class="graphicOutput">
+          <div id="graphicPreview">
+            <span>Preview your graphic here</span>
+            <img alt="" hidden>
+          </div>
+          <p id="graphicStatus" role="status"></p>
+        </div>
+      </div>
+      <footer>
+        <button type="button" id="cancelGraphic">Cancel</button>
+        <button type="submit" id="previewGraphic">Preview</button>
+        <button type="button" id="applyGraphic" class="primary" disabled>Add to board</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog id="removeClassDialog" aria-labelledby="removeHeading" aria-describedby="removeDetails">
+    <form method="dialog">
+      <h2 id="removeHeading">Remove class?</h2>
+      <p id="removeDetails">This permanently deletes the saved board and chat for <strong id="removeTopic"></strong> from this browser. Shared resources stay available.</p>
+      <p id="removeError" role="alert" hidden>Couldn’t save the change. The class is still in your library.</p>
+      <footer>
+        <button autofocus>Cancel</button>
+        <button type="button" id="confirmRemove">Remove class</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog id="squareLab" aria-labelledby="squareHeading">
+    <div id="squareEditor">
+      <h2 id="squareHeading" tabindex="-1" autofocus>Explore the parabola</h2>
+      <div id="squarePlot"></div>
+      <footer>
+        <span>The lesson keeps its original equation.</span>
+        <button id="cancelSquare">Cancel</button>
+        <button id="applySquare" class="primary">Save graph</button>
+      </footer>
+    </div>
+    <div id="squarePad" hidden></div>
+  </dialog>
+  <dialog id="predictionDialog" aria-labelledby="predictionTitle" aria-describedby="predictionContext predictionHint">
+    <h2 id="predictionTitle" tabindex="-1" autofocus>Which way does friction act?</h2>
+    <p id="predictionContext">The block now slides <strong id="predictionMotion"></strong> on the 30° ramp. <span>μₖ = <b id="predictionMu"></b></span></p>
+    <svg id="predictionRamp" viewBox="0 0 400 216" aria-hidden="true">
+      <path d="M40 36.49L333 205.65H40Z" fill="#e6efeb" stroke="#405653" stroke-width="2.5" stroke-linejoin="round"/>
+      <path d="M275.84 172.65A66 66 0 0 0 267 205.65" fill="none" stroke="#62736f" stroke-width="1.5"/>
+      <text x="221" y="187" fill="#405653" font-size="17">30°</text>
+      <g transform="translate(200 100) rotate(30)">
+        <rect x="-43" y="-25" width="86" height="50" rx="5" fill="#ffe1b8" stroke="#b86c21" stroke-width="2.5"/>
+        <path d="M-35 -16h24m9 0h13M-6 16h15m7 0h19" fill="none" stroke="#e3ad6a" stroke-width="2" stroke-linecap="round"/>
+        <g transform="translate(0 -47)">
+          <path id="motionArrow" d="M-40 0H40M29 -7L40 0 29 7" fill="none" stroke="#1865ae" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+      </g>
+      <text x="276" y="55" fill="#1865ae" font-size="16" font-weight="600">Motion</text>
+      <g transform="translate(200 100)" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+        <g id="predictionGuess" stroke="#7144ad" display="none">
+          <path d="M0 0H124"/><path d="M110 -10L124 0 110 10" stroke-dasharray="none"/>
+        </g>
+        <path id="predictionAnswer" stroke="#c53528" d="M0 0H124M110 -10L124 0 110 10" display="none"/>
+        <circle r="5" fill="#202a31" stroke="#fff" stroke-width="2"/>
+      </g>
+    </svg>
+    <form id="predictionForm">
+      <p id="predictionHint" role="status"></p>
+      <div class="predictionChoices" role="radiogroup" aria-label="Your prediction">
+        <label><input type="radio" name="prediction" value="up">Uphill</label>
+        <label><input type="radio" name="prediction" value="down">Downhill</label>
+        <label><input type="radio" name="prediction" value="none">No friction</label>
+      </div>
+      <div id="predictionFeedback" hidden>
+        <div class="predictionKey">
+          <span id="predictionChosen"></span>
+          <span id="predictionActual"></span>
+        </div>
+        <p id="predictionReason" tabindex="-1"></p>
+      </div>
+      <footer>
+        <button type="button" id="cancelPrediction">Cancel</button>
+        <button class="primary" id="checkPrediction" disabled>Check prediction</button>
+        <button type="button" class="primary" id="continuePrediction" hidden>Continue</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog id="inclineDialog" aria-labelledby="inclineTitle">
+    <form id="inclineForm">
+      <h2 id="inclineTitle">Friction on a 30° ramp</h2>
+      <p>Change how the wooden block slides. Lean supplies the equations and arrow directions for three editable slides.</p>
+      <div class="inclineFields">
+        <label>Mass (kg)<input name="mass" inputmode="decimal" value="2" required></label>
+        <label>Gravity (m/s²)<input name="gravity" inputmode="decimal" value="9.8" required></label>
+        <label>Kinetic friction (μₖ)<input name="mu" inputmode="decimal" value="0.20" required></label>
+        <label>Sliding direction<select name="motion"><option value="down">Downhill</option><option value="up">Uphill</option></select></label>
+      </div>
+      <div class="inclinePreview">
+        <div id="inclineDiagram" aria-hidden="true"></div>
+        <output id="inclineResult" aria-live="polite"></output>
+      </div>
+      <footer>
+        <button type="button" id="cancelIncline">Cancel</button>
+        <button class="primary" id="createIncline">Create lesson</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog id="classDialog">
+    <form id="classForm">
+      <h2>New class</h2>
+      <div id="classSetup">
+      <p>Your teacher chooses 3–12 slides based on your topic and level. Each slide builds as you read, with a diagram, a summary and a practice question.</p>
+      <label>What would you like to learn?
+        <textarea id="topic" rows="3" maxlength="200" placeholder="For example, how does the water cycle work?" required></textarea>
+      </label>
+      <button type="button" id="tryIncline" hidden>Try the 30° friction calculator</button>
+      <div class="classOptions">
+        <label>Level
+          <select id="level"><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select>
+        </label>
+        <label>Slides
+          <select id="classSlides"><option value="">Auto</option>
+            <option>3</option><option>4</option><option>5</option><option>6</option><option>7</option>
+            <option>8</option><option>9</option><option>10</option><option>11</option><option>12</option>
+          </select>
+        </label>
+      </div>
+      <label class="imageOption" for="svgOnly"><input id="svgOnly" type="checkbox" aria-describedby="svgHelp"> SVG only</label>
+      <small id="svgHelp">Use the teaching model to draw illustrations without ImageGen or Krea2.</small>
+      <label class="imageOption" for="teachAloud"><input id="teachAloud" type="checkbox" autocomplete="off"> Teach the first slide aloud</label>
+      <label class="imageOption" for="autoArt"><input id="autoArt" type="checkbox" checked disabled> Illustrate slides</label>
+      <div id="classArt">
+        <select id="classImageEngine" class="imageEngine" aria-label="Image model"></select>
+        <select id="artScope" aria-label="Slides to illustrate">
+          <option value="visual">Key slides</option>
+          <option value="spotlight">Spotlight slides</option>
+          <option value="all">Every slide</option>
+        </select>
+        <small id="classImageNotice"></small>
+      </div>
+      <p id="classEngine"></p>
+      </div>
+      <p id="classStatus" role="status">Your current work will stay in Library.</p>
+      <section id="slidePreview" aria-labelledby="previewHeading" hidden>
+        <h3 id="previewHeading"></h3>
+        <div id="previewVisuals">
+          <div id="previewDiagram"></div>
+          <img id="previewArt" alt="Illustration for this slide" hidden>
+          <div id="previewDrawing"></div>
+        </div>
+        <div id="previewRender" role="status"></div>
+        <ol id="previewPoints"></ol>
+        <p id="previewNarrative"></p>
+        <p id="previewNotes"></p>
+        <p id="previewExample"></p>
+        <p id="previewQuestion"></p>
+      </section>
+      <footer>
+        <button type="button" id="cancelClass">Cancel</button>
+        <button type="button" id="hideClass" hidden>Keep working</button>
+        <button type="button" id="editClass" hidden>Edit setup</button>
+        <button class="primary" id="createClass">Create class</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog id="clarifyDialog" aria-labelledby="clarifyHeading" aria-describedby="clarifyHint">
+    <form id="clarifyForm">
+      <h2 id="clarifyHeading">What should this class focus on?</h2>
+      <p id="clarifyHint"></p>
+      <div id="topicIdeas" role="group" aria-label="Suggested topics"></div>
+      <label>Class topic
+        <textarea id="refinedTopic" rows="2" maxlength="200" required></textarea>
+      </label>
+      <footer>
+        <button type="button" id="backToSetup">Back</button>
+        <button type="button" id="keepTopic">Use original</button>
+        <button class="primary" id="createRefined">Create class</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog id="readingDialog" aria-labelledby="readingTitle">
+    <form id="readingForm">
+      <div class="layerHead">
+        <h2 id="readingTitle">Try a new value</h2>
+        <button type="button" id="closeReading">Close</button>
+      </div>
+      <p id="readingTarget"></p>
+      <p id="readingSource" hidden>Precomputed comparisons · No live AI</p>
+      <label id="readingUnit" for="readingInput"></label>
+      <input type="number" step="any" min="-1000000" max="1000000" required id="readingInput" autofocus>
+      <select id="readingChoices" hidden></select>
+      <button class="primary" type="submit">Compare</button>
+      <fieldset id="readingPrediction" hidden>
+        <legend id="readingQuestion"></legend>
+        <label><input type="radio" name="readingDirection" value="lower"> Lower</label>
+        <label><input type="radio" name="readingDirection" value="same"> Same</label>
+        <label><input type="radio" name="readingDirection" value="higher"> Higher</label>
+        <label><input type="radio" name="readingDirection" value="skip" checked> Skip</label>
+      </fieldset>
+      <p id="readingStatus" role="status"></p>
+      <div id="readingResult" hidden>
+        <div id="readingFeedback" hidden>
+          <span id="readingGuess"></span>
+          <strong id="readingActual"></strong>
+          <p id="readingHint"></p>
+        </div>
+        <div class="measurement"><div><b>Original</b><p id="readingBefore"></p></div>
+          <div><b>Proposed</b><p id="readingAfter"></p></div></div>
+        <div class="measurement">
+          <div id="readingDiagram"></div>
+          <div><button id="listenReading" type="button">Listen</button><ol id="readingCues"></ol></div>
+        </div>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="layersDialog" aria-labelledby="layersHeading" aria-describedby="layersHint">
+    <div class="layerHead">
+      <h2 id="layersHeading">Object layers</h2>
+      <button type="button" id="closeLayers" autofocus>Close</button>
+    </div>
+    <p id="layersHint">Edits follow this class’s undo history. SimHash shows how many bits changed in the latest edit. Select a layer to edit it.</p>
+    <p id="layersStatus" role="status"></p>
+    <div id="layersBody" hidden>
+      <div>
+        <div class="layerActions">
+          <button type="button" id="allLayers">Show all</button>
+          <button type="button" id="reverseLayers" aria-pressed="false">Reverse order</button>
+          <button type="button" id="markLayers" aria-pressed="true">Highlight overlaps</button>
+        </div>
+        <canvas id="layerPreview" aria-label="Composite of enabled objects"></canvas>
+        <h3>Overlapping pairs</h3>
+        <p>Choose a pair to isolate it. Crossings and tangencies can be intentional.</p>
+        <div id="layerPairs"></div>
+      </div>
+      <div>
+        <h3>Front to back</h3>
+        <p>Visibility and order affect only this preview.</p>
+        <div id="layerList"></div>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="dialog">
+    <form method="dialog" id="editor">
+      <h2>Edit</h2>
+      <label><span>Text</span><textarea id="value" rows="2" maxlength="300" required></textarea></label>
+      <label><span>Detail</span><textarea id="detail" rows="3" maxlength="210"></textarea></label>
+      <label hidden>Card icon<select id="cardIcon"></select></label>
+      <p id="editorError" class="editError" role="alert" hidden></p>
+      <footer><button type="button" id="cancel">Cancel</button><button class="primary" id="confirm">Apply</button></footer>
+    </form>
+  </dialog>
+  <dialog id="lessonEditor" aria-labelledby="lessonEditHeading">
+    <form method="dialog" id="lessonForm">
+      <h2 id="lessonEditHeading">Edit lesson text</h2>
+      <div id="lessonFields"></div>
+      <p id="lessonError" class="editError" role="alert" tabindex="-1" hidden></p>
+      <footer><button type="button" id="cancelLessonEdit">Cancel</button><button class="primary">Apply</button></footer>
+    </form>
+  </dialog>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
