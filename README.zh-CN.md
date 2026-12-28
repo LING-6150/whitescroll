@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/whitescroll-trailer.mp4"><img width="158" src="docs/preview/play-zh.svg" alt="观看 30 秒宣传片"></a>
+  <a href="https://cdn.jsdelivr.net/gh/LING-6150/whitescroll@main/docs/whitescroll-trailer.mp4"><img width="158" src="docs/preview/play-zh.svg" alt="观看 30 秒宣传片"></a>
   &nbsp;
   <a href="https://ling-6150.github.io/whitescroll/"><img width="158" src="docs/preview/try-zh.svg" alt="打开浏览器试玩"></a>
 </p>
@@ -19,7 +19,7 @@
   <a href="#lean-4-验算什么">Lean 4 验算什么</a> · <a href="#接入模型自由追问">快速开始</a> · <a href="README.md">English</a>
 </p>
 
-<a href="docs/whitescroll-trailer.mp4"><img width="100%" src="docs/preview/film.gif" alt="观看 30 秒宣传片 · 斜面摩擦力、拖动抛物线、修改计算结果"></a>
+<a href="https://cdn.jsdelivr.net/gh/LING-6150/whitescroll@main/docs/whitescroll-trailer.mp4"><img width="100%" src="docs/preview/film.gif" alt="观看 30 秒宣传片 · 斜面摩擦力、拖动抛物线、修改计算结果"></a>
 
 **木块沿斜面上滑，摩擦力指向哪里？** [画出你的预测](https://ling-6150.github.io/whitescroll/)，点 **Check prediction** 揭晓答案。无需安装或 API 密钥。
 
