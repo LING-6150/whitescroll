@@ -19,18 +19,29 @@
   <a href="#what-lean-4-checks">Lean 4 checks</a> · <a href="#set-up-the-full-app">Quick start</a> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-<a href="https://cdn.jsdelivr.net/gh/LING-6150/whitescroll@main/docs/whitescroll-trailer.mp4"><img width="100%" src="docs/preview/film.gif" alt="Watch the 30-second trailer · Friction, a moving parabola and a calculation edit"></a>
+<a href="https://ling-6150.github.io/whitescroll/"><img width="100%" src="docs/preview/sentence.gif" alt="Dragging the Moon changes the number in the sentence. Changing the sentence redraws the figure. Open the demo."></a>
 
-**A block slides uphill. Which way does friction point?** [Draw your prediction](https://ling-6150.github.io/whitescroll/), then select **Check prediction**. No installation or API key needed.
+**Change a yellow word or drag the drawing. The other one follows.** [Try it in your browser](https://ling-6150.github.io/whitescroll/). No installation or API key needed.
+
+| Open | Try this | Watch what changes |
+| --- | --- | --- |
+| [Eclipse](https://ling-6150.github.io/whitescroll/#eclipse/30/250) | Shrink the Moon from **30** to **14** | Its full shadow no longer reaches Earth. Whitescroll declines to draw a total eclipse and says why |
+| [Friction](https://ling-6150.github.io/whitescroll/#friction) | Pull the red arrow the way you think friction points | Your guess is compared with the calculated direction |
+| [Circuit](https://ling-6150.github.io/whitescroll/#circuit) | Drag **4 Ω** to **8 Ω** | Current falls from 1 A to 0.75 A |
+| [Parabola](https://ling-6150.github.io/whitescroll/#parabola) | Drag the vertex | Both equations and the sentence update together |
+
+The demo runs without a live model. Its eclipse, circuit and friction figures were saved from Whitescroll’s own engine. Your browser computes the parabola.
+
+<a href="https://cdn.jsdelivr.net/gh/LING-6150/whitescroll@main/docs/whitescroll-trailer.mp4"><img width="100%" src="docs/preview/film.gif" alt="Watch the 30-second trailer · Friction, a moving parabola and a calculation edit"></a>
 
 *The [trailer](docs/demo.md#whitescroll-trailer) uses a pre-generated circuit reply. The Calculated mark is a preview feature.*
 
 <details>
-<summary>Three more experiments · Parabola, circuit and kinetic energy</summary>
+<summary>Go further on the whiteboard · Lessons, circuit and kinetic energy</summary>
 
-Select **Continue** after checking your prediction. The demo runs without a live model. The ramp and parabola are built in. The two saved classes offer precomputed comparisons for the listed values.
+[Open the whiteboard](https://ling-6150.github.io/whitescroll/board.html) for step-by-step lessons, drawing tools and export. The ramp and parabola lessons are built in. The two saved classes offer precomputed comparisons for the listed values.
 
-| In the demo | Try this | Watch what changes |
+| On the whiteboard | Try this | Watch what changes |
 | --- | --- | --- |
 | **Try algebra** | Open **Explore graph** and drag the vertex | Both forms of the quadratic update together |
 | **Examples → Series circuit** | Tap **4 Ω**, choose **8**, then **Compare** | Current falls from 1 A to 0.75 A |

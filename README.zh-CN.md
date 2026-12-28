@@ -19,18 +19,29 @@
   <a href="#lean-4-验算什么">Lean 4 验算什么</a> · <a href="#接入模型自由追问">快速开始</a> · <a href="README.md">English</a>
 </p>
 
-<a href="https://cdn.jsdelivr.net/gh/LING-6150/whitescroll@main/docs/whitescroll-trailer.mp4"><img width="100%" src="docs/preview/film.gif" alt="观看 30 秒宣传片 · 斜面摩擦力、拖动抛物线、修改计算结果"></a>
+<a href="https://ling-6150.github.io/whitescroll/"><img width="100%" src="docs/preview/sentence.gif" alt="拖动月亮，句子里的数字跟着变。改句子，图也会重画。点击打开试玩。"></a>
 
-**木块沿斜面上滑，摩擦力指向哪里？** [画出你的预测](https://ling-6150.github.io/whitescroll/)，点 **Check prediction** 揭晓答案。无需安装或 API 密钥。
+**改一个黄色的词，或直接拖图，另一边会跟着变。** [打开浏览器试玩](https://ling-6150.github.io/whitescroll/)，无需安装或 API 密钥。试玩界面为英文。
+
+| 打开 | 试着操作 | 看看有什么变化 |
+| --- | --- | --- |
+| [日食](https://ling-6150.github.io/whitescroll/#eclipse/30/250) | 把月亮半径从 **30** 缩到 **14** | 本影够不到地球，Whitescroll 拒绝画成日全食，并说明原因 |
+| [摩擦力](https://ling-6150.github.io/whitescroll/#friction) | 把红色箭头拉向你认为的摩擦力方向 | 白板用计算出的方向核对你的猜测 |
+| [电路](https://ling-6150.github.io/whitescroll/#circuit) | 把 **4 Ω** 拖到 **8 Ω** | 电流从 1 A 降到 0.75 A |
+| [抛物线](https://ling-6150.github.io/whitescroll/#parabola) | 拖动顶点 | 两种形式的表达式和句子同步变化 |
+
+试玩版不调用模型。日食、电路和摩擦力的图由 Whitescroll 的引擎预先算好，抛物线由浏览器计算。
+
+<a href="https://cdn.jsdelivr.net/gh/LING-6150/whitescroll@main/docs/whitescroll-trailer.mp4"><img width="100%" src="docs/preview/film.gif" alt="观看 30 秒宣传片 · 斜面摩擦力、拖动抛物线、修改计算结果"></a>
 
 *[宣传片](docs/demo.md#whitescroll-trailer)中的电路问答使用预生成的 AI 回复，Calculated 标识是预览功能。*
 
 <details>
-<summary>再试三个实验 · 抛物线、串联电路和动能</summary>
+<summary>到白板上继续 · 分步课程、串联电路和动能</summary>
 
-核对预测后，点 **Continue** 进入白板。试玩版不调用模型。斜面和抛物线是内置课，电路和动能是保存好的课程，只能对比预先算好的几组数值。[中文操作指南](docs/guide.zh-CN.md)
+[打开白板](https://ling-6150.github.io/whitescroll/board.html)，可以看分步课程、画批注和导出。斜面和抛物线是内置课，电路和动能是保存好的课程，只能对比预先算好的几组数值。[中文操作指南](docs/guide.zh-CN.md)
 
-| 在试玩里选择 | 试着操作 | 看看有什么变化 |
+| 在白板里选择 | 试着操作 | 看看有什么变化 |
 | --- | --- | --- |
 | **Try algebra** | 打开 **Explore graph**，拖动抛物线顶点 | 两种形式的二次函数表达式同步变化 |
 | **Examples → Series circuit** | 点 **4 Ω**，选 **8**，再点 **Compare** | 电流从 1 A 降到 0.75 A |
