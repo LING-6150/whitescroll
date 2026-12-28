@@ -197,6 +197,7 @@ def _reference_turns(turns):
 
 @dataclass(frozen=True)
 class RemoteModel:
+    independent_reviews = True  # Each completion opens its own HTTP stream.
     provider: str
     model: str
     key: str = field(repr=False)
@@ -259,7 +260,9 @@ class RemoteModel:
                         raise ModelError(str(exc)) from None
                     # These bounded claim batches share the output limit with
                     # reasoning. Choose the effort before the first reading.
-                    if verification_tool == STATEMENT_TOOL and verification_component == "claimChecks":
+                    if verification_tool == STATEMENT_TOOL and verification_component in (
+                            "claimChecks", "claimSource", "dependencies", "dependencyField",
+                            "quizTask", "quizResponse"):
                         body["reasoning_effort"] = MODEL_API["deepseek_claim_effort"]
                     endpoint = spec.base_url + "/beta" + spec.generation_path
                     body["tools"] = [dict(type="function", function=dict(

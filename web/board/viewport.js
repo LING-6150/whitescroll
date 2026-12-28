@@ -1,4 +1,5 @@
 import {bounds} from './scene.js';
+import {digest} from '../shared/digest.js';
 import {firstMark,lessonFrame} from './lesson-view.js';
 import {embedImages} from '../models/krea.js';
 
@@ -359,13 +360,6 @@ function intersection(a,b,pad=0){
 
 // Fingerprints are local diagnostics for the source layer. They deliberately
 // exclude the camera, transient reveal state and the preview stacking order.
-async function digest(source){
-  if(!globalThis.crypto?.subtle)return;
-  const bytes=new TextEncoder().encode(source);
-  const sum=await crypto.subtle.digest('SHA-256',bytes);
-  return Array.from(new Uint8Array(sum),n=>n.toString(16).padStart(2,'0')).join('');
-}
-
 function snapshot(node,clip,item,parent,backdrop=false){
   if(!node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))return;
   const m=node.parentElement.getScreenCTM();

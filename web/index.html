@@ -45,6 +45,11 @@
   <div class="dock" id="history">
     <button id="undo" title="Undo (Ctrl+Z)" data-icon="undo"></button>
     <button id="redo" title="Redo (Ctrl+Y)" data-icon="redo"></button>
+    <button id="checkpoints" title="Checkpoints" aria-label="Checkpoints" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 5v5h5M3 10a9 9 0 1 1 2 8M12 7v5l3 2"/>
+      </svg>
+    </button>
   </div>
   <div class="dock" id="zoom">
     <button id="minus" title="Zoom out" data-icon="minus"></button>
@@ -115,6 +120,19 @@
     </details>
   </aside>
   <section id="menu" class="dock" hidden></section>
+  <dialog id="checkpointDialog" aria-labelledby="checkpointHeading">
+    <div class="checkpointHead">
+      <h2 id="checkpointHeading">Checkpoints</h2>
+      <button type="button" id="checkpointClose" aria-label="Close checkpoints" data-icon="close"></button>
+    </div>
+    <p>Restore a saved version to edit it. Later versions stay here in this browser. Use Resume to generate the remaining slides.</p>
+    <p id="checkpointInfo" role="status" hidden></p>
+    <fieldset id="checkpointActions">
+      <button id="checkpointCut" class="primary" type="button" hidden></button>
+      <ol id="checkpointList" aria-label="Saved versions"></ol>
+      <button id="checkpointClear" type="button">Clear history</button>
+    </fieldset>
+  </dialog>
   <div id="toast" role="status" hidden></div>
   <dialog id="boardEdit" aria-labelledby="boardEditTitle">
     <form method="dialog">

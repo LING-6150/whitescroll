@@ -55,6 +55,7 @@ SCHEMA = {
         "models": dict.fromkeys(DEFAULT_MODELS, model_id),
         "image_model": model_id,
         "tool_idle_seconds": integer(1, 3600),
+        "claim_review_workers": integer(1, 4),  # Bound simultaneous hosted streams per page.
         "deepseek_claim_effort": lambda v: v in ("low", "high", "max"),
         "timeout_seconds": integer(1, 3600), "max_output_tokens": integer(256, 65536),
     },
@@ -114,6 +115,7 @@ def load(path):
             api.setdefault("tool_idle_seconds", 30)
             api.setdefault("max_output_tokens", 8192)
             api.setdefault("deepseek_claim_effort", "high")
+            api.setdefault("claim_review_workers", 3)
             models = api.setdefault("models", {})
             if isinstance(models, dict):
                 api["models"] = {**DEFAULT_MODELS, **models}

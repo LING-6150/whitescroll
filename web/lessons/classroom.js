@@ -534,6 +534,25 @@ function storyContext(pages,index){
 }
 
 export const liveImages=new WeakSet();
+// Always project the current committed prefix. Optional narrative excerpts
+// can repeat a public cue verbatim. Keep positional steps and quiz IDs intact.
+export function generationContext(owner,index,pages){
+  const history=stepHistory(owner,index,pages);
+  const priorPage=i=>pages?.find(p=>p.lesson?.index===i);
+  const priorQuestions=history&&!owner.svgOnly?history.map((_,i)=>priorPage(i).lesson.question):undefined;
+  const outline=owner.outline.map((name,i)=>i<index?excerpt(priorPage(i)?.name??name,90):name);
+  const seen=new Set([owner.topic,...outline,...(priorQuestions||[])]);
+  for(const item of history||[])for(const step of item.steps)seen.add(step.cue);
+  const material={stepHistory:history,priorQuestions,outline};
+  for(const [key,text] of Object.entries(storyContext(pages,index))){
+    if(text&&!seen.has(text)){
+      material[key]=text;
+      seen.add(text);
+    }
+  }
+  return material;
+}
+
 export function illustrationStatus(task){
   if(!task||task.png)return '';
   if(task.id)return '<button class="renderState viewPicture" data-picture="'+esc(task.id)+'">View illustration '+icon('fit',14)+'</button>';
@@ -1281,13 +1300,7 @@ export function classroom(ui) {
     // An edit may still be waiting for the debounced shelf write. Read the
     // live pages both at submission and when committing the response.
     const pages=()=>owner===book()?ui.state().pages:owner.state?.pages;
-    const material=()=>{
-      const current=pages(),history=stepHistory(owner,index,current);
-      const priorPage=i=>current.find(p=>p.lesson?.index===i);
-      return {...storyContext(current,index),stepHistory:history,
-        priorQuestions:history&&!owner.svgOnly?history.map((_,i)=>priorPage(i).lesson.question):undefined,
-        outline:owner.outline.map((name,i)=>i<index?excerpt(priorPage(i)?.name??name,90):name)};
-    };
+    const material=()=>generationContext(owner,index,pages());
     const current=material();
     const request={topic:owner.topic,level:owner.level,index,sequential:true,guided:true,sceneVersion:1,
                    slide_count:owner.slideCount??'auto',images,...current};
@@ -1672,6 +1685,15 @@ export function classroom(ui) {
     if(open)activateBook({...changes,active:shelf.books.length});
     else writeShelf(changes);
   }
+  function restoreVersion(owner){
+    const previous=book();
+    if(job||composing||ui.busy()||previous.id!==owner.id)
+      throw Error('The class changed. Reopen Checkpoints.');
+    const books=shelf.books.slice();
+    books[shelf.active]=owner;
+    stopReading();
+    activateBook({books,active:shelf.active});
+  }
   function switchBook(index){
     const target=shelf.books[index];
     return ui.transaction((save,temporary)=>{
@@ -1918,6 +1940,6 @@ export function classroom(ui) {
   $('cancelClass').onclick = () => {job?.abort();dialog.close();};
   dialog.oncancel = () => job?.abort();
   showProgress();
-  return {askObject,chat,showChat,resetRamp,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,importBook,removeBook,openExample,openTrial,openSquare,openIncline,
+  return {askObject,chat,showChat,resetRamp,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,restoreVersion,importBook,removeBook,openExample,openTrial,openSquare,openIncline,
     openInclineDemo,generating:()=>Boolean(job||composing)};
 }

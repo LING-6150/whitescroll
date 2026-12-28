@@ -129,6 +129,11 @@ class Missing:
     def __bool__(self):
         return bool(self.fields)
 
+    def protected_draft(self, document):
+        """Expose only the existing, non-writable occurrences to a new writer."""
+        from .confirmation import clean_context
+        return clean_context(document, (path for path, _ in self.fields.values()))
+
     def request(self, original, context, *, reviewed_text=False):
         # Collect data only. No tool selection, recursive planning or execution
         # is available here. The original typed command runs after the merge.
@@ -164,7 +169,9 @@ class Missing:
             system += " " + self.instruction
         keys = [json.dumps(json.dumps(name)+":") + ' (value | "null")' for name in fields]
         grammar = 'root ::= "{" ' + ' "," '.join(keys) + ' "}"\n' + JSON_GRAMMAR
-        request = {k:v for k,v in original.items() if k not in ("visual_tools","response_format")}
+        request = {k:v for k,v in original.items() if k not in (
+            "messages", "visual_tools", "response_format", "verification_tool",
+            "verification_component", "tool_shape_retry")}
         request.update(grammar=grammar, temperature=0, messages=[
             {"role":"system","content":system}, {"role":"user","content":prompt}])
         return request
@@ -398,6 +405,21 @@ class Missing:
                 {name:item["length"] for name,item in rejected.items()})
         # Do not send other repaired values or let the model edit their paths.
         data = dict(request=context.get("request", context.get("input")), overlength=rejected)
+        # A quiz key is scoped to its question, which may change the scenario.
+        # Keep the same assignment for the writer and independent selector.
+        binding = ""
+        if "answer" in rejected:
+            question = result.get("question", context.get("question"))
+            if isinstance(question, str) and question.strip():
+                if "question" not in rejected and question != data["request"]:
+                    data["question"] = question
+                location = ("overlength.question.text" if "question" in rejected else
+                            "question" if "question" in data else "request")
+                binding = (f" The answer belongs to the exact quiz in {location}. "
+                           "It may pose a different scenario from the class topic. Preserve "
+                           "which inputs vary, which stay fixed, the direction and the reason. "
+                           "Reject an answer to a different question even if it is correct.")
+                retry.instruction += binding
         values = structured_reply(retry.request(original, data), complete,
                                   InvalidFigure("Invalid shortening JSON."))
         fixed = retry._apply(result, values)
@@ -407,7 +429,7 @@ class Missing:
             "fact, action, object, quantity, unit and distinction, in the same language. "
             "Check what each subject does and to what. Reject vagueness, invented facts, "
             "metaphors replacing technical facts and omissions. The candidate must stand alone. "
-            "Choose reject if none preserves the meaning or if uncertain."))
+            "Choose reject if none preserves the meaning or if uncertain." + binding))
         for name, (path, _) in retry.fields.items():
             value = field_value(fixed, path)
             options = value if isinstance(value, list) else [value]

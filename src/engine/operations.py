@@ -1264,9 +1264,14 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                     # valid graph, user data or measurement to evade a check.
                     raise graphics.GraphError(reason) from None
                 try:
-                    fixed = gaps.fill(proposal, request, complete, dict(
-                        input=messages[-1]["content"], operation=op, arguments=args, diagnostic=reason),
-                        trace=trace,source=source)
+                    protected = gaps.protected_draft(proposal)
+                    context = dict(input=messages[-1]["content"], operation=op,
+                                   arguments=protected.get("args"))
+                    # Diagnostics can echo rejected values. A purely missing
+                    # component has no previous value to withhold.
+                    if protected == proposal:
+                        context["diagnostic"] = reason
+                    fixed = gaps.fill(proposal, request, complete, context, trace=trace, source=source)
                     if fixed == proposal:
                         if op != "annotate" or not hosted:
                             raise graphics.GraphError(reason)

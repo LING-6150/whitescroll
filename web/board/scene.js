@@ -813,7 +813,7 @@ export function ungroupVector(vector,steps,keepIds=false){
 
 // A routed graph edge moves with its endpoints. After an individual node
 // moves, use the ordinary live connector instead of stale routing points.
-function waypoints(edge,a,b){
+export function waypoints(edge,a,b){
   if(!edge.via?.length)return [];
   if(Math.abs(b.x-a.x-edge.dx)>.01||Math.abs(b.y-a.y-edge.dy)>.01){
     // Keep opposite directions in their own lanes when a node moves.

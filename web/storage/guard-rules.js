@@ -13,6 +13,7 @@ export const DEVICES = Object.freeze(["lamp", "resistor"]);
 export const PRODUCT_OPERATIONS = Object.freeze(["multiply"]);
 export const SELECTABLE_KINDS = Object.freeze(["art", "text", "box", "circle", "arrow", "pen", "link", "marker", "note", "bar", "dot", "node", "curve", "title", "label", "equation", "hub", "vector", "card", "picture", "followup"]);
 export const NON_SWITCH_ROLES = Object.freeze(["lamp", "resistor", "junction", "wire", "positive", "negative"]);
+export const OPEN_CHANGES = Object.freeze(["vary"]);
 export const FIRST_VIEWS = Object.freeze(["figure", "change"]);
 export const STEP_VIEWS = Object.freeze(["figure", "change", "keep"]);
 
@@ -320,6 +321,30 @@ export function inline_stop(node, incoming, outgoing, keep) {
 
 /**
  * @param {readonly string[]} scope
+ * @param {readonly string[]} questions
+ * @param {readonly string[]} answers
+ * @param {readonly string[]} reference
+ * @param {readonly string[]} before
+ * @param {readonly string[]} after
+ */
+export function quiz_binding(scope, questions, answers, reference, before, after) {
+  return (questions.length > 0 && questions.length <= 1 && (answers.length > 0 && answers.length <= 1 && ((new Set(scope).size === scope.length && (new Set(questions.concat(answers).concat(reference)).size === questions.concat(answers).concat(reference).length && (scope.every(id => questions.concat(answers).concat(reference).includes(id)) && questions.concat(answers).concat(reference).every(id => scope.includes(id))))) && before.length === after.length && before.every((x, i) => x === after[i]))));
+}
+
+/**
+ * @param {readonly string[]} scope
+ * @param {readonly string[]} hidden
+ * @param {readonly string[]} kept
+ * @param {readonly string[]} shown
+ * @param {readonly string[]} before
+ * @param {readonly string[]} after
+ */
+export function clean_context(scope, hidden, kept, shown, before, after) {
+  return ((new Set(scope).size === scope.length && (new Set(hidden.concat(kept)).size === hidden.concat(kept).length && (scope.every(id => hidden.concat(kept).includes(id)) && hidden.concat(kept).every(id => scope.includes(id))))) && (hidden.every(id => !shown.includes(id)) && (kept.length === shown.length && kept.every((x, i) => x === shown[i]) && before.length === after.length && before.every((x, i) => x === after[i]))));
+}
+
+/**
+ * @param {readonly string[]} scope
  * @param {readonly string[]} direct
  * @param {readonly string[]} shared
  */
@@ -363,6 +388,17 @@ export function port_bindings(contacts, required, notes, captions) {
  */
 export function frame_outline(corners, visited, sides, traced) {
   return ((new Set(visited).size === visited.length && (corners.every(id => visited.includes(id)) && visited.every(id => corners.includes(id)))) && (new Set(traced).size === traced.length && (sides.every(id => traced.includes(id)) && traced.every(id => sides.includes(id)))));
+}
+
+/**
+ * @param {readonly string[]} result
+ * @param {readonly string[]} available
+ * @param {readonly string[]} cited
+ * @param {readonly string[]} required
+ * @param {readonly string[]} expanded
+ */
+export function dependency_coverage(result, available, cited, required, expanded) {
+  return (result.length > 0 && result.length <= 1 && ((new Set(cited).size === cited.length && cited.every(id => available.includes(id))) && (result.every(id => !cited.includes(id)) && (new Set(cited.slice(0, 1)).size === 1 && (new Set(required.slice(0, 1)).size === 1 && (required.every(id => expanded.includes(id)) && expanded.every(id => required.includes(id))))))));
 }
 
 /**
@@ -426,6 +462,29 @@ export function bound_references(declared, refs) {
  */
 export function placement_text(target) {
   return target.length === 1 && ["text","note"].includes(target[0]);
+}
+
+/**
+ * @param {readonly string[]} before
+ * @param {readonly string[]} after
+ * @param {readonly string[]} allowed
+ * @param {readonly string[]} refs
+ * @param {readonly string[]} proposed
+ * @param {readonly string[]} confirmed
+ */
+export function edit_agreement(before, after, allowed, refs, proposed, confirmed) {
+  return (before.length === after.length && before.every((x, i) => x === after[i]) && (new Set(allowed).size === allowed.length && ((new Set(refs).size === refs.length && refs.every(id => allowed.includes(id))) && (proposed.length > 0 && proposed.length <= 1 && proposed.length === confirmed.length && proposed.every((x, i) => x === confirmed[i])))));
+}
+
+/**
+ * @param {readonly string[]} kind
+ * @param {readonly string[]} tail
+ * @param {readonly string[]} head
+ * @param {readonly string[]} newTail
+ * @param {readonly string[]} newHead
+ */
+export function reversed_direction(kind, tail, head, newTail, newHead) {
+  return (kind.length === 1 && ["link","arrow"].includes(kind[0]) && (tail.length > 0 && tail.length <= 1 && (head.length > 0 && head.length <= 1 && (!(tail.length === head.length && tail.every((x, i) => x === head[i])) && (tail.length === newHead.length && tail.every((x, i) => x === newHead[i]) && head.length === newTail.length && head.every((x, i) => x === newTail[i]))))));
 }
 
 /**
@@ -497,6 +556,17 @@ export function reviewed(before, after, requested, witness, verdicts) {
 }
 
 /**
+ * @param {readonly string[]} goal
+ * @param {readonly string[]} givens
+ * @param {readonly string[]} conditions
+ * @param {readonly string[]} units
+ * @param {readonly string[]} occurrences
+ */
+export function draft_dispute(goal, givens, conditions, units, occurrences) {
+  return ((goal.length === 1 && ["match"].includes(goal[0]) && units.length === 1 && ["match"].includes(units[0])) && (((givens.length === 1 && ["mismatch"].includes(givens[0]) && conditions.length === 1 && ["match","mismatch"].includes(conditions[0])) || (givens.length === 1 && ["match"].includes(givens[0]) && conditions.length === 1 && ["mismatch"].includes(conditions[0]))) && occurrences.length === 1 && ["answer","notes","example"].includes(occurrences[0])));
+}
+
+/**
  * @param {readonly string[]} priorVerdict
  * @param {readonly string[]} priorScope
  * @param {readonly string[]} verdict
@@ -526,6 +596,28 @@ export function confirmed_rejection(priorVerdict, priorScope, verdict, scope) {
  */
 export function review_batch(before, after, pending, requested, rest, witness) {
   return (new Set(pending).size === pending.length && (pending.length === requested.concat(rest).length && pending.every((x, i) => x === requested.concat(rest)[i]) && (requested.length > 0 && requested.length <= 3 && (before.length === after.length && before.every((x, i) => x === after[i]) && (new Set(requested).size === requested.length && (new Set(witness).size === witness.length && (requested.every(id => witness.includes(id)) && witness.every(id => requested.includes(id)))))))));
+}
+
+/**
+ * @param {readonly string[]} before
+ * @param {readonly string[]} after
+ * @param {readonly string[]} targets
+ * @param {readonly string[]} covered
+ * @param {readonly string[]} roles
+ * @param {readonly string[]} demand
+ * @param {readonly string[]} extent
+ */
+export function quiz_coverage(before, after, targets, covered, roles, demand, extent) {
+  return ((before.length === after.length && before.every((x, i) => x === after[i]) && (new Set(targets).size === targets.length && (new Set(covered).size === covered.length && (targets.every(id => covered.includes(id)) && covered.every(id => targets.includes(id)))))) && (!(targets.every(id => !targets.includes(id))) && (demand.length === 1 && ["one","both"].includes(demand[0]) && (extent.length === 1 && ["both"].includes(extent[0]) || (roles.every(id => !OPEN_CHANGES.includes(id)) && (demand.length === 1 && ["one"].includes(demand[0]) && extent.length === 1 && ["one"].includes(extent[0])))))));
+}
+
+/**
+ * @param {readonly string[]} conditions
+ * @param {readonly string[]} necessity
+ * @param {readonly string[]} guarantee
+ */
+export function quiz_support(conditions, necessity, guarantee) {
+  return (conditions.length === 1 && ["supported"].includes(conditions[0]) && (necessity.length === 1 && ["absent","justified"].includes(necessity[0]) && guarantee.length === 1 && ["absent","justified"].includes(guarantee[0])));
 }
 
 /**

@@ -276,7 +276,61 @@ def _card_mask(layout, positions, count):
     return [key in chosen for key in ids]
 
 
-def _steps(raw, gaps, measured, *, repair_schedule=False, shorten=False):
+# Only generated display fields are eligible. Study operands, drawings, view
+# references, identifiers and the user's original request never enter this set.
+PAGE_LIMITS = dict(notes=220, question=250, answer=250, example=420)
+STEP_LIMITS = dict(say=178, label=80, fact=210)
+
+
+def _speech_limits(rows):
+    lengths = {}
+    for i, row in enumerate(rows):
+        if isinstance(row, dict) and isinstance(row.get("say"), str) and row["say"].strip():
+            value = row["say"]
+            if not _usable(value, len(value)):
+                continue
+            lengths[i] = min(STEP_LIMITS["say"], len(lesson_text(value, len(value))))
+    budget = {}
+    if len(lengths) == len(rows):
+        excess = sum(lengths.values()) + len(rows) - 1 - 540
+        # Reduce the longest sentences first, keeping room for their meaning.
+        for i in sorted(lengths, key=lengths.get, reverse=True):
+            if excess <= 0:
+                break
+            budget[i] = max(60, lengths[i] - excess)
+            excess -= lengths[i] - budget[i]
+    return budget
+
+
+def _prose_limits(page):
+    """Share the spoken text budget across the final steps, including separators."""
+    for key, limit in PAGE_LIMITS.items():
+        if key in page:
+            yield (key,), page[key], limit
+    rows = page.get("steps")
+    if not isinstance(rows, list) or not 2 <= len(rows) <= 6:
+        return
+    budget = _speech_limits(rows)
+    for i, row in enumerate(rows):
+        if isinstance(row, dict):
+            for key, limit in STEP_LIMITS.items():
+                if key in row:
+                    bound = budget.get(i, limit) if key == "say" else limit
+                    yield ("steps", i, key), row[key], bound
+
+
+def shorten_prose(page, topic, request, complete, trace, *, assigned_question=None):
+    """Only a complete string can request a shorter, independently checked version."""
+    shorter = Missing(instruction=(
+        "Preserve the teaching objective, comparisons, conditions and direction. "
+        "Keep questions as questions. Never add an answer to a question."))
+    for path, value, limit in _prose_limits(page):
+        if isinstance(value, str) and value.strip() and value.isprintable():
+            shorter.add(path, dict(type="string", maxLength=limit), shorten=True)
+    return shorter._shorten(page, request, complete, dict(request=topic, question=assigned_question), trace)
+
+
+def _steps(raw, gaps, measured, *, repair_schedule=False):
     rows = raw.get("steps")
     if measured:
         return _measured_schedule(raw, gaps, repair_schedule)
@@ -308,21 +362,16 @@ def _steps(raw, gaps, measured, *, repair_schedule=False, shorten=False):
                     gaps.add(("steps",i,k),f"Card {k}, 1–{n} characters")
         elif row.get("icon") in (None, "-"):
             row.pop("icon", None)  # No icon on a narration-only continuation.
-    if (repair_schedule or shorten) and all(isinstance(r,dict) and _usable(r.get("say"),178) for r in rows):
+    if repair_schedule and all(isinstance(r,dict) and _usable(r.get("say"),178) for r in rows):
         lengths = [len(lesson_text(r["say"],178)) for r in rows]
         total = sum(lengths)+len(rows)-1
-        if repair_schedule and total < 40 and len(rows) >= 2 and raw["layout"] != "recall":
+        if total < 40 and len(rows) >= 2 and raw["layout"] != "recall":
             i = lengths.index(min(lengths))
             gaps.add(("steps",i,"say"),f"Expand this explanation to {lengths[i]+50-total}–85 characters. "
                      "Use only this step's content. Keep the original language.")
-        excess = total-540
-        for i in sorted(range(len(rows)),key=lengths.__getitem__,reverse=True):
-            if excess <= 0:
-                break
-            limit = max(60,lengths[i]-excess)
-            gaps.add(("steps",i,"say"),f"Shorten this sentence to at most {limit} characters. "
-                     "Keep its meaning, names and language.")
-            excess -= lengths[i]-limit
+        for i, limit in _speech_limits(rows).items():
+            gaps.add(("steps", i, "say"), dict(type="string", minLength=1, maxLength=limit,
+                     description="Keep the original meaning, names and language."), shorten=True)
     limit = 2 if compare else 6
     if len(cards)>limit:
         gaps.add(("cardSlots",), f"Choose {limit} distinct existing card steps by zero-based index in ascending order. "
@@ -657,7 +706,9 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
     rating_order = _rating_order(raw, data, contract, gaps)
     # A supplied schedule follows the same checks with or without a page contract.
     repair_schedule = bool(contract) or (measured and "steps" in raw and complete is not None)
-    count = _steps(raw, gaps, measured, repair_schedule=repair_schedule, shorten=not data.get("svg"))
+    if not measured:
+        raw = shorten_prose(raw, data["topic"], request, complete, trace)
+    count = _steps(raw, gaps, measured, repair_schedule=repair_schedule)
     if data.get("svg") and not measured and "study" not in gaps.fields:
         _sketch_gaps(raw, gaps)
     rows = raw.get("steps")
@@ -676,10 +727,10 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
     if framed and not pending_compaction and not _valid_views(raw.get("views"), rows, count):
         _view_gaps(raw.get("views"),rows,count,gaps,partial=bool(contract))
     if not measured:
-        fields = dict(notes=(12,220),question=(1,250),answer=(1,250))
-        if detailed:
-            fields["example"] = (1,420)
-        for k,(low,high) in fields.items():
+        for k, high in PAGE_LIMITS.items():
+            if k == "example" and not detailed:
+                continue
+            low = 12 if k == "notes" else 1
             if not _usable(raw.get(k),high,low):
                 gaps.add((k,), f"Slide {k}, {low}–{high} characters")
     if data.get("illustrate") and not _usable(raw.get("scene"),360):
@@ -689,10 +740,8 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
                  'containsAnswer (boolean, true if it gives away an answer).')
     if gaps:
         context = dict(topic=data["topic"], layout=data["layout"], heading=title,
-                       previous=data["outline"], draft=raw)
+                       previous=data["outline"], draft=gaps.protected_draft(raw))
         if measured and "steps" in gaps.fields:
-            # The model chooses positions from the topic, without the invalid mask.
-            context["draft"] = {k:v for k,v in raw.items() if k != "steps"}
             context["stepCount"] = count
         if contract:
             context["pageContract"] = contract
@@ -703,7 +752,7 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
                 "Use icon NAME cx cy size id, label COLOR id cx cy text or link COLOR fromID toID. "
                 "Available icon names: " + ", ".join(ART))
         initial = raw.get("study")
-        raw = gaps.fill(raw,request,complete,context,source=data["topic"])
+        raw = gaps.fill(raw,request,complete,context,source=data["topic"],trace=trace)
         if rating_order:
             args = raw["study"]["args"]
             keys = args["ohms"]
@@ -774,12 +823,17 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
                         remaining.add(("steps",i,"say"),dict(type="string",minLength=1,maxLength=178,
                             description="One short spoken sentence about this step. Preserve its facts and language."))
         if remaining:
-            raw = remaining.fill(raw, request, complete, dict(topic=data["topic"], study=change,
-                                 steps=rows, views=raw.get("views")))
+            # A first repair can expose invalid leaves in its new structure.
+            # Keep those values local, including any newly rejected caption.
+            protected = remaining.protected_draft(dict(study=change, steps=rows, views=raw.get("views")))
+            raw = remaining.fill(raw, request, complete, dict(topic=data["topic"], **protected))
             if contract:
                 _bind_initial_view(raw, trace)
             if trace is not None:
                 trace.update(corrections=2, repaired=list(dict.fromkeys([*gaps.fields, *remaining.fields])))
+    if gaps and not measured:
+        # A newly supplied field or a newly assembled step may also be too long.
+        raw = shorten_prose(raw, data["topic"], request, complete, trace)
     if framed and not _valid_views(raw.get("views"), raw.get("steps"), count):
         raise SlideError("Invalid lesson framing sequence.")
     return raw, title, count

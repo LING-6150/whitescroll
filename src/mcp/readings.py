@@ -55,15 +55,39 @@ OUTPUT_SYMBOLS = dict(sequence(text(48), 1, 16), description=(
     "For a single target give one symbol even when the worksheet computes more."))
 CALCULATION_REVIEW = dict(goal=REVIEW_AXIS, givens=REVIEW_AXIS, conditions=REVIEW_AXIS,
                           units=REVIEW_AXIS, evidence=text(600))
+# Six steps, summary, example, question and answer on a guided page.
+CLAIM_CHECKS = sequence(obj(id={"type":"integer","minimum":1,"maximum":10},
+                            constraint=text(144), verdict=REVIEW_AXIS,
+                            scope={"type":"string","enum":["supported","assumption","unclear"],
+                                   "description":"Does the claim hold throughout its stated range without extra assumptions?"}),1,10)
+# Every arithmetic output can be described once per teaching field.
+# A binary step contributes at most two literal slots and one result node.
+FORMULA_INPUTS = sequence(obj(
+    result={"type":"string", "enum":list(calculations.REFERENCES)},
+    claim=text(250),
+    inputs=sequence(obj(node=text(16), words=text(250)), 0, 3 * calculations.MAX_STEPS)
+), 0, calculations.MAX_STEPS)
+# Up to twelve independently cited concepts in one 250-character quiz.
+QUIZ_POINT = dict(id={"type":"integer", "minimum":1, "maximum":12}, words=text(250))
+QUIZ_OUTCOMES = ("target", "necessity", "sufficiency")
+QUIZ_EXTENT = {"type":"string", "enum":["one","both"]}
+QUIZ_FORCE = {"type":"string", "enum":["absent","justified","assumed","unclear"]}
 STATEMENT_FORMS = {
+    "quizTask": obj(quizTask=obj(demand=QUIZ_EXTENT, points=sequence(
+        obj(**QUIZ_POINT, role={"type":"string", "enum":[
+            "increase","decrease","vary","fixed","condition",*QUIZ_OUTCOMES]}), 1, 12))),
+    "quizResponse": obj(quizResponse=obj(extent=QUIZ_EXTENT,
+        covered=sequence(obj(**QUIZ_POINT, role={"type":"string","enum":list(QUIZ_OUTCOMES)}), 0, 12),
+        conditions={"type":"string", "enum":["supported","missing","unclear"]},
+        necessity=QUIZ_FORCE, guarantee=QUIZ_FORCE)),
+    "dependencies": obj(dependencies=obj(notes=FORMULA_INPUTS, question=FORMULA_INPUTS, answer=FORMULA_INPUTS)),
+    "dependencyField": obj(dependencies=obj(
+        field={"type":"string", "enum":["notes","question","answer"]}, claims=FORMULA_INPUTS)),
     "statement": obj(statement=LINEAR_STATEMENT, evidence=text(600)),
     "verdict": obj(**CALCULATION_REVIEW),
-    # Six steps, summary, example, question and answer on a guided page.
-    "claimChecks": obj(claimChecks=sequence(obj(id={"type":"integer","minimum":1,"maximum":10},
-                                                constraint=text(144),verdict=REVIEW_AXIS,
-                                                scope={"type":"string","enum":["supported","assumption","unclear"],
-                                                       "description":"Does the claim hold throughout its stated range without extra assumptions?"}),1,10),
-                       evidence=text(600)),
+    "claimChecks": obj(claimChecks=CLAIM_CHECKS, evidence=text(600)),
+    "claimSource": obj(claimChecks=CLAIM_CHECKS, sourceApplies={
+        "type":"boolean", "description":"Does the supplied exact source excerpt identify the original task?"}),
     "outputs": obj(outputs=OUTPUT_SYMBOLS, **CALCULATION_REVIEW),
     "resultUnit": obj(resultUnit={**text(12,0), "description": "Exact requested output unit or counted noun "
                                  "from evidence. Use an empty string for an unlabeled result."}, **CALCULATION_REVIEW),
@@ -413,6 +437,11 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             raise ValueError("Invalid reading. Check fields, types, bounds and references.")
         data = args["reading"]
         if data == {"status":"unclear"}:
+            return args
+        if schema is STATEMENT_READING and data.keys() & {
+                "sourceApplies", "dependencies", "quizTask", "quizResponse"}:
+            # The planner checks these against the frozen source or worksheet.
+            # A valid response shape alone cannot approve a passage.
             return args
         if "outputs" in data and (schema is OPERAND_READING or schema is STATEMENT_READING):
             if not all(s.strip() for s in data["outputs"]) or not guards.distinct(data["outputs"]):

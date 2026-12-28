@@ -23,6 +23,8 @@ def stageLabelLimit : Nat := 24
 def sketchCaptionLimit : Nat := 48
 def axisLabelLimit : Nat := 8
 def seriesNameLimit : Nat := 16
+-- A directionally unrestricted input calls for both directions of effect.
+def openChanges := ["vary"]
 def firstViews := ["figure", "change"]
 def views := firstViews ++ ["keep"]
 def textKinds := ["text", "note"]
@@ -49,6 +51,7 @@ structure Ops (L B : Type) where
   single : L → B
   branches : L → B
   bounded : Nat → L → B
+  openChanges : L
   firstViews : L
   allViews : L
   first : L → L
@@ -116,6 +119,16 @@ def projectedPlan (o : Ops L B) (available kept deps outputs witness before afte
       (o.both (sameIds o kept (o.append deps outputs))
         (o.both (o.equal outputs witness) (o.equal before after))))
 
+-- Each literal occurrence in a worksheet has its own ID. A cited
+-- intermediate expands to its input occurrences. Shared subexpressions may
+-- repeat in that expansion, but the result cannot be its own explanation.
+def dependencyCoverage (o : Ops L B) (result available cited required expanded : L) : B :=
+  o.both (o.batchCount 1 result)
+    (o.both (selection o available cited)
+      (o.both (o.apart result cited)
+        (o.both (o.single (o.first cited))
+          (o.both (o.single (o.first required)) (sameIds o required expanded)))))
+
 -- One optional display unit may be omitted in a generated named plan
 -- only when empty or already represented by a per-output unit.
 def coveredUnit (o : Ops L B) (shared units : L) : B :=
@@ -131,6 +144,21 @@ def boundReferences (o : Ops L B) (declared refs : L) : B :=
 -- which of the two objects the placement tool may move.
 def placementText (o : Ops L B) (target : L) : B :=
   o.kind target textKinds
+
+-- A fresh edit reading must match the entire typed command for the same scene.
+def editAgreement (o : Ops L B) (before after allowed refs proposed confirmed : L) : B :=
+  o.both (o.equal before after)
+    (o.both (o.distinct allowed)
+      (o.both (selection o allowed refs)
+        (o.both (o.batchCount 1 proposed) (o.equal proposed confirmed))))
+
+-- Endpoints are opaque object IDs or serialized local coordinate pairs.
+def reversedDirection (o : Ops L B) (kind tail head newTail newHead : L) : B :=
+  o.both (o.kind kind ["link", "arrow"])
+    (o.both (o.batchCount 1 tail)
+      (o.both (o.batchCount 1 head)
+        (o.both (o.negate (o.equal tail head))
+          (o.both (o.equal tail newHead) (o.equal head newTail)))))
 
 def placementPair (o : Ops L B) (target reference : L) : B :=
   o.both (placementText o target) (o.kind reference referenceKinds)
@@ -174,6 +202,21 @@ def sameRows (o : Ops L B) (observed expected : L) : B :=
 -- Each object in a requested scope belongs to exactly one of two roles.
 def scopedPartition (o : Ops L B) (scope direct shared : L) : B :=
   sameRows o (o.append direct shared) scope
+
+-- The host identifies occurrences by their typed paths. An omitted branch
+-- is one occurrence. A surviving branch carries its exact serialized value.
+def cleanContext (o : Ops L B) (scope hidden kept shown before after : L) : B :=
+  o.both (scopedPartition o scope hidden kept)
+    (o.both (o.apart hidden shown)
+      (o.both (o.equal kept shown) (o.equal before after)))
+
+-- One quiz question is the task and one answer is the candidate.
+-- The host encodes each role with its occurrence ID and exact content.
+def quizBinding (o : Ops L B) (scope questions answers reference before after : L) : B :=
+  o.both (o.batchCount 1 questions)
+    (o.both (o.batchCount 1 answers)
+      (o.both (scopedPartition o scope (o.append questions answers) reference)
+        (o.equal before after)))
 
 -- Overlap is legal only at a join between two nonempty sections.
 def sameBoundary (o : Ops L B) (left right : L) :=
@@ -276,6 +319,16 @@ def reviewBatch (o : Ops L B) (before after pending requested rest witness : L) 
       (o.both (o.batchCount reviewBatchLimit requested)
         (agreement o before after requested witness)))
 
+-- A cited contradiction may nominate just one independently writable field.
+-- Occurrences include the request and protected fields. Duplicates, an unclear
+-- judgment or a change to the requested task or units cannot nominate a field.
+def draftDispute (o : Ops L B) (goal givens conditions units occurrences : L) : B :=
+  o.both (o.both (o.kind goal ["match"]) (o.kind units ["match"]))
+    (o.both (o.either
+      (o.both (o.kind givens ["mismatch"]) (o.kind conditions ["match", "mismatch"]))
+      (o.both (o.kind givens ["match"]) (o.kind conditions ["mismatch"])))
+      (o.kind occurrences ["answer", "notes", "example"]))
+
 -- Both readers have already ruled out the claim on one axis. The other
 -- axis remains unresolved. This permits discarding the claim, never approval.
 def confirmedRejection (o : Ops L B) (oldVerdict oldScope verdict scope : L) : B :=
@@ -289,6 +342,22 @@ def reversedVeto (o : Ops L B) (priorVerdict priorScope verdict scope : L) : B :
   o.both (o.both (o.kind verdict ["match"]) (o.kind scope ["supported"]))
     (o.either (o.both (o.kind priorVerdict ["mismatch"]) (o.kind priorScope ["unclear"]))
               (o.both (o.kind priorVerdict ["unclear"]) (o.kind priorScope ["assumption"])))
+
+-- A quiz key must answer every requested target in the same task.
+-- A two-sided question can also be answered by one law valid in both directions.
+def quizCoverage (o : Ops L B) (before after targets covered roles demand extent : L) : B :=
+  o.both (agreement o before after targets covered)
+    (o.both (o.negate (o.apart targets targets))
+      (o.both (o.kind demand ["one", "both"])
+        (o.either (o.kind extent ["both"])
+          (o.both (o.apart roles o.openChanges)
+            (o.both (o.kind demand ["one"]) (o.kind extent ["one"]))))))
+
+-- A sufficient condition alone cannot establish a requirement or a guarantee.
+def quizSupport (o : Ops L B) (conditions necessity guarantee : L) : B :=
+  o.both (o.kind conditions ["supported"])
+    (o.both (o.kind necessity ["absent", "justified"])
+      (o.kind guarantee ["absent", "justified"]))
 
 -- Each reviewed statement must hold throughout the domain it asserts.
 -- Project the verdict and scope from the same row in the witness order.
@@ -395,6 +464,7 @@ def native : Ops Ids Bool where
   single xs := !xs.isEmpty && xs.all (· == xs.headD "")
   branches xs := xs.any (· != xs.headD "")
   bounded limit xs := xs.all fun x => decide (0 < x.length ∧ x.length ≤ limit)
+  openChanges := openChanges
   firstViews := firstViews
   allViews := views
   first xs := xs.take 1
@@ -451,6 +521,19 @@ theorem projected_plan_spec (available kept deps outputs witness before after : 
       (kept ⊆ deps ++ outputs ∧ deps ++ outputs ⊆ kept) ∧
       outputs = witness ∧ before = after := by
   simp only [projectedPlan, selection, sameIds, native, Bool.and_eq_true, decide_eq_true_eq]
+
+theorem dependency_coverage_spec (result : String) (available cited required expanded : Ids) :
+    dependencyCoverage native [result] available cited required expanded = true ↔
+      (cited.Nodup ∧ cited ⊆ available) ∧ result ∉ cited ∧ cited ≠ [] ∧
+      required ≠ [] ∧ required ⊆ expanded ∧ expanded ⊆ required := by
+  cases cited <;> cases required <;>
+    simp [dependencyCoverage, selection, sameIds, native, and_assoc]
+
+theorem dependency_missing {result input : String} {available cited required expanded : Ids}
+    (needed : input ∈ required) (absent : input ∉ expanded) :
+    dependencyCoverage native [result] available cited required expanded ≠ true := by
+  intro ok
+  exact absent (((dependency_coverage_spec ..).mp ok).2.2.2.2.1 needed)
 
 theorem covered_unit_spec (label : String) (units : Ids) :
     coveredUnit native [label] units = true ↔ label = "" ∨ label ∈ units := by
@@ -735,6 +818,51 @@ theorem scoped_partition_spec (scope direct shared : Ids) :
       scope ⊆ direct ++ shared ∧ direct ++ shared ⊆ scope := by
   exact same_rows_spec (direct ++ shared) scope
 
+theorem edit_agreement_spec (before after allowed refs proposed confirmed : Ids) :
+    editAgreement native before after allowed refs proposed confirmed = true ↔
+      before = after ∧ allowed.Nodup ∧ (refs.Nodup ∧ refs ⊆ allowed) ∧
+      (0 < proposed.length ∧ proposed.length ≤ 1) ∧ proposed = confirmed := by
+  simp [editAgreement, selection, native, and_assoc]
+
+theorem reversed_direction_endpoints {kind tail head newTail newHead : Ids}
+    (ok : reversedDirection native kind tail head newTail newHead = true) :
+    tail ≠ head ∧ newTail = head ∧ newHead = tail := by
+  simp [reversedDirection, native, and_assoc] at ok
+  grind
+
+theorem quiz_binding_spec (scope questions answers reference before after : Ids) :
+    quizBinding native scope questions answers reference before after = true ↔
+      (0 < questions.length ∧ questions.length ≤ 1) ∧
+      (0 < answers.length ∧ answers.length ≤ 1) ∧
+      (scope.Nodup ∧ (questions ++ answers ++ reference).Nodup ∧
+       scope ⊆ questions ++ answers ++ reference ∧
+       questions ++ answers ++ reference ⊆ scope) ∧ before = after := by
+  simp [quizBinding, scopedPartition, sameRows, permutation, sameIds, native, and_assoc]
+
+theorem quiz_binding_separates {scope reference before after : Ids} {q a : String}
+    (ok : quizBinding native scope [q] [a] reference before after = true) :
+    q ≠ a ∧ q ∉ reference ∧ a ∉ reference ∧ before = after := by
+  obtain ⟨_, _, ⟨_, distinct, _, _⟩, fixed⟩ := (quiz_binding_spec ..).mp ok
+  simp at distinct
+  exact ⟨distinct.1.1, distinct.1.2, distinct.2.1, fixed⟩
+
+theorem clean_context_spec (scope hidden kept shown before after : Ids) :
+    cleanContext native scope hidden kept shown before after = true ↔
+      (scope.Nodup ∧ (hidden ++ kept).Nodup ∧
+        scope ⊆ hidden ++ kept ∧ hidden ++ kept ⊆ scope) ∧
+      (∀ x ∈ hidden, x ∉ shown) ∧ kept = shown ∧ before = after := by
+  simp [cleanContext, scopedPartition, sameRows, permutation, sameIds, native, and_assoc]
+
+theorem clean_context_membership {scope hidden kept shown before after : Ids}
+    (ok : cleanContext native scope hidden kept shown before after = true) (key : String) :
+    key ∈ shown ↔ key ∈ scope ∧ key ∉ hidden := by
+  obtain ⟨⟨_, _, cover, subset⟩, disjoint, rfl, _⟩ := (clean_context_spec ..).mp ok
+  constructor
+  · intro h
+    exact ⟨subset (List.mem_append.mpr (.inr h)), fun bad => disjoint key bad h⟩
+  · rintro ⟨h, valid⟩
+    exact (List.mem_append.mp (cover h)).resolve_left valid
+
 -- The host serializes each complete directed path as one unambiguous row.
 -- Reordering rows is harmless. Removing even a shared endpoint changes a path.
 theorem complete_path_membership (row : Ids → String)
@@ -885,6 +1013,30 @@ theorem review_batch_progress {before after pending requested rest witness : Ids
   rw [List.length_append]
   omega
 
+-- Joining a checked batch to the checked remainder preserves exact coverage.
+-- Either reader may return its rows in any order. No ID can occur in both.
+theorem review_batch_join {before after pending requested rest witness checked : Ids}
+    (head : reviewBatch native before after pending requested rest witness = true)
+    (tail : sameRows native checked rest = true) :
+    sameRows native (witness ++ checked) pending = true := by
+  obtain ⟨nd, rfl, _, _, _, _, wn, intoW, fromW⟩ := (review_batch_spec ..).mp head
+  obtain ⟨_, cn, intoC, fromC⟩ := (same_rows_spec ..).mp tail
+  refine (same_rows_spec ..).mpr ⟨nd, List.nodup_append.mpr ⟨wn, cn, ?_⟩, ?_, ?_⟩
+  · exact fun x hx y hy => (List.nodup_append.mp nd).2.2 x (fromW hx) y (fromC hy)
+  · intro id h
+    exact List.mem_append.mpr ((List.mem_append.mp h).imp (fun m => intoW m) (fun m => intoC m))
+  · intro id h
+    exact List.mem_append.mpr ((List.mem_append.mp h).imp (fun m => fromW m) (fun m => fromC m))
+
+theorem draft_dispute_spec (g v c u : String) (hits : Ids) :
+    draftDispute native [g] [v] [c] [u] hits = true ↔
+      (g = "match" ∧ u = "match") ∧
+      ((v = "mismatch" ∧ (c = "match" ∨ c = "mismatch")) ∨
+        (v = "match" ∧ c = "mismatch")) ∧
+      (hits = ["answer"] ∨ hits = ["notes"] ∨ hits = ["example"]) := by
+  match hits with
+  | [] | [_] | _ :: _ :: _ => simp [draftDispute, native]
+
 theorem reversed_veto_spec (v s v' s' : String) :
     reversedVeto native [v] [s] [v'] [s'] = true ↔
       (v' = "match" ∧ s' = "supported") ∧
@@ -897,6 +1049,27 @@ theorem confirmed_rejection_spec (oldVerdict oldScope verdict scope : String) :
       ((verdict = "mismatch" ∧ scope = "unclear") ∨
        (verdict = "unclear" ∧ scope = "assumption")) := by
   simp [confirmedRejection, native]
+
+theorem quiz_coverage_spec (before after targets covered roles : Ids) (need given : String) :
+    quizCoverage native before after targets covered roles [need] [given] = true ↔
+      (before = after ∧ targets.Nodup ∧ covered.Nodup ∧ targets ⊆ covered ∧ covered ⊆ targets) ∧
+      targets ≠ [] ∧ (need = "one" ∨ need = "both") ∧
+      (given = "both" ∨ "vary" ∉ roles ∧ need = "one" ∧ given = "one") := by
+  cases targets <;> simp [quizCoverage, agreement, sameRows, permutation, sameIds, native,
+    openChanges, and_assoc] <;> grind
+
+theorem quiz_coverage_both {before after targets covered roles : Ids} {need given : String}
+    (openEffect : need = "both" ∨ "vary" ∈ roles)
+    (ok : quizCoverage native before after targets covered roles [need] [given] = true) :
+    given = "both" ∧ ∀ t ∈ targets, t ∈ covered := by
+  obtain ⟨⟨_, _, _, incl, _⟩, _, _, h⟩ := (quiz_coverage_spec ..).mp ok
+  exact ⟨by grind, fun _ ht => incl ht⟩
+
+theorem quiz_support_spec (conditions necessity guarantee : String) :
+    quizSupport native [conditions] [necessity] [guarantee] = true ↔
+      conditions = "supported" ∧ (necessity = "absent" ∨ necessity = "justified") ∧
+      (guarantee = "absent" ∨ guarantee = "justified") := by
+  simp [quizSupport, native]
 
 theorem grounded_review_spec (before after subjects reviews verdicts scopes : Ids) :
     groundedReview native before after subjects reviews verdicts scopes = true ↔
@@ -1315,6 +1488,10 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
     fun | [d,q] => some (displayEvidence o d q) | _ => none⟩,
   ⟨"inline_stop", ["node", "incoming", "outgoing", "keep"],
     fun | [n,i,j,k] => some (inlineStop o n i j k) | _ => none⟩,
+  ⟨"quiz_binding", ["scope", "questions", "answers", "reference", "before", "after"],
+    fun | [s,q,a,r,b,x] => some (quizBinding o s q a r b x) | _ => none⟩,
+  ⟨"clean_context", ["scope", "hidden", "kept", "shown", "before", "after"],
+    fun | [s,h,k,v,b,a] => some (cleanContext o s h k v b a) | _ => none⟩,
   ⟨"scoped_partition", ["scope", "direct", "shared"],
     fun | [s,d,h] => some (scopedPartition o s d h) | _ => none⟩,
   ⟨"port_anchor", ["faces", "endpoint", "caption"],
@@ -1325,6 +1502,8 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
     fun | [c,r,n,l] => some (portBindings o c r n l) | _ => none⟩,
   ⟨"frame_outline", ["corners", "visited", "sides", "traced"],
     fun | [c,v,s,t] => some (frameOutline o c v s t) | _ => none⟩,
+  ⟨"dependency_coverage", ["result", "available", "cited", "required", "expanded"],
+    fun | [r,a,c,n,e] => some (dependencyCoverage o r a c n e) | _ => none⟩,
   ⟨"projected_plan", ["available", "kept", "deps", "outputs", "witness", "before", "after"],
     fun | [a,k,d,r,w,b,p] => some (projectedPlan o a k d r w b p) | _ => none⟩,
   ⟨"solution_visible", ["layout", "channel"],
@@ -1338,6 +1517,10 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
   ⟨"bound_references", ["declared", "refs"],
     fun | [d,r] => some (boundReferences o d r) | _ => none⟩,
   ⟨"placement_text", ["target"], fun | [t] => some (placementText o t) | _ => none⟩,
+  ⟨"edit_agreement", ["before", "after", "allowed", "refs", "proposed", "confirmed"],
+    fun | [b,a,s,r,p,c] => some (editAgreement o b a s r p c) | _ => none⟩,
+  ⟨"reversed_direction", ["kind", "tail", "head", "newTail", "newHead"],
+    fun | [k,t,h,u,v] => some (reversedDirection o k t h u v) | _ => none⟩,
   ⟨"placement_pair", ["target", "reference"],
     fun | [t,a] => some (placementPair o t a) | _ => none⟩,
   ⟨"card_schedule", ["layout", "steps", "cards"],
@@ -1352,12 +1535,18 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
     fun | [c,a,d,r,w,p] => some (confirmedSubset o c a d r w p) | _ => none⟩,
   ⟨"reviewed", ["before", "after", "requested", "witness", "verdicts"],
     fun | [a,b,r,w,v] => some (reviewed o a b r w v) | _ => none⟩,
+  ⟨"draft_dispute", ["goal", "givens", "conditions", "units", "occurrences"],
+    fun | [g,v,c,u,h] => some (draftDispute o g v c u h) | _ => none⟩,
   ⟨"reversed_veto", ["priorVerdict", "priorScope", "verdict", "scope"],
     fun | [a,b,v,s] => some (reversedVeto o a b v s) | _ => none⟩,
   ⟨"confirmed_rejection", ["priorVerdict", "priorScope", "verdict", "scope"],
     fun | [a,b,v,s] => some (confirmedRejection o a b v s) | _ => none⟩,
   ⟨"review_batch", ["before", "after", "pending", "requested", "rest", "witness"],
     fun | [a,b,p,r,s,w] => some (reviewBatch o a b p r s w) | _ => none⟩,
+  ⟨"quiz_coverage", ["before", "after", "targets", "covered", "roles", "demand", "extent"],
+    fun | [a,b,t,c,r,d,e] => some (quizCoverage o a b t c r d e) | _ => none⟩,
+  ⟨"quiz_support", ["conditions", "necessity", "guarantee"],
+    fun | [c,n,g] => some (quizSupport o c n g) | _ => none⟩,
   ⟨"grounded_review", ["before", "after", "requested", "witness", "verdicts", "scopes"],
     fun | [a,b,r,w,v,s] => some (groundedReview o a b r w v s) | _ => none⟩,
   ⟨"caption_groups", ["subjects", "classified", "repeated", "roles", "within_source"],
@@ -1443,6 +1632,7 @@ def pythonOps : Ops String String where
   single a := "len(set(" ++ a ++ ")) == 1"
   branches a := "len(set(" ++ a ++ ")) >= 2"
   bounded n a := "all(0 < len(x) <= " ++ toString n ++ " for x in " ++ a ++ ")"
+  openChanges := "OPEN_CHANGES"
   firstViews := "FIRST_VIEWS"
   allViews := "STEP_VIEWS"
   first a := a ++ "[:1]"
@@ -1465,6 +1655,7 @@ def browserOps : Ops String String where
   single a := "new Set(" ++ a ++ ").size === 1"
   branches a := "new Set(" ++ a ++ ").size >= 2"
   bounded n a := a ++ ".every(x => x.length > 0 && Array.from(x).length <= " ++ toString n ++ ")"
+  openChanges := "OPEN_CHANGES"
   firstViews := "FIRST_VIEWS"
   allViews := "STEP_VIEWS"
   first a := a ++ ".slice(0, 1)"
@@ -1486,7 +1677,8 @@ def emit (browser : Bool) : Except String String := do
   for (name, values) in [("COMPONENTS", components), ("DEVICES", devices),
       ("PRODUCT_OPERATIONS", productOperations),
       ("SELECTABLE_KINDS", selectableKinds),
-      ("NON_SWITCH_ROLES", nonSwitchRoles), ("FIRST_VIEWS", firstViews), ("STEP_VIEWS", views)] do
+      ("NON_SWITCH_ROLES", nonSwitchRoles), ("OPEN_CHANGES", openChanges),
+      ("FIRST_VIEWS", firstViews), ("STEP_VIEWS", views)] do
     let items := String.intercalate ", " (values.map fun v => "\"" ++ v ++ "\"")
     result := result ++ if browser then
       "export const " ++ name ++ " = Object.freeze([" ++ items ++ "]);\n"

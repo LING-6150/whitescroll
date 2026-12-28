@@ -1,5 +1,7 @@
 import {apiFetch, demo, examples} from './shared/runtime.js';
 import {withShelfLock, saveRecoveryCopy} from './storage/shelf.js';
+import {stageCheckpoint} from './storage/checkpoints.js';
+import {checkpointDialog} from './storage/checkpoint-dialog.js';
 import {startStroke, moveStroke, finishStroke, strokeObject, dragRect} from './board/stroke.js';
 import {icon} from './shared/icons.js';
 import {changeRamp} from './labs/ramp-change.js';
@@ -221,9 +223,10 @@ function restore({state:next,ramp}){
   for(const p of state.pages)if(p.lesson?.index===2)revealedCards(p).clear();
   teacher.resetRamp(state.pages.find(p=>p.lesson?.index===0));
 }
-function record(next,ramp){
+function record(next,ramp,saved=false){
   undo.push(snapshot(ramp));if(undo.length>75)undo.shift();
   redo=[];restore({state:next,ramp});
+  if(!demo&&!saved)stageCheckpoint(book(),state);
   $('undo').disabled=false;$('redo').disabled=true;
 }
 function commit(next,fit=false){
@@ -257,6 +260,7 @@ function history(from,to){
   const before=current();
   from.pop();
   to.push(snapshot(entry.ramp));restore(entry);selected.clear();
+  if(!demo)stageCheckpoint(book(),state);
   refresh(false);
   jump(before.id===current().id?offset:0);
   persist();
@@ -630,7 +634,7 @@ function applyProposal(name,args,result,{deadline,save}){
     const next={...state,pages};
     if(save&&!save(next))return false;
     clearTarget();teacher.stopReading();
-    record(next);
+    record(next,undefined,!!save);
     syncSections();navigation();
     // Keep unrelated SVG nodes alive, including any decoded image and local UI state.
     const nodes=new Map([...world.children].map(n=>[n.dataset.id||n.dataset.link,n]));
@@ -1925,6 +1929,10 @@ async function checkNarrative(owner,page,text,signal){
 const teacher=classroom({clearTarget,page:current,state:()=>state,frameLesson,save:persist,transaction,offerSlide,toast,open:openBook,beginFollowUp,checkImageLogin,diagramPreview,
   confirmDescription:focus=>submitQuestion('confirm',focus),
   checkNarrative,checkAppend,backgroundEdit,draftOutline,append:appendSection,prepare:illustrate,chatMode:()=>setMode('chat'),busy:()=>Boolean(controller)});
+if(!demo)checkpointDialog({book,state:()=>state,transaction,teacher,toast,
+  busy:()=>Boolean(controller||drag||activeView?.preview),
+  render:page=>markup(page.objects,false,false)});
+else $('checkpoints').hidden=true;
 classPicker(async(owner,temporary,confirmed)=>{
   if(drag)throw Error('Finish the current gesture before importing.');
   // Exercise the real renderer before committing imported data to storage.
@@ -1987,7 +1995,9 @@ async function editBoard(prompt,signal){
   if(!review?.proposal.changed.length)return toast('No changes needed.');
   const preview=review.proposal,after=review.after??JSON.stringify(preview.objects);
   const dialog=$('boardEdit');
-  const area=bounds(anchor?[...preview.objects,target]:preview.objects);
+  const removed=call.name==='wb_delete'?objects().filter(o=>preview.changed.includes(o.id)&&
+    !preview.objects.some(v=>v.id===o.id)):[];
+  const area=bounds(anchor?[...preview.objects,target]:[...preview.objects,...removed]);
   const svg=$('editPreview');
   svg.setAttribute('viewBox',[area.x-18,area.y-18,area.w+36,area.h+36].join(' '));
   svg.innerHTML=markup(questionsOnlyView(preview.objects,revealedCards(current())));
@@ -2002,7 +2012,9 @@ async function editBoard(prompt,signal){
     }
   }
   const n=preview.changed.length;
-  $('editSummary').textContent=review.summary??(n+(n===1?' object':' objects')+' affected'+
+  const action=removed.length?'Delete '+removed.length+(removed.length===1?' object':' objects')+' · ':
+    call.name==='wb_reverse'?'Reverse direction · ':'';
+  $('editSummary').textContent=review.summary??(action+n+(n===1?' object':' objects')+' affected'+
     (preview.movement?' · Total movement '+Number(preview.movement.toFixed(2))+' board units':''));
   dialog.querySelector('details').open=false;
   $('editArgs').textContent=JSON.stringify(call,null,2);

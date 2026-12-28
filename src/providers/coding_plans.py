@@ -236,6 +236,7 @@ def generate(model, instructions, prompt, *, images=False):
 
 @dataclass(frozen=True)
 class CodexPlan:
+    independent_reviews = True  # Each completion uses an isolated ephemeral client.
     model: str | None
     provider = "codex"
 

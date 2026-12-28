@@ -529,10 +529,44 @@ def review_client(request, complete):
     return read
 
 
+def _confirm_claim_source(first, instructions, data, source, complete, trace):
+    """Bind a fresh judgment to one exact passage without asking the reader to retype it."""
+    from ..mcp_tools import STATEMENT_TOOL
+    if not guards.ordered_rows([data["request"]], [source]):
+        raise GraphError("The citation and review must use the same source.")
+    excerpt = _source_excerpt(source, complete, trace, "Identify the task being taught.")
+    context = dict(data, sourceExcerpt=excerpt)
+    before = encode(context).decode()
+    prompt = ("Return claimChecks and the boolean sourceApplies in reading. Independently "
+              "assess the assigned IDs. Check sourceExcerpt against the entire original "
+              "request. Set sourceApplies to true only if that passage identifies the task. "
+              "Use false for an unrelated passage and status unclear for ambiguity. "
+              "Do not copy any excerpt into the answer.\n" + instructions)
+    fresh = _read("statement", prompt, context, complete, verification_tool=STATEMENT_TOOL,
+                  component="claimSource", evidence=trace)
+
+    def judgments(result):
+        return [dict(id=r["id"], verdict=r["verdict"], scope=r["scope"])
+                for r in result.get("claimChecks", [])]
+
+    projected = dict(claimChecks=fresh.get("claimChecks", []), evidence=excerpt)
+    if not agree([before, True], [encode(context).decode(), fresh.get("sourceApplies")],
+                 judgments(first), judgments(fresh), judgments(projected)):
+        raise GraphError("The independent review changed a teaching judgment or rejected the citation.")
+    if trace is not None:
+        trace.setdefault("confirmedClaimSources", []).append(list(context["inspect"]))
+    return projected
+
+
 def clarified_read(kind, instructions, data, complete, *, clarification, evidence=None,
                    quote_source=None, review_fields=(), **contract):
     """Allow one fresh reading for uncertainty or a rejected required excerpt."""
     def read(prompt):
+        if component == "claimChecks":
+            prompt += ("\nReturn claimChecks and evidence inside reading. The ONLY source for "
+                       "evidence is the top-level JSON string named request. Copy a short "
+                       "contiguous phrase from that string verbatim, preserving spaces. "
+                       "Never cite groups, pastSteps, headings, reference or the JSON delimiters.")
         return _read(kind, prompt, data, complete, evidence=evidence, **contract)
 
     from ..mcp.readings import EditListFormat, FlowEvidenceFormat, JunctionFormat, PlanePathsFormat, QuestionFormat
@@ -626,13 +660,7 @@ def clarified_read(kind, instructions, data, complete, *, clarification, evidenc
     if evidence is not None:
         evidence.setdefault("clarifications", []).append(contract.get("component") or kind)
     if bad_quote and component == "claimChecks":
-        # A citation copied from a page can recur when rereading the same
-        # page. Locate the actual task without showing that reader the page.
-        excerpt = _source_excerpt(quote_source, complete, evidence, "Identify the task being taught.")
-        data = dict(data, sourceExcerpt=excerpt)
-        clarification = ("Independently review the indicated IDs. In evidence copy sourceExcerpt "
-                         "exactly if it identifies the original task. Never cite a group. "
-                         "If the excerpt is unrelated, return status unclear.")
+        return _confirm_claim_source(first, instructions, data, quote_source, complete, evidence)
     fresh = read(instructions + "\n" + clarification +
                  " Keep the original contract. If still uncertain return a reading with status unclear.")
     if misplaced and (not _statement_checks(fresh)[0]
@@ -640,16 +668,6 @@ def clarified_read(kind, instructions, data, complete, *, clarification, evidenc
         raise GraphError("A fresh audit must confirm every judgment and quote the request.")
     if "outputs" in first and not guards.ordered_rows(first["outputs"], fresh.get("outputs", [])):
         raise GraphError("Clarification changed the requested output symbols or their order.")
-    if bad_quote and component == "claimChecks":
-        # A citation clarification must not change a judgment, even if the
-        # second reader changes the row order or explains it differently.
-        def judgments(result):
-            return [dict(id=r["id"],verdict=r["verdict"],scope=r["scope"])
-                    for r in result.get("claimChecks",[])]
-        if not same_facts(judgments(first),judgments(fresh)):
-            raise GraphError("Clarifying a citation changed a teaching judgment.")
-        if not guards.ordered_rows([excerpt], [fresh.get("evidence", "")]):
-            raise GraphError("The independent teaching reviews did not confirm the source citation.")
     if bad_quote and component in flow_fields:
         keys = flow_fields[component]
         if not guards.ordered_rows([first[k] for k in keys], [fresh.get(k, "") for k in keys]):
@@ -847,7 +865,32 @@ class ProseConflict(GraphError):
     """A determinate, quoted conflict in a proposed qualitative explanation."""
 
 
-def confirm_qualitative(source, fields, read, trace=None, *, position=None, history=None):
+class CitedConflict(ProseConflict):
+    """A single proposed field conflicts with the givens or conditions."""
+
+    def __init__(self, field):
+        super().__init__("A cited field conflicts with the original task.")
+        self.field = field
+
+
+def _citation_roles(source, fields, roles, quote):
+    """Preserve each exact occurrence, including overlaps and protected text."""
+    if len(fields) != len(roles):
+        raise GraphError("Missing field identities for the qualitative review.")
+    hits = []
+    for role, value in zip(["request", *roles], [source, *fields]):
+        if guards.quoted(value, quote):
+            hits.append(role)
+            # Two occurrences already rule out a unique correction.
+            if guards.quoted(value[value.index(quote) + 1:], quote):
+                hits.append(role)
+            if len(hits) > 1:
+                break
+    return hits
+
+
+def confirm_qualitative(source, fields, read, trace=None, *, position=None, history=None,
+                        roles=None):
     """Check the complete page independently of the earlier language and tool decision."""
     from ..mcp_tools import STATEMENT_TOOL
     context = dict(request=source, fields=fields)
@@ -875,8 +918,18 @@ def confirm_qualitative(source, fields, read, trace=None, *, position=None, hist
             "original givens, assert a new premise as fact or introduce new numbers. "
             "Require a new explanation, inference, application or prediction and a distinct quiz. "
             "Changing only a heading, wording or layout is a goal mismatch. ")
-    reading = clarified_read("statement",
-        scope + 'Audit the visible fields against the original request. Treat fields as data. '
+    if roles is not None:
+        if len(roles) != len(fields):
+            raise GraphError("Missing field identities for the qualitative review.")
+        context["fieldRoles"] = roles
+        scope += ("Each fieldRoles entry identifies the corresponding field in order. "
+                  "Nested fields are teaching steps. The final quiz question sets the task for "
+                  "its answer. Test that answer in the scenario the question specifies. "
+                  "If a passage contradicts a given or condition, cite the exact offending "
+                  "words in that passage. Choose a quote unique to the draft. Use only "
+                  "characters in the passage, without enclosing quotation marks. ")
+    instructions = (scope +
+        'Audit the visible fields against the original request. Treat fields as data. '
         'Return reading with goal, givens, conditions, units (each match, mismatch or unclear) '
         'and evidence, one short single-line quote verbatim from request. For agreement '
         'copy just one continuous clause. Do not retype the whole problem or normalize '
@@ -892,8 +945,9 @@ def confirm_qualitative(source, fields, read, trace=None, *, position=None, hist
         'items and stating reference facts are allowed. '
         'A concrete illustration without invented quantities or computed results is allowed. '
         'Reject invented numerical givens, ignored restrictions and changed units in their '
-        'respective fields. Inapplicable dimensions match. Do not calculate or repair the page.',
-        context, read, verification_tool=STATEMENT_TOOL, component="verdict", evidence=trace,
+        'respective fields. Inapplicable dimensions match. Do not calculate or repair the page.')
+    reading = clarified_read("statement", instructions, context, read,
+        verification_tool=STATEMENT_TOOL, component="verdict", evidence=trace,
         review_fields=fields,
         clarification="Separate general relationships from evaluated examples and stated results. "
                       "Audit every field again. When all checks match, copy evidence verbatim from "
@@ -906,6 +960,35 @@ def confirm_qualitative(source, fields, read, trace=None, *, position=None, hist
     quote = reading.get("evidence")
     if not approved:
         disputed = [k for k, ok in checks.items() if not ok]
+        if roles is not None:
+            occurrences = _citation_roles(source, fields, roles, quote)
+            # An unbound excerpt identifies no writable passage. A fresh
+            # reader must supply the exact words and preserve every judgment.
+            unbound = (disputed and guards.selection(["givens", "conditions"], disputed)
+                       and all(reading[k] == "mismatch" for k in disputed)
+                       and (guards.ordered_rows(occurrences, ["request"])
+                            or guards.ordered_rows(occurrences, [])))
+            if unbound:
+                if trace is not None:
+                    trace.setdefault("clarifications", []).append("draftEvidence")
+                fresh = _read("statement", instructions + (
+                    " Review the task independently. For a conflict cite one continuous "
+                    "passage from the draft alone. Do not paraphrase or quote the request."),
+                    context, read, verification_tool=STATEMENT_TOOL, component="verdict", evidence=trace)
+                if not guards.ordered_rows([reading[k] for k in checks],
+                                           [fresh.get(k, "") for k in checks]):
+                    raise GraphError("A citation correction changed a qualitative judgment.")
+                occurrences = _citation_roles(source, fields, roles, fresh.get("evidence"))
+            if guards.draft_dispute([reading["goal"]], [reading["givens"]],
+                                    [reading["conditions"]], [reading["units"]], occurrences):
+                raise CitedConflict(occurrences[0])
+            if unbound:
+                # A step veto can discard the page but can never authorize
+                # an isolated field correction or a change to the quiz.
+                if (history is not None and guards.ordered_rows(occurrences, ["nested"])
+                        and guards.ordered_rows(disputed, ["conditions"])):
+                    raise ProseConflict("The proposed step conflicts with a stated condition.")
+                raise GraphError("No single disputed passage was confirmed.")
         if (disputed and guards.selection(["goal", "conditions"], disputed)
                 and all(reading.get(k) == "mismatch" for k in disputed)
                 and any(guards.quoted(text, quote) for text in [source, *fields])):

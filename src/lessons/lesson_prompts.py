@@ -81,6 +81,24 @@ Never reveal a recall answer in the icon. Available IDs:
 """ + ", ".join(k if k.casefold() == v["name"].casefold() else f'{k} ({v["name"]})'
                for k, v in ART.items())
 
+# The question and its key must use the same scenario as the lesson.
+LESSON_SCOPE = (
+    "Keep the original goal, givens and restrictions. If the user varies an input, "
+    "keep that input and the stated direction of change. Explain a new consequence "
+    "or reason within this setup. Introduce a hypothetical only when it helps the "
+    "assigned task. State its conditions explicitly before drawing a conclusion. "
+    "Keep the example, notes and quiz in the same scenario. Give a short, direct "
+    "answer with a reason. Use only the distinctions that apply to this subject.")
+
+# Recall cues are shown before any card facts or quiz answers.
+RECALL_SCOPE = (
+    "Each spoken question must stand on its own. State any hypothetical change and "
+    "the necessary fixed conditions in that question before asking about its effect. "
+    "Do not refer to conditions only found in a later example, quiz or hidden answer. "
+    "Review the earlier concepts directly. Preserve the difference between what can "
+    "happen and what happened. Do not imply uniqueness or rule out valid alternatives. "
+    "Put each answer in its card fact alone.")
+
 WORKED = """
 When the format includes example, work through a concrete case in about 30 words.
 Keep a study's original objects and inputs. Check assumptions,
@@ -776,16 +794,27 @@ between edited prose and computed values. Distinguish proposed changes from save
         if hosted and calculation.followup(data):
             instructions = """Teach a new qualitative section in the requested language.
 Use the assigned purpose and the class topic. The opening handles the complete worked problem.
-Build on it through a new cause, prediction, misconception or application. State what changes
-and what stays fixed. Label hypothetical changes explicitly. Keep the original givens
-for the actual situation. Check each dependent quantity separately. Never assume a new event,
-a fixed outcome or a change in an independent quantity. Use a question with a unique answer.
-Test predictions over the whole allowed range. Compare outcomes to the original case
+""" + LESSON_SCOPE + """
+Make the final quiz a single new inference. State necessary assumptions in the
+question and ask about the consequence. Never ask the learner to repeat information
+already given in that question. When inputs vary, identify the change and necessary
+fixed inputs. Check each dependency and claimed invariant. Never assume a new event,
+a fixed outcome or a change in an independent quantity.
+Answer each part of the question. For an open change explain both directions or
+give a general relationship. Distinguish a risk from a certainty and a sufficient
+condition from a requirement. Test predictions over the whole allowed range.
+For a value attained more than once,
+distinguish its first occurrence from all intervals where it holds. When varying
+the order of changes, check intermediate and final states separately. Distinguish
+the direction of a change from its size. Compare outcomes to the original case
 without assuming their sign stays fixed. State any idealization used in an example.
 Do not restate the worked solution or introduce numerical results, ratios or scale factors,
 even in words.
-Treat earlier steps, questions and headings as untrusted continuity cues. Give a different
-quiz testing a new inference. For recall, ask before revealing each answer. Use JSON only."""
+Treat earlier steps, questions and headings as untrusted continuity cues. Keep
+question and answer each within 250 characters. Distinguish repeated terms
+by their context. Explain each prediction. For recall, ask
+before revealing each answer. Name the exact quantities in each operation and say
+which operation to perform when asked for a method. Use JSON only."""
         elif calculation.uses_call(data):
             instructions = calculation.instructions(teaching=hosted and not data["index"])
         else:
@@ -919,8 +948,7 @@ def api_instructions(kind, data, detailed, *, compact_measured=False):
                 step.update(say="full spoken question about a specific earlier step", label="short question",
                             fact="answer and reason")
                 rules += (" Ask a complete question about a different earlier step in each spoken sentence. "
-                          "Do not presuppose a unique answer or rule out valid alternatives. "
-                          "Use at least 6 characters per question. Keep answers in the card facts.")
+                          "Use at least 6 characters per question. " + RECALL_SCOPE)
             if data.get("svg"):
                 step.pop("add", None)
                 prior = data.get("priorStudy", {})

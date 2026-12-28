@@ -1,5 +1,6 @@
 // Read and migrate a course library without owning classroom UI or playback.
 import {apiFetch, demo} from '../shared/runtime.js';
+import {checkpointsSaved, checkpointsSettled, hasStagedCheckpoints} from './checkpoints.js';
 import {imageURL} from '../models/krea.js';
 import {art, bounds, title, uid} from '../board/scene.js';
 
@@ -34,10 +35,14 @@ let locked=false;
 export async function withShelfLock(change){
   let entered=false;
   try{
-    return await navigator.locks.request(key,{signal:AbortSignal.timeout(2500)},()=>{
+    return await navigator.locks.request(key,{signal:AbortSignal.timeout(2500)},async()=>{
       entered=locked=true;
       try{return change();}
-      finally{locked=false;}
+      finally{
+        locked=false;
+        // Finish the browser cache in shelf commit order, even across tabs.
+        if(!demo)await checkpointsSettled();
+      }
     });
   }catch(error){
     if(entered)throw error;
@@ -87,6 +92,10 @@ function parseShelf(saved){
   return shelf;
 }
 
+export function checkedVersion(owner){
+  return parseShelf(JSON.stringify({books:[owner],active:0})).books[0];
+}
+
 function write(text){
   try{localStorage.setItem(key,text);}
   catch(error){throw storageError(error);}
@@ -110,6 +119,7 @@ export function saveRecoveryCopy(owner,state){
     volcanic,incline,inclineDemo,draft,resumedDraft,svgOnly,autoArt,artScope,imageEngine,imageModel,offset,
     history,state:{index:state.index,pages}});
   write(JSON.stringify(latest));
+  if(!demo)checkpointsSaved({books:[]},{books:[latest.books.at(-1)]});
 }
 
 function loadBooks(saved,legacy,example,ramp) {
@@ -214,6 +224,7 @@ export async function openShelf({example,ramp,sample}){
   }
 
   const book=()=>shelf.books[shelf.active];
+  let baseline=saved??JSON.stringify(shelf);
   function writeShelf(changes){
     if(!locked)throw failure('unavailable');
     if(shelfError?.code==='corrupt')throw shelfError;
@@ -229,6 +240,9 @@ export async function openShelf({example,ramp,sample}){
       write(text);
       saved=text;
     }
+    if(!demo&&(baseline!==text||hasStagedCheckpoints()))
+      checkpointsSaved(JSON.parse(baseline),JSON.parse(text));
+    baseline=text;
     // Commit membership and selection only after the write succeeds.
     Object.assign(shelf,changes);
   }

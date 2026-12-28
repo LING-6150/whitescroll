@@ -38,6 +38,53 @@ def _rows(values):
                        separators=(",", ":")) for row in values]
 
 
+def clean_context(document, excluded):
+    """Remove writable draft occurrences without removing matching user data.
+
+    Each typed path locates one subtree. An omitted array item leaves a null
+    placeholder so later positions never shift. Map members disappear entirely.
+    The original document remains local for comparison and merging.
+    """
+    paths = {tuple(path) for path in excluded}
+    if () in paths or not isinstance(document, (dict, list)):
+        raise GraphError("A repair needs a document and explicit field paths.")
+    prefixes = {path[:i] for path in paths for i in range(len(path))}
+
+    def project(value, path=()):
+        if path in paths:
+            return None
+        if path in prefixes and isinstance(value, dict):
+            return {key: project(child, (*path, key)) for key, child in value.items()
+                    if (*path, key) not in paths}
+        if path in prefixes and isinstance(value, list):
+            return [project(child, (*path, i)) for i, child in enumerate(value)]
+        return deepcopy(value)
+
+    def inventory(value, path=(), *, output=False):
+        # Include container type and list length when we have to descend.
+        # All other branches are kept as exact values, including empty ones.
+        if path in paths or path not in prefixes or not isinstance(value, (dict, list)):
+            yield path, ("value", value)
+            return
+        array = isinstance(value, list)
+        yield path, ("array", len(value)) if array else ("object",)
+        for key, child in (enumerate(value) if array else value.items()):
+            sub = (*path, key)
+            if output and array and sub in paths and child is None:
+                continue
+            yield from inventory(child, sub, output=output)
+
+    projected = project(document)
+    source = dict(inventory(document))
+    hidden = [key for key in source if key in paths]
+    kept = [key for key in source if key not in paths]
+    shown = dict(inventory(projected, output=True))
+    if not guards.clean_context(_rows(source), _rows(hidden), _rows(kept), _rows(shown),
+                                _rows(source[k] for k in kept), _rows(shown.values())):
+        raise GraphError("The repair context retained a disputed value or changed protected data.")
+    return projected
+
+
 def agree(before, after, requested, witness, projected):
     """Compare two available readings with an unchanged projection."""
     return guards.confirmation(*map(_rows, (before, after, requested, witness, projected)))

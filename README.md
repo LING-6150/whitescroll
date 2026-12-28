@@ -68,6 +68,8 @@ Open the address printed in the terminal and choose a teaching provider in **Mod
 
 Choose **Replay** for silent playback or **Listen** for [Kokoro narration](docs/guide.md#take-a-class). Tap a label to ask about it. **Resume** restarts the interrupted sentence.
 
+Open [Checkpoints](docs/guide.md#restore-an-edit-or-resume-from-an-earlier-slide) beside **Redo** to restore a saved edit. To rewrite a lesson from an earlier slide, select that slide, choose **Keep through slide**, make your edits and press **Resume**. You can still restore the original ending.
+
 Classes stay in your browser. [Export a copy](docs/guide.md#share-an-editable-class) before clearing site data. Hosted tutors receive your questions and relevant lesson content. Cloud image services receive scene descriptions. Charges may apply.
 
 For a local session, use local Qwen and disable cloud images or use local Krea2. Choosing a cloud image service sends the scene description even with a local teaching model.
@@ -96,6 +98,14 @@ See [model settings](docs/guide.md#model-settings) for hosted providers or [loca
 In the full app, Shift-click an independent note and a reference card, choose **Edit** and specify where the note should go. Review the outline and [apply the move](docs/guide.md#draw-and-edit) to keep the card fixed and the text intact. This uses the same `wb_place_relative` command as MCP clients.
 
 MCP clients can draw diagrams, run calculations and edit a section you share through **Allow MCP edits**. Direct tool calls use the same domain checks. They take your arguments as supplied and skip the model’s natural-language review.
+
+For a direction change, read `wb_get_scene` and find the directed link or free arrow by its own ID. For example, if the scene contains a link `edge-3` at revision `r7`, send this call on the initialized connection.
+
+```json
+{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"wb_reverse","arguments":{"target":"edge-3","revision":"r7"}}}
+```
+
+Check `changed` and `affectedLinks`, then read the scene again. To remove a link, use `wb_delete` with its ID and the new revision. Deleting a node also removes its incident links. See [board operations](docs/mcp.md) for selection, preview and undo behavior.
 
 For [classroom tools](docs/mcp.md), pass the same `topic` to `plan_outline`, `generate_lesson` and `ask_tutor`. Each accepts up to 600 Unicode code points and preserves the original spacing. For example, start with `{"topic":"How does a map show a winding path?","level":"Beginner"}` in `plan_outline`.
 
@@ -140,6 +150,12 @@ To validate an independent reading of formula inputs, call `validate_operands` w
 For a labeled result, put the complete label in `args.unit` (up to 12 characters). Keep any denominator, as in `"km/h"`. This field labels the answer without converting the value.
 
 For a guided lesson, call `validate_statement` with a `claimChecks` reading. When the request supplies `inspect`, return only the assigned IDs and read the other groups for context. Include one row per requested group, for example `{"reading":{"claimChecks":[{"id":1,"constraint":"The sign can reverse if the opposing effect dominates.","verdict":"match","scope":"assumption"}],"evidence":"Compare the two effects."}}`. This row flags a missing condition even though the underlying facts match. Each row needs a factual verdict and a separate scope check. Only `match` with `supported` passes.
+
+For quiz review, use `validate_statement` with a `quizTask` reading of the question alone and a separate `quizResponse` reading of the answer. For example, a question about an increase might have a single outcome with ID 2. An answer could supply `{"reading":{"quizResponse":{"extent":"one","covered":[{"role":"target","id":2,"words":"the duration decreases"}],"conditions":"supported","necessity":"absent","guarantee":"absent"}}}`. The [MCP guide](docs/mcp.md#lean-subject-library) explains how to identify the outcome and quote the passages.
+
+For a worksheet input review, use `validate_statement` with a `dependencies` reading. When `inspect` names one passage, return that field only, for example `{"reading":{"dependencies":{"field":"notes","claims":[]}}}` if the notes make no complete formula claim. The [MCP guide](docs/mcp.md#lean-subject-library) explains how to reference the actual worksheet terms and cite the teaching text.
+
+If a claim review supplies `sourceExcerpt`, check that passage against the entire request and review the assigned IDs again. Send the judgments and a boolean in the same `validate_statement` call, for example `{"reading":{"claimChecks":[{"id":1,"constraint":"The competing effect can reverse the sign.","verdict":"match","scope":"assumption"}],"sourceApplies":true}}`. Use `false` for an unrelated passage or `{"reading":{"status":"unclear"}}` for uncertainty. A positive source decision alone cannot approve the claim.
 
 For a recall card, check the spoken question and caption before seeing the answer. A yes/no question can have a correct negative answer. A question that asks why a statement is true needs evidence that it holds. The full page receives another review. When a revised explanation teaches a unit conversion, the reviewer also checks the operation, the units and which way the ratio goes.
 

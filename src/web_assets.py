@@ -36,6 +36,8 @@ APP = (
     "library/library.js",
     "library/library.css",
     "storage/class-capacity.js",
+    "storage/checkpoints.js",
+    "storage/checkpoint-dialog.js",
     "storage/class-file.js",
     "storage/class-transfer.js",
     "storage/draft-parts.js",
@@ -47,6 +49,7 @@ APP = (
     "models/krea.js",
     "models/model-settings.js",
     "shared/icons.js",
+    "shared/digest.js",
     "shared/runtime.js",
 )
 STATIC = {name: MIME[Path(name).suffix] for name in APP}

@@ -304,6 +304,149 @@ FR tested a lower reasoning effort on DeepSeek's bounded claim reviews. Both pro
 
 A separate test used four-column editor annotations to force incorrect citations on the first reading. Both providers recovered three of four valid cases and blocked all four unsafe ones. Both withheld the same singular substring of a plural unit name. A later revision checks whether the quotations identify the same unique occurrence and asks a new reader to confirm the complete unit expression. The earlier free-form transcription test also produced malformed records. Those failures were recorded separately and cannot demonstrate correct rejection of an otherwise valid annotation.
 
+### Concurrent claim checks and shortening on follow-up pages
+
+These diagnostic runs reused previously seen classroom prompts. An independent agent checked the calculations, teaching material, stored pages and screenshots. The two map-only runs have smaller denominators. Each first submitted attempt bypassed the cache. The reader could see provider names.
+
+| Build | Topics per provider | Correct opening calculations | Pages delivered | Complete lessons passing the teaching review |
+| --- | --- | ---: | ---: | ---: |
+| FT | Density, map, temperature | 6/6 | 11/18 | 2/6 |
+| FU | Map | 1/2 | 2/6 | 0/2 |
+| FV | Density, map, temperature | 4/6 | 6/18 | 0/6 |
+| FW | Map | 0/2 | 0/6 | 0/2 |
+| FX | Density, map, temperature | 6/6 | 14/18 | 3/6 |
+
+On FX, both providers completed the temperature lesson and Sol completed density. The first Flash temperature view opened at 155% with the horizontal scale below the visible area. The stored points and values were correct. Two complete lessons also fit in the opening viewport. In the partial Flash density lesson, assuming approximately uniform density was stronger than necessary. Sol left the conversion from hectares implicit.
+
+On the Flash map, the initial review disputed the quiz and its answer. Two new readings confirmed the revised material. The next page included a separately confirmed shortening of a 202-character spoken step. A further factual review led to a prose replacement. The third page introduced quantities without a calculation tool. Flash stopped the density lesson on page three when a citation correction also changed a factual judgment. Sol stopped the map lesson on page two because the reviewer could not confirm a proposed shortening. The browser reported no transport retries. Internal repairs appear in the page events even when the class correction count is zero.
+
+[Independent reviews](lean-runtime.md#guard-audit) ran up to three at once. The 22 Flash map claim checks occupied about 135 seconds of wall time and summed to 211 seconds of request time. Overlap measures concurrent work. Different drafts, repairs and provider latencies prevent attributing a classroom speed change to concurrency alone.
+
+Across eight live controls, both providers accepted a valid interval and rejected both an incorrect exclusion and an unnecessary requirement at the intended claim. Flash also returned the three requested nonconsecutive IDs in order. Sol returned malformed JSON for one of them, withholding the combined review. In four separate shortening tests both models preserved the requested change and fixed conditions. Three pages then passed the full review. Flash disputed the scope of an unchanged statement about which input varied. A separate full rewrite passed on Sol and failed on Flash because its explanation of perimeter was ambiguous.
+
+### Checking the reasons in revised answers
+
+A further live test on FX exposed one incorrect approval. Both providers made the right decision on eight supported or unsupported opening answers. They also kept the notes and question unchanged in all four corrections. Three corrections were sound. Flash correctly said the direction of sampling bias was uncertain, then suggested a lower density outside the sample could make the estimate too low. If the unsampled area is less dense than the sample, extrapolating the sample density gives an overestimate.
+
+FY adds a [separate review of the reasons](lean-runtime.md#guard-audit) after the full page review accepts a rewritten answer. On a fresh run the independent agent accepted all eight opening decisions and four revisions. Across eight other comparisons, both providers accepted the supported claims and rejected the reversed ones. Both also withheld a page that inferred an identical route from a fixed distance. Once the page referred only to distance, both approved it. Neither delivered a requested correction to a separate contradictory draft. Flash disputed the givens before drafting. Sol rewrote the explanation, but its answer repeated the conclusion. That gives 24/26 requested outcomes on these controls. The reviewer found no incorrect approvals in this set.
+
+| FY classroom | Density | Map | Temperature | Correct visible calculations | Complete lessons |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DeepSeek Flash | 0/3 pages | 1/3 | 1/3 | 2/3 | 0/3 |
+| GPT-6.2 Sol | 1/3 pages | 0/3 | 3/3 | 2/3 | 1/3 |
+
+Classroom delivery fell from 14/18 pages on FX to 6/18 on FY. All four displayed calculations fit the initial viewport. The independent reviewer passed the complete Sol temperature class. These are fresh runs on familiar prompts. Drafts, latency and review judgments varied, so the comparison cannot isolate the effect of the extra check.
+
+Flash stopped on factual or assumption reviews in all three lessons. On the map, it repaired the opening question and answer, separately confirmed the revised answer and shortened it from a draft of 275 characters. The next page stopped on a different claim. Sol's density opening left the hectare conversion implicit, then the next page failed JSON validation. The Sol map had correct quantities in the tool trace, but the browser timed out before displaying a page. The six first attempts used 76 Flash and 78 Sol requests, with no transport retries.
+
+### Checking a quoted conflict and the opening quiz
+
+An independent reviewer scored two more builds on the same three classroom prompts per provider. Each recorded submission was a cache miss. The agent could see the provider names. No incomplete lesson received a classroom pass.
+
+| Build and provider | Density pages | Map pages | Temperature pages | Visible calculations correct | Completed | Strict teaching passes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| FZ DeepSeek Flash | 3 | 1 | 3 | 3/3 | 2/3 | 0/3 |
+| FZ GPT-6.2 Sol | 2 | 1 | 3 | 3/3 | 1/3 | 1/3 |
+| GA DeepSeek Flash | 2 | 0 | 1 | 2/3 | 0/3 | 0/3 |
+| GA GPT-6.2 Sol | 0 | 0 | 3 | 1/3 | 1/3 | 1/3 |
+
+On FZ, Flash and Sol both corrected a fixed-distance contradiction by changing only the answer. They also corrected isolated notes. Sol corrected an example, while Flash quoted the request and supplied no draft location. This gave 15/16 intended outcomes, or 14/16 when scoring the reasoning behind every rejection. A Flash rejection of an unjustified positive temperature was warranted, but the stated counterargument failed to allow for crossing zero.
+
+All six FZ classroom openings had correct final numbers. Flash incorrectly required a particular computation order, implied that population variation guarantees sampling bias and described changes as canceling when intermediate terms cancel. Sol's map showed percentage operations while saying the method did not use a percentage. Both map presentations yielded the right numbers. Their teaching defects disqualify them independently of subsequent page failures.
+
+GA checks the opening question without the proposed key, independently tests the reasons in an opening answer and permits one search for the offending passage after a source-only citation. The [guard audit](lean-runtime.md#guard-audit) describes the conditions for changing just a note, example or answer.
+
+GA delivered six pages compared with thirteen on FZ. The only complete GA lesson was Sol temperature. Both temperature plots were readable on the first screen. On Flash density the corrected quiz claimed that the formula depended only on the area ratio, omitting the dependence on the sample mean. It passed the full review and an answer check. Page three introduced quantities. The Flash map stopped on conflicting conversion readings and the Flash temperature lesson stopped on a claim about changed endpoints. Sol's map answer failed the separate check of its reasons. Sol's density opening timed out with correct quantities only in the tool trace. Two map failures appeared as generic aborts in the browser. Their service traces identify the actual vetoes.
+
+The model reviews the quiz before the tool result is bound. A later presentation check sees the teaching text and calculator inputs together. Matching final values can conceal a difference in operations, and the presentation check can still overlook a missing dependency. A useful next test is to vary one independent input and compare the resulting tool dependency with the input roles the explanation says are sufficient.
+
+On 30 additional GA controls, Flash met 12/15 intended outcomes and Sol met 15/15. Requiring narrow edits as well gives 11/15 and 14/15 respectively. Both identified a false requirement to calculate an intermediate value first. Both corrected a circular explanation by rewriting the entire page after the reader reported a goal mismatch. Neither preserved the other fields on that exercise. The reviewer found no incorrect approvals among these controls. This set uses synthetic lesson drafts and is separate from the 30-question release tests.
+
+In a separate test Sol located an answer after citing only the request, then corrected that answer alone. Flash initially cited the draft and withheld its replacement. Four additional checks used a source-only first reader to test just the identification of a disputed field. Flash located an English answer and a Chinese example correctly. Sol withheld one over uncertain units and the other after the two readers changed which judgments they disputed. These are location checks, with no subsequent editing measured.
+
+### Checking the inputs behind a formula
+
+On 28 December the reviewer compared the same fourteen synthetic lesson drafts on three builds. Each model had three valid drafts, two answers that omitted required inputs and two opportunities to correct just the answer. The reviewer could see provider names. Each browser submission missed the cache. There were no recorded transport retries.
+
+| Build | Flash controls | Sol controls | Delivered pages | Complete classes | Strict teaching passes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GB | 6/7 | 5/7 | 3/18 | 1/6 | 1/6 |
+| GC | 6/7 | 7/7 | 7/18 | 1/6 | 1/6 |
+| GD | 6/7 | 6/7 | 6/12 | 2/4 | 1/4 |
+
+All three builds kept the six valid drafts and withheld the four incomplete accounts of the calculation. Only the correction outcomes varied. The [guard audit](lean-runtime.md#guard-audit) distinguishes checking the dependencies of the executed expression from judging the wording. The first two builds included the temperature plot. GD reran only the density and map classes affected by the arithmetic worksheet review. These are familiar exercises.
+
+On GB all three Flash classes stopped when reviewers agreed on judgments but failed to repeat the same excerpt. GC introduced an explicit decision on a verified passage. In four separate confirmation checks both providers accepted the Chinese passage. Both identified a faulty English premise. Although they found the source relevant, the second reviews changed the scope judgment, so neither was accepted. Only Flash temperature completed on GC. The Flash density lesson incorrectly required the entire habitat to have uniform density.
+
+GD uses the [statement tool](mcp.md#lean-subject-library) to collect the wording behind a complete formula. Both models delivered the three density pages with correct numerical answers. Sol passed the teaching review. Flash said the mean count rose because the total increased and plot area stayed constant. The relevant divisor is the number of plots. The next page gave the right reason. The opening dependency check does not cover the reasoning on later pages.
+
+Neither GD map reached the browser. Flash exhausted the output budget during input identification. Sol’s reviewer found that excluding a longer side still permitted a shorter one. Flash also rejected an adequate English quiz answer for lacking a numerical total. Sol's Chinese answer review ended with incomplete JSON. The two successful revisions changed only the answer.
+
+A separate low-effort Flash run scored 6/7 on the same controls. Its map draft included an unexpected field before the worksheet review. On three matched scale controls each effort level kept both valid explanations and withheld the missing dimension. The four requests per setting took 20.2 seconds in total at high effort and 9.9 seconds at low. This small comparison leaves the default unchanged. The next assessment should test whether the model identifies which operand stays fixed in a comparison, including when a different quantity is also fixed but irrelevant to the result.
+
+### Keeping failed repairs out of fresh requests
+
+The [repair projection](lean-runtime.md#guard-audit) removes the rejected occurrences while retaining the other fields and their positions. A teacher reviewing a disputed objective receives only that objective and its candidate replacement. The arithmetic input review assigns the explanation, quiz question and answer separately. The answer reader also sees its question. This adds two calls per complete worksheet review. Independent hosted clients can run them concurrently.
+
+In two live tests, each provider first created a deliberately short mnemonic. The test placed that value in both the notes field and a previous assistant message. Neither second request included it. Both revisions preserved the other fields. The independent reviewer accepted Sol's note. Flash mentioned a dependency without stating the direction of change. Clean context does not establish teaching quality.
+
+| GI controls | DeepSeek Flash | GPT-6.2 Sol |
+| --- | ---: | ---: |
+| Arithmetic dependencies and revisions | 6/7 | 7/7 |
+| Matched scale explanations | 3/3 | 3/3 |
+| Repair scope, topic comparison and divisor examples | 5/5 | 5/5 |
+
+The reviewer accepted 29 of 30 intended outcomes. Three of four narrow corrections were delivered. Flash withheld a valid correction when the answer reader demanded a numerical total even though the quiz only asked what determines the charge. Both providers rejected the wrong divisor in a different setting. These controls do not establish that the model will catch all invalid causal explanations.
+
+On six familiar classes, seven of eighteen pages appeared and only Sol temperature passed the full review. Flash's map lesson reached the third page after the formula readers returned four claims for the notes, none for the question and one for the answer. A separate teaching review withheld that last page. Flash temperature also stopped after two pages. Flash density repeated an unnecessary calculation order even with a fresh request. Sol density failed JSON validation and Sol map timed out. Each visible numerical solution was correct. The supplementary GJ run on the same production files produced two correct map answers in Chat and two readable Draw diagrams with all six directed links. These first submissions had no recorded transport retries.
+
+### Binding quiz evidence and checking board edits
+
+On 28 December the GK answer reviewer used the exact quiz question as its evidence source after the complete lesson passed review. Both models corrected the charge explanation and named all inputs without providing an unrequested total. Both corrected the estimation explanation too. In those four revisions only the answer changed. A separate check on conceptual continuations hid an unsupported number before requesting new prose. Both providers replaced only the disputed card fact in English and the question and answer together in Chinese. Both rejected the unrelated false statement left in a protected field. Flash also rewrote a valid page that used a supplied flow rate. Its earlier classifier treated that page as a calculation request. The independent reviewer accepted 13/14 Flash and 14/14 Sol controls for strict scope.
+
+Only the GK Flash temperature lesson delivered three pages. One sentence incorrectly implied every change in duration changes the sign of the result, and the initial viewport clipped part of the time axis. Flash density and map stopped at review. All three Sol classes timed out with no pages. These are incomplete results for acceptance.
+
+On GL, both providers passed four formula controls each. Both mistook the original lesson objective for the revised passage on two negative controls. Eight setup errors with no API requests are excluded. On GM, the comparison reader received the revision as the evidence source and only the earlier passage being compared. Both models preserved the two correct objectives and rejected both changes, including an exchange of the fixed and varied quantities. Flash made a second reading for both rejections. The changed-input case retained an uncertain scope and a definite mismatch. A separate classroom run on GL delivered the first Flash density page before a citation conflict on page two. The GL map run hit the output limit.
+
+The independent reviewer accepted the first 16 shared-board decisions, six browser previews and eight objective comparisons on GM. Both providers reversed a free arrow and a directed link. Fourteen requested edits preserved the expected objects, links and revisions. Each stale write was rejected. Both instructions to leave the board unchanged were respected. Both providers passed selected deletion, reversal and cancellation through the browser. The applied previews passed undo and redo. The screenshots show the preview, while the state checks cover cancellation and history. An export warning was visible before each preview.
+
+Swapping the provider assignments on GM exposed two additional blocks. Flash returned an explicit default arrow flag on one reading and omitted it on another. The layout test also rejected an explicit copy of the scene canvas before applying the command. The planner now compares effective arguments using the declared defaults and the live canvas. The harness permits the exact current bounds. A different value still blocks agreement.
+
+The GN default checks caught two missing declarations. The browser treated an omitted arrow flag and an omitted relationship enable flag as true, but the shared schemas did not declare these defaults. On GO both are registered. A false value continues to differ from omission.
+
+The independent reviewer accepted all 38 GO board controls. Each provider exercised all ten board commands on isolated boards with the provider order reversed in the second run. All 28 requested edits were applied and all four no-change instructions blocked. The other client saw each revision and rejected the stale command in all 28 cases. Both free arrows and directed links returned to their original geometry after two reversals. In the six selected-object previews each model completed a deletion and reversal with undo and redo and cancelled a deletion without changing the board. All 60 recorded planning calls used fresh contexts, with no transport retries. Preview records do not include transport retry counts. Cancellation was verified in the board state. No live edit happened to omit a required argument. The extra request for that case has unit coverage only.
+
+The final test discovery run passed 1,221 tests and skipped three. Across it and the focused native, portable and HTTP checks all 1,224 distinct tests passed. Chrome passed 9,155 guard cases, 46 class imports and 114 offline charts. The pinned Lean check and both stdio protocol generations passed.
+
+On the GM density rerun Sol delivered three accurate pages. It omitted the hectare conversion from visible working. Flash computed the correct values, then exhausted the output budget while checking the opening quiz and delivered no pages. Neither provider reached an objective comparison on that class. The eight direct objective controls are separate evidence.
+
+### Preserving the quiz through clarification
+
+On 28 December, the density lesson exposed a difference between arithmetic completion and sound teaching. Flash completed all three pages at both the 8,192 and 16,384 limits. The largest observed single request used 5,725 and 6,841 tokens respectively. Independent review found changes to the quiz task and unsupported claims even though the numerical work was correct. These two runs do not isolate a benefit from the larger limit.
+
+A follow-up prose correction now keeps the exact question outside the writable fields. If the question itself has a disputed premise, separate readings must preserve the variables, directions, requirements and intended results before the new answer is requested. The [runtime audit](lean-runtime.md#guard-audit) describes the proofs and the limits of the model readings.
+
+The following checks used fresh requests. Each row records the pages delivered on one frozen build. A delivered page count does not certify its teaching quality.
+
+| Build | Flash | Sol | Independent findings or blocking condition |
+| --- | --- | --- | --- |
+| GR | 0/3 | 3/3 | Flash readers disagreed about the task. Sol passed independent teaching review. The opening used the hectare conversion but omitted the multiplication from visible working. |
+| GS | 0/3 | 3/3 | Flash readers disagreed about a fixed density assumption. Sol passed, including the visible conversion. |
+| GT | 1/3 | — | Same product as GS. One global intent label could not describe a compound question consistently. Independent review found the excerpts for all four answers sound. |
+| GU | 0/3 | 2/3 | Both browser runs timed out. The two visible Sol pages passed independent review. A separate Flash control accepted a one-sided answer despite identifying an unrestricted input. |
+| GV | 0/3 | 0/3 | The new Lean rule required both directions for any input marked as freely varying. Flash mistook a static difference for variation, then split one proposed method into several outcomes. The Sol browser run timed out. |
+| GX | 0/3 | 0/3 | Flash withheld a revised key for a missing condition. The reader supplied no explanation for that label. Sol timed out. |
+| GY | 2/3 | — | Same product as GX. Both visible pages passed review. Readers disagreed over whether both outcomes on the last page concerned sufficiency. The recorded answer excerpts looked correct. The full withheld passage was unavailable. |
+| GZ | 0/3 | 3/3 | Flash broadened a question about one method into a task that also asked for a population estimate. The objective check stopped it. Sol gave 4.5 reeds/m² and an estimated 36,000 reeds. It used 8,000 m² without showing the multiplication for the hectare conversion. |
+
+GZ isolated quiz coverage from the worked steps, examples and notes. In blinded checks, the independent reviewer accepted eight of sixteen candidates on each model. Each set contained nine answer checks, four objective comparisons and three generated repairs. The checker agreed on 14 of 16 decisions for Flash and all 16 for Sol. Both models preserved the original question in the explanation repair and gave both directions in the answer itself. Both correctly withheld a one-sided answer and an answer that stated dependence without a direction.
+
+The isolated Flash reader incorrectly approved two answers. It treated a biased sample as certain to give the wrong result and accepted metres as the only possible common length unit. Fresh full claim checks withheld both. The sampling reviewer identified a counterexample. The unit review stopped when the readers disagreed about the question. That block does not demonstrate successful review of the unit answer. Sol identified the two false answers directly. The model still owns interpretation and Lean can only enforce consistency and coverage of the facts it receives.
+
+The full test run passed 1,230 tests with three skips. The union of that run, 236 native checks, 246 portable checks and the isolated HTTP check covered all 1,233 discovered test IDs. Chrome passed 9,177 guard cases, 46 class imports and 114 offline charts. Lean verification against the pinned vocabulary and both MCP stdio protocols passed.
+
+The remaining issues are inconsistent semantic classifications, loss of the original goal during clarification and incomplete visible calculation steps. An independent agent passed all three GZ Sol pages and quizzes. The Flash rejection appeared justified from the recorded objective. The original wording was unavailable verbatim. Both classroom runs were first attempts with zero transport retries. These tests did not assess new #46 cases.
+
 The broader independent acceptance requirements for #46 and #48 remain open.
 
 ## Area, density and repeated quantities

@@ -124,7 +124,7 @@ def read_page(data, complete, trace, *, compare_routes=False):
             gap.add(("action",), 'Choose "keep" for the same inputs, "update" for changes to the '
                     'existing diagram, or "switch" for a replacement. A new operation requires "switch".')
             context = json.loads(request["messages"][-1]["content"])
-            draft = gap.fill(draft, request, complete, dict(context, draft=draft))
+            draft = gap.fill(draft, request, complete, dict(context, draft=gap.protected_draft(draft)))
             if trace is not None:
                 trace.setdefault("readingRepairs",[]).append("action")
         if isinstance(draft,dict) and draft.get("op")=="flow" and "waypoints" in draft:

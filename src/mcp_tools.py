@@ -417,7 +417,11 @@ TOOLS = {
                                   "calculation's goal, givens, conditions, units and requested output symbols. "
                                   "Use resultUnit for a missing label or requestedFormat for a presentation dispute "
                                   "(unavailable if no listed format fits). Include an exact "
-                                  "excerpt of the request or return unclear.", STATEMENT_READING),
+                                  "excerpt of the request or return unclear. For a claim citation review "
+                                  "with sourceExcerpt, return claimChecks and sourceApplies. For worksheet "
+                                  "dependencies, identify complete formulas and quote each named input. "
+                                  "For quizTask cite question roles. For quizResponse cite answered "
+                                  "targets and assess conditions, necessity and guarantees.", STATEMENT_READING),
     "formalize_linear": Tool("Compile a universal linear theorem to Lean 4. Use linear_theorem with "
                              "integer coefficient arrays in variable order and a final constant. "
                              "Provide all assumptions and one conclusion. Never supply Lean code. "
@@ -717,13 +721,15 @@ register_board("wb_resize", "Set width and height of an editable object, keeping
 register_board("wb_update_text", "Replace the target's text exactly. Omitted detail stays unchanged.",
                optional(obj(target=ID, text=text(600)), detail=text(5000, 0)))
 register_board("wb_connect", "Create a live link from a to b. Arrowhead defaults to true.",
-               optional(obj(a=ID, b=ID), arrow=BOOL))
+               optional(obj(a=ID, b=ID), arrow={**BOOL, "default": True}))
+register_board("wb_reverse", "Reverse one directed link or free arrow in place. Supply its own ID, "
+               "never a node ID. Keep the endpoints, label and style.", obj(target=ID))
 register_board("wb_delete", "Delete the target and incident links. Detach surviving dependents.",
                obj(target=ID))
 register_board("wb_relate", "Set a persistent relationship from target to other. attached_to and moves_with "
                "preserve offsets, points_to anchors an arrow tip, aligned_with aligns centers horizontally. "
                "Only locked omits other. Set enabled false to remove.",
-               optional(obj(target=ID, relation=RELATION), other=ID, enabled=BOOL))
+               optional(obj(target=ID, relation=RELATION), other=ID, enabled={**BOOL, "default": True}))
 register_board("wb_repair_layout", "Repair only movable objects on a bounded canvas. Keep all other objects fixed. "
                "Try low-displacement positions and check clearances, bounds and relations. Supply minFontSize "
                "to grow unreadable cards. Failure leaves the board unchanged.",
@@ -761,6 +767,28 @@ def _clarify_placement(instruction, planner, remote):
     raise ValueError("Could not verify the proposed placement. No objects were moved.")
 
 
+def _edit_references(args):
+    refs = [args[k] for k in ("target", "anchor", "a", "b", "other") if k in args]
+    for key in ("members", "movable", "locked"):
+        refs.extend(args.get(key, []))
+    return refs
+
+
+def _edit_record(value):
+    return [json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(",", ":"))]
+
+
+def _effective_edit(command, scene):
+    """Resolve only registered defaults for comparison. Keep the proposed call intact."""
+    name = command["name"]
+    props = BOARD_TOOLS[name].input_schema["properties"]
+    defaults = {key:field["default"] for key, field in props.items() if "default" in field}
+    # The renderer uses the live board canvas for an omitted layout boundary.
+    if "canvas" in props and "canvas" in scene:
+        defaults["canvas"] = scene["canvas"]
+    return _edit_record([name, {**defaults, **command["arguments"]}])
+
+
 def plan_edit(payload, planner, remote):
     """Ask for one MCP call. A browser must still validate the live revision and apply it."""
     if not isinstance(payload, dict) or payload.keys() not in (
@@ -784,6 +812,9 @@ def plan_edit(payload, planner, remote):
         board.check(ID, item["id"], "object.id")
     if len({item["id"] for item in objects}) != len(objects):
         raise ValueError("The board contains duplicate object IDs.")
+    frozen = _edit_record(payload)
+    selected = [item["id"] for item in objects if item.get("selected")]
+    allowed = selected or [item["id"] for item in objects]
     placement = payload.get("placement")
     if "placement" in payload:
         board.check(obj(target=ID, anchor=ID), placement, "placement")
@@ -799,6 +830,11 @@ def plan_edit(payload, planner, remote):
         names = ["wb_place_relative"]
     else:
         names = [n for n in BOARD_TOOLS if n != "wb_get_scene"]
+        if "revision" not in scene:
+            # Legacy object-only previews have no authority to remove or reverse objects.
+            names = [n for n in names if n not in ("wb_delete", "wb_reverse")]
+        elif selected:
+            names = ["wb_move", "wb_update_text", "wb_delete", "wb_reverse"]
     tools = [BOARD_TOOLS[name].definition(name, structured=True) for name in names]
     system = """Choose one MCP tools/call. Return only its JSON params {"name":toolName,"arguments":{...}}.
 The current wb_get_scene context is scoped to authorized objects. Use only IDs in its structuredContent.
@@ -826,6 +862,10 @@ Align start at the left or top edge and end at the right or bottom edge. Omit ca
 """
     else:
         system += """Never rewrite text or delete anything unless explicitly requested. Use selected objects if applicable.
+Only use wb_delete for an explicit request to remove one object. A request to remove a link
+targets the link ID itself. To reverse direction use wb_reverse on the existing link or arrow
+ID. Never approximate reversal by deleting or creating a connection. An undo or redo request,
+negation of the edit, or ambiguous target must return {}. Do not infer an earlier edit.
 Positive y is down. Move groups follow explicit dependents. Include extra related IDs as members if
 the user asks to move them together. Links follow endpoints automatically. Resize uses absolute sizes.
 For repairs movable and locked are arrays of IDs. Optional constraints include gap and minFontSize.
@@ -849,7 +889,10 @@ If ambiguous return {}.
         blind = dict(scene, objects=[{k:o[k] for k in visible if k in o}
                                      for o in sorted(objects, key=lambda o: o["id"])])
 
-    def read(snapshot, instructions, *, include_roles=True):
+    class IncompleteEdit(ValueError):
+        pass
+
+    def read(snapshot, instructions, *, include_roles=True, allow_missing=False):
         instruction = context_for(snapshot, include_roles=include_roles)
         call = planner.choose_edit(instructions, encode(instruction).decode(), remote)
         if placement and call == {}:
@@ -875,9 +918,26 @@ If ambiguous return {}.
             if (not guards.selection(list(args), schema["required"]) or
                     not guards.ordered_rows(endpoints, ids)):
                 _clarify_placement(context_for(blind), planner, remote)
+        if not placement:
+            schema = BOARD_TOOLS[call["name"]].input_schema
+            board.check(dict(schema, required=[]), args, "arguments")
+            if not guards.selection(allowed, _edit_references(args)):
+                raise ValueError("The edit refers to objects outside the current scope.")
+            if allow_missing and not guards.selection(list(args), schema["required"]):
+                raise IncompleteEdit(call["name"], args)
         return board_arguments(call["name"], args)
 
-    result = read(scene, system)
+    try:
+        result = read(scene, system, allow_missing=True)
+    except IncompleteEdit as missing:
+        # This writer receives only the current scene and the exact original request.
+        # Keep all existing arguments local until we can compare the fresh reading.
+        name, kept = missing.args
+        result = read(scene, system + "\nRead the instruction afresh. Supply every required argument.")
+        actual = result["arguments"]
+        if (result["name"] != name or not kept.keys() <= actual.keys()
+                or not guards.ordered_rows(_edit_record(kept), _edit_record({k:actual[k] for k in kept}))):
+            raise ValueError("A clarification changed an existing edit argument.")
     if placement:
         witness = read(blind, witness_prompt, include_roles=False)
 
@@ -887,4 +947,31 @@ If ambiguous return {}.
 
         if not guards.ordered_rows(relation(result), relation(witness)):
             raise ValueError("Could not confirm the placement. Specify the side, alignment and gap.")
+    else:
+        if result["name"] in ("wb_reverse", "wb_delete"):
+            target = next(o for o in objects if o["id"] == result["arguments"]["target"])
+            if target.get("locked"):
+                raise ValueError("Unlock the requested object before editing it.")
+            if result["name"] == "wb_reverse":
+                if target["type"] == "link":
+                    tail, head = target.get("a"), target.get("b")
+                    if (target.get("arrow") is False or not tail or not head
+                            or not guards.selection(allowed, [tail, head])):
+                        raise ValueError("Choose a directed link between two authorized objects.")
+                elif all(k in target for k in ("ax", "ay", "bx", "by")):
+                    tail, head = ([target[k + "x"], target[k + "y"]] for k in ("a", "b"))
+                else:
+                    raise ValueError("Choose a directed link or free arrow.")
+                if (any(r["kind"] == "points_to" for r in target.get("relations", []))
+                        or not guards.reversed_direction([target["type"]], _edit_record(tail),
+                            _edit_record(head), _edit_record(head), _edit_record(tail))):
+                    raise ValueError("The requested object has no reversible direction.")
+        witness = read(scene, system + (
+            "\nIndependently identify the one action explicitly authorized by the user. "
+            "Check the affected object, direction, exact wording and any limits. "
+            "Return {} if permission, the target or any required value is unclear."))
+        if not guards.edit_agreement(frozen, _edit_record(payload), allowed,
+                                     _edit_references(result["arguments"]),
+                                     _effective_edit(result, scene), _effective_edit(witness, scene)):
+            raise ValueError("The edit readings disagree. Check the object and requested action.")
     return result

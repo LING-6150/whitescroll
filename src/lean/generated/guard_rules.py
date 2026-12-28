@@ -12,6 +12,7 @@ DEVICES = ("lamp", "resistor")
 PRODUCT_OPERATIONS = ("multiply",)
 SELECTABLE_KINDS = ("art", "text", "box", "circle", "arrow", "pen", "link", "marker", "note", "bar", "dot", "node", "curve", "title", "label", "equation", "hub", "vector", "card", "picture", "followup")
 NON_SWITCH_ROLES = ("lamp", "resistor", "junction", "wire", "positive", "negative")
+OPEN_CHANGES = ("vary",)
 FIRST_VIEWS = ("figure", "change")
 STEP_VIEWS = ("figure", "change", "keep")
 
@@ -140,6 +141,14 @@ def inline_stop(node, incoming, outgoing, keep):
     return (len(set(incoming)) == 1 and (len(set(outgoing)) == 1 and (set(incoming).isdisjoint(outgoing) and set(node).isdisjoint((keep + (incoming + outgoing))))))
 
 
+def quiz_binding(scope, questions, answers, reference, before, after):
+    return (0 < len(questions) <= 1 and (0 < len(answers) <= 1 and ((len(set(scope)) == len(scope) and (len(set(((questions + answers) + reference))) == len(((questions + answers) + reference)) and (set(scope) <= set(((questions + answers) + reference)) and set(((questions + answers) + reference)) <= set(scope)))) and before == after)))
+
+
+def clean_context(scope, hidden, kept, shown, before, after):
+    return ((len(set(scope)) == len(scope) and (len(set((hidden + kept))) == len((hidden + kept)) and (set(scope) <= set((hidden + kept)) and set((hidden + kept)) <= set(scope)))) and (set(hidden).isdisjoint(shown) and (kept == shown and before == after)))
+
+
 def scoped_partition(scope, direct, shared):
     return (len(set(scope)) == len(scope) and (len(set((direct + shared))) == len((direct + shared)) and (set(scope) <= set((direct + shared)) and set((direct + shared)) <= set(scope))))
 
@@ -158,6 +167,10 @@ def port_bindings(contacts, required, notes, captions):
 
 def frame_outline(corners, visited, sides, traced):
     return ((len(set(visited)) == len(visited) and (set(corners) <= set(visited) and set(visited) <= set(corners))) and (len(set(traced)) == len(traced) and (set(sides) <= set(traced) and set(traced) <= set(sides))))
+
+
+def dependency_coverage(result, available, cited, required, expanded):
+    return (0 < len(result) <= 1 and ((len(set(cited)) == len(cited) and set(cited) <= set(available)) and (set(result).isdisjoint(cited) and (len(set(cited[:1])) == 1 and (len(set(required[:1])) == 1 and (set(required) <= set(expanded) and set(expanded) <= set(required)))))))
 
 
 def projected_plan(available, kept, deps, outputs, witness, before, after):
@@ -188,6 +201,14 @@ def placement_text(target):
     return len(target) == 1 and target[0] in ["text","note"]
 
 
+def edit_agreement(before, after, allowed, refs, proposed, confirmed):
+    return (before == after and (len(set(allowed)) == len(allowed) and ((len(set(refs)) == len(refs) and set(refs) <= set(allowed)) and (0 < len(proposed) <= 1 and proposed == confirmed))))
+
+
+def reversed_direction(kind, tail, head, newTail, newHead):
+    return (len(kind) == 1 and kind[0] in ["link","arrow"] and (0 < len(tail) <= 1 and (0 < len(head) <= 1 and (not (tail == head) and (tail == newHead and head == newTail)))))
+
+
 def placement_pair(target, reference):
     return (len(target) == 1 and target[0] in ["text","note"] and len(reference) == 1 and reference[0] in ["card","node","hub","box","circle","picture","art"])
 
@@ -216,6 +237,10 @@ def reviewed(before, after, requested, witness, verdicts):
     return ((before == after and (len(set(requested)) == len(requested) and (len(set(witness)) == len(witness) and (set(requested) <= set(witness) and set(witness) <= set(requested))))) and len(witness) == len(verdicts) and all(v == "match" for v in verdicts))
 
 
+def draft_dispute(goal, givens, conditions, units, occurrences):
+    return ((len(goal) == 1 and goal[0] in ["match"] and len(units) == 1 and units[0] in ["match"]) and (((len(givens) == 1 and givens[0] in ["mismatch"] and len(conditions) == 1 and conditions[0] in ["match","mismatch"]) or (len(givens) == 1 and givens[0] in ["match"] and len(conditions) == 1 and conditions[0] in ["mismatch"])) and len(occurrences) == 1 and occurrences[0] in ["answer","notes","example"]))
+
+
 def reversed_veto(priorVerdict, priorScope, verdict, scope):
     return ((len(verdict) == 1 and verdict[0] in ["match"] and len(scope) == 1 and scope[0] in ["supported"]) and ((len(priorVerdict) == 1 and priorVerdict[0] in ["mismatch"] and len(priorScope) == 1 and priorScope[0] in ["unclear"]) or (len(priorVerdict) == 1 and priorVerdict[0] in ["unclear"] and len(priorScope) == 1 and priorScope[0] in ["assumption"])))
 
@@ -226,6 +251,14 @@ def confirmed_rejection(priorVerdict, priorScope, verdict, scope):
 
 def review_batch(before, after, pending, requested, rest, witness):
     return (len(set(pending)) == len(pending) and (pending == (requested + rest) and (0 < len(requested) <= 3 and (before == after and (len(set(requested)) == len(requested) and (len(set(witness)) == len(witness) and (set(requested) <= set(witness) and set(witness) <= set(requested))))))))
+
+
+def quiz_coverage(before, after, targets, covered, roles, demand, extent):
+    return ((before == after and (len(set(targets)) == len(targets) and (len(set(covered)) == len(covered) and (set(targets) <= set(covered) and set(covered) <= set(targets))))) and (not (set(targets).isdisjoint(targets)) and (len(demand) == 1 and demand[0] in ["one","both"] and (len(extent) == 1 and extent[0] in ["both"] or (set(roles).isdisjoint(OPEN_CHANGES) and (len(demand) == 1 and demand[0] in ["one"] and len(extent) == 1 and extent[0] in ["one"]))))))
+
+
+def quiz_support(conditions, necessity, guarantee):
+    return (len(conditions) == 1 and conditions[0] in ["supported"] and (len(necessity) == 1 and necessity[0] in ["absent","justified"] and len(guarantee) == 1 and guarantee[0] in ["absent","justified"]))
 
 
 def grounded_review(before, after, requested, witness, verdicts, scopes):

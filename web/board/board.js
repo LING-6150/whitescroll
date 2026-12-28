@@ -1,7 +1,7 @@
 import {apiFetch} from '../shared/runtime.js';
-import {object_kind} from '../storage/guard-rules.js';
+import {object_kind, reversed_direction} from '../storage/guard-rules.js';
 // The browser owns object identity, history and the actual SVG text metrics.
-import {draw, linkPath, resizeFollowUp, uid} from './scene.js';
+import {draw, linkPath, resizeFollowUp, uid, waypoints} from './scene.js';
 import {isEditText, placementPair, placeRelative, repair} from './repair.js';
 
 export const canvas={x:0,y:0,w:1050,h:640};
@@ -226,7 +226,9 @@ export function placementRequest(target,anchor,revision){
 
 export function localInstruction(o,prompt){
   const tools=isEditText(o.type)?'wb_update_text(target,text) or wb_move(target,dx,dy)':'wb_move(target,dx,dy)';
-  const instruction='Only edit selected target '+JSON.stringify(o.id)+'. Use only '+tools+'. Request: '+prompt;
+  const reverse=o.type==='arrow'?', wb_reverse(target)':'';
+  const instruction='Only edit selected target '+JSON.stringify(o.id)+'. Use only '+tools+reverse+
+    ' or wb_delete(target) when explicitly requested. Request: '+prompt;
   if(instruction.length>600)fail('Shorten the edit request and try again.');
   return instruction;
 }
@@ -262,6 +264,12 @@ export function localProposal(page,selected,call){
       fail('Use plain text without embedded markup.');
     patch={text:args.text};
     difference=JSON.stringify(o.text)+' → '+JSON.stringify(args.text);
+  }else if(name==='wb_reverse'&&o.type==='arrow'&&exact(args,['target'])){
+    patch={ax:o.bx,ay:o.by,bx:o.ax,by:o.ay};
+    difference='Reverse arrow direction';
+  }else if(name==='wb_delete'&&exact(args,['target'])){
+    patch=null;
+    difference='Delete this '+o.type+(o.text?' · '+JSON.stringify(o.text):'');
   }else if(name==='wb_move'&&exact(args,['target','dx','dy'])){
     if(![args.dx,args.dy].every(n=>Number.isFinite(n)&&Math.abs(n)<=1000000))
       fail('Invalid move distance.');
@@ -269,24 +277,25 @@ export function localProposal(page,selected,call){
     if(Math.abs(patch.x)>1e6||Math.abs(patch.y)>1e6)fail('Invalid board position.');
     if((args.dx&&patch.x===o.x)||(args.dy&&patch.y===o.y))fail('Move distance is too small.');
     difference=(o.text?JSON.stringify(o.text)+' · ':'')+'('+o.x+', '+o.y+') → ('+patch.x+', '+patch.y+')';
-  }else fail('Only a single move or plain text replacement is supported for this selection.');
+  }else fail('This operation is unavailable for this selection.');
 
   // Check every slot, not just changed. propose() is copy-on-write, so
   // unrelated items must be identical, even for large pictures and pen paths.
-  if(Object.keys(patch).every(k=>o[k]===patch[k]))return null;
+  if(patch&&Object.keys(patch).every(k=>o[k]===patch[k]))return null;
   const expected={...o,...patch},after=JSON.stringify(patch);
   proposal??=propose(page.objects,name,args);
-  const matches=page.objects.every((item,i)=>{
+  const kept=patch?page.objects:page.objects.filter(item=>item!==o);
+  const matches=kept.every((item,i)=>{
     const next=proposal.objects[i];
     if(item!==o)return next===item;
     return exact(next,Object.keys(expected))&&Object.keys(expected).every(k=>next[k]===expected[k]);
   });
-  if(!matches||proposal.objects.length!==page.objects.length||proposal.affectedLinks.length||
+  if(!matches||proposal.objects.length!==kept.length||proposal.affectedLinks.length||
      proposal.changed.length!==1||proposal.changed[0]!==o.id)
     fail('This edit would affect more than the selected object.');
   // Legacy tutor frames derive illustrations from any overlapping shape.
   // Their stored objects and link lists can stay unchanged as the SVG changes.
-  if((anchor||name==='wb_move')&&o.type!=='text'){
+  if(name!=='wb_update_text'&&o.type!=='text'){
     const frames=page.objects.filter(v=>v.type==='box'&&v.sketch);
     if(frames.length){
       const from=index(page.objects),to=index(proposal.objects);
@@ -296,6 +305,38 @@ export function localProposal(page,selected,call){
   }
   const subject=anchor?'Move '+o.type+' '+args.side+' '+anchor.type:'1 object affected · '+o.type+' '+o.id;
   return {proposal,after,summary:subject+' · '+difference};
+}
+
+function reverseObject(target,before){
+  const {type}=target;
+  if(target.relations?.some(r=>r.kind==='points_to'))
+    fail('Detach the arrow tip before reversing it.');
+  const link=type==='link';
+  const endpoints=o=>link?[o.a,o.b]:[[o.ax,o.ay],[o.bx,o.by]].map(p=>JSON.stringify(p));
+  let next;
+  if(link){
+    const {a,b}=target,from=before.get(a),to=before.get(b);
+    if(!from||!to||target.arrow===false||target.undirected||target.wire||
+       [...before.values()].some(o=>o.type==='link'&&o.a===b&&o.b===a))
+      fail('Choose a directed link with no existing reverse connection.');
+    next={...target,a:b,b:a};
+    if(target.via?.length){
+      // Waypoints are stored relative to the tail. Keep each bend in board coordinates.
+      const points=waypoints(target,from,to);
+      if(!points.length||points.length%2||!points.every(Number.isFinite))fail('Invalid link route.');
+      next.via=[];
+      for(let i=points.length-2;i>=0;i-=2)next.via.push(points[i]-to.x,points[i+1]-to.y);
+      next.dx=from.x-to.x;next.dy=from.y-to.y;
+    }
+    if(!linkPath(next,before))fail('The reversed link is not visible.');
+  }else{
+    if(![target.ax,target.ay,target.bx,target.by].every(Number.isFinite))
+      fail('Choose a directed link or a free arrow.');
+    next={...target,ax:target.bx,ay:target.by,bx:target.ax,by:target.ay};
+  }
+  const [a,b]=endpoints(target),[u,v]=endpoints(next);
+  if(!reversed_direction([type],[a],[b],[u],[v]))fail('Invalid reversal of direction.');
+  return next;
 }
 
 // Produce a complete proposal before touching the application or its undo stack.
@@ -309,7 +350,7 @@ export function propose(objects,name,args){
     return o;
   };
   let next=objects,allowed;
-  const target=args.target&&lookup(args.target,name==='wb_delete');
+  const target=args.target&&lookup(args.target,name==='wb_delete'||name==='wb_reverse');
   const replace=o=>objects.map(v=>v===target?o:v);
   switch(name){
     case 'wb_move':
@@ -332,6 +373,7 @@ export function propose(objects,name,args){
       next=[edge,...objects];
       break;
     }
+    case 'wb_reverse':next=replace(reverseObject(target,before));break;
     case 'wb_delete':next=withoutObjects(objects,new Set([target.id]));break;
     case 'wb_relate':next=replace(relate(target,args,lookup));break;
     case 'wb_place_relative':
