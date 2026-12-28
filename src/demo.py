@@ -10,7 +10,11 @@ from .lessons.classroom import SQUARE_STEPS, local_chat, normalize_request
 from .lessons.lesson_questions import QUESTIONS, question_groups
 from .planner import ART, LAYOUTS, RESOURCES, ROOT, TMP, encode
 from .drawing.vectors import RAMP
-from .web_assets import ASSETS, WEB, read_asset
+from .web_assets import ASSETS, START, START_PAGE, WEB, read_asset
+
+# The static site opens on the first screen and keeps the whiteboard beside it.
+BOARD = "board.html"
+PUBLISHED = (*ASSETS, "demo.json", BOARD, *START)
 
 
 def explanation(topic, step, objects, question):
@@ -108,6 +112,25 @@ def examples():
         yield dict(label=entry["label"], language=entry["language"], file=file, comparisons=comparisons)
 
 
+def licensed(page):
+    # Keep charset and CSP first, including in both standalone builds.
+    notice = (ROOT / "LICENSE").read_bytes().strip()
+    if page.count(b"</head>") != 1 or b"--" in notice:
+        raise ValueError("Cannot embed the code license in the page")
+    return page.replace(b"</head>", b"<!-- Whitescroll\n" + notice + b"\n-->\n</head>")
+
+
+def start_page():
+    """Embed the saved figures so the first screen needs no second request."""
+    from .demo_start import figures
+
+    slot = b'<script type="application/json" id="figures">{}</script>'
+    page = read_asset(START_PAGE)
+    if page.count(slot) != 1:
+        raise ValueError("Cannot embed the figures in the first screen")
+    return licensed(page).replace(slot, slot.replace(b"{}", encode(figures()).replace(b"<", rb"\u003c")))
+
+
 def assets():
     data = {"/art.json": ART, "/api/resources": LAYOUTS,
             "/api/example": json.loads((RESOURCES / "photosynthesis.json").read_bytes()),
@@ -120,13 +143,8 @@ def assets():
             if content.count(b'<html lang="en">') != 1:
                 raise ValueError("Cannot mark the static demo in index.html")
             content = content.replace(b'<html lang="en">', b'<html lang="en" data-demo>')
-            # Keep charset and CSP first, including in both standalone builds.
-            notice = (ROOT / "LICENSE").read_bytes().strip()
-            if content.count(b"</head>") != 1 or b"--" in notice:
-                raise ValueError("Cannot embed the code license in index.html")
-            content = content.replace(b"</head>", b'<link rel="stylesheet" href="demo/demo-start.css">\n'
-                                      b"<!-- Whitescroll\n" + notice +
-                                      b"\n-->\n</head>")
+            content = licensed(content.replace(
+                b"</head>", b'<link rel="stylesheet" href="demo/demo-start.css">\n</head>'))
         yield name, content
     yield "demo.json", encode(data)
 
@@ -134,7 +152,7 @@ def assets():
 def prepare_output(output):
     """Allow only published paths. Never follow links or ship unrelated files."""
     output.mkdir(exist_ok=True)
-    expected = {Path(name) for name in (*ASSETS, "demo.json")}
+    expected = {Path(name) for name in PUBLISHED}
     directories = {path.parent for path in expected}
     # A site built before the directory split can be upgraded in place.
     legacy = {path.name: path for path in expected if path.parent != Path(".")}
@@ -173,8 +191,14 @@ def build(*, single_file=False):
             target.write_bytes(content)
         if single_file:
             return standalone(site)
+        (site / "index.html").rename(site / BOARD)
+        (site / "index.html").write_bytes(start_page())
+        for name in START:
+            target = site / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(read_asset(name))
         prepare_output(output)
-        for name in (*ASSETS, "demo.json"):
+        for name in PUBLISHED:
             (site / name).replace(output / name)
     return output
 
