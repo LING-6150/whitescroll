@@ -25,10 +25,12 @@
 
 | 打开 | 试着操作 | 看看有什么变化 |
 | --- | --- | --- |
-| [日食](https://ling-6150.github.io/whitescroll/#eclipse/30/250) | 把月亮半径从 **30** 缩到 **14** | 本影够不到地球，Whitescroll 拒绝画成日全食，并说明原因 |
+| [日食](https://ling-6150.github.io/whitescroll/#eclipse/30/250) | 把月亮半径从 **30** 缩到 **14** | 本影到不了地球。图中淡色的影子是半径为 **20** 时的对照 |
 | [摩擦力](https://ling-6150.github.io/whitescroll/#friction) | 把红色箭头拉向你认为的摩擦力方向 | 白板用计算出的方向核对你的猜测 |
 | [电路](https://ling-6150.github.io/whitescroll/#circuit) | 把 **4 Ω** 拖到 **8 Ω** | 电流从 1 A 降到 0.75 A |
 | [抛物线](https://ling-6150.github.io/whitescroll/#parabola) | 拖动顶点 | 两种形式的表达式和句子同步变化 |
+
+点 **Fill in your own**，任选上面四种题型之一，修改黄色参数后点 **Draw this** 出图。[试玩指南](docs/guide.zh-CN.md#在线试玩)
 
 试玩版不调用模型。日食、电路和摩擦力的图由 Whitescroll 的引擎预先算好，抛物线由浏览器计算。
 
