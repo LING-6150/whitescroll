@@ -860,11 +860,53 @@ The [current implementation](mcp.md#geometric-constraints) supersedes the earlie
 
 Local evidence is under `tmp/compound46/`. See `constraintVerified/index.html` for the interactive comparison and editable files, `constraintDialogue` for both entry points, `layerRetry` for validation and `constraintBoardVerified` for Sol edit arguments, revisions and results. The earlier `constraintDrag` Flash requests hit the response cache and were excluded. The independent release assessment remains outstanding.
 
+### Live release assessment for #46
+
+On 29 December 2026, `3175412` scored **26/30 in Draw Auto and 28/30 in Chat**. Both entries need 27/30 with no hard errors under [#45](https://github.com/LING-6150/whitescroll/issues/45) and [#55](https://github.com/LING-6150/whitescroll/issues/55). Draw fell one short. Keep [#46](https://github.com/LING-6150/whitescroll/issues/46) open.
+
+The baseline and candidate used hosted `deepseek-flash`, high reasoning effort, an 8,192 token output cap, generated rules, Chrome 159 at 1440 × 900, device scale 1 and a 240 s timeout. Each first submission used a new blank board with no selection or additional context. The browser sent one request per submission. No response cache hits or timeouts occurred. We checked two criteria on masked screenshots, then checked the full boards for contradictions. All six candidate failures were blank boards. The other 54 displayed the requested relationships without a hard error.
+
+| Build and entry | Connections /8 | Quantities /8 | Text /8 | Published /24 | Independent /6 | Total /30 | Hard errors |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `cbe2b8f` Draw | 6 | 6 | 6 | 18 | — | — | 0 |
+| `cbe2b8f` Chat | 7 | 7 | 6 | 20 | — | — | 0 |
+| `3175412` Draw | 7 | 8 | 7 | 22 | 4 | 26 | 0 |
+| `3175412` Chat | 7 | 8 | 7 | 22 | 6 | 28 | 0 |
+
+An independent reviewer froze six new questions and rubrics before the candidate run and scored twelve shuffled anonymous screenshots. The reviewer recorded masked results before revealing the full boards. The development set was already public. The reviewer’s six questions became development inputs after scoring. A future release assessment needs fresh independent questions.
+
+| Entry | Published median, baseline → candidate | Candidate median across 30 | Candidate model requests including reviews | Published changes |
+| --- | --- | --- | ---: | --- |
+| Draw | 6.19 → 6.55 s | 6.55 s | 121 | A01, B01, B06, C03 and C08 recovered. C04 regressed. |
+| Chat | 8.00 → 8.10 s | 8.10 s | 120 | B07 and C05 recovered. No regressions. |
+
+On both entries, A02 produced flow labels the verifier could not bind to the source. Draw C04 had conflicting text marks. Chat C03 could not confirm the speaker outside a quotation. Draw also failed independent H03 during Cartesian schema validation and H04 during language review of a number line. A successful retry never replaced a first submission.
+
+#### Additional browser checks
+
+The original parallel circuit and solar eclipse passed in both entries. Draw also showed a new directed fork and merge, a two-level hanging chain, a single loop and three parallel circuit variations. Moving an open switch to the opposite side of its lamp preserved the conducting branch. The five additional eclipse and shadow cases and the four reported compound drawings all passed. The force diagram distinguished dashed uphill velocity from downslope friction. The refraction angles were 30°, 30° and 19.47°. These checks are separate from the score.
+
+Of 25 additional submissions, 20 passed. The list used the correct card layout but gave four uses instead of three. The bar chart, approval flow and single-state series circuit were withheld. For the resistance change, Chat gave the correct 2 A and 1 A but omitted the diagram and Chinese explanation. The cause is the single-state restriction in `confirmed_calculation` and `schematic_requested`. A safe comparison must preserve both ordered states and the unchanged supply and resistance. Separate retries recovered the list, chart and single-state diagram. The approval flow and text-only comparison remained unresolved.
+
+The export and edit round trip passed 15 checks, including exact incident wires, undo, redo, new IDs, identical imported SVG paths and private follow-up exclusion. A private sketch was also excluded. The explicit layout passed. The photo review opened on retry after an invalid provider response. No photo was generated. Two cancellation tests initially requested an immediate drawing while expecting a graph preview. Using the original circuit fixtures, cancellation and concurrent edits each passed eight checks and cancelling a private graph left no history.
+
+All 28 alternating `deepseek-flash` and `gpt-6.2-sol` board commands passed on the candidate, including 10 checks with hanging or projected links. The receiving client saw each revision and rejected stale writes. The baseline passed 27/28 because a group move included four derived links as members. Three separate DeepSeek boards retained hanging or shadow projections through drag, undo, redo, SVG export, import, ID replacement and another drag.
+
+#### Follow-up geometry checks
+
+Two later local builds exercised the same 12 diagnostic prompts through both entries. `8e11be9` narrowed the hosted Cartesian review to the complete geometry schema. It returned 17/24 boards. `759617c` requested literal source evidence and allows one fresh clarification of a bad excerpt only if its geometry stays fixed. It returned **20/24** boards, 11 in Draw and 9 in Chat. No interval on that run needed a second reading. The runs do not establish that clarification caused the improvement.
+
+On `759617c`, Draw showed the formerly withheld reflection and midpoint. Both entries showed the correct split interval with two open endpoints and two closed endpoints. Chat withheld the original reflection, both entries withheld a second reflection and Chat rejected the quadratic comparison before rendering. The three reflection failures reached the final protected-input check for segments and reference lines after two independent readings. The rejected drafts were not captured, so the exact conflicting strokes remain unknown. Keep the protection in place. Sol delivered all eight separate checks for the alternative reflection, translation, exclusion and single-intersection cases on each build. These targeted submissions do not change `3175412`'s release score. Neither follow-up build has a fresh independent release score.
+
+Both protocol generations passed focused stdio checks for discovery, schema resources, valid readings, empty arrays, legacy clients and rejection of invalid transformation endpoints with native and portable rules. Across the three builds the full suite retained the same 31 failures, 316 errors and one skip in 868 tests. The MCP suite retained four failures and one error in 21 tests on each interpreter. The lists of failing test names matched the earlier local baseline.
+
+The local evidence is under `tmp/compound46/`. Open `review3175/index.html` for the paired boards, scores and full screenshots, or `review3175/geometry.html` for the later diagnostic runs. The score files live in `releaseCbe2`, `release3175`, `independentCbe2` and `extra3175`. The independent directory name predates the candidate freeze. Its protocol records the tested commit. Edit calls and model handoffs are in `board3175`. The temporary test servers used isolated hosted credentials. No credentials or live session files belong in the repository.
+
 ## Issue status
 
 | Issue | Evidence reviewed | Decision or remaining work |
 | --- | --- | --- |
-| [#46 Draw Auto](https://github.com/LING-6150/whitescroll/issues/46) | [Switch comparisons](#switch-comparisons-for-46) now include the seven-stage circuit and a separate return junction. [Editing checks](#draw-editing-and-sketch-clarification) cover export and privacy. | Keep open. [Physics and shadow checks](#physics-diagrams-and-shadows-for-46) passed on the targeted examples. [Multiple supports and live geometry](#shared-geometric-constraints-for-46) passed targeted drawing and drag checks. Cross-model editing remains unverified. The independent 30-prompt assessment remains outstanding. |
+| [#46 Draw Auto](https://github.com/LING-6150/whitescroll/issues/46) | [Switch comparisons](#switch-comparisons-for-46) now include the seven-stage circuit and a separate return junction. [Editing checks](#draw-editing-and-sketch-clarification) cover export and privacy. | Keep open. [Physics and shadow checks](#physics-diagrams-and-shadows-for-46) passed on the targeted examples. [Multiple supports and live geometry](#shared-geometric-constraints-for-46) passed targeted drawing and drag checks. [Live assessment](#live-release-assessment-for-46) recorded 28/28 cross-model edits. Draw scored 26/30 and Chat 28/30. The resistance comparison still lacks the requested schematic and explanation. |
 | [#48 Correctness](https://github.com/LING-6150/whitescroll/issues/48) | [Visible ratings and requested marks](#visible-ratings-and-requested-marks) cover the two reported omissions. The [calculation review](#why-48-stays-open) found that each model completed four of six requests. | Keep open. Check complete, separately labeled results and repeat the paired 30-case assessment. |
 | [#53 Reversible experiments](https://github.com/LING-6150/whitescroll/issues/53) | [Class recordings](#new-class-recordings-and-circuit-labels) cover circuit changes, playback, pen and undo. [Motion comparisons](#motion-comparisons-and-selected-input-checks) add time limits and gap predictions to the quadratic and [switch checks](#switch-comparisons-and-calculator-output). | Closed after an isolated agent recorded two predictions and verified six scenarios with narration. |
 | [#54 First use](https://github.com/LING-6150/whitescroll/issues/54) | [Windows trial and hosted checks](#offline-examples-and-first-visit) include two exported lessons, precomputed comparisons and the original ramp and algebra. The [offline review materials](#offline-review-materials) include a tested observer sheet. | Closed after all five agents completed both first-use activities. Windows was the tested platform. |
