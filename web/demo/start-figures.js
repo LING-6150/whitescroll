@@ -41,14 +41,26 @@ function short(value){
   return '≈ '+(a/b).toFixed(2);
 }
 
-/* `view` holds what the page knows: {narrow, width, hint, guess}. In `words`,
-   an object is an editable word and `v` names the value it changes. */
+// A small double arrow and a word, shown until the visitor first drags in a scene.
+function cue(x,y,body,u,{vertical=false,start=false}={}){
+  const size=14*u,half=8*u,tip=3.5*u,ax=start?x+half:x-body.length*3.9*u-half,ay=y-size*.35;
+  const d=vertical?
+    `M${ax} ${ay-half}V${ay+half}M${ax-tip} ${ay-half+tip}L${ax} ${ay-half}L${ax+tip} ${ay-half+tip}M${ax-tip} ${ay+half-tip}L${ax} ${ay+half}L${ax+tip} ${ay+half-tip}`:
+    `M${ax-half} ${ay}H${ax+half}M${ax-half+tip} ${ay-tip}L${ax-half} ${ay}L${ax-half+tip} ${ay+tip}M${ax+half-tip} ${ay-tip}L${ax+half} ${ay}L${ax+half-tip} ${ay+tip}`;
+  return tag('g',{class:'cue'},tag('path',{d,fill:'none',stroke:color.ink,'stroke-width':1.8*u,'stroke-linecap':'round','stroke-linejoin':'round'})+
+    text(start?ax+half+5*u:x+half,y,body,size,start?{'text-anchor':'start'}:{}));
+}
+
+/* `view` holds what the page knows: {narrow, width, hint, guess} and, for a case
+   the engine declines, {edge, before, changed}. In `words`, an object is an
+   editable word and `v` names the value it changes. `links` ties each handle in
+   the figure to its words. */
 export function makeScenes(data){
   const {eclipse:sky,circuit:wires,ramp:slope}=data;
   const [cx,cy]=slope.center;
 
   const eclipse={
-    name:'Eclipse',shape:'wide',state:{r:30,k:250},handleAxis:view=>view.narrow?'y':'x',
+    name:'Eclipse',shape:'wide',state:{r:30,k:250},links:{moon:['k','r']},handleAxis:view=>view.narrow?'y':'x',
     vars:{r:{list:sky.moons,label:'Moon radius',px:9},k:{list:sky.distances,label:'Moon to Earth distance',px:2}},
     words:s=>['A Moon of radius ',{v:'r',t:s.r},' passes ',{v:'k',t:s.k},' from Earth. Where does its shadow fall?'],
     row:s=>sky.rows[sky.distances.indexOf(s.k)][sky.moons.indexOf(s.r)],
@@ -57,11 +69,19 @@ export function makeScenes(data){
       input:{op:'shadow',args:{source:'Sun',blocker:'Moon',receiver:'Earth',surface:'sphere',
         umbra:'Total eclipse',penumbra:'Partial eclipse',geometry:{sourceRadius:sky.sun,blockerRadius:s.r,
           receiverRadius:sky.earth,sourceDistance:sky.total-s.k,receiverDistance:s.k}}}}),
+    // The closest state the engine does draw, changing one value.
+    edge(s,order){
+      for(const v of order){
+        const {list}=eclipse.vars[v],from=list.indexOf(s[v]);
+        for(let step=1;step<list.length;step++)for(const i of [from-step,from+step])
+          if(i in list&&eclipse.drawn({...s,[v]:list[i]}))return {v,state:{...s,[v]:list[i]}};
+      }
+    },
     svg(s,view){
       // Phones turn the row of bodies upright. Only the axes swap.
       const up=view.narrow,at=(x,y)=>up?[y,x]:[x,y];
-      const box=up?[-90,64,540,772]:[56,56,836,272],u=box[2]/view.width;
-      const row=eclipse.row(s),drawn=Array.isArray(row),moon=770-s.k;
+      const box=up?[-90,66,540,820]:[56,56,836,272],u=box[2]/view.width;
+      const drawn=eclipse.drawn(s),moon=770-s.k,small=view.width<560;
       const path=(...points)=>{
         let d='';
         for(let i=0;i<points.length;i+=2){
@@ -71,13 +91,13 @@ export function makeScenes(data){
         return d;
       };
       const disc=(x,r,more)=>{const [px,py]=at(x,180);return tag('circle',{cx:px,cy:py,r,...more});};
-      let out='';
-      if(drawn){
-        const [a,b,c,d,e,f,g,h]=row; // inner ray a,b to c,d and outer ray e,f to g,h
-        const mirror=y=>360-y;
+      const mirror=y=>360-y;
+      // Light and shadow for one state the engine drew: [behind Earth, on Earth, labels].
+      const light=(state,ghost)=>{
+        const [a,b,c,d,e,f,g,h]=eclipse.row(state),x0=770-state.k; // inner ray a,b to c,d and outer ray e,f to g,h
         // Rays touch the Moon at the foot of the perpendicular from its center.
         const touch=(x,y,p,q)=>{
-          const t=((moon-x)*(p-x)+(180-y)*(q-y))/((p-x)**2+(q-y)**2);
+          const t=((x0-x)*(p-x)+(180-y)*(q-y))/((p-x)**2+(q-y)**2);
           return [x+t*(p-x),y+t*(q-y)];
         };
         const [ix,iy]=touch(a,b,c,d),[ox,oy]=touch(e,f,g,h);
@@ -88,52 +108,72 @@ export function makeScenes(data){
           stroke:inner?'#e08a00':'#b9a16a','stroke-width':(inner?1.8:1.1)*u});
         const band=(from,to,stroke)=>tag('path',{class:'shade',d:path(...from)+arc(...to),fill:'none',stroke,
           'stroke-width':7*u,'stroke-linecap':'butt'});
-        out+=tag('path',{d:path(a,b,ix,iy,ix,mirror(iy),a,mirror(b))+'Z',fill:'#fff3c4'})+
+        const behind=tag('path',{d:path(a,b,ix,iy,ix,mirror(iy),a,mirror(b))+'Z',fill:'#fff3c4'})+
           shade(path(ox,Math.min(oy,mirror(oy)),g,top)+arc(g,bottom)+
             path(ox,Math.max(oy,mirror(oy))).replace('M','L')+'Z','url(#hatch)')+
           shade(path(ix,iy,c,d)+arc(c,mirror(d))+path(ix,mirror(iy)).replace('M','L')+'Z',color.umbra)+
-          ray(e,f,g,h)+ray(e,mirror(f),g,mirror(h))+ray(a,b,c,d,true)+ray(a,mirror(b),c,mirror(d),true)+
-          disc(770,sky.earth,{fill:'#dbe8fb',stroke:color.blue,'stroke-width':2*u})+
-          band([g,top],[c,d],color.partial)+band([c,mirror(d)],[g,bottom],color.partial)+
+          ray(e,f,g,h)+ray(e,mirror(f),g,mirror(h))+ray(a,b,c,d,true)+ray(a,mirror(b),c,mirror(d),true);
+        const bands=band([g,top],[c,d],color.partial)+band([c,mirror(d)],[g,bottom],color.partial)+
           band([c,d],[c,mirror(d)],color.umbra);
         const total={fill:color.umbra,class:'shade'},partial={fill:'#5e4ca0',class:'shade','text-anchor':'start'};
-        out+=up?text(180,c+30*u,'Total',14*u,total)+text(bottom+16*u,g-4*u,'Partial',14*u,partial):
-          text(c+16*u,180+5*u,'Total eclipse',15*u,{...total,'text-anchor':'start'})+
+        const labels=up?text(180,c+30*u,'Total',14*u,total)+text(bottom+16*u,g-4*u,'Partial',14*u,partial):
+          text(c+16*u,180+5*u,small?'Total':'Total eclipse',15*u,{...total,'text-anchor':'start'})+
           text(g+20*u,(top+d)/2-3+5*u,'Partial',15*u,partial);
-      }else out+=disc(770,sky.earth,{fill:'none',stroke:color.blue,'stroke-width':2*u,'stroke-dasharray':`${5*u} ${6*u}`});
+        if(!ghost)return [behind,bands,labels];
+        // Name the state a faded figure belongs to, so it never reads as the current one.
+        const whose=eclipse.named(ghost,state),soft={fill:color.umbra};
+        return [behind+disc(x0,state.r,{fill:'#fff',stroke:color.ink,'stroke-width':1.6*u,'stroke-dasharray':`${4*u} ${4*u}`}),bands,
+          up?text(180,c+27*u,'Total at',13*u,soft)+text(180,c+43*u,whose,13*u,soft):
+            text(c+16*u,180-3*u,small?'Total at':'Total eclipse',15*u,{...soft,'text-anchor':'start'})+
+            text(c+16*u,180+16*u,small?whose:'at '+whose,15*u,{...soft,'text-anchor':'start','font-weight':500})];
+      };
+      const earth=disc(770,sky.earth,{fill:'#dbe8fb',stroke:color.blue,'stroke-width':2*u});
+      let out='';
+      if(drawn){
+        const [behind,bands,labels]=light(s);
+        out+=behind+earth+bands+labels;
+      }else if(view.edge){
+        // Keep the closest figure that works in view, faded, behind the current Moon.
+        const [behind,bands,labels]=light(view.edge.state,view.edge.v);
+        out+=tag('g',{class:'ghost'},behind)+earth+tag('g',{class:'ghost'},bands)+labels;
+      }else out+=earth;
       out+=disc(130,sky.sun,{fill:color.sun})+tag('g',{'data-handle':'moon'},
         disc(moon,Math.max(s.r+20,34*u),{fill:'transparent'})+
-        disc(moon,s.r+5.5*u,{fill:'none',stroke:color.mark,'stroke-width':8*u})+disc(moon,s.r,{fill:color.ink}));
+        disc(moon,s.r+5.5*u,{class:'ring',fill:'none',stroke:color.mark,'stroke-width':8*u})+disc(moon,s.r,{fill:color.ink}));
       out+=up?text(180-sky.sun-34*u,135,'Sun',15*u)+text(180-s.r-46*u,moon+5*u,'Moon',15*u)+
-          text(180-sky.earth-12*u,800,'Earth',15*u,{'text-anchor':'end'}):
+          text(180-sky.earth-10*u,834,'Earth',15*u,{'text-anchor':'end'}):
         text(130,266,'Sun',15*u)+text(moon,180+s.r+32*u,'Moon',15*u)+text(770,316,'Earth',15*u);
-      if(view.hint){
-        const tip={fill:color.soft,'font-weight':500},side=180+s.r+52*u;
-        out+=tag('g',{class:'swap'},up?text(side,moon-3*u,'Drag the',14*u,tip)+text(side,moon+15*u,'Moon',14*u,tip):
-          text(moon,180-s.r-26*u,'Drag the Moon',15*u,tip));
-      }
-      if(up)out=tag('g',{'clip-path':'url(#cut)'},out);
-      const defs=tag('defs',{},'<clipPath id="cut"><rect x="-400" y="-400" width="1200" height="1236"/></clipPath>'+
-        tag('pattern',{id:'hatch',width:3.6*u,height:3.6*u,patternUnits:'userSpaceOnUse'},
-          '<rect width="100%" height="100%" fill="#efeaf9"/>'+tag('path',{stroke:'#7a68b3','stroke-width':.9*u,
-            d:up?`M${1.8*u} 0V${3.6*u}`:`M0 ${1.8*u}H${3.6*u}`})));
+      if(view.hint)out+=up?cue(180+s.r+24*u,moon+5*u,'Drag',u,{vertical:true,start:true}):
+        cue(moon,180-s.r-26*u,'Drag the Moon',u);
+      const defs=tag('defs',{},tag('pattern',{id:'hatch',width:3.6*u,height:3.6*u,patternUnits:'userSpaceOnUse'},
+        '<rect width="100%" height="100%" fill="#efeaf9"/>'+tag('path',{stroke:'#7a68b3','stroke-width':.9*u,
+          d:up?`M${1.8*u} 0V${3.6*u}`:`M0 ${1.8*u}H${3.6*u}`})));
       return {box,body:defs+out,label:drawn?'The Sun, Moon and Earth in line. The Moon’s shadow falls on Earth.':
-        'The Sun, Moon and Earth without a shadow, because this case is not drawn.'};
+        'The Sun, Moon and Earth. This case is not drawn.'+(view.edge?` The faded shadow belongs to ${eclipse.named(view.edge.v,view.edge.state)}.`:'')};
     },
-    say(s){
-      const row=eclipse.row(s);
-      if(!Array.isArray(row)){
-        const {message,why}=sky.refusals[row];
-        return `<p><b>Whitescroll won’t draw this one.</b> <q>${message}</q> ${why} <button data-back>Back to the last figure</button></p>`;
-      }
-      const across=y=>round(2*Math.abs(y-180));
-      return `<p>Total eclipse across <span class="val">${across(row[3])}</span> of Earth’s ${2*sky.earth}, partial across <span class="val">${across(row[7])}</span>. Sizes are for the model, not astronomical.</p>`;
+    named:(v,state)=>v==='k'?`distance ${state.k}`:`radius ${state.r}`,
+    say(s,view){
+      const row=eclipse.row(s),across=(state,i=3)=>round(2*Math.abs(eclipse.row(state)[i]-180));
+      if(Array.isArray(row))
+        return `<p>Total eclipse across <span class="val">${across(s)}</span> of Earth’s ${2*sky.earth}, partial across <span class="val">${across(s,7)}</span>. Model sizes, not real ones.</p>`;
+      const {message,why}=sky.refusals[row],{edge,before,changed}=view,v=changed??edge?.v??'r',narrows=/^The (?:full shadow ends|shadow footprint)/.test(message);
+      const verdict=/^The full shadow ends/.test(message)?'leaves no full shadow on Earth':
+        /^The shadow footprint/.test(message)?'leaves a shadow too thin to draw':
+        /^Both shadow boundaries/.test(message)?'spreads its shadow past the edge of Earth':'can’t be drawn at this size';
+      const start=before&&eclipse.drawn(before)&&before[v]!==edge?.state[v]&&
+        Object.keys(s).every(key=>key===v||before[key]===s[key])?before:null;
+      let words=`<b>A Moon ${v==='k'?s.k+' from Earth':'of radius '+s.r} ${verdict}.</b> `;
+      // Both widths are saved engine results, so the trend needs no new calculation.
+      if(narrows&&start&&edge?.v===v&&across(start)>across(edge.state))
+        words+=`<span class="trend">Its full shadow narrows from <span class="val">${across(start)}</span> at ${eclipse.named(v,start)} to <span class="val">${across(edge.state)}</span> at ${edge.state[v]}. </span>`;
+      const go=(name,label)=>`<button data-go="${name}">${label}</button>`;
+      return `<p class="what">${words}</p> <p class="more">${why}</p><p class="ways">${edge?go('edge',`Use ${eclipse.named(edge.v,edge.state)}`):''}${start?go('before',`Back to ${start[v]}`):''}</p>`;
     },
     drag:(s,handle,p,start,view)=>({k:clamp(Math.round(770-(view.narrow?p.y:p.x)),sky.distances[0],sky.distances.at(-1))}),
   };
 
   const circuit={
-    name:'Circuit',shape:'wide',state:{v:12,a:4,b:8},
+    name:'Circuit',shape:'wide',state:{v:12,a:4,b:8},links:{v:['v'],a:['a'],b:['b']},
     vars:{v:{list:wires.volts,label:'Battery voltage',unit:' V',px:16},
       a:{list:wires.ohms,label:'First resistor',unit:' Ω',px:9},b:{list:wires.ohms,label:'Second resistor',unit:' Ω',px:9}},
     words:s=>[Article(s.v),{v:'v',t:s.v+' V'},' battery drives '+article(s.a)+' ',{v:'a',t:s.a+' Ω'},
@@ -141,16 +181,16 @@ export function makeScenes(data){
     row:s=>wires.rows[wires.volts.indexOf(s.v)][wires.ohms.indexOf(s.a)][wires.ohms.indexOf(s.b)].split('|'),
     call:s=>({tool:'solve_science',keys:['volts','ohms'],input:{op:'series_dc',args:{volts:s.v,ohms:[s.a,s.b]}}}),
     svg(s,view){
-      const up=view.narrow,box=up?[-12,6,822,340]:[-24,26,846,292],u=box[2]/view.width;
+      const up=view.width<560,box=up?[-12,6,822,372]:[-24,26,846,292],u=box[2]/view.width;
       const [current,first,second]=circuit.row(s),size=(up?19:25)*u,high=size*1.42;
       const label=(x,y,body,more)=>text(x,y,body,size,{...serif,...more});
       const chip=(x,y,wide,body)=>tag('rect',{x:round(x-wide/2),y:round(y-high),width:round(wide),height:round(high),
-        rx:round(7*u),fill:color.mark})+label(x,y-high*.29,body);
+        rx:round(7*u),fill:color.mark,class:'ring'})+label(x,y-high*.29,body);
       let out=wires.paths.map(([d],i)=>tag('path',{d,fill:'none',stroke:i?color.green:color.ink,'stroke-width':3,
         'stroke-linejoin':'round','stroke-linecap':'round'})).join('');
       for(const [x,ohms,drop,handle] of [[306,s.a,first,'a'],[492,s.b,second,'b']]){
         out+=tag('g',{'data-handle':handle},tag('rect',{x:x-60,y:130,width:120,height:140,fill:'transparent'})+
-          tag('path',{d:'M-32 0 H-24 V-11 H24 V11 H-24 V0 M24 0 H32',transform:`translate(${x} 240)`,fill:color.mark,
+          tag('path',{d:'M-32 0 H-24 V-11 H24 V11 H-24 V0 M24 0 H32',transform:`translate(${x} 240)`,class:'ring',fill:color.mark,
             stroke:color.ink,'stroke-width':3,'stroke-linejoin':'round'})+chip(x,214,(up?66:78)*u,ohms+' Ω'))+
           label(x+(up?(handle==='a'?-16:16):0),262+size*1.1,short(drop)+' V',{fill:color.green});
       }
@@ -159,6 +199,7 @@ export function makeScenes(data){
       out+=[120,678].map(x=>tag('circle',{cx:x,cy:240,r:6,fill:color.ink})).join('')+
         tag('g',{'data-handle':'v'},tag('rect',{x:349,y:40,width:100,height:92,fill:'transparent'})+
           chip(399,72,(up?74:84)*u,s.v+' V'))+label(ax,ay,short(current)+' A',{fill:color.green});
+      if(view.hint)out+=cue(up?399:306,up?262+size*1.1+30*u:214-high-12*u,up?'Drag a yellow value':'Drag to change',u);
       return {box,body:out,label:`Series circuit. ${s.v} volts, ${s.a} ohms and ${s.b} ohms, ${current} amperes.`};
     },
     say(s){
@@ -171,7 +212,7 @@ export function makeScenes(data){
   };
 
   const friction={
-    name:'Friction',shape:'square',state:{m:2,dir:'up',mu:.2},
+    name:'Friction',shape:'square',state:{m:2,dir:'up',mu:.2},links:{flip:['dir']},
     vars:{m:{list:slope.masses,label:'Mass',unit:' kg',px:9},dir:{flip:['up','down'],label:'Direction of motion'},
       mu:{list:slope.frictions,label:'Coefficient of kinetic friction',px:9,digits:2}},
     words:s=>[Article(s.m),{v:'m',t:s.m+' kg'},' block slides ',{v:'dir',t:s.dir+'hill'},
@@ -192,7 +233,7 @@ export function makeScenes(data){
       // The motion arrow sits clear of the forces and parallel to the slope.
       const [mx,my]=[318,150];
       out+=tag('g',{'data-handle':'flip',style:'cursor:pointer'},
-        line(mx-38.1,my-22,mx+38.1,my+22,{stroke:color.mark,'stroke-width':22*u})+
+        line(mx-38.1,my-22,mx+38.1,my+22,{class:'ring',stroke:color.mark,'stroke-width':22*u})+
         arrow(mx+side*31.2,my+side*18,mx-side*34.6,my-side*20,color.ink,3.2*u)+label(mx+18,my-24*u,'Motion',color.ink));
       if(guess){
         const [x,y]=guess.point;
@@ -202,7 +243,7 @@ export function makeScenes(data){
       if(force&&(!guess||guess.done)){
         const [x,y]=force;
         out+=tag('g',{'data-handle':'friction'},line(cx,cy,x,y,{stroke:'transparent','stroke-width':34*u})+
-          tag('circle',{cx:x,cy:y,r:22*u,fill:'transparent'})+tag('circle',{cx:x,cy:y,r:10*u,fill:color.mark})+
+          tag('circle',{cx:x,cy:y,r:22*u,fill:'transparent'})+tag('circle',{cx:x,cy:y,r:10*u,class:'ring',fill:color.mark})+
           arrow(cx,cy,x+side*6.1*u,y+side*3.5*u,color.red,5*u))+
           (uphill?label(Math.max(x+34*u,298),Math.max(y-10*u,212),'Friction',color.red):
             label(Math.min(x-34*u,110),Math.min(y-12*u,138),'Friction',color.red));
@@ -246,7 +287,7 @@ export function makeScenes(data){
   };
 
   const parabola={
-    name:'Parabola',shape:'square',state:{h:2,k:-1},
+    name:'Parabola',shape:'square',state:{h:2,k:-1},links:{vertex:['h','k']},
     vars:{h:{list:range(-5,5),label:'Horizontal position of the vertex',px:14},
       k:{list:range(-5,5),label:'Vertical position of the vertex',px:14}},
     words:s=>['Draw a parabola that opens upward with its vertex <span class="nowrap">at (',{v:'h',t:minus(s.h)},', ',
@@ -278,7 +319,7 @@ export function makeScenes(data){
       }
       out+=tag('path',{d:curve(s.h,s.k),fill:'none',stroke:color.green,'stroke-width':4.5*u})+
         tag('g',{'data-handle':'vertex'},tag('circle',{cx:x,cy:y,r:30*u,fill:'transparent'})+
-          tag('circle',{cx:x,cy:y,r:17*u,fill:color.mark})+tag('circle',{cx:x,cy:y,r:8*u,fill:color.ink}))+
+          tag('circle',{cx:x,cy:y,r:17*u,class:'ring',fill:color.mark})+tag('circle',{cx:x,cy:y,r:8*u,fill:color.ink}))+
         text(x+side*24*u,base,`(${minus(s.h)}, ${minus(s.k)})`,15*u,{'text-anchor':side<0?'end':'start',stroke:'#fff','stroke-width':5*u,'paint-order':'stroke'});
       return {box,body:out,label:`${vertexForm(s.h,s.k)}, vertex at ${minus(s.h)}, ${minus(s.k)}`};
     },
