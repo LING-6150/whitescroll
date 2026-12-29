@@ -4,6 +4,7 @@ from math import asin, atan2, cos, degrees, radians, sin
 
 from ..lean import runtime as rules
 from ..planner import verbatim
+from . import constraints
 from .figures import array, exact, fields, flag, line, mark, number, rational_label, require, text
 
 SIDES = ("left", "right")
@@ -187,20 +188,33 @@ def cast_shadow(args, label_limit):
         return rational_label(value)+" "+projection["measurements"][0]["unit"]
 
     drawing = [line("ink", cx-299, 315, cx+299, 315)]
-    # Each hatch ends on the same two projected boundary lines.
-    count = min(20, int(gap*scale/14))
-    for i in range(1, count):
-        t = Fraction(i, count)
-        x = bx+(rx-bx)*t
-        drawing.append(line("purple", x, y(bottom+(low-bottom)*t), x, y(top+(high-top)*t)))
-    drawing.extend((
-        mark("line", "orange", sx, y(s), rx, y(high), id="upper"),
-        mark("line", "orange", sx, y(s), rx, y(low), id="lower"),
+    parents = [
         mark("circle", "orange", sx, y(s), 6, id="source"),
         mark("line", "ink", bx, y(bottom), bx, y(top), id="blocker"),
         mark("line", "blue", rx, y(0), rx, y(height), id="receiver"),
-        mark("line", "purple", rx, y(low), rx, y(high), id="umbra"),
-    ))
+    ]
+    count = min(20, int(gap*scale/14))
+    if schematic:
+        drawing.extend(parents)
+        subjects = {p["id"]: p for p in parents}
+
+        def bind(kind, color, **args):
+            return constraints.line(subjects, color, kind, "source", "blocker", screen="receiver", **args)
+
+        drawing.extend(bind("section", "purple", at=i/count) for i in range(1, count))
+        drawing.extend([bind("upper", "orange"), bind("lower", "orange"), bind("section", "purple", at=1)])
+    else:
+        # Measured annotations and their witnesses stay in the exact physical frame.
+        for i in range(1, count):
+            t = Fraction(i, count)
+            x = bx+(rx-bx)*t
+            drawing.append(line("purple", x, y(bottom+(low-bottom)*t), x, y(top+(high-top)*t)))
+        drawing.extend((
+            mark("line", "orange", sx, y(s), rx, y(high), id="upper"),
+            mark("line", "orange", sx, y(s), rx, y(low), id="lower"),
+            *parents,
+            mark("line", "purple", rx, y(low), rx, y(high), id="umbra"),
+        ))
     labels = (("点光源", "挡板", "屏") if projection["language"] == "zh" else
               ("Light", "Blocker", "Screen"))
     roles = (("source", "orange", sx), ("blocker", "ink", bx), ("receiver", "blue", rx))
@@ -211,8 +225,7 @@ def cast_shadow(args, label_limit):
     if schematic:
         drawing.extend((
             text(450, 18, "Schematic · 非按比例", cell=334),
-            text((bx+rx)/2, 65, verbatim(args["umbra"], label_limit), "purple", owner="umbra", cell=160),
-            mark("arrow", "purple", (bx+rx)/2, 87, (bx+rx)/2, 121),
+            text(rx+side*86, 180, verbatim(args["umbra"], label_limit), "purple", owner="receiver", cell=150),
         ))
         return drawing
     for x, length in ((sx, d), (rx, gap)):

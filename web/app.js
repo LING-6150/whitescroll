@@ -1,3 +1,4 @@
+import {complete} from './board/constraints.js';
 import {apiFetch, demo, examples} from './shared/runtime.js';
 import {withShelfLock, saveRecoveryCopy} from './storage/shelf.js';
 import {startStroke, moveStroke, finishStroke, strokeObject, dragRect} from './board/stroke.js';
@@ -349,7 +350,7 @@ function copyGroup(list){
     const copy={...copyArtwork(source),id:ids.get(source.id)};
     if(copy.entityId)copy.entityId=uid();
     if(copy.parts)copy.parts=copyGroup(copy.parts);
-    for(const key of ['labelFor','a','b','diagramId','vectorSource','sketch'])
+    for(const key of ['labelFor','a','b','screen','diagramId','vectorSource','sketch'])
       if(copy[key])copy[key]=remap(copy[key]);
     if(copy.relations)copy.relations=copy.relations.map(r=>({...r,other:remap(r.other)}));
     return copy;
@@ -374,7 +375,8 @@ async function duplicate(){
   const copies=[];
   for(const o of objects()){
     if(o.type==='link'){
-      if(ids.has(o.a)&&ids.has(o.b))copies.push({...o,id:uid(),a:ids.get(o.a),b:ids.get(o.b),
+      if(complete(o,ids))copies.push({...o,id:uid(),a:ids.get(o.a),b:ids.get(o.b),
+        ...(o.screen?{screen:ids.get(o.screen)}:{}),
         diagramId:ids.get(o.diagramId),sketch:ids.get(o.sketch),privateSketch:o.privateSketch||!!o.sketch});
     }else if(ids.has(o.id)){
       const copy={...copyArtwork(o),id:ids.get(o.id),x:o.x+24,y:o.y+24};
@@ -1534,7 +1536,7 @@ async function graphicEditor(previous,prompt='',prepared,responseReview){
     const graphic={graph,ids:items.map(o=>o.id)};
     $('chat').hidden=true;
     if(previous&&current().id===origin.id){
-      const keep=objects().filter(o=>!previous.ids.includes(o.id)&&!previous.ids.includes(o.a)&&!previous.ids.includes(o.b));
+      const keep=objects().filter(o=>!previous.ids.includes(o.id)&&!previous.ids.includes(o.a)&&!previous.ids.includes(o.b)&&!previous.ids.includes(o.screen));
       choose('select');
       change({name:graph.title,objects:[...items,...keep],graphic},true);
     }else insert({...page(graph.title,items),graphic},true);

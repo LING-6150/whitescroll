@@ -1,4 +1,5 @@
 import {apiFetch} from '../shared/runtime.js';
+import {checkConstraints, touches} from './constraints.js';
 import {object_kind} from '../storage/guard-rules.js';
 // The browser owns object identity, history and the actual SVG text metrics.
 import {draw, linkPath, resizeFollowUp, uid} from './scene.js';
@@ -7,7 +8,7 @@ import {isEditText, placementPair, placeRelative, repair} from './repair.js';
 export const canvas={x:0,y:0,w:1050,h:640};
 const rigid=new Set(['moves_with','attached_to']);
 const keys=['id','type','x','y','w','h','text','detail','icon','name','layout','diagramId','vectorSource',
-  'sketch','labelFor','a','b','arrow','label','ax','ay','bx','by','relations','locked'];
+  'sketch','labelFor','a','b','screen','constraint','at','arrow','label','ax','ay','bx','by','relations','locked'];
 const fail=message=>{throw Error(message);};
 const same=(a,b)=>Math.abs(a-b)<1e-7;
 const index=list=>new Map(list.map(o=>[o.id,o]));
@@ -28,7 +29,7 @@ export function dependents(objects,roots){
 }
 
 export function withoutObjects(objects,ids){
-  return objects.filter(o=>!ids.has(o.id)&&!ids.has(o.a)&&!ids.has(o.b)).map(o=>{
+  return objects.filter(o=>!ids.has(o.id)&&!touches(o,ids)).map(o=>{
     if(ids.has(o.labelFor))o={...o,labelFor:undefined};
     // Detached tutor strokes remain private when sharing an editable class.
     if(ids.has(o.sketch))o={...o,sketch:undefined,privateSketch:true};
@@ -183,6 +184,7 @@ function relate(o,{relation:kind,other,enabled=true},lookup){
 }
 
 function checkRelations(before,next){
+  checkConstraints(next);
   const after=index(next);
   for(const o of next){
     // A label can change its own offset. Moving its subject must carry it.
@@ -224,7 +226,7 @@ export function editTarget(page,selected){
   if(!(isEditText(o.type)||movable.has(o.type))||legacyArt||o.layout||o.gridColumns!=null||o.parts||o.vectorSource!=null||o.vectorStep!=null||
      o.diagramId!=null||o.step!=null||o.group!=null||o.groupId!=null||o.sketch!=null||
      o.privateSketch||o.labelFor!=null||o.relations?.length||page.graphic?.ids?.includes(id)||
-     page.objects.some(v=>v.a===id||v.b===id||v.labelFor===id||v.sketch===id||
+     page.objects.some(v=>v.a===id||v.b===id||v.screen===id||v.labelFor===id||v.sketch===id||
        v.diagramId===id||v.vectorSource===id||v.relations?.some(r=>r.other===id)))
     fail('Only independent objects can be edited. Select plain text or a note to rewrite, or an unconnected shape to move.');
   if(![o.x,o.y,o.w,o.h].every(Number.isFinite)||o.w<0||o.h<0)fail('Invalid object geometry.');
@@ -419,7 +421,7 @@ export function propose(objects,name,args){
   }
   const ids=new Set(changed);
   for(const o of [...objects,...next.filter(v=>!before.has(v.id))])
-    if(o.type==='link'&&(ids.has(o.id)||ids.has(o.a)||ids.has(o.b)))affectedLinks.push(o.id);
+    if(o.type==='link'&&(ids.has(o.id)||touches(o,ids)))affectedLinks.push(o.id);
   return {objects:next,changed,affectedLinks,movement};
 }
 

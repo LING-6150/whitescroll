@@ -264,6 +264,8 @@ def checked_bar(operation, left, right):
     return value
 
 
+between = Rule("geometry", geometry_rules.between, 3)
+hanging = Rule("geometry", geometry_rules.hanging, 8)
 suspended = Rule("geometry", geometry_rules.suspended, 9)
 UNITS = geometry_rules.UNITS
 WORKSHEET_SCALES = geometry_rules.WORKSHEET_SCALES
@@ -282,6 +284,7 @@ residual = Rule("geometry", geometry_rules.residual, 4, 2)
 endpoint_gap = Rule("geometry", geometry_rules.endpoint_gap, 5)
 compatible = Rule("geometry", graph_rules.compatible, 3)
 step_join = Rule("geometry", graph_rules.step_join, 4)
+cross_section = Rule("optics", shadow_rules.cross_section, 7, 3)
 projected = Rule("optics", shadow_rules.projected, 3, 1)
 transmitted = Rule("optics", shadow_rules.transmitted, 3, 1)
 along = Rule("optics", shadow_rules.along, 4, 2)

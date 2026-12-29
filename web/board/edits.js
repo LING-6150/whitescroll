@@ -5,7 +5,7 @@ const fields={
   position:['x','y'],
   size:['w','h'],
   geometry:['type','points','d','via','dx','dy','ax','ay','bx','by','port','symbol','icon','name','arrow','wire'],
-  links:['a','b','labelFor','relations'],
+  links:['a','b','screen','constraint','at','labelFor','relations'],
   style:['color','weight','size','align','font','fill','layout','vertical','gridColumns','locked']
 };
 
@@ -70,11 +70,12 @@ function index(objects){
       item=parts.get(parent).get(layer.id);
       if(!item)return;
     }
-    return {item,parent,a:byId.get(item.a),b:byId.get(item.b)};
+    const scope=parts.get(parent)??byId;
+    return {item,parent,a:scope.get(item.a),b:scope.get(item.b),screen:scope.get(item.screen)};
   };
 }
 
-function features({item,parent,a,b}){
+function features({item,parent,a,b,screen}){
   const result={};
   for(const [group,keys] of Object.entries(fields)){
     for(const key of keys){
@@ -83,8 +84,8 @@ function features({item,parent,a,b}){
     }
   }
   if(item.krea?.id)result['geometry.image']=item.krea.id;
-  // A vector part follows its parent. A connector also follows its two ends.
-  for(const [key,o] of [['parent',parent],['from',a],['to',b]]){
+  // A vector part follows its parent. A connector follows all its parents.
+  for(const [key,o] of [['parent',parent],['from',a],['to',b],['screen',screen]]){
     if(!o||o===item)continue;
     for(const field of ['x','y','w','h']){
       if(o[field]!==undefined)result[(field==='x'||field==='y'?'position':'size')+'.'+key+field]=o[field];
@@ -153,7 +154,7 @@ export function trackEdits(layers,objects,priorPages){
         active.delete(layer);
         continue;
       }
-      if(['item','parent','a','b'].every(k=>entry.current[k]===previous[k]))continue;
+      if(['item','parent','a','b','screen'].every(k=>entry.current[k]===previous[k]))continue;
       const data=features(previous),changes=changedGroups(entry.data,data);
       if(changes.length){
         if(!layer.edits){

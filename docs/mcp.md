@@ -307,7 +307,7 @@ The same operations work through the local `render_geometry` tool and the automa
 | --- | --- |
 | `plane` | Supply a `points` map from names to `[x,y]`. Optional `paths` lists sequences of names. Repeat the first name to close a path. Optional `origin` labels the zero point. Both axes use the same scale. Use `guides` for up to four distinct reference lines. Each has an `axis` of `x` or `y` and a fixed numeric `value`. |
 | `projection` | Give a `point`, the fixed `axis` (`x` or `y`), its `value`, and optionally the point's `name`. A separate `footName` labels the perpendicular foot. The drawing shows the distance and right angle. |
-| `attachments` | List `anchors` as `{position,items}`. Positions can be `left`, `center`, `right` or a fraction along the rail from 0 to 1. Each item hangs from the one above it. An optional `pivot` takes `position` and `label`. |
+| `attachments` | List `anchors` as `{position,items}`. Positions can be `left`, `center`, `right` or a fraction along the rail from 0 to 1. Each item hangs from the one above it. Put physical supports in `supports` as `{position,label}`. See [geometric constraints](#geometric-constraints). |
 | `series` | Each of up to three `lines` takes `name` and ordered `points`. For uniform motion starting at time zero, use `name`, `initial`, signed `rate` and final position `target`. Use `intersection: true` for a unique crossing of two finite paths. Optional `units` gives the horizontal and vertical units. |
 | `interval` | Supply `intervals` with one to four separated intervals or rays. Pair each finite `lower` or `upper` with its Boolean `includeLower` or `includeUpper`. Omit both fields at the infinite end of a ray. The original four fields still work directly for a bounded interval. |
 | `piecewise` | Each row of `segments` contains the lower bound, upper bound, height and two inclusion flags. An optional `domain` supplies the outer bounds and flags and requires exact coverage. |
@@ -322,6 +322,24 @@ In a plane, use `construct` to define up to four additional points. A midpoint t
 ```
 
 [Geometry.lean](../src/lean/Geometry.lean) proves identities for planar projections, crossings, circle contact, affine scales, subdivisions and inset area. It also checks interval endpoint semantics. It generates [geometry_rules.py](../src/lean/generated/geometry_rules.py), used by [the shared constructions](../src/subjects/geometry.py), the measured figures and the shadow renderer. Python resolves names, checks bounds and chooses a scale. Line constructions use rational arithmetic before rendering. The proofs cover the arithmetic identities under their stated assumptions. They do not certify the model's interpretation, the readability of labels or the browser output.
+
+### Geometric constraints
+
+Use `render_geometry` with `op: "attachments"` for a horizontal beam. Supply one to five hanging chains of one to three labels each. A support has its own position and an exact label, with `""` for an unnamed support. The single labeled `pivot` form remains valid when `supports` is absent. A 680-unit rail fits up to eight stations, including at least one chain. Leave 94 units between neighboring centers for the 80-unit minimum label width and 14 units of clearance.
+
+```json
+{"op":"attachments","title":"Balance","args":{"supports":[{"position":0,"label":""},{"position":1,"label":"R"}],"anchors":[{"position":0.25,"items":["Tray","Load"]},{"position":0.75,"items":["Bell"]}]}}
+```
+
+The drawing includes initial line coordinates for static display. Each derived line also identifies its parents by local IDs `a` and `b`. In `wb_get_scene`, these become live links with board IDs. The browser remaps the IDs on class import. Always refresh the scene after an edit or import.
+
+| Link constraint | Parent objects and behavior |
+| --- | --- |
+| `hanging` | Connect the station center or parent box's bottom center to the next box's top center. The child must stay below that point. A sideways move can tilt the wire. |
+| `upper`, `lower` | Project from the center of light `a` through the corresponding edge of vertical blocker `b` to `screen`. Both hits must be on the screen. |
+| `section` | Join the two rays at fraction `at` of the distance from blocker to screen, with `0 < at ≤ 1`. The section at 1 marks the shadow on the screen. |
+
+Move a labeled parent with `wb_move_group`, supplying the current `revision`, `target`, `dx` and `dy`. The result lists moved objects in `changed` and incident links in `affectedLinks`. Moving the rail carries its mounted stations and supports. Deleting any required parent removes its derived links. Ordinary pen strokes keep their original coordinates, including those on older boards.
 
 ### Forces and light rays
 
@@ -340,6 +358,8 @@ Use `refraction` for a horizontal boundary. The incident quadrant is `upperLeft`
 Both diagrams support 1° through 89° and labels in English (`en`) or Chinese (`zh`). For model proposals an independent reading checks the physical inputs and requested marks against the original request. An explicit MCP call uses the supplied values directly.
 
 ### Shadow diagrams
+
+For a point-light schematic, moving the lamp, blocker or screen updates both rays and the shading using [geometric constraints](#geometric-constraints). A diagram with supplied measurements retains its original calculated lines and captions. Regenerate it with new measurements to change the physical setup.
 
 For a **point light**, give `surface` as `screen`, the four labels and a `projection`. Use `lightSide` to place the light on the left or right. Set `language` to `en` or `zh` and use an empty `measurements` array for an unmeasured schematic. Put only assigned names in `source`, `blocker` and `receiver`. An empty string requests the default label in that language.
 
@@ -465,7 +485,7 @@ List free-standing text separately in `notes`, for example `[{"mark":4,"literal"
 {"reading":{"objects":[{"mark":1,"label":3,"literal":"A  1!","evidence":"circle"},{"mark":2,"label":0,"literal":"","evidence":"box"}],"relations":[{"first":1,"second":2,"kind":"left","via":0,"evidence":"circle left of box"},{"first":1,"second":2,"kind":"arrow","via":4,"evidence":"circle to box"}],"coverage":"match","placement":"match","labels":"match","connections":"match"}}
 ```
 
-For a beam with suspended objects, the same tool accepts `{"reading":{"stations":[{"position":0,"items":["cup","key"]}],"supports":[{"position":0.5,"label":"pivot"}]}}`. Positions run from zero at the left end to one at the right end. List each chain from top to bottom. The MCP tool checks the reading's structure and references. Hosted Draw and board Chat also compare it with the proposed arrangement.
+For a beam with suspended objects, the same tool accepts `{"reading":{"stations":[{"position":0,"items":["cup","key"]}],"supports":[{"position":0.5,"label":"pivot"}]}}`. Positions run from zero at the left end to one at the right end. List each chain from top to bottom. Include every support, using an empty label for each unnamed one. The MCP tool checks the reading's structure and references. Hosted Draw and board Chat also compare it with the proposed arrangement.
 
 For an omitted caption association, the component schema at `whitescroll://schema/component` accepts `{"reading":{"captions":[3,0]}}`. Supply one caption number per unresolved shape in the given order. Zero means that shape has no label.
 

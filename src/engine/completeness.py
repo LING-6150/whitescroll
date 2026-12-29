@@ -1247,13 +1247,12 @@ def check_repair(op, before, after, fields):
                         and ("owner" not in editable or a.split(None,5)[-1] == b.split(None,5)[-1]),
                         "Correct only undeclared sketch references.")
     if op == "attachments" and "args.anchors" in fields and isinstance(before.get("anchors"), list):
-        from ..drawing.constructions import POSITIONS
+        from ..drawing.constructions import POSITIONS, supports
         def inventory(stations):
             return Counter((POSITIONS.get(s["position"], s["position"]), item)
                            for s in stations for item in s["items"])
         old, new = inventory(before["anchors"]), inventory(after["anchors"])
-        if "pivot" in before:
-            pivot = before["pivot"]
+        for pivot in supports(before):
             key = (POSITIONS.get(pivot["position"], pivot["position"]), pivot["label"])
             if new[key] < old[key]:
                 old[key] -= 1
@@ -1356,7 +1355,7 @@ def arguments(gaps, op, args, prefix, *, prior=None, schematic=False, failure=No
         from ..drawing.constructions import StationConflict
         if isinstance(failure, StationConflict):
             gaps.add((*prefix,"anchors"), "Group each hanging chain at one position, top to bottom. "
-                     "Keep all item labels and positions. Omit the pivot from anchors.")
+                     "Keep all item labels and positions. Omit all supports from anchors.")
     if op in ("flow", "circuit") and not prior and isinstance(source.get("labels"), dict):
         routes = source.get("routes")
         if (schematic or op == "circuit") and isinstance(routes, list):

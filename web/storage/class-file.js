@@ -1,3 +1,4 @@
+import {checkConstraints, touches} from '../board/constraints.js';
 // A class file contains lesson content and editable board data only. Both
 // directions rebuild the same allowlist. Never merge a file into a live book.
 import {art, starter, uid} from '../board/scene.js';
@@ -218,6 +219,12 @@ function shape(o,context,nested){
     check(typeof o.color==='string'&&/^#[0-9a-f]{6}$/i.test(o.color),'Invalid drawing color.');
     item.color=o.color;
   }
+  if(o.constraint!==undefined||o.screen!==undefined||o.at!==undefined){
+    check(type==='link'&&o.constraint!==undefined,'Invalid constraint.');
+    item.constraint=choice(o.constraint,['hanging','upper','lower','section']);
+    if(o.screen!==undefined)item.screen=context.endpoint(o.screen,o.id);
+    if(o.at!==undefined)item.at=number(o.at,0,1);
+  }
   if(type==='link'){
     item.arrow=flag(o.arrow);
     if(o.undirected!==undefined){
@@ -310,7 +317,7 @@ export function privateMarks(objects){
   const roots=objects.filter(o=>o.type==='followup'||o.sketch!==undefined||o.privateSketch===true);
   if(!roots.length)return new Set();
   const omit=dependents(objects,roots.map(o=>o.id));
-  for(const o of objects)if(o.type==='link'&&(omit.has(o.a)||omit.has(o.b)))omit.add(o.id);
+  for(const o of objects)if(o.type==='link'&&touches(o,omit))omit.add(o.id);
   return omit;
 }
 
@@ -376,6 +383,7 @@ function board(objects,budget,nested=false){
   }
   const context={budget,id,endpoint,loop,omit:excluded,entities:new Set()};
   const kept=objects.filter(o=>!excluded.has(o.id)).map(o=>shape(o,context,nested));
+  checkConstraints(kept);
   return {objects:kept,ids};
 }
 

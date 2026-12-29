@@ -1,3 +1,4 @@
+import {touches} from './constraints.js';
 import {arrowWings, bounds, footprint, inkTail, linkPath, strokeWidth} from './scene.js';
 import {touchesStroke} from './repair.js';
 import {projectLayers,paintLayers} from './viewport.js';
@@ -213,7 +214,7 @@ export function moveSelection(objects,moving,world,p,o){
   const nodes=new Map([...world.children].map(node=>[node.dataset.id||node.dataset.link,node]));
   const byId=new Map(objects.map(item=>[item.id,item]));
   const items=objects.filter(item=>moving.has(item.id));
-  const links=objects.filter(item=>item.type==='link'&&(moving.has(item.a)||moving.has(item.b)));
+  const links=objects.filter(item=>item.type==='link'&&touches(item,moving));
   return {kind:'move',p,last:p,o,nodes,byId,items,links};
 }
 
@@ -280,7 +281,8 @@ export function objectFocus(owner,page,pages,hit,layer){
     if(inScope(o)&&o.labelFor)include(o.labelFor,'Label for: ');
     if(inScope(o)&&o.type==='link'){
       include(o.a,'From: ');
-      include(o.b,'To: ');
+      include(o.b,o.screen?'Through: ':'To: ');
+      if(o.screen)include(o.screen,'Screen: ');
     }
     for(const id of labels.get(o.id)||[]){
       if(result.length===4)break;

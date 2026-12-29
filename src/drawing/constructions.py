@@ -3,6 +3,7 @@ from fractions import Fraction
 from math import ceil, floor, hypot, isqrt, log10, sqrt
 
 from ..subjects import geometry
+from . import constraints
 from .figures import PALETTE, array, fields, fmt, line, mark, number, quadratic_samples, require, text
 from .figures import flag, rational_label
 from ..lean import guards, runtime
@@ -462,49 +463,72 @@ class StationConflict(geometry.InvalidFigure):
     """Positions overlap. Only the anchor grouping can be reconsidered."""
 
 
+# At most eight distinct stations fit 680 units with 80-unit labels and
+# 14 units of clearance. At least one station carries a chain.
+MAX_SUPPORTS = 7
+
+
+def supports(args):
+    require("pivot" not in args or "supports" not in args, "Use supports or one pivot, never both.")
+    if "pivot" in args:
+        return [args["pivot"]]
+    return array(args.get("supports", []), 0, MAX_SUPPORTS)
+
+
 def attachments(args):
     """Each station defines a top-to-bottom chain on a normalized horizontal rail."""
-    fields(args,"anchors","pivot")
+    fields(args, "anchors", "pivot supports")
+
     def position(v):
         if isinstance(v,str):
             require(v in POSITIONS, "Use left, center, right or a fraction from 0 to 1.")
             return POSITIONS[v]
         return number(v)
-    stations=[]
-    for anchor in array(args["anchors"],1,5):
-        fields(anchor,"position items")
-        items=[verbatim(v,16) for v in array(anchor["items"],1,3)]
-        stations.append((position(anchor["position"]),items))
-    if "pivot" in args:
-        fields(args["pivot"],"position label")
-        stations.append((position(args["pivot"]["position"]),None))
+
+    stations = []
+    for anchor in array(args["anchors"], 1, 5):
+        fields(anchor, "position items")
+        items = [verbatim(v, 16) for v in array(anchor["items"], 1, 3)]
+        stations.append((position(anchor["position"]), items, ""))
+    for support in supports(args):
+        fields(support, "position label")
+        label = support["label"]
+        if label != "" or "pivot" in args:
+            label = verbatim(label, 16)
+        stations.append((position(support["position"]), None, label))
     stations.sort(key=lambda row: row[0])
-    require(all(0<=t<=1 for t,_ in stations), "Positions must be fractions from 0 to 1.")
-    xs=[affine(110,680,t) for t,_ in stations]
-    width=float(min([166]+[b-a-14 for a,b in zip(xs,xs[1:])]))
+    require(all(0 <= t <= 1 for t, _, _ in stations), "Positions must be fractions from 0 to 1.")
+    xs = [affine(110, 680, t) for t, _, _ in stations]
+    width = min([166]+[b-a-14 for a, b in zip(xs, xs[1:])])
     if width < 80:
         raise StationConflict("Positions must be distinct and at least 0.14 apart. Put a hanging chain in "
-                              "one anchor's items in top-to-bottom order. Declare a pivot only in pivot.")
-    out=[line("ink",110,48,790,48)]
-    for i,(x,(_,items)) in enumerate(zip(xs,stations)):
-        out.append(mark("circle","ink",x,48,5))
+                              "one anchor's items in top-to-bottom order. Keep supports separate from hanging items.")
+    # Make half-width representable on the same 0.001-unit grid as the station.
+    width = floor(width*500)/500
+    out = [mark("line", "ink", 110, 48, 790, 48, id="rail")]
+    subjects = {}
+    for i, (x, (_, items, label)) in enumerate(zip(xs, stations)):
+        parent = f"s{i}"
+        station = mark("circle", "ink", x, 48, 5, id=parent, mount="rail")
+        subjects[parent] = station
+        out.append(station)
         if items is None:
-            out.append(line("purple",x,48,x-31,100,x+31,100,x,48))
-            out.append(mark("text","purple",x,131,cell=width,text=verbatim(args["pivot"]["label"],16)))
+            out.append(mark("line", "purple", x, 48, x-31, 100, x+31, 100, x, 48,
+                            id=f"p{i}", mount=parent))
+            if label:
+                out.append(text(x, 131, label, "purple", cell=width, owner=f"p{i}"))
             continue
-        # Start at the rendered station. Each successive anchor comes from
-        # the preceding box, using the same rounded coordinates as the UI.
-        axis, last, _ = out[-1]["points"]
-        for j,name in enumerate(items):
-            top=affine(103,100,j)
-            key=f"n{i}{j}"
-            color=PALETTE[i%len(PALETTE)]
-            wire = line("ink",x,last,x,top)
-            box = mark("box",color,x-width/2,top,width,50,id=key)
+        axis, last, _ = station["points"]
+        for j, name in enumerate(items):
+            top = affine(103, 100, j)
+            key = f"n{i}{j}"
+            color = PALETTE[i % len(PALETTE)]
+            box = mark("box", color, axis-width/2, top, width, 50, id=key)
+            subjects[key] = box
+            wire = constraints.line(subjects, "ink", "hanging", parent, key)
             left, edge, span, height = box["points"]
-            require(runtime.suspended(axis,last,left,left+span,edge,*wire["points"]),
+            require(runtime.suspended(axis, last, left, left+span, edge, *wire["points"]),
                     "A hanging connection does not join the requested parent and child.")
-            out.extend([wire,box,
-                        mark("text",color,x,top+25,text=name,cell=width-10,owner=key)])
-            last=edge+height
+            out.extend([box, wire, text(x, top+25, name, color, cell=width-10, owner=key)])
+            parent, last = key, edge+height
     return out, ""

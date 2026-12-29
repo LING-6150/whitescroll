@@ -96,6 +96,9 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
     let some valid := (Geometry.barChecks plane order 0 100 a b v).lookup name
       | throw "Unknown bar calculation"
     return toJson valid
+  | "geometry", "between", [s, b, r] => return toJson (Geometry.between order s b r)
+  | "geometry", "hanging", [x, y, u, v, a, b, c, d] =>
+    return toJson (Geometry.hanging order x y u v a b c d)
   | "geometry", "suspended", [x, y, l, r, t, a, b, c, d] =>
     return toJson (Geometry.suspended order x y l r t a b c d)
   | "geometry", "balanced", [total, known, missing] =>
@@ -107,6 +110,9 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
   | "geometry", "radicand", [r, h] => return number (Geometry.radicand plane r h)
   | "geometry", "point", [x, h, p, q, t] => return pair (Geometry.point plane x h p q t)
   | "geometry", "project", [a, b, x, y] => return pair (Geometry.project plane a b x y)
+  | "optics", "cross_section", [x, y, b, u, v, r, t] =>
+    if b == x then throw "Coincident source and blocker"
+    return triple (Shadow.crossSection shadow (· / ·) x y b u v r t)
   | "optics", "projected", [s, b, r] => return number (Shadow.projected shadow s b r)
   | "optics", "transmitted", [n, sine, inv] => return number (Shadow.transmitted shadow n sine inv)
   | "optics", "along", [side, c, s, m] => return pair (Shadow.along shadow side c s m)
@@ -307,6 +313,7 @@ def generate (write : Bool) : IO Unit := do
   generatedFile write "src/lean/generated/numerical_rules.py" Numerical.python
   generatedFile write "web/storage/library-rules.js" (Formulas.browser (exactContracts ++ Numerical.contracts))
   generatedFile write "src/lean/generated/guard_rules.py" (← IO.ofExcept (Guards.emit false))
+  generatedFile write "web/storage/constraint-rules.js" (Geometry.constraintJS ++ Shadow.constraintJS)
   generatedFile write "web/storage/guard-rules.js" (← IO.ofExcept (Guards.emit true))
   for (name, contents) in [("science", Science.python), ("history", LessonHistory.python),
       ("intent", Intent.python), ("shadow", Shadow.python), ("geometry", Geometry.python),

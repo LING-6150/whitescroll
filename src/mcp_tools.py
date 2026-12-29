@@ -17,7 +17,7 @@ from .engine.operations import (
     MAX_MARKS, compose_board, compose_cards, compose_reply, render_geometry, render_plot,
     render_algebra, render_derived_chart, render_relationships, render_shadow, validate_drawing,
 )
-from .drawing import board, graphics
+from .drawing import board, constraints, graphics
 from .subjects import calculations, library, science
 from .mcp.core import Tool, operation_schema, optional, sequence, text
 from .mcp.visual import (
@@ -428,8 +428,8 @@ TOOLS = {
                         "Use labels [] for numbered items and copy the unit verbatim. "
                         "Draw a pie chart with pie, or labeled scatter points and a threshold with scatter. "
                         "Use polygon for named triangles and other convex polygons with right angles or side labels. "
-                        "Use attachments for hanging objects, pivots "
-                        "and chains on a beam. Use interval for a union of intervals and rays on one number line. "
+                        "Use attachments for hanging chains on a beam. List every support in supports "
+                        "with position and label (empty for unnamed). Keep supports out of anchors. Use interval for a union of intervals and rays on one number line. "
                         "Use plane for a quadratic together with affine lines, Cartesian paths and named constructions, projection "
                         "only for distance from a specified point to a line, series for measured lines and "
                         "crossings. Keep full destinations unless a stopping condition is given. "
@@ -620,6 +620,8 @@ OBJECT = optional(obj(id=STRING, type={**STRING, "enum":list(guards.SELECTABLE_K
                   **RECT["properties"], text=STRING, detail=STRING,
                   name=STRING, icon=STRING, layout=STRING, a=STRING, b=STRING, arrow=BOOL, label=text(24),
                   ax=NUM, ay=NUM, bx=NUM, by=NUM, diagramId=STRING, sketch=STRING, vectorSource=STRING, labelFor=STRING,
+                  constraint={**STRING, "enum":list(constraints.KINDS)}, screen=STRING,
+                  at={**NUM, "minimum":0, "maximum":1},
                   locked=BOOL, render=METRICS, selected=BOOL,
                   relations={"type": "array", "items": obj(kind=STRING, other=STRING)})
 SCENE = obj(page=STRING, revision=STRING, name=STRING, canvas=RECT, objects={"type": "array", "items": OBJECT})

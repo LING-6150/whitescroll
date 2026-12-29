@@ -1,4 +1,5 @@
 import {apiFetch} from '../shared/runtime.js';
+import {bindSegment, complete, segment} from './constraints.js';
 // SVG scene primitives. Only the bundled illustration catalog contains trusted markup.
 import {imageURL} from '../models/krea.js';
 export const ink = '#233239';
@@ -545,6 +546,11 @@ function sketchParts(strokes,width,scale,entities){
   for(const stroke of strokes){
     const {type,color,name,text,points}=stroke;
     const tint=Object.hasOwn(sketchColors,color)?sketchColors[color]:ink;
+    if(stroke.constraint!==undefined){
+      const edge=bindSegment(stroke,subjects,objects,scale);
+      objects.push({...edge,id:uid(),color:tint,editable:true});
+      continue;
+    }
     if(type==='link'){
       const a=subjects.get(stroke.from),b=subjects.get(stroke.to);
       if(!a||!b||a===b)throw Error('Invalid sketch connection.');
@@ -596,6 +602,11 @@ function sketchParts(strokes,width,scale,entities){
         {points:p.map((n,i)=>n-(i%2?v:u))};
       o=make(type==='arrow'?'arrow':'pen',u,v,Math.max(...xs)-u,Math.max(...ys)-v,{...shape,color:tint});
     }else continue;
+    if(stroke.mount!==undefined){
+      const other=subjects.get(stroke.mount);
+      if(!other||!stroke.id||!['circle','line'].includes(type))throw Error('Invalid mounting reference.');
+      o.relations=[{kind:'attached_to',other}];
+    }
     if(stroke.id){
       if(subjects.has(stroke.id))throw Error('Duplicate sketch subject.');
       subjects.set(stroke.id,o.id);
@@ -733,7 +744,7 @@ function diagramGroup(objects,heading){
     group.push(objects[i++]);
   }
   const ids=new Set(group.map(o=>o.id));
-  return group.concat(objects.filter(o=>o.type==='link'&&ids.has(o.a)&&ids.has(o.b)));
+  return group.concat(objects.filter(o=>o.type==='link'&&complete(o,ids)));
 }
 
 // Loose drawings, copied cards and annotations retain their coordinates.
@@ -771,7 +782,9 @@ export function ungroupVector(vector,steps,keepIds=false){
     const exact=steps?.findIndex(s=>i<s.strokes)??-1;
     const step=exact>=0?exact:part.step??Math.round(i*((steps?.length||1)-1)/Math.max(1,vector.parts.length-1));
     const common={...part,id:ids.get(part.id),vectorSource:vector.diagramId||vector.id,vectorStep:step};
+    if(part.relations)common.relations=part.relations.map(r=>({...r,other:ids.get(r.other)}));
     if(part.type==='link'){
+      if(part.screen!==undefined)common.screen=ids.get(part.screen);
       if(part.via)Object.assign(common,{via:part.via.map(n=>n*scale),dx:part.dx*scale,dy:part.dy*scale});
       return {...common,a:ids.get(part.a),b:ids.get(part.b)};
     }
@@ -900,6 +913,10 @@ function circuitWire(edge,a,b){
 export function linkPath(edge,byId){
   const a=byId.get(edge.a), b=byId.get(edge.b);
   if(!a||!b)return '';
+  if(edge.constraint!==undefined){
+    const p=segment(edge,byId);
+    return p?path('M'+p.join(' '),edge.color,3):'';
+  }
   if(edge.wire&&a.symbol&&b.symbol)return circuitWire(edge,a,b);
   const stroke=d=>edge.arrow===false&&!edge.undirected&&edge.via?
     '<g stroke-dasharray="8 7">'+path(d,edge.color,3)+'</g>':path(d,edge.color,3);

@@ -1,7 +1,7 @@
 """Bind a separate spatial reading to the actual, ordered drawing primitives."""
 from fractions import Fraction
 
-from ..drawing.constructions import POSITIONS
+from ..drawing.constructions import POSITIONS, supports
 from ..drawing.graphics import GraphError
 from ..lean import guards, runtime as rules
 from .confirmation import confirm
@@ -62,9 +62,9 @@ reading with status unclear. Never propose a replacement drawing."""
 
 STATIONS = """Extract only the requested physical arrangement from the original instruction.
 The given labels are an unordered vocabulary. Use each only where justified. Return reading
-with stations (one per hanging chain) and supports (zero or one pivot). Each station has
+with stations (one per hanging chain) and supports (one per physical support or pivot, possibly none). Each station has
 position and items, the labels in top-to-bottom hanging order. A support has position and
-label. Use numerical positions along the beam from 0 (left end) through 0.5 (middle) to 1
+label (empty string for an unnamed support). Use numerical positions along the beam from 0 (left end) through 0.5 (middle) to 1
 (right end). Never assign a position from label order. Preserve every specified chain,
 including repeated objects. A support is never a hanging item. Return status unclear for
 ambiguity, extra or missing labels, or a requested drawing that this arrangement cannot express."""
@@ -77,9 +77,10 @@ def validate_reading(data):
     """Check the closed references before binding them to a particular board."""
     if "stations" in data:
         rows = data["stations"] + data["supports"]
-        if len({row["position"] for row in rows}) != len(rows) or any(
-                not item.strip() for row in rows for item in (row["items"] if "items" in row else [row["label"]])):
-            raise GraphError("Use one named chain or pivot per station.")
+        labels = [item for row in data["stations"] for item in row["items"]]
+        labels.extend(row["label"] for row in data["supports"] if row["label"])
+        if len({row["position"] for row in rows}) != len(rows) or any(not item.strip() for item in labels):
+            raise GraphError("Use one chain or support per station.")
         return
     notes = data.get("notes", [])
     marks = [row["mark"] for row in data["objects"]]
@@ -132,22 +133,22 @@ def pointer_gaps(reading, reference):
 
 def station_labels(args):
     return sorted([name for a in args["anchors"] for name in a["items"]] +
-                  ([args["pivot"]["label"]] if "pivot" in args else []))
+                  [s["label"] for s in supports(args) if s["label"]])
 
 
 def check_stations(args, data):
     if "stations" not in data:
-        raise GraphError("Could not verify the hanging chains and pivot.")
+        raise GraphError("Could not verify the hanging chains and supports.")
 
     def station(row):
         pos = row["position"]
         position = POSITIONS[pos] if isinstance(pos, str) else Fraction(str(pos))
         return (str(position), row.get("items", []), row.get("label", ""), "items" in row)
 
-    actual = sorted(station(r) for r in args["anchors"] + ([args["pivot"]] if "pivot" in args else []))
+    actual = sorted(station(r) for r in args["anchors"] + supports(args))
     expected = sorted(station(r) for r in data["stations"] + data["supports"])
     if len(actual) != len(expected) or not all(rules.relation(*a, *b) for a,b in zip(actual, expected)):
-        raise GraphError("The attachment positions, hanging order or pivot differ from the independent reading.")
+        raise GraphError("The attachment positions, hanging order or supports differ from the independent reading.")
     return len(expected)
 
 

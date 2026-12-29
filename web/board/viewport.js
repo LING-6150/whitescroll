@@ -73,7 +73,7 @@ function lessonArea(view,primary){
      view.page.lesson.steps.at(-1).strokes!==groups.length)return;
   const ids=new Set();
   for(const p of parts.slice(start)){
-    for(const id of [p.id,p.a,p.b,p.labelFor])if(id)ids.add(id);
+    for(const id of [p.id,p.a,p.b,p.screen,p.labelFor])if(id)ids.add(id);
   }
   let x=Infinity,y=Infinity,right=-Infinity,bottom=-Infinity,size=Infinity,anchor;
   for(const [i,p] of parts.entries()){

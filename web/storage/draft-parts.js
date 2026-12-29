@@ -41,7 +41,7 @@ function groups(page){
     join(o.id,o.labelFor);
     join(o.id,o.diagramId);
     join(o.id,o.vectorSource);
-    if(o.type==='link'){join(o.id,o.a);join(o.id,o.b);}
+    if(o.type==='link'){join(o.id,o.a);join(o.id,o.b);join(o.id,o.screen);}
     for(const r of o.relations||[])join(o.id,r.other);
     if(o.layout==='completeSquare')join(o.id,square);
   }

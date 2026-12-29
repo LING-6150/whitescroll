@@ -1,5 +1,5 @@
 """Typed inputs and results for drawings, calculations and measured figures."""
-from ..drawing import constructions, data_plots, figures, graphics, physics, polygons
+from ..drawing import constraints, constructions, data_plots, figures, graphics, physics, polygons
 from ..drawing.locations import MAX_NOTES
 from ..drawing.plots import MAX_LINE_POINTS
 from ..engine import text_verification
@@ -19,9 +19,15 @@ STROKE = optional(
 SKETCH_ID = {**text(8), "pattern": "^[a-z][a-z0-9]{0,7}$"}
 SKETCH_LINK = obj(type={"const": "link"}, color=STROKE["properties"]["color"],
                   **{"from": SKETCH_ID, "to": SKETCH_ID})
+BOUND = dict(type={"const":"line"}, color=STROKE["properties"]["color"],
+             points={**STROKE["properties"]["points"], "minItems":4, "maxItems":4}, a=SKETCH_ID, b=SKETCH_ID)
 SKETCH = {"type": "array", "minItems": 1, "maxItems": MAX_MARKS,
-          "items": {"oneOf": [optional(STROKE, id=SKETCH_ID, owner=SKETCH_ID,
-                                      cell={"type":"number", "exclusiveMinimum":0, "maximum":900}), SKETCH_LINK]},
+          "items": {"oneOf": [optional(STROKE, id=SKETCH_ID, owner=SKETCH_ID, mount=SKETCH_ID,
+                                      cell={"type":"number", "exclusiveMinimum":0, "maximum":900}), SKETCH_LINK,
+                              obj(**BOUND, constraint={"const":"hanging"}),
+                              obj(**BOUND, constraint={"enum":list(constraints.RAY_EDGES)}, screen=SKETCH_ID),
+                              obj(**BOUND, constraint={"const":"section"}, screen=SKETCH_ID,
+                                  at={"type":"number","exclusiveMinimum":0,"maximum":1})]},
           "description": "Local IDs bind links (from, to) and labels (owner) on a 900 by 400 board."}
 DOT_ROW = obj(type={"const":"dots"}, color=STROKE["properties"]["color"],
               points={**STROKE["properties"]["points"], "maxItems":2 * calculations.GRID_LIMIT,
@@ -342,7 +348,11 @@ def geometry_schema():
         plane={"oneOf":[obj(curve=CURVE),
                         optional(obj(points=points), paths=PLANE_PATHS,
                                  origin=name, construct=sequence(construct,0,4), guides=GUIDES)]},
-        attachments=optional(obj(anchors=sequence(station,1,5)),pivot=obj(position=ratio,label=text(16))),
+        attachments={"oneOf":[
+            optional(obj(anchors=sequence(station,1,5)),pivot=obj(position=ratio,label=text(16))),
+            obj(anchors=sequence(station,1,5), supports=sequence(
+                obj(position=ratio,label={**text(16,0),"description":"Exact name or empty for unnamed."}),
+                0,constructions.MAX_SUPPORTS))]},
         series=optional(obj(lines=sequence(line,1,3)),units=units,intersection=switch),
         ranges=obj(**RANGES),
         piecewise=optional(obj(segments=sequence(row(n,n,n,switch,switch),1,5)),

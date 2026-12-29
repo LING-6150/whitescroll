@@ -4,7 +4,7 @@ from copy import deepcopy
 import json
 
 from ..subjects import circuits, logic, optics
-from ..drawing import constructions, data_plots, graphics, measurements, physics, polygons, routes, vectors
+from ..drawing import constraints, constructions, data_plots, graphics, measurements, physics, polygons, routes, vectors
 from ..lean import guards, runtime as rules
 from ..drawing.drawing_commands import INKS, SKETCH_REF, sketch_stroke
 from ..drawing.figures import FIGURES, InvalidFigure, array, fields, flag, fmt, number, passage, require
@@ -225,10 +225,14 @@ def render_plot(value):
 
 def validate_drawing(drawing):
     """Check the bounded editable representation at rendering and MCP boundaries."""
-    subjects = set()
+    subjects = {}
     for stroke in array(drawing, 1, MAX_MARKS):
         require(isinstance(stroke, dict), "Expected a drawing mark.")
         kind = stroke.get("type")
+        if "constraint" in stroke:
+            constraints.validate(subjects, stroke)
+            require(stroke["color"] in INKS, "Unknown drawing color.")
+            continue
         if kind == "link":
             fields(stroke, "type color from to")
             require(stroke["color"] in INKS and stroke["from"] != stroke["to"] and
@@ -243,7 +247,7 @@ def validate_drawing(drawing):
             require(stroke["color"] in INKS, "Unknown dot color.")
         else:
             require(kind in ("text", "box", "circle", "line", "arrow"), "Unknown mark.")
-            fields(stroke, "type color points", "text owner id cell" if kind == "text" else "id")
+            fields(stroke, "type color points", "text owner id cell" if kind == "text" else "id mount")
             require(stroke["color"] in INKS, "Unknown drawing color.")
         if kind == "text":
             clean(stroke.get("text"), guards.SKETCH_CAPTION_LIMIT)
@@ -252,11 +256,15 @@ def validate_drawing(drawing):
         if "owner" in stroke:
             require(isinstance(stroke["owner"], str) and stroke["owner"] in subjects and "id" not in stroke,
                     "Unknown or cyclic label owner.")
+        if "mount" in stroke:
+            require(kind in ("circle", "line") and "id" in stroke and
+                    isinstance(stroke["mount"], str) and stroke["mount"] in subjects,
+                    "Unknown or cyclic mounting reference.")
         if "id" in stroke:
             key = stroke["id"]
             require(isinstance(key, str) and SKETCH_REF.fullmatch(key) and key not in subjects,
                     "Duplicate or invalid drawing ID.")
-            subjects.add(key)
+            subjects[key] = stroke
         p = array(stroke["points"], 2, 194)
         require(all(type(v) in (int, float) and 0 <= v <= (400 if i%2 else 900)
                     for i,v in enumerate(p)), "Invalid drawing coordinates.")
@@ -863,7 +871,7 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                                 "Keep each complete original passage verbatim. Do not use sketch or copy."
                                 if operation == "annotate" else
                                 "Use op attachments. Give every chain in top-to-bottom order from its "
-                                "own anchor. Keep any pivot separate. Do not use sketch.")
+                                "own anchor. Keep every support separate. Do not use sketch.")
                     # Bind native tool discovery to the same operation required
                     # by the structured prompt and the post-decode check.
                     request = dict(request, visual_tools=RequiredOperation(operation),

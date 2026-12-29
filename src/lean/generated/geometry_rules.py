@@ -188,8 +188,16 @@ def aligned(a, b, p, q):
     return ((a == p) and (b == q))
 
 
+def between(s, b, r):
+    return (((s < b) and (b < r)) or ((r < b) and (b < s)))
+
+
+def hanging(x, y, u, v, a, b, c, d):
+    return (((x == a) and (y == b)) and (((u == c) and (v == d)) and (y < v)))
+
+
 def suspended(x, y, left, right, top, a, b, c, d):
-    return (((x == a) and (y == b)) and (((x == c) and (top == d)) and ((y < top) and ((left < x) and (x < right)))))
+    return ((((x == a) and (y == b)) and (((x == c) and (top == d)) and (y < top))) and ((left < x) and (x < right)))
 
 
 def inset(w, h, d):

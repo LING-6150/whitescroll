@@ -1,3 +1,4 @@
+import {touches} from './constraints.js';
 import {bounds,footprint,linkPath,port} from './scene.js';
 import {placement_pair,placement_text} from '../storage/guard-rules.js';
 
@@ -111,7 +112,7 @@ export function repair(objects,movable,area,gap,relations){
   const active=items.flatMap((o,i)=>movable.has(o.id)?[i]:[]);
   if(!active.length||active.length!==movable.size)throw Error('Expected existing movable objects.');
   for(const i of active)requireMovable(items[i]);
-  const links=objects.filter(o=>o.type==='link'&&(movable.has(o.a)||movable.has(o.b)));
+  const links=objects.filter(o=>o.type==='link'&&touches(o,movable));
   const groups=items.map((_,i)=>new Set([i]));
   // Attached offsets are rigid. A group cannot drag an unlisted object.
   function join(i,id){

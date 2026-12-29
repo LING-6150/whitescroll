@@ -141,7 +141,7 @@ _HINT = {
     "operands": "Specify each supplied measurement and its units.",
     **dict.fromkeys(measurements.READERS, "Specify complete dimensions and units for the requested diagram."),
     "sketch": "Specify each requested shape, label and relative position.",
-    "attachments": "Specify the hanging order at each position and the pivot.",
+    "attachments": "Specify the hanging order at each position and all supports.",
 }
 
 

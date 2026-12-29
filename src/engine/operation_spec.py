@@ -324,10 +324,11 @@ Use up to 8 points total. Never estimate constructed coordinates.""",
     "attachments": """side view of objects suspended from a horizontal rail, beam or bar, including
 a pivoted lever or balance with hanging chains. Prefer this over sketch for suspension. args: anchors
 array of {position,items}. Use position "left", "center" or "right" for named positions, or a
-fraction from 0 to 1 for measured positions. One station per position, including the pivot.
-items lists short labels top to bottom, each hanging from the one before it. Optional pivot
-{position,label} marks a support. Never list that support in anchors. A hanging chain is ONE
-anchor with multiple items, never two anchors at the same position.""",
+fraction from 0 to 1 for measured positions. One station per position. items lists short labels
+top to bottom, each hanging from the one before it. Supply every physical beam support in
+supports: an array of {position,label}, using "" for an unnamed support. No supports unless stated.
+For one labeled pivot, pivot:{position,label} is also accepted instead of supports. Never put
+supports in anchors. A hanging chain is ONE anchor with multiple items, never two anchors at the same position.""",
     "ranges": """horizontal interval bars on a common clock or numeric scale, including overlap.
 args: bars (2–6 objects {name,start,end} in requested order), unit, overlap (boolean).
 For same-day clock readings use unit "clock" and 24-hour H:MM strings. Otherwise use numbers

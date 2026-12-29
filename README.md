@@ -77,6 +77,12 @@ For a number line with a gap, call `render_geometry` with the following argument
 {"op":"interval","title":"Solution set","args":{"intervals":[{"upper":-3,"includeUpper":false},{"lower":1,"includeLower":true,"upper":5,"includeUpper":false}]}}
 ```
 
+To hang two loads from a beam, call `render_geometry` with the following arguments. The blank support label leaves the right support unnamed. On the [editable board](docs/mcp.md#geometric-constraints), moving the upper load updates both wires.
+
+```json
+{"op":"attachments","title":"Suspended loads","args":{"anchors":[{"position":0.4,"items":["Basket","Hook"]}],"supports":[{"position":"left","label":"P"},{"position":"right","label":""}]}}
+```
+
 Use `render_geometry` for a [sliding block or refraction diagram](docs/mcp.md#forces-and-light-rays). For a point light, call `render_shadow` with the following [screen projection](docs/mcp.md#shadow-diagrams). The two edge rays reach the screen at heights of 2 and 8 cm.
 
 ```json

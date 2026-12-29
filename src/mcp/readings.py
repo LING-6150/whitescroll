@@ -50,7 +50,7 @@ SKETCH_READING = obj(reading={"anyOf":[
     obj(**SKETCH_SCENE,notes=sequence(obj(mark=MARK_NUMBER,literal=text(48,0),evidence=text(600)),0,MAX_MARKS)),
     obj(**SKETCH_SCENE),
     obj(stations=sequence(obj(position=STATION_POSITION,items=sequence(text(16),1,3)),1,5),
-        supports=sequence(obj(position=STATION_POSITION,label=text(16)),0,1)), UNCLEAR]})
+        supports=sequence(obj(position=STATION_POSITION,label=text(16,0)),0,constructions.MAX_SUPPORTS)), UNCLEAR]})
 OUTPUT_SYMBOLS = dict(sequence(text(48), 1, 16), description=(
     "Only results the user asks for, in the user's order. Copy their exact symbols. "
     "For a single target give one symbol even when the worksheet computes more."))
