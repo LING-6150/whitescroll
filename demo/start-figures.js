@@ -59,6 +59,14 @@ export function makeScenes(data){
   const {eclipse:sky,circuit:wires,ramp:slope}=data;
   const [cx,cy]=slope.center;
 
+  // What each engine refusal means: the result on Earth in two short lines, and in one sentence.
+  const verdicts=[
+    [/^The full shadow ends/,'No total','eclipse','No total eclipse'],
+    [/^The shadow footprint/,'Too thin','to draw','Total eclipse too thin to draw'],
+    [/^Both shadow boundaries/,'Too wide','to draw','Partial shadow too wide to draw'],
+    [/./,'Too close','to draw','Moon and Earth too close to draw']
+  ];
+
   const eclipse={
     name:'Eclipse',shape:'wide',state:{r:30,k:250},links:{moon:['k','r']},handleAxis:view=>view.narrow?'y':'x',
     vars:{r:{list:sky.moons,label:'Moon radius',px:9},k:{list:sky.distances,label:'Moon to Earth distance',px:2}},
@@ -92,17 +100,21 @@ export function makeScenes(data){
       };
       const disc=(x,r,more)=>{const [px,py]=at(x,180);return tag('circle',{cx:px,cy:py,r,...more});};
       const mirror=y=>360-y;
-      // Light and shadow for one state the engine drew: [behind Earth, on Earth, labels].
-      const light=(state,ghost)=>{
+      const arc=(x,y)=>{const [px,py]=at(x,y);return `A${sky.earth} ${sky.earth} 0 0 ${up?1:0} ${round(px)} ${round(py)}`;};
+      // The saved rays for one state the engine drew, and where they touch the Moon.
+      const rays=state=>{
         const [a,b,c,d,e,f,g,h]=eclipse.row(state),x0=770-state.k; // inner ray a,b to c,d and outer ray e,f to g,h
         // Rays touch the Moon at the foot of the perpendicular from its center.
         const touch=(x,y,p,q)=>{
           const t=((x0-x)*(p-x)+(180-y)*(q-y))/((p-x)**2+(q-y)**2);
           return [x+t*(p-x),y+t*(q-y)];
         };
-        const [ix,iy]=touch(a,b,c,d),[ox,oy]=touch(e,f,g,h);
-        const arc=(x,y)=>{const [px,py]=at(x,y);return `A${sky.earth} ${sky.earth} 0 0 ${up?1:0} ${round(px)} ${round(py)}`;};
-        const top=Math.min(h,mirror(h)),bottom=mirror(top);
+        const [ix,iy]=touch(a,b,c,d),[ox,oy]=touch(e,f,g,h),top=Math.min(h,mirror(h));
+        return {a,b,c,d,e,f,g,h,x0,ix,iy,ox,oy,top,bottom:mirror(top)};
+      };
+      // Light and shadow for the current state: [behind Earth, on Earth, labels].
+      const light=()=>{
+        const {a,b,c,d,e,f,g,h,ix,iy,ox,oy,top,bottom}=rays(s);
         const shade=(d,fill)=>tag('path',{class:'shade',d,fill});
         const ray=(x,y,p,q,inner)=>line(...at(x,y),...at(p,q),{class:'ray',pathLength:1,
           stroke:inner?'#e08a00':'#b9a16a','stroke-width':(inner?1.8:1.1)*u});
@@ -119,55 +131,73 @@ export function makeScenes(data){
         const labels=up?text(180,c+30*u,'Total',14*u,total)+text(bottom+16*u,g-4*u,'Partial',14*u,partial):
           text(c+16*u,180+5*u,small?'Total':'Total eclipse',15*u,{...total,'text-anchor':'start'})+
           text(g+20*u,(top+d)/2-3+5*u,'Partial',15*u,partial);
-        if(!ghost)return [behind,bands,labels];
-        // Name the state a faded figure belongs to, so it never reads as the current one.
-        const whose=eclipse.named(ghost,state),soft={fill:color.umbra};
-        return [behind+disc(x0,state.r,{fill:'#fff',stroke:color.ink,'stroke-width':1.6*u,'stroke-dasharray':`${4*u} ${4*u}`}),bands,
-          up?text(180,c+27*u,'Total at',13*u,soft)+text(180,c+43*u,whose,13*u,soft):
-            text(c+16*u,180-3*u,small?'Total at':'Total eclipse',15*u,{...soft,'text-anchor':'start'})+
-            text(c+16*u,180+16*u,small?whose:'at '+whose,15*u,{...soft,'text-anchor':'start','font-weight':500})];
+        return [behind,bands,labels];
+      };
+      // The closest state the engine did draw, as outlines only. Solid shapes always show the current state.
+      const reference=({v,state})=>{
+        const {a,b,c,d,g,h,x0,ox,oy,top,bottom}=rays(state),ink='#6a57a8';
+        const dash=(d,width)=>tag('path',{d,fill:'none',stroke:ink,'stroke-width':width*u,'stroke-dasharray':`${6*u} ${4*u}`});
+        const pair=(x,y,p,q)=>path(x,y,p,q)+path(x,mirror(y),p,mirror(q));
+        const [lx,ly]=up?[bottom+3*u,g-5*u]:[ox+.7*(g-ox),Math.min(oy,mirror(oy))*.3+top*.7-3*u],
+          end=up?[180+sky.earth+4*u,ly]:[lx,56+(small?12:34)*u];
+        const name=eclipse.named(v,state),note={fill:'#5e4ca0'};
+        return [dash(pair(a,b,c,d),1.3)+dash(pair(ox,oy,g,h),1.1)+
+            (v==='k'?disc(x0,state.r,{fill:'none',stroke:ink,'stroke-width':1.3*u,'stroke-dasharray':`${4*u} ${3*u}`}):''),
+          dash(path(c,d)+arc(c,mirror(d)),4)+line(lx,ly,...end,{stroke:ink,'stroke-width':u})+
+            (up?text(end[0]+5*u,ly+1*u,'Reference',13*u,{...note,'text-anchor':'start'})+
+              text(end[0]+5*u,ly+17*u,name,13*u,{...note,'text-anchor':'start'}):
+              text(small?705:lx,end[1]-6*u,'Reference · '+name,14*u,{...note,...(small?{'text-anchor':'end'}:{})}))];
+      };
+      // The result for the current state, where a total eclipse would be named.
+      const result=()=>{
+        const [,first,second]=eclipse.verdict(s),size=up?Math.min(14*u,36):15*u,[x,y]=at(770,180);
+        const third=up||small?'':text(x,y+size*1.75,'at '+eclipse.named(eclipse.cause(view),s),14*u,{'font-weight':500});
+        const base=y-(third?size*.75:size*.25);
+        return text(x,base,first,size,{'font-weight':700})+text(x,base+size*1.22,second,size,{'font-weight':700})+third;
       };
       const earth=disc(770,sky.earth,{fill:'#dbe8fb',stroke:color.blue,'stroke-width':2*u});
       let out='';
       if(drawn){
-        const [behind,bands,labels]=light(s);
+        const [behind,bands,labels]=light();
         out+=behind+earth+bands+labels;
       }else if(view.edge){
-        // Keep the closest figure that works in view, faded, behind the current Moon.
-        const [behind,bands,labels]=light(view.edge.state,view.edge.v);
-        out+=tag('g',{class:'ghost'},behind)+earth+tag('g',{class:'ghost'},bands)+labels;
-      }else out+=earth;
+        const [behind,front]=reference(view.edge);
+        out+=tag('g',{class:'ghost'},behind)+earth+tag('g',{class:'ghost'},front)+result();
+      }else out+=earth+result();
       out+=disc(130,sky.sun,{fill:color.sun})+tag('g',{'data-handle':'moon'},
         disc(moon,Math.max(s.r+20,34*u),{fill:'transparent'})+
         disc(moon,s.r+5.5*u,{class:'ring',fill:'none',stroke:color.mark,'stroke-width':8*u})+disc(moon,s.r,{fill:color.ink}));
       out+=up?text(180-sky.sun-34*u,135,'Sun',15*u)+text(180-s.r-46*u,moon+5*u,'Moon',15*u)+
           text(180-sky.earth-10*u,834,'Earth',15*u,{'text-anchor':'end'}):
         text(130,266,'Sun',15*u)+text(moon,180+s.r+32*u,'Moon',15*u)+text(770,316,'Earth',15*u);
-      if(view.hint)out+=up?cue(180+s.r+24*u,moon+5*u,'Drag',u,{vertical:true,start:true}):
+      if(view.hint&&drawn)out+=up?cue(180+s.r+24*u,moon+5*u,'Drag',u,{vertical:true,start:true}):
         cue(moon,180-s.r-26*u,'Drag the Moon',u);
       const defs=tag('defs',{},tag('pattern',{id:'hatch',width:3.6*u,height:3.6*u,patternUnits:'userSpaceOnUse'},
         '<rect width="100%" height="100%" fill="#efeaf9"/>'+tag('path',{stroke:'#7a68b3','stroke-width':.9*u,
           d:up?`M${1.8*u} 0V${3.6*u}`:`M0 ${1.8*u}H${3.6*u}`})));
       return {box,body:defs+out,label:drawn?'The Sun, Moon and Earth in line. The Moon’s shadow falls on Earth.':
-        'The Sun, Moon and Earth. This case is not drawn.'+(view.edge?` The faded shadow belongs to ${eclipse.named(view.edge.v,view.edge.state)}.`:'')};
+        `The Sun, Moon and Earth. ${eclipse.verdict(s)[3]} at radius ${s.r} and distance ${s.k}.`+
+          (view.edge?` The dashed shadow is a reference at ${eclipse.named(view.edge.v,view.edge.state)}.`:'')};
     },
     named:(v,state)=>v==='k'?`distance ${state.k}`:`radius ${state.r}`,
+    verdict:s=>verdicts.find(([pattern])=>pattern.test(sky.refusals[eclipse.row(s)].message)),
+    // The value to blame: the one last changed, or for a shared link the one the reference changes.
+    cause:({changed,edge})=>changed??edge?.v??'r',
     say(s,view){
       const row=eclipse.row(s),across=(state,i=3)=>round(2*Math.abs(eclipse.row(state)[i]-180));
       if(Array.isArray(row))
         return `<p>Total eclipse across <span class="val">${across(s)}</span> of Earth’s ${2*sky.earth}, partial across <span class="val">${across(s,7)}</span>. Model sizes, not real ones.</p>`;
-      const {message,why}=sky.refusals[row],{edge,before,changed}=view,v=changed??edge?.v??'r',narrows=/^The (?:full shadow ends|shadow footprint)/.test(message);
-      const verdict=/^The full shadow ends/.test(message)?'leaves no full shadow on Earth':
-        /^The shadow footprint/.test(message)?'leaves a shadow too thin to draw':
-        /^Both shadow boundaries/.test(message)?'spreads its shadow past the edge of Earth':'can’t be drawn at this size';
+      const {why}=sky.refusals[row],{edge,before}=view,v=eclipse.cause(view),[pattern,,,verdict]=eclipse.verdict(s);
       const start=before&&eclipse.drawn(before)&&before[v]!==edge?.state[v]&&
         Object.keys(s).every(key=>key===v||before[key]===s[key])?before:null;
-      let words=`<b>A Moon ${v==='k'?s.k+' from Earth':'of radius '+s.r} ${verdict}.</b> `;
+      const narrows=pattern===verdicts[0][0]||pattern===verdicts[1][0];
       // Both widths are saved engine results, so the trend needs no new calculation.
-      if(narrows&&start&&edge?.v===v&&across(start)>across(edge.state))
-        words+=`<span class="trend">Its full shadow narrows from <span class="val">${across(start)}</span> at ${eclipse.named(v,start)} to <span class="val">${across(edge.state)}</span> at ${edge.state[v]}. </span>`;
+      const trend=narrows&&start&&edge?.v===v&&across(start)>across(edge.state)?
+        `The full shadow narrows from <span class="val">${across(start)}</span> at ${eclipse.named(v,start)} to <span class="val">${across(edge.state)}</span> at ${edge.state[v]}. `:'';
       const go=(name,label)=>`<button data-go="${name}">${label}</button>`;
-      return `<p class="what">${words}</p> <p class="more">${why}</p><p class="ways">${edge?go('edge',`Use ${eclipse.named(edge.v,edge.state)}`):''}${start?go('before',`Back to ${start[v]}`):''}</p>`;
+      return `<p class="what"><b>${verdict} at radius ${s.r} and distance ${s.k}.</b>${edge?`<span class="ref"> The dashed shadow is a reference at ${eclipse.named(edge.v,edge.state)}.</span>`:''}</p>
+        <p class="more" id="why"${view.why?' data-open':''}>${trend}${why}</p>
+        <p class="ways">${edge?go('edge',`Use ${eclipse.named(edge.v,edge.state)}`):''}${start?go('before',`Back to ${start[v]}`):''}<button data-why aria-expanded="${!!view.why}" aria-controls="why">Why?</button></p>`;
     },
     drag:(s,handle,p,start,view)=>({k:clamp(Math.round(770-(view.narrow?p.y:p.x)),sky.distances[0],sky.distances.at(-1))}),
   };
