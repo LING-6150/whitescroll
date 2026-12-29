@@ -97,4 +97,4 @@ python -B -m src.server --no-model
 
 ## 许可证
 
-Whitescroll 的原创代码、图标、矢量插画和课程模板采用 [MIT + No Capture 许可证（MITNC-1.1）](LICENSE)。该许可证允许查看源码和商业使用，具体排除条款见第 2 节。录屏、模型生成内容和外部工具的使用条件见[授权范围与第三方材料](THIRD_PARTY.md)。
+Whitescroll 的原创代码、文档、图标、矢量插画、布局和课程模板采用 [Apache 许可证 2.0](LICENSE)。署名见 [NOTICE](NOTICE)。录屏、字体、模型输出等另有授权说明，详见[授权范围与第三方材料](THIRD_PARTY.md)。

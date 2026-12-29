@@ -97,4 +97,4 @@ MCP clients can draw diagrams, run calculations and edit a section you share thr
 
 ## License
 
-Whitescroll’s original code, icons, vector illustrations and lesson templates use the [MIT + No Capture License (MITNC-1.1)](LICENSE). This source-available license permits commercial use subject to the exclusions in Section 2. See [license scope and third-party materials](THIRD_PARTY.md) for recordings, model outputs and external tools.
+Whitescroll’s original code, documentation, icons, vector illustrations, layouts and lesson templates are licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution and [license scope and third-party materials](THIRD_PARTY.md) for exceptions, including recordings, fonts and model outputs.
