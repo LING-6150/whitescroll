@@ -179,19 +179,81 @@ def secant(args, *, square=False):
     return drawing, ". ".join(facts)+"."
 
 
+# Four components need at most 8 endpoint labels, 40 circles, 9 strokes
+# and one caption, within the shared 64-mark drawing limit.
+INTERVAL_LIMIT = 4
+
+
+def _line_width(rows):
+    return 480 if len(rows)==1 else 580
+
+
+def interval_rows(args):
+    """Canonical spatial order, with an absent bound only on the outside of a ray."""
+    require(isinstance(args,dict), "Give a number-line object.")
+    if "intervals" in args:
+        fields(args, "intervals")
+        parts = array(args["intervals"], 1, INTERVAL_LIMIT)
+    else:
+        fields(args, "lower upper includeLower includeUpper")
+        parts = [args]
+    rows = []
+    for part in parts:
+        require(isinstance(part, dict) and ("lower" in part or "upper" in part),
+                "Give at least one finite bound per interval.")
+        fields(part, ("lower includeLower " if "lower" in part else "") +
+                     ("upper includeUpper" if "upper" in part else ""))
+        rows.append(tuple((number(part[k]), flag(part["include"+k.title()])) if k in part else None
+                          for k in ("lower", "upper")))
+    rows.sort(key=lambda pair: (pair[0] is not None, pair[0] and pair[0][0]))
+    require(all(a[1] and b[0] for a,b in zip(rows,rows[1:])),
+            "An unbounded end must face out of the number line.")
+    ends = [end for row in rows for end in row if end is not None]
+    span = ends[-1][0]-ends[0][0]
+    for (l,_),(r,_) in zip(ends,ends[1:]):
+        gap = max(44, 9*(len(exact(l))+len(exact(r)))+12)
+        require(rules.endpoint_gap(l,r,span,_line_width(rows),gap),
+                "Use increasing, separate intervals with room for each endpoint label.")
+    return rows
+
+
 def interval(args):
-    fields(args, "lower upper includeLower includeUpper")
-    a, b = number(args["lower"]), number(args["upper"])
-    left, right = flag(args["includeLower"]), flag(args["includeUpper"])
-    require(a < b, "Supply increasing interval bounds.")
-    result = [line("ink", 64, 214, 198, 214), line("blue", 222, 214, 678, 214),
-              mark("arrow", "ink", 702, 214, 836, 214)]
-    for x, v in [(210, a), (690, b)]:
-        result.extend([mark("circle", "blue", x, 214, 12), text(x, 268, fmt(v))])
-        if rules.contains(a,b,left,right,v):
-            result.extend(mark("circle", "blue", x, 214, r) for r in (2, 5, 8, 11))
-    caption = ("[" if left else "(")+fmt(a)+", "+fmt(b)+("]" if right else ")")
-    return [*result, text(450, 116, caption, "blue")], caption
+    rows = interval_rows(args)
+    width = _line_width(rows)
+    ends = [end for row in rows for end in row if end is not None]
+    low,high = ends[0][0],ends[-1][0]
+    def project(x):
+        return 450 if low == high else 450-width//2+width*(x-low)/(high-low)
+
+    out, labels = [], []
+    previous = 64
+    for lower,upper in rows:
+        start = project(lower[0]) if lower else None
+        finish = project(upper[0]) if upper else None
+        if lower:
+            out.append(line("ink",previous,214,start-12,214))
+        if upper:
+            previous = finish+12
+        if lower and upper:
+            out.append(line("blue",start+12,214,finish-12,214))
+        elif lower:
+            out.append(mark("arrow","blue",start+12,214,836,214))
+        else:
+            out.append(mark("arrow","blue",finish-12,214,64,214))
+        l = ("[" if lower[1] else "(")+exact(lower[0]) if lower else "(−∞"
+        r = exact(upper[0])+("]" if upper[1] else ")") if upper else "∞)"
+        labels.append(l+", "+r)
+    if rows[-1][1]:
+        out.append(mark("arrow","ink",previous,214,836,214))
+    for v,filled in ends:
+        x = project(v)
+        out.extend([mark("circle","blue",x,214,12),text(x,268,exact(v))])
+        if filled:
+            out.extend(mark("circle","blue",x,214,r) for r in (2,5,8,11))
+    caption = " ∪ ".join(labels)
+    if len(caption) <= 48:
+        out.append(text(450,116,caption,"blue",cell=820))
+    return out, caption
 
 
 def measurements(row):

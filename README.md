@@ -71,6 +71,12 @@ For example, call `render_geometry` with the following arguments to mark the alt
 {"op":"trapezoid","title":"Altitude","args":{"top":4,"bottom":9,"height":3,"offset":1,"unit":"cm","areas":false,"rightAngle":true}}
 ```
 
+For a number line with a gap, call `render_geometry` with the following arguments. See [measured diagrams](docs/mcp.md#measured-diagrams) for rays and [curves and lines](docs/mcp.md#curves-and-lines) for intersections.
+
+```json
+{"op":"interval","title":"Solution set","args":{"intervals":[{"upper":-3,"includeUpper":false},{"lower":1,"includeLower":true,"upper":5,"includeUpper":false}]}}
+```
+
 For a [read-only layout check](docs/layout-audit.md), capture the scene at the zoom you want to review. When available, `render.view` includes the smallest visible font size in CSS pixels and the overlap between lines within each object.
 
 [Connect a client](docs/mcp.md#setup) · [Try a tool call](docs/mcp.md#try-a-local-call) · [Edit a shared section](docs/mcp.md#editing-a-shared-section) · [Development checks](docs/guide.md#development-and-checks) · [Design and measurements](RESEARCH.md)

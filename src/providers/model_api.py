@@ -230,7 +230,8 @@ class RemoteModel:
         else:
             body = dict(model=self.model, messages=messages, max_tokens=limit, stream=True)
             if self.provider == "deepseek":
-                body["thinking"] = {"type": "disabled"}
+                body["thinking"] = {"type": "enabled"}
+                body["reasoning_effort"] = MODEL_API["deepseek_reasoning_effort"]
                 if verification_tool is not None:
                     from ..mcp_tools import verification_contract
                     if visual_tools:
@@ -243,8 +244,9 @@ class RemoteModel:
                     body["tools"] = [dict(type="function", function=dict(
                         name=verification_tool, description=tool.description, strict=True,
                         parameters=_strict_parameters(tool.input_schema)))]
-                    body["tool_choice"] = "required"
-                    body["temperature"] = 0
+                    if verification_component in ("claimChecks", "claimSource", "dependencies",
+                                                  "dependencyField", "quizTask", "quizResponse"):
+                        body["reasoning_effort"] = MODEL_API["deepseek_claim_effort"]
                 elif visual_tools:
                     # Only expose the offline renderers. Never offer recursive planning
                     # or commands that change a board to the automatic planner.
@@ -252,9 +254,23 @@ class RemoteModel:
                     body["tools"] = [dict(type="function", function=dict(name=name,
                         description=TOOLS[name].description, parameters=planner_parameters(visual_tools, name)))
                         for name in planner_tools(visual_tools)]
-                    body["tool_choice"] = "required"
                 elif json_object:
                     body["response_format"] = {"type": "json_object"}
+                if "tools" in body:
+                    # Thinking requires auto selection. The stream reader still enforces one native call.
+                    body["tool_choice"] = "auto"
+                    instruction = ("Submit exactly one native function call. Put the requested object in "
+                                   "its arguments. Do not return prose or standalone JSON.")
+                    if messages[0]["role"] == "system":
+                        instruction = system + "\n" + instruction
+                    else:
+                        turns = messages
+                    if len(turns) > 1:
+                        # Stored visible exchanges lack the provider's private reasoning history.
+                        history = json.dumps(turns[:-1], ensure_ascii=False)
+                        prompt = "Prior exchanges for reference:\n" + history + "\n\n" + turns[-1]["content"]
+                        turns = [dict(role="user",content=prompt)]
+                    body["messages"] = [dict(role="system",content=instruction), *turns]
             elif self.provider == "minimax":
                 body.update(reasoning_split=True, reasoning_effort="low")
                 if json_object:
@@ -492,8 +508,15 @@ def tokens(provider, response, *, visual_tools=False, verification_tool=None, on
                 reason = choice.get("finish_reason")
                 if use_tools:
                     parts = delta.get("tool_calls") or []
-                    if finished or text.strip() or len(parts) > 1 or reason not in (None, "tool_calls"):
-                        raise ModelError("Expected one complete tool call without text.")
+                    stage = "Independent review" if verification_tool else "Planning"
+                    if finished:
+                        raise ModelError(f"{stage} received data after the tool call ended.")
+                    if len(parts) > 1:
+                        raise ModelError(f"{stage} returned multiple tool calls.")
+                    if text.strip():
+                        raise ModelError(f"{stage} returned text outside the required tool call.")
+                    if reason not in (None, "tool_calls"):
+                        raise ModelError(f"{stage} stopped before completing the required tool call.")
                     if parts:
                         if on_delta:
                             on_delta()

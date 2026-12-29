@@ -288,9 +288,17 @@ BOUND = {"anyOf":[OPERAND, text(5,4)]}
 RANGES = dict(bars=sequence(obj(name=text(16),start=BOUND,end=BOUND),2,6),
               unit={**text(8,0),"description":"clock for H:MM values, otherwise a common numeric unit or empty."},
               overlap={"type":"boolean"})
-CURVE = obj(coefficients=sequence(OPERAND,3,3),domain=sequence(OPERAND,2,2),
-            features=sequence({"type":"string","enum":list(constructions.CURVE_FEATURES)},
-                              0,len(constructions.CURVE_FEATURES)))
+CURVE_FIELDS = dict(coefficients=sequence(OPERAND,3,3),
+                    domain={"anyOf":[sequence(OPERAND,2,2), {"type":"string","enum":["auto"]}]},
+                    features=sequence({"type":"string","enum":list(constructions.CURVE_FEATURES)},
+                                      0,len(constructions.CURVE_FEATURES)))
+CURVE = {"anyOf":[obj(**CURVE_FIELDS),
+                  obj(**CURVE_FIELDS,lines=sequence(obj(slope=OPERAND,intercept=OPERAND),
+                                                    1,constructions.LINE_LIMIT))]}
+LOWER = dict(lower=OPERAND,includeLower={"type":"boolean"})
+UPPER = dict(upper=OPERAND,includeUpper={"type":"boolean"})
+BOUNDED = obj(**LOWER,**UPPER)
+INTERVALS = sequence({"anyOf":[BOUNDED,obj(**LOWER),obj(**UPPER)]},1,figures.INTERVAL_LIMIT)
 
 
 def geometry_schema():
@@ -321,7 +329,7 @@ def geometry_schema():
         ranges=obj(**RANGES),
         piecewise=optional(obj(segments=sequence(row(n,n,n,switch,switch),1,5)),
                            units=units,domain=row(n,n,switch,switch)),
-        interval=obj(lower=n,upper=n,includeLower=switch,includeUpper=switch),
+        interval={"oneOf":[BOUNDED,obj(intervals=INTERVALS)]},
         displacement={"oneOf":[optional(obj(start=n,moves=sequence(movement,1,5)),unit=text(6,0)),
                                optional(obj(start=n,changes=sequence(n,1,5)),unit=text(6,0))]},
         shares=obj(groups=sequence(row(text(12),n,n),1,4)),

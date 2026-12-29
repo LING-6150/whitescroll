@@ -309,7 +309,7 @@ The same operations work through the local `render_geometry` tool and the automa
 | `projection` | Give a `point`, the fixed `axis` (`x` or `y`), its `value`, and optionally the point's `name`. A separate `footName` labels the perpendicular foot. The drawing shows the distance and right angle. |
 | `attachments` | List `anchors` as `{position,items}`. Positions can be `left`, `center`, `right` or a fraction along the rail from 0 to 1. Each item hangs from the one above it. An optional `pivot` takes `position` and `label`. |
 | `series` | Each of up to three `lines` takes `name` and ordered `points`. For uniform motion starting at time zero, use `name`, `initial`, signed `rate` and final position `target`. Use `intersection: true` for a unique crossing of two finite paths. Optional `units` gives the horizontal and vertical units. |
-| `interval` | Give `lower`, `upper`, `includeLower` and `includeUpper`. |
+| `interval` | Supply `intervals` with one to four separated intervals or rays. Pair each finite `lower` or `upper` with its Boolean `includeLower` or `includeUpper`. Omit both fields at the infinite end of a ray. The original four fields still work directly for a bounded interval. |
 | `piecewise` | Each row of `segments` contains the lower bound, upper bound, height and two inclusion flags. An optional `domain` supplies the outer bounds and flags and requires exact coverage. |
 | `displacement` | Give `start`, ordered `moves` and an optional `unit`. Each move has a `direction` of `up` or `down` and a positive `distance`. For `hold` use zero. The tool also accepts signed `changes` in place of `moves`. |
 | `shares` | Supply `groups` as rows of `[name,part,total]` for equal-length bars. |
@@ -593,7 +593,19 @@ The layout is schematic. Length labels do not set the drawing scale. The rendere
 
 ### Charts and motion
 
+A number line uses one scale for all components. Order is immaterial. Each component must have at least one finite endpoint. The renderer rejects overlaps, touching intervals and endpoints too close to label. The four-component limit leaves room for endpoint circles and a caption within the 64-mark limit. An independent `validate_operands` reading supplies the complete `intervals` list and a verbatim `evidence` excerpt. Every endpoint, direction and inclusion flag must agree.
+
+### Curves and lines
+
 For a quadratic on a closed interval, use `render_geometry` with `{"op":"plane","title":"Quadratic","args":{"curve":{"coefficients":[2,4,-6],"domain":[-4,3],"features":["vertex","zeros"]}}}`. The three coefficients give the terms of ax² + bx + c in descending order. Use `features` to select the vertex, zeros, `yIntercept` or endpoints. With no working requested, an empty list draws just the curve and axes. Keep point paths and curves in separate requests. A reviewer can pass the same `curve` and a verbatim `evidence` excerpt inside the `reading` field of `validate_operands`. A conflicting interval, equation or geometry type stops publication. Changing requested labels requires two agreeing readings.
+
+For a quadratic and one or two affine lines on the same axes, include `lines` inside `curve`. Each line represents y = slope × x + intercept. Set `domain` to `"auto"` to fit the vertex, real zeros and intersections when the request gives no bounds. To label domain endpoints, supply explicit bounds. Select `symmetryAxis` for the vertical symmetry line and `intersections` for labeled crossings with the affine lines. A tangent gets one point. With no real crossing the lines and curve still appear. The renderer rejects duplicate lines and crowded labels.
+
+```json
+{"op":"plane","title":"Line and curve","args":{"curve":{"coefficients":[1,0,0],"domain":"auto","lines":[{"slope":1,"intercept":2}],"features":["vertex","symmetryAxis","intersections"]}}}
+```
+
+The line and parabola meet at (−1, 1) and (2, 4). A reading that omits the line or changes its coefficients fails verification. The same `curve` shape is accepted by `validate_operands` with verbatim evidence.
 
 For a pie chart, call `render_geometry` with `{"op":"pie","title":"Blend","args":{"total":50,"unit":"g","parts":[{"name":"Oats","value":35},{"name":"Seeds","value":null}]}}`. Give 2–5 distinct names in order. Use one unit throughout, or `""` for counts. Use `null` for an unstated total when every amount is known. A positive stated total permits one unknown amount. The renderer computes the remainder and percentages, then links each nonzero sector to its legend row. Zero amounts stay in the legend.
 

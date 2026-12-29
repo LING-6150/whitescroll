@@ -324,7 +324,7 @@ def verification_contract(name, component=None):
                             contract=obj(reading={"anyOf":[*choices, UNCLEAR]}))
     elif name == OPERANDS_TOOL and component in (
             "chartType", "readings", "quantities", "outputs", "switchState", "studyAction",
-            "traces", "segments", "rightAngle"):
+            "traces", "segments", "rightAngle", "intervals", "curve"):
         schema = OPERAND_READING
     elif name == MARKS_TOOL and component in ("characters", "literals"):
         schema = MARK_READING
@@ -427,7 +427,8 @@ TOOLS = {
                         "Draw a pie chart with pie, or labeled scatter points and a threshold with scatter. "
                         "Use polygon for named triangles and other convex polygons with right angles or side labels. "
                         "Use attachments for hanging objects, pivots "
-                        "and chains on a beam. Use plane for quadratic curves, Cartesian paths and named constructions, projection "
+                        "and chains on a beam. Use interval for a union of intervals and rays on one number line. "
+                        "Use plane for a quadratic together with affine lines, Cartesian paths and named constructions, projection "
                         "only for distance from a specified point to a line, series for measured lines and "
                         "crossings. Keep full destinations unless a stopping condition is given. "
                         "Use piecewise for constant levels. Each segment is "

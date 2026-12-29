@@ -118,6 +118,7 @@ _HINT = {
     "pie": "Give the categories and their amounts, with a total for a missing part.",
     "scatter": "Supply one name per point and the guide coordinate.",
     "chart": "Specify the requested chart and marks.",
+    "interval": "Specify every interval, ray and included or excluded endpoint.",
     "piecewise": "Specify the constant levels and which interval includes each endpoint.",
     "ranges": "Specify each bar's name, start and end in one unit.",
     "series": "Give each series a distinct name and identify its rates or ordered samples.",
@@ -146,7 +147,7 @@ def scope(op, args):
     if op == "shadow" and "geometry" not in args:
         return op
     if op in measurements.READERS or op in _DATA_PLOTS or op in (
-            "sketch", "attachments", "plane", "polygon", "series", "piecewise", "logic", "routes",
+            "sketch", "attachments", "plane", "polygon", "series", "piecewise", "interval", "logic", "routes",
             "computed_bars", "intercepts", "projection"):
         return op
     if op == "network" and args.get("directed", True) and (args.get("stays") or (
@@ -2943,6 +2944,32 @@ ends and gaps. Return status unclear for sloped lines, independent samples, ambi
 endpoints, missing quantities or inconsistent rules."""
 
 
+def _verify_interval(args, source, complete, evidence):
+    """Bind every endpoint and its inclusion flag to the original number-line request."""
+    from ..drawing.figures import interval_rows
+    from ..mcp_tools import OPERANDS_TOOL
+
+    result = clarified_read("interval",
+        "Independently read the solution set as intervals on one number line. Return reading with "
+        "intervals and evidence quoted verbatim. For each finite lower bound use lower and "
+        "includeLower, for each finite upper bound use upper and includeUpper. Omit both fields "
+        "of the infinite end of a ray. Include every component and use true for included endpoints. "
+        "For ambiguity or unsupported requirements return status unclear.",
+        dict(request=source), complete, verification_tool=OPERANDS_TOOL, component="intervals",
+        evidence=evidence, clarification="Check each finite endpoint and which side extends without bound.")
+    if "intervals" not in result or not guards.quoted(source,result["evidence"]):
+        raise GraphError(_HINT["interval"])
+
+    def facts(data):
+        return [[None if end is None else [str(end[0]),end[1]] for end in row]
+                for row in interval_rows(data)]
+
+    expected = facts(dict(intervals=result["intervals"]))
+    if not same_facts(facts(args),expected):
+        raise GraphError("The number-line bounds or their inclusion disagree with the request.")
+    return len(expected)
+
+
 def _verify_steps(args, source, complete, evidence):
     """Bind the whole ordered numeric table. Only independently confirmed flags may change."""
     from ..drawing.figures import number, piecewise, step_segments
@@ -3844,13 +3871,16 @@ def _verify_plane(args, source, complete, evidence):
             'using the name of the axis exactly. Only for an equation set line to {axis,value} '
             'where axis is the fixed coordinate. Use [] for each unused list. A Cartesian point plot '
             'without additional lines or reflections requires guides:[] and reflections:[]. '
-            'For a quadratic function on a supplied interval instead return ONLY curve and evidence. '
-            'curve has coefficients [a,b,c] of ax²+bx+c, domain [lower,upper] and features '
-            '(list only requested vertex, zeros, yIntercept, endpoints). Use vertex for a '
-            'turning point, zeros for x-intercepts. Domain bounds alone do not request endpoint '
-            'labels. Copy evidence verbatim. Never replace a curve with segments. Return status '
-            'unclear for unsupported functions, missing curve bounds or ambiguous requests.',
-            dict(request=source),complete,verification_tool=OPERANDS_TOOL,evidence=evidence)
+            'For a quadratic, return only curve and evidence. Give coefficients [a,b,c] for ax²+bx+c, '
+            'domain [lower,upper] or the string "auto" when no interval was given, and features. '
+            'In curve.lines include every additional y=m*x+k as {slope:m,intercept:k}, even for '
+            'horizontal lines. Omit lines when none were requested. Distinguish intersections with '
+            'these lines from zeros (x-intercepts). List only requested vertex, zeros, yIntercept, '
+            'endpoints, intersections and symmetryAxis in features. Bounds alone do not request '
+            'endpoint labels. Quote evidence verbatim. Never replace a curve with segments. '
+            'Return status unclear for unsupported or ambiguous requests.',
+            dict(request=source),complete,verification_tool=OPERANDS_TOOL,evidence=evidence,
+            component="curve" if "curve" in args else None)
         if not guards.quoted(source,result.get("evidence","")):
             raise GraphError("Cannot establish the requested Cartesian drawing.")
         if "curve" in result or "curve" in args:
@@ -3879,10 +3909,12 @@ def _verify_plane(args, source, complete, evidence):
         # Both the renderer and the reading tool have validated their inputs.
         # Only the label set is mutable. Keep all numerical fields in order.
         def parameters(data):
-            curve = data["curve"]
-            return [str(number(v)) for v in (*curve["coefficients"],*curve["domain"])]
+            coeff,domain,_,lines = constructions.curve_data(data["curve"])
+            return [["quadratic",*map(str,coeff)],
+                    ["domain","auto"] if domain=="auto" else ["domain",*map(str,domain)],
+                    *[["line",str(m),str(k)] for m,k in lines]]
         result = confirm_display("curve labels",args,reading,protected=parameters,
-            choices=lambda d:d["curve"]["features"],reread=read,
+            choices=lambda d:sorted(d["curve"]["features"]),reread=read,
             revise=lambda d,wanted:dict(d,curve=dict(d["curve"],features=wanted)),evidence=evidence)
         return (None if result is args else result), ("quadratic",len(result["curve"]["features"]))
     def strokes(data):
@@ -4407,6 +4439,8 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
             fixed, comparison = _verify_dimensions(kind, args, source, complete, evidence)
         elif kind == "series":
             fixed, comparison = _verify_series(args, source, complete, evidence)
+        elif kind == "interval":
+            comparison = kind, _verify_interval(args, source, complete, evidence)
         elif kind == "piecewise":
             checked = _verify_steps(args, source, complete, evidence)
             fixed = None if checked is args else checked

@@ -775,11 +775,28 @@ The [#46 follow-up](https://github.com/LING-6150/whitescroll/issues/46#issuecomm
 
 These checks use known examples and controls. The paired Draw and Chat release assessment remains outstanding.
 
+## Compound Draw checks for #46
+
+Reproduce the [reported requests](https://github.com/LING-6150/whitescroll/issues/46#issuecomment-8164119712) in Draw Auto on separate empty Chrome boards at 1440 × 900. Check the actual diagram and reopen the exported SVG. Each cell below is the first submission on the final build, with elapsed seconds including the browser workflow. Both models used generated rules and an 8,192-token output cap. DeepSeek Flash used high effort. Earlier runs on the same four prompts delivered no objects on either model.
+
+| Visible requirement | GPT-6.2 Sol | DeepSeek Flash |
+| --- | --- | --- |
+| Bounded interval and outward ray, three labeled endpoints, one open and two closed | Passed, 14.51 s | Passed, 8.22 s |
+| Parabola and horizontal line, two correct intersections, vertex and symmetry axis | Passed, 12.47 s | Passed, 6.09 s |
+| Sliding block on a rough incline, three named forces and dashed velocity | Withheld in sketch review, 57.32 s | Incomplete or invalid response, 60.57 s |
+| Reflection and refraction at a horizontal boundary with angles measured from the normal | Incomplete or invalid response, 77.43 s | Incomplete or invalid response, 29.61 s |
+
+For each withheld request, the board remained empty. The error by itself cannot establish which physical calculation, if any, failed. Both models also drew a leftward ray with a separate segment, a single bounded interval, a tangent with one marked intersection and a pair with no real crossing. Sol drew a three-component union on the first submission. Flash withheld it during interval review and drew it on a separate retry. That retry is excluded from the first-submission totals of seven out of nine for Sol and six out of nine for Flash. The Sol tangent had one internal correction.
+
+The renderer now accepts separated components on one scale and binds their endpoints and inclusion flags to an independent reading. On a quadratic, it subtracts each requested affine line before solving for crossings. It distinguishes the horizontal axis from a separate horizontal line. Numerical inputs, viewing bounds and lines remain protected when reviewers resolve a label disagreement. Both stdio generations returned identical drawings across native and generated rules for ten control inputs. Each run also exercised discovery, resources, 21 successful calls and six rejected calls.
+
+These are targeted examples. The two physics failures and independent evaluation remain open.
+
 ## Issue status
 
 | Issue | Evidence reviewed | Decision or remaining work |
 | --- | --- | --- |
-| [#46 Draw Auto](https://github.com/LING-6150/whitescroll/issues/46) | [Switch comparisons](#switch-comparisons-for-46) now include the seven-stage circuit and a separate return junction. [Editing checks](#draw-editing-and-sketch-clarification) cover export and privacy. | Keep open. Check compound figures, source-grounded names across paraphrases and the full independent assessment. |
+| [#46 Draw Auto](https://github.com/LING-6150/whitescroll/issues/46) | [Switch comparisons](#switch-comparisons-for-46) now include the seven-stage circuit and a separate return junction. [Editing checks](#draw-editing-and-sketch-clarification) cover export and privacy. | Keep open. [Compound Draw checks](#compound-draw-checks-for-46) still show two physics failures. Check source-grounded names across paraphrases and the full independent assessment. |
 | [#48 Correctness](https://github.com/LING-6150/whitescroll/issues/48) | [Visible ratings and requested marks](#visible-ratings-and-requested-marks) cover the two reported omissions. The [calculation review](#why-48-stays-open) found that each model completed four of six requests. | Keep open. Check complete, separately labeled results and repeat the paired 30-case assessment. |
 | [#53 Reversible experiments](https://github.com/LING-6150/whitescroll/issues/53) | [Class recordings](#new-class-recordings-and-circuit-labels) cover circuit changes, playback, pen and undo. [Motion comparisons](#motion-comparisons-and-selected-input-checks) add time limits and gap predictions to the quadratic and [switch checks](#switch-comparisons-and-calculator-output). | Closed after an isolated agent recorded two predictions and verified six scenarios with narration. |
 | [#54 First use](https://github.com/LING-6150/whitescroll/issues/54) | [Windows trial and hosted checks](#offline-examples-and-first-visit) include two exported lessons, precomputed comparisons and the original ramp and algebra. The [offline review materials](#offline-review-materials) include a tested observer sheet. | Closed after all five agents completed both first-use activities. Windows was the tested platform. |

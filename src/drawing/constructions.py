@@ -13,7 +13,9 @@ ARITY = {"midpoint": 2, "foot": 3, "intersection": 4, "reflection": 1, "translat
 TRANSFORMS = {"reflection": "line", "translation": "delta"}
 AXIS_LINES = {"xAxis": ("y", 0), "yAxis": ("x", 0)}
 POSITIONS = {"left": 0, "center": Fraction(1,2), "right": 1}
-CURVE_FEATURES = ("vertex", "zeros", "yIntercept", "endpoints")
+CURVE_FEATURES = ("vertex", "zeros", "yIntercept", "endpoints", "symmetryAxis", "intersections")
+# Two additional strokes have distinct colors and fit in the nine-row legend.
+LINE_LIMIT = 2
 
 
 def construct(points, items):
@@ -89,32 +91,87 @@ def guide_lines(items):
 
 
 def curve_data(curve):
-    """An explicit quadratic on a finite interval, without model-supplied samples."""
-    fields(curve, "coefficients domain features")
-    coefficients = tuple(map(number,array(curve["coefficients"],3,3)))
-    low,high = map(number,array(curve["domain"],2,2))
+    """Validate original equations independently of the drawing window."""
+    fields(curve, "coefficients domain features", "lines")
+    coeff = tuple(map(number,array(curve["coefficients"],3,3)))
+    require(coeff[0], "Use a quadratic with nonzero leading coefficient.")
+    domain = curve["domain"]
+    if domain != "auto":
+        domain = tuple(map(number,array(domain,2,2)))
+        require(domain[0] < domain[1], "Use a nonempty increasing domain.")
     features = array(curve["features"],0,len(CURVE_FEATURES))
-    require(coefficients[0] and low < high, "Use a quadratic and a nonempty increasing domain.")
     require(all(isinstance(k,str) for k in features) and guards.selection(list(CURVE_FEATURES),features),
             "Choose distinct curve features.")
-    return coefficients,low,high,sorted(features)
+    lines = []
+    if "lines" in curve:
+        for item in array(curve["lines"],1,LINE_LIMIT):
+            fields(item, "slope intercept")
+            pair = number(item["slope"]),number(item["intercept"])
+            require(pair not in lines, "Give each line only once.")
+            lines.append(pair)
+    require("intersections" not in features or lines, "Give the lines to intersect with the quadratic.")
+    require("endpoints" not in features or domain != "auto", "Supply the endpoints to label.")
+    return coeff,domain,sorted(features),sorted(lines)
+
+
+def _roots(coeff):
+    """Get the real roots of a quadratic, checking exact roots against the original polynomial."""
+    (disc,_),(vx,_),_ = runtime.library("quadratic_vertex",coeff)
+    if disc < 0:
+        return {}
+    root = Fraction(isqrt(disc.numerator),isqrt(disc.denominator))
+    exact = root*root == disc
+    if not exact:
+        root = Fraction(sqrt(disc))
+    result = {}
+    for sign in (-1,1):
+        x = vx+sign*root/(2*coeff[0])
+        require(not exact or runtime.library("quadratic_derivative",(*coeff,x))[0][0]==0,
+                "Inconsistent quadratic root.")
+        result[x] = not exact
+    return result
+
+
+def _line_caption(m,k):
+    if not m:
+        return "y = "+rational_label(k)
+    slope = "" if m == 1 else "-" if m == -1 else rational_label(m)
+    return "y = "+slope+"x"+((" + " if k>0 else " - ")+rational_label(abs(k)) if k else "")
 
 
 def quadratic(curve):
-    """Sample the exact worksheet and include every indicated landmark in the stroke."""
-    coeff,low,high,features = curve_data(curve)
-    (disc,_),(vx,_),(vy,_) = runtime.library("quadratic_vertex",coeff)
-    a,_,c = coeff
+    """Use one transform for the curve, affine lines, axis and every labeled point."""
+    coeff,domain,features,lines = curve_data(curve)
+    _,(vx,_),(vy,_) = runtime.library("quadratic_vertex",coeff)
+    a,b,c = coeff
+    zeros = _roots(coeff) if domain == "auto" or "zeros" in features else {}
+    crossings = {}
+    for m,k in lines:
+        residual = (a,*runtime.residual(b,c,m,k))
+        for x,approx in _roots(residual).items():
+            y = affine(k,m,x)
+            require(x not in crossings or crossings[x][0] == y, "Indistinguishable intersection coordinates.")
+            crossings[x] = y,approx
+
+    if domain == "auto":
+        # Fit all finite landmarks even if their captions are hidden.
+        xs = [Fraction(0), vx, *zeros, *crossings]
+        pad = max(Fraction(1), (max(xs)-min(xs))/4)
+        low,high = min(xs)-pad,max(xs)+pad
+    else:
+        low,high = domain
     values = quadratic_samples(coeff,low,high)
     labels = {}
+
     def label(x,y,approx=False):
         values[x] = y
         labels[x] = ("≈ " if approx else "") + f"({fmt(x)}, {fmt(y)})"
 
     if low <= vx <= high:
         values[vx] = vy
-    if "vertex" in features:
+    if "vertex" in features or "symmetryAxis" in features:
         require(low <= vx <= high, "The vertex is outside the requested domain.")
+    if "vertex" in features:
         label(vx,vy)
     if "yIntercept" in features:
         require(low <= 0 <= high, "The domain excludes the vertical axis.")
@@ -123,21 +180,21 @@ def quadratic(curve):
         for x in (low,high):
             label(x,values[x])
     if "zeros" in features:
-        require(disc >= 0, "The quadratic has no real zeros.")
-        root = Fraction(isqrt(disc.numerator),isqrt(disc.denominator))
-        exact = root*root == disc
-        if not exact:
-            root = Fraction(sqrt(disc))
-        zeros = {vx+sign*root/(2*a) for sign in (-1,1)}
+        require(zeros, "The quadratic has no real zeros.")
         visible = [x for x in zeros if low <= x <= high]
         require(visible, "The domain contains no real zeros.")
         for x in visible:
-            require(not exact or runtime.library("quadratic_derivative",(*coeff,x))[0][0]==0,
-                    "Inconsistent quadratic root.")
-            label(x,0,not exact)
+            label(x,0,zeros[x])
+    for x,(y,approx) in crossings.items():
+        if low <= x <= high:
+            values[x] = y
+            if "intersections" in features:
+                label(x,y,approx)
 
     xmin,xmax = min(0,low),max(0,high)
-    ymin,ymax = min(0,min(values.values())),max(0,max(values.values()))
+    strokes = [(affine(k,m,low),affine(k,m,high)) for m,k in lines]
+    ys = [0,*values.values(),*(y for pair in strokes for y in pair)]
+    ymin,ymax = min(ys),max(ys)
     require(ymax > ymin, "The curve needs a nonzero vertical extent.")
     def xy(x,y):
         return 100+464*(x-xmin)/(xmax-xmin),320-262*(y-ymin)/(ymax-ymin)
@@ -151,6 +208,14 @@ def quadratic(curve):
     for y in (ymin,ymax):
         v = xy(0,y)[1]
         drawing.extend([line("ink",ox-5,v,ox+5,v),text(44,v,fmt(y),cell=84)])
+
+    legend = []
+    for (m,k),(start,end),color in zip(lines,strokes,("green","red")[:len(lines)],strict=True):
+        drawing.append(line(color,*xy(low,start),*xy(high,end)))
+        legend.append((_line_caption(m,k),color,None))
+    if "symmetryAxis" in features:
+        drawing.append(line("purple",*xy(vx,ymin),*xy(vx,ymax)))
+        legend.append(("x = "+rational_label(vx),"purple",None))
     drawing.append(line("blue",*(v for pair in sorted(values.items()) for v in xy(*pair))))
     placed = []
     for i,x in enumerate(sorted(labels)):
@@ -158,8 +223,13 @@ def quadratic(curve):
         require(all(hypot(u-p,v-q)>=14 for p,q in placed), "Curve labels are too close at this scale.")
         placed.append((u,v))
         key,color = f"pt{i}",PALETTE[(i+1)%len(PALETTE)]
-        drawing.extend([mark("circle",color,u,v,6,id=key),
-                        text(758,200+48*(i-(len(labels)-1)/2),labels[x],color,owner=key,cell=268)])
+        drawing.append(mark("circle",color,u,v,6,id=key))
+        legend.append((labels[x],color,key))
+    require(len(legend)<=9, "Too many curve labels. Select fewer features.")
+    spacing = min(48,320/max(1,len(legend)-1))
+    for i,(caption,color,key) in enumerate(legend):
+        drawing.append(text(758,200+spacing*(i-(len(legend)-1)/2),caption,color,cell=268,
+                            **({"owner":key} if key else {})))
     return drawing, ", ".join(labels[x] for x in sorted(labels))
 
 

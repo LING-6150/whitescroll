@@ -267,12 +267,19 @@ For the curve alone use square, which needs no extra sample points.""",
 function. Never invent a secant for a plain curve. args: coefficients [a,b,c] in descending powers,
 anchor (x coordinate), samples (array of 1–4 x coordinates), tangent (boolean). Optional domain
 [low,high] and names [anchorName,movingName] defaulting to A and B. Do not calculate y or slopes. Use for varying sample points and derivatives.""",
-    "interval": """number line. args: lower, upper (numbers), includeLower, includeUpper (booleans).""",
-    "plane": """Use one of two Cartesian forms. For a quadratic function on a given interval use
-args containing ONLY curve {coefficients:[a,b,c],domain:[lower,upper],features:[]} for ax²+bx+c.
-List the requested features using vertex (turning point), zeros (horizontal-axis intersections),
-yIntercept or endpoints. The tool computes and labels the coordinates. Never approximate a
-curve with a path, scatter plot or chart. For straight segments or isolated points use
+    "interval": """Number line, including unions of intervals and rays. args: intervals, an array of
+1–4 separate intervals ordered left to right. Each has lower and includeLower for a finite
+lower bound, upper and includeUpper for a finite upper bound. Include both pairs for a bounded
+interval. For a ray omit the infinite bound AND its flag. Flags are booleans, true for a
+closed endpoint. Keep every component on the same number line. Never replace infinity by a number.""",
+    "plane": """Use one of two Cartesian forms. For a quadratic, including a graph with straight lines,
+args contains only curve {coefficients:[a,b,c], domain:[lower,upper] or "auto", features:[]}
+for ax²+bx+c. Use "auto" when no domain was given. Include curve.lines for one or two
+additional lines y=m*x+k as [{slope:m,intercept:k}]. A horizontal line has slope zero.
+Use features vertex, zeros (x-intercepts), yIntercept, endpoints (explicit domain only),
+symmetryAxis and intersections (with the supplied lines) only when requested. Never substitute
+zeros for line intersections. The tool computes all coordinates. Never approximate a curve
+with a path, scatter plot or chart. For straight segments or isolated points use
 equal scale axes. args: points (map of short
 names to [x,y]), optional origin (label), paths (list of lists of point names, repeat first to close).
 Use the point name alone as the key. Put its coordinate pair only in the value, even

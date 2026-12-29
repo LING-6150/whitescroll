@@ -241,5 +241,13 @@ def comparison_bars(initial, readings, low, high):
     return [(v, v == target) for v in values]
 
 
+def residual(b, c, m, k):
+    return (b - m), (c - k)
+
+
+def endpoint_gap(left, right, span, width, gap):
+    return ((left < right) and (((gap * span) < ((right - left) * width)) or ((gap * span) == ((right - left) * width))))
+
+
 def contains(lo, hi, left, right, x):
     return (((lo < x) or (left and (x == lo))) and ((x < hi) or (right and (x == hi))))

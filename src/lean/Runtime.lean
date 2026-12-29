@@ -75,6 +75,9 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
     return pair (LessonHistory.line history a b c u v)
   | "algebra", "toward", [u, v] => return number (LessonHistory.toward history u v (mkRat 1 2))
   | "geometry", "affine", [x, v, t] => return number (Geometry.affine plane x v t)
+  | "geometry", "residual", [b, c, m, k] => return pair (Geometry.residual plane b c m k)
+  | "geometry", "endpoint_gap", [l, r, span, width, gap] =>
+    return toJson (Geometry.endpointGap plane order l r span width gap)
   | "geometry", "sections", [n, w, l, k] => return triple (Geometry.sections plane n w l k)
   | "geometry", "unit_normal", [t] => return triple (Geometry.unitNormal plane 1 t)
   | "geometry", "aligned", [a, b, p, q] => return toJson (Geometry.aligned order a b p q)

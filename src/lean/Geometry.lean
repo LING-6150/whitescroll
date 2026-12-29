@@ -99,6 +99,15 @@ def unitNormal {A} (o : Ops A) (one t : A) :=
 variable {R : Type} [Lean.Grind.CommRing R]
 def ops : Ops R := ⟨(· + ·), (· - ·), (· * ·)⟩
 
+-- Intersections with y = m*x + k reduce to roots of a single quadratic.
+def residual {A} (o : Ops A) (b c m k : A) := (o.sub b m, o.sub c k)
+
+theorem residual_zero (a b c m k x : R) :
+    a*x*x + (residual ops b c m k).1*x + (residual ops b c m k).2 = 0 ↔
+    a*x*x + b*x + c = m*x + k := by
+  simp only [residual, ops]
+  constructor <;> intro h <;> grind
+
 -- Apply the same affine primitive used by the planar construction renderer.
 def translate (p d : R × R) : R × R :=
   (affine ops p.1 d.1 1, affine ops p.2 d.2 1)
@@ -231,6 +240,18 @@ def contains {A B} (o : Order A B) (lo hi : A) (left right : B) (x : A) :=
 
 def intOrder : Order Int Bool :=
   ⟨fun a b => decide (a < b), (· == ·), (· || ·), (· && ·)⟩
+
+-- Check increasing number-line endpoints and the space between their
+-- labels in a common projection, before dividing by the positive span.
+def endpointGap {A B} (o : Ops A) (ord : Order A B) (l r span width gap : A) :=
+  let available := o.mul (o.sub r l) width
+  let needed := o.mul gap span
+  ord.both (ord.lt l r) (ord.either (ord.lt needed available) (ord.eq needed available))
+
+theorem endpointGap_spec (l r span width gap : Int) :
+    endpointGap ops intOrder l r span width gap = true ↔
+    l < r ∧ gap*span ≤ (r-l)*width := by
+  simp [endpointGap, ops, intOrder] <;> omega
 
 -- Compare two readings in their common reference unit without rounding.
 def unitScale {A B} (o : Ops A) (ord : Order A B) (zero x p y q : A) :=
@@ -644,6 +665,10 @@ def python : String :=
   " for x, prev in zip(readings, [initial, *readings])]\n" ++
   "    target = min(values) if low else max(values) if high else None\n" ++
   "    return [(v, v == target) for v in values]" ++
+  "\n\n\ndef residual(b, c, m, k):\n    return " ++
+    (residual o "b" "c" "m" "k").1 ++ ", " ++ (residual o "b" "c" "m" "k").2 ++
+  "\n\n\ndef endpoint_gap(left, right, span, width, gap):\n    return " ++
+    endpointGap o ord "left" "right" "span" "width" "gap" ++
   "\n\n\ndef contains(lo, hi, left, right, x):\n    return " ++
   contains ord "lo" "hi" "left" "right" "x" ++ "\n"
 
