@@ -87,6 +87,12 @@ For example, call `render_geometry` with the following arguments to mark the alt
 {"op":"trapezoid","title":"Altitude","args":{"top":4,"bottom":9,"height":3,"offset":1,"unit":"cm","areas":false,"rightAngle":true}}
 ```
 
+For a scaled outline with every edge labeled, pass the original dimensions and any rectangular corner cuts to `render_geometry`. The [measured polygon examples](docs/mcp.md#measured-polygons) also show how to specify a perimeter with missing lengths.
+
+```json
+{"op":"polygon","title":"Worktop","args":{"width":18,"height":10,"unit":"in","cuts":[{"corner":"bottomRight","width":5,"height":4}]}}
+```
+
 For a number line with a gap, call `render_geometry` with the following arguments. See [measured diagrams](docs/mcp.md#measured-diagrams) for rays and [curves and lines](docs/mcp.md#curves-and-lines) for intersections.
 
 ```json

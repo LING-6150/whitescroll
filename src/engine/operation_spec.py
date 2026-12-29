@@ -95,6 +95,19 @@ def format_guide(allowed, *, unavailable="null"):
 AXIS_UNITS = (f"Optional units [xUnit,yUnit] use at most {AXIS_LABEL_LIMIT} characters per axis. "
               "Use compact unit symbols without changing scale.")
 
+MEASURED_OUTLINE = """For a measured rectilinear outline, use exactly one of these forms. Label all sides.
+If the givens are an outer rectangle with rectangular corners removed, use
+{width,height,unit,cuts:[{corner,width,height}]}. Outer dimensions describe the
+uncut rectangle. Each cut gives its own horizontal width and vertical height,
+corner topLeft, topRight, bottomRight or bottomLeft, once each. Use [] for no cuts.
+Otherwise for a walk use {unit,steps:[{direction,length}]}, 4–12 successive
+edges around the entire perimeter including the closing edge. Directions are
+right, down, left, up on the page. Turn at every corner. Use null for an unknown
+length, at most one per axis. Use only supplied positive numbers in a single unit
+(copy its symbol or "" if absent). Never calculate a length yourself. No holes,
+diagonals, crossings, touching or extra annotations."""
+
+
 OPERATIONS = {
     "linear_theorem": """formalize or prove a universally quantified linear equality or inequality.
 Call formalize_linear. Supply only domain, variables, assumptions and conclusion in args.
@@ -396,7 +409,9 @@ positive magnitude. For a pause use hold with distance 0. Only when the input al
 offsets may you supply changes (array of signed numbers) instead of moves.""",
     "inset": """rectangular interior and its area after a uniform border on all four sides.
 args: width, height, margin (inward distance per side), unit (standard length symbol or "").""",
-    "polygon": """one named convex polygon, including triangles, with right angles and side annotations.
+    "polygon": MEASURED_OUTLINE + """
+
+For a named convex polygon, including triangles, with right angles and side annotations:
 For a schematic without axes use boundary (3–8 unique vertex names in cyclic order,
 each up to 4 characters). Never supply coordinates or repeat the first name at the end.
 rightAngles lists the vertex names to mark with a square. sides lists {start,end,label}
@@ -625,7 +640,11 @@ Use the user's language. No markup. Respect negation, requested time and units. 
 as reference. """
 
 ENVELOPE = CALL_FORMAT + """Use a typed calculation when one is available. In particular, use a geometric operation for
-named triangles and polygons (polygon for labeled sides or right angles) and
+named triangles and polygons (polygon for labeled sides or right angles).
+For measured rectilinear outlines, including concave plans, call render_geometry
+with op polygon. Use the uncut width and height with corner cuts, or directed
+perimeter steps. The renderer derives every missing length and draws it to scale.
+Use the appropriate tool for
 measurements (gauge for calibrated levels, trapezoid for parallel bases and inset for
 uniform borders), routes only for journeys with ordered stops, and network for
 connections between named places or objects with or without arrows. In a many-to-many
@@ -733,17 +752,21 @@ operation ::= ''' + ' | '.join(map(json.dumps, names)) + "\n" + JSON_GRAMMAR)
 
 
 def calculation_operations(mode="calculation"):
-    from ..mcp_tools import CALCULATION_TOOLS, OPERATION_TOOLS, planner_tools
+    from ..mcp_tools import BOARD_CALCULATIONS, CALCULATION_TOOLS, OPERATION_TOOLS, planner_tools
     tools = set(planner_tools(mode)).intersection(CALCULATION_TOOLS)
-    return [op for op in OPERATIONS if OPERATION_TOOLS[op] in tools]
+    names = [op for op in OPERATIONS if OPERATION_TOOLS[op] in tools]
+    return [*names, "polygon"] if mode in BOARD_CALCULATIONS else names
 
 
 def calculation_menu(*, mode="calculation"):
     contracts = OPERATIONS
     if mode in ("calculation_cards", "calculation_text"):
         contracts = dict(OPERATIONS, calculate=TEXT_ARITHMETIC)
+    names = calculation_operations(mode)
+    if "polygon" in names:
+        contracts = dict(contracts, polygon=MEASURED_OUTLINE)
     return WORKSHEET_ROLES + "\n" + LIBRARY_SIGNATURES + "\n" + "\n".join(
-        op + ": " + contracts[op] for op in calculation_operations(mode) if op not in LIBRARY)
+        op + ": " + contracts[op] for op in names if op not in LIBRARY)
 
 
 def compact_menu(chat, motion):

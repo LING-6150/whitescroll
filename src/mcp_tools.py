@@ -248,6 +248,9 @@ RELATIONSHIP_TOOL = "render_relationships"
 SHADOW_TOOL = "render_shadow"
 GEOMETRY_TOOL = "render_geometry"
 CALCULATION_TOOLS = ("calculate", "solve_science", "lean_library", "python_library")
+# Only unselected automatic board corrections may replace a calculation
+# with a measured outline. Lessons and selected-object answers stay scoped.
+BOARD_CALCULATIONS = {"board_calculation":"calculation", "board_outputs":"multiple_results"}
 SHARED_TOOLS = (RELATIONSHIP_TOOL, SHADOW_TOOL, GEOMETRY_TOOL, "render_plot",
                 "render_algebra", "render_derived_chart",
                 *CALCULATION_TOOLS, "formalize_linear", "compose_board")
@@ -260,6 +263,8 @@ class RequiredOperation(NamedTuple):
 
 
 def planner_tools(mode):
+    if mode in BOARD_CALCULATIONS:
+        return (*planner_tools(BOARD_CALCULATIONS[mode]), GEOMETRY_TOOL)
     if isinstance(mode, RequiredOperation):
         name = OPERATION_TOOLS.get(mode.op)
         if name not in SHARED_TOOLS:
@@ -282,6 +287,9 @@ def planner_tools(mode):
 def planner_parameters(mode, name):
     """Narrow the registered schema to the already confirmed scope."""
     schema = TOOLS[name].input_schema
+    if mode in BOARD_CALCULATIONS and name == GEOMETRY_TOOL:
+        from .mcp.visual import MEASURED_POLYGONS
+        return operation_schema({"polygon":{"oneOf":[obj(**form) for form in MEASURED_POLYGONS]}})
     if mode in ("calculation_cards", "calculation_text", "object") and name == "calculate":
         props = schema["properties"]
         args = props["args"]
@@ -333,7 +341,8 @@ def verification_contract(name, component=None):
                             contract=obj(reading={"anyOf":[*choices, UNCLEAR]}))
     elif name == OPERANDS_TOOL and component in (
             "chartType", "readings", "quantities", "outputs", "switchState", "studyAction",
-            "traces", "segments", "rightAngle", "intervals", "curve", "translations", "incline", "refraction", "cast"):
+            "traces", "segments", "rightAngle", "intervals", "curve", "translations", "incline", "refraction", "cast",
+            "cuts", "steps", "boundary"):
         schema = OPERAND_READING
     elif name == MARKS_TOOL and component in ("characters", "literals"):
         schema = MARK_READING
@@ -408,7 +417,7 @@ TOOLS = {
     RELATIONS_TOOL: _relations,
     NETWORK_TOOL: reading_tool("Check the directed edges of a network, required junctions, decision outcomes "
                                 "and any requested key. Use an empty caption for each plain edge.", NETWORK_READING, relations=_relations),
-    OPERANDS_TOOL: reading_tool("Check an independent reading of a named polygon boundary, right angles, labeled sides, bar values and changes, pie sectors, scatter samples and guides, chart form, motion, part/total pairs, interval bars, "
+    OPERANDS_TOOL: reading_tool("Check an independent reading of a polygon boundary, right angles, labeled sides, rectangular corner cuts or measured steps, bar values and changes, pie sectors, scatter samples and guides, chart form, motion, part/total pairs, interval bars, "
                                  "steps, curves, line coefficients and intercept names, per-category arithmetic, "
                                  "guides, reflections, translations, scale readings, named numeric formula inputs, "
                                  "requested output symbols, study input edits, switch positions, inclined planes, refraction, point shadows or region dimensions. Include a verbatim excerpt.", OPERAND_READING),
@@ -437,7 +446,8 @@ TOOLS = {
                         "next starting value. Include the initial label. "
                         "Use labels [] for numbered items and copy the unit verbatim. "
                         "Draw a pie chart with pie, or labeled scatter points and a threshold with scatter. "
-                        "Use polygon for named triangles and other convex polygons with right angles or side labels. "
+                        "Use polygon for named convex outlines or measured rectilinear plans including concave ones. "
+                        "Supply original dimensions and corner cuts or directed steps. The tool computes missing sides. "
                         "Use attachments for hanging chains on a beam. List every support in supports "
                         "with position and label (empty for unnamed). Keep supports out of anchors. Use interval for a union of intervals and rays on one number line. "
                         "Use plane for a quadratic together with affine lines, Cartesian paths and named constructions, projection "

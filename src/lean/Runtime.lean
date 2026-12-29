@@ -75,6 +75,11 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
   | "algebra", "quadratic_line", [a, b, c, u, v] =>
     return pair (LessonHistory.line history a b c u v)
   | "algebra", "toward", [u, v] => return number (LessonHistory.toward history u v (mkRat 1 2))
+  | "geometry", "closed_run", [total, known, missing] =>
+    return toJson (Geometry.closedRun order 0 1 total known missing)
+  | "geometry", "axis_turn", [a, b] => return toJson (Geometry.axisTurn order a b)
+  | "geometry", "box_gap", [l, r, t, b, x, y, u, v] =>
+    return toJson (Geometry.boxGap order l r t b x y u v)
   | "geometry", "affine", [x, v, t] => return number (Geometry.affine plane x v t)
   | "geometry", "residual", [b, c, m, k] => return pair (Geometry.residual plane b c m k)
   | "geometry", "endpoint_gap", [l, r, span, width, gap] =>

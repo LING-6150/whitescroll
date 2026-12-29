@@ -258,6 +258,15 @@ PLANE_PATHS = sequence(sequence(text(8),2,9),0,8)
 POLYGON = dict(boundary=sequence(text(4),3,polygons.LIMIT),
                rightAngles=sequence(text(4),0,polygons.LIMIT),
                sides=sequence(obj(start=text(4),end=text(4),label=text(16)),0,polygons.LIMIT))
+LENGTH = {**OPERAND, "exclusiveMinimum":0}
+MEASURED_POLYGONS = (
+    dict(width=LENGTH, height=LENGTH, unit=text(6,0),
+         cuts=sequence(obj(corner={"type":"string","enum":list(polygons.CORNERS)},
+                           width=LENGTH,height=LENGTH),0,len(polygons.CORNERS))),
+    dict(unit=text(6,0), steps=sequence(
+        obj(direction={"type":"string","enum":list(polygons.DIRECTIONS)},
+            length={"anyOf":[LENGTH,{"type":"null"}]}),4,polygons.MAX_RUNS)),
+)
 GUIDES = sequence(GUIDE,0,4)
 AMOUNT = {"anyOf":[{**OPERAND,"minimum":0},{"type":"null"}]}
 BARS = dict(initial={"anyOf":[OPERAND,{"type":"null"}],
@@ -344,7 +353,7 @@ def geometry_schema():
         incline=INCLINE, refraction=REFRACTION,
         bars={"oneOf":[optional(obj(**form), **BAR_DISPLAY) for form in (BARS, LEVEL_BARS)]},
         pie=obj(**PIE), scatter=obj(**SCATTER),
-        polygon=obj(**POLYGON),
+        polygon={"oneOf":[obj(**form) for form in (POLYGON, *MEASURED_POLYGONS)]},
         plane={"oneOf":[obj(curve=CURVE),
                         optional(obj(points=points), paths=PLANE_PATHS,
                                  origin=name, construct=sequence(construct,0,4), guides=GUIDES)]},

@@ -490,14 +490,13 @@ def _prepare(proposal, *, hosted, chat, ramp, trace, selection):
     return execute(proposal, chat=chat, ramp=ramp, trace=trace, selection=selection)
 
 
-def calculation_proposal(request, complete, source, trace, *, mode="calculation", multiple=False):
-    """One calculator-only API call. Never include the discarded draft or its answer."""
+def calculation_proposal(request, complete, source, trace, *, mode="calculation", multiple=False, board=False):
+    """One scoped API call. Never include the discarded draft or its answer."""
     from .operation_spec import CALL_FORMAT, calculation_menu, calculation_operations
 
     # Use one scope for the instructions, provider tools, grammar and validator.
     if multiple:
         mode = "multiple_results"
-    names = calculation_operations(mode)
     output = {"multiple_results": "Select a worksheet that supplies every requested quantity with "
                                   "its own label and unit. Use the original givens only.",
               "measured_review": "Choose a formula with named inputs for the requested quantities. "
@@ -506,6 +505,11 @@ def calculation_proposal(request, complete, source, trace, *, mode="calculation"
               "calculation_text": "Supply a calculation for a text answer about the selected object.",
               "calculation": "Honor the requested output, including number words, answer only, units "
                              "and explicitly requested drawings."}[mode]
+    if board and mode in ("calculation", "multiple_results"):
+        mode = "board_outputs" if multiple else "board_calculation"
+        output += (" For a requested measured rectilinear drawing use render_geometry with op polygon "
+                   "instead of a worksheet. Use only the measured form. Do not provide derived lengths.")
+    names = calculation_operations(mode)
     prompt = (CALL_FORMAT + "\nSubmit exactly one calculation tool call using original givens. "
               "Choose an operation that produces the final requested result. A unit conversion "
               "alone is insufficient if the converted quantity is a given. Normalize each given "
@@ -516,8 +520,12 @@ def calculation_proposal(request, complete, source, trace, *, mode="calculation"
     return _fresh_proposal(request, complete, source, trace, mode, names, prompt)
 
 
+class _CorrectionFormatError(graphics.GraphError):
+    """A failed correction cannot consume the ordinary draft repair budget."""
+
+
 def _fresh_proposal(request, complete, source, trace, mode, names, prompt):
-    """Reopen only the permitted operation, without the rejected answer or prior history."""
+    """Reopen only the permitted operations, without the rejected answer or prior history."""
     from .operation_spec import grammar
     correction = dict(request, messages=[dict(role="system", content=prompt),
                                          dict(role="user", content=source)],
@@ -532,12 +540,24 @@ def _fresh_proposal(request, complete, source, trace, mode, names, prompt):
             native |= bool(timing.get("native_tool"))
             if token:
                 pieces.append(token)
-    proposal = generated_json("".join(pieces))
+    try:
+        proposal = generated_json("".join(pieces))
+    except (json.JSONDecodeError, RecursionError) as exc:
+        # Keep malformed provider text and rejected drafts out of logs and the board.
+        if trace is not None:
+            trace["formatError"] = dict(stage=mode, kind=type(exc).__name__, native=native,
+                                        offset=getattr(exc, "pos", None))
+        stage = {"explanation":"explanation", "multiple_results":"multi-result calculation",
+                 "board_outputs":"multi-result calculation"}.get(mode, "calculation")
+        raise _CorrectionFormatError(f"The {stage} response was not a valid JSON tool call. Please retry.") from None
     fields(proposal, "op title args")
     error = {"explanation": "A qualitative reply is required.",
              "multiple_results": "Each requested quantity needs a separate worksheet output with its own unit."}
     require(proposal["op"] in names and isinstance(proposal["args"], dict),
             error.get(mode, "A calculation tool call is required."))
+    if proposal["op"] == "polygon":
+        require("steps" in proposal["args"] or "cuts" in proposal["args"],
+                "A calculated drawing needs a measured boundary.")
     verbatim(proposal["title"], 110)
     if trace is not None:
         trace["transport"] = "native" if native else "structured"
@@ -595,11 +615,15 @@ def confirmed_calculation(proposal, source, request, complete, trace, chat, sele
     try:
         result = execute(proposal, chat=chat, trace=trace, selection=selection, confirm=confirm)
     except _NeedsWorksheet:
-        replacement = calculation_proposal(request, complete, source, trace, multiple=True)
+        replacement = calculation_proposal(request, complete, source, trace, multiple=True,
+                                           board=selection is None and request.get("json_object"))
         formats = ()
         original = proposal
         proposal = replacement
-        result = execute(replacement, chat=chat, trace=trace, confirm=confirm)
+        # Measured polygons go through the ordinary independent geometry
+        # verification in generate(), not the scalar worksheet verifier.
+        result = execute(replacement, chat=chat, trace=trace,
+                         confirm=None if replacement["op"] == "polygon" else confirm)
         original.update(replacement)
         if trace is not None:
             trace.setdefault("repaired", []).append("calculation")
@@ -789,13 +813,17 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
             reviewed = review(proposal, source, review_client(request, complete), trace,
                               goal=selection_goal, linked=linked, can_clarify=selection is None)
         except CalculationRequired:
-            # Discard the prose. A correction can select only a registered
-            # calculator, and must pass the ordinary input and intent checks.
+            # Discard the prose. A measured board drawing or worksheet must
+            # pass the ordinary checks for its own inputs and intent.
             if corrections or (selection and "target" in selection["selection"]):
                 raise
             mode = "calculation_text" if selection else "calculation"
-            proposal = calculation_proposal(request, complete, source, trace, mode=mode)
-            result = confirmed_calculation(proposal, source, request, complete, trace, chat, selection)
+            drawing = hosted and proposal["op"] in ("sketch", "sequence")
+            proposal = calculation_proposal(request, complete, source, trace, mode=mode, board=drawing)
+            if proposal["op"] == "polygon":
+                result = execute(proposal, chat=chat, trace=trace)
+            else:
+                result = confirmed_calculation(proposal, source, request, complete, trace, chat, selection)
             corrections, reviewed = 1, None
         if reviewed is not None:
             from .completeness import generated_requirements
@@ -1047,6 +1075,8 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
             if trace is not None:
                 trace["transport"] = "native" if native else "structured"
             return result, attempt, proposal
+        except _CorrectionFormatError:
+            raise
         except (ValueError, TypeError, RecursionError, ArithmeticError) as exc:
             if isinstance(exc, (graphics.GraphError, InvalidFigure)):
                 reason = str(exc)

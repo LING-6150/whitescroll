@@ -639,6 +639,30 @@ The layout is schematic. Length labels do not set the drawing scale. The rendere
 {"reading":{"boundary":["S","R","U","T"],"rightAngles":["T","S"],"sides":[{"start":"U","end":"R","label":"20 m"}],"evidence":"Mark S and T as right angles and label RU 20 m."}}
 ```
 
+### Measured polygons
+
+Use `render_geometry` with `op: "polygon"` for a single closed outline made of horizontal and vertical sides. Each side gets an exact length label. The renderer uses the same scale on both axes.
+
+For a rectangle with corners removed, supply the **uncut** width and height and a `cuts` array. Give each cut's horizontal width and vertical height. Use each of `topLeft`, `topRight`, `bottomRight` and `bottomLeft` at most once. Use `[]` for an intact rectangle. The cuts must leave a positive length on every outside edge.
+
+```json
+{"op":"polygon","title":"Worktop","args":{"width":18,"height":10,"unit":"in","cuts":[{"corner":"bottomRight","width":5,"height":4}]}}
+```
+
+For a perimeter walk, supply 4–12 `steps` including the closing side. Directions refer to the page. Turn at every vertex. Use `null` for at most one unknown horizontal length and one unknown vertical length. In this example the closing lengths are 13 in to the left and 10 in up.
+
+```json
+{"op":"polygon","title":"Perimeter","args":{"unit":"in","steps":[{"direction":"right","length":18},{"direction":"down","length":6},{"direction":"left","length":5},{"direction":"down","length":4},{"direction":"left","length":null},{"direction":"up","length":null}]}}
+```
+
+In both forms, use positive numbers up to 1,000,000 and a single `unit` of up to six characters. Use `""` when no unit was given. Every side must be positive and the perimeter must close without self-intersections or touching nonadjacent sides. The renderer rejects lengths that would round at eight significant digits, edges shorter than 24 board units after scaling, and layouts without space for the labels.
+
+For independent review, call `validate_operands` with the same form and a verbatim `evidence` excerpt. Preserve the original givens, including unknown lengths. The reviewer may start a walk at a different vertex or traverse it in reverse. Mirroring the shape or replacing an unknown with a computed value changes the reading.
+
+```json
+{"reading":{"width":18,"height":10,"unit":"in","cuts":[{"corner":"bottomRight","width":5,"height":4}],"evidence":"Draw an 18 by 10 in worktop with a 5 by 4 in cut at bottom right. Label each edge."}}
+```
+
 ### Charts and motion
 
 A number line uses one scale for all components. Order is immaterial. Each component must have at least one finite endpoint. The renderer rejects overlaps, touching intervals and endpoints too close to label. The four-component limit leaves room for endpoint circles and a caption within the 64-mark limit. An independent `validate_operands` reading supplies the complete `intervals` list and a verbatim `evidence` excerpt. Every endpoint, direction and inclusion flag must agree.

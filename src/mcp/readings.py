@@ -11,7 +11,7 @@ from .visual import (
     CAST, INCLINE, REFRACTION,
     BARS, BAR_DISPLAY, COMPUTED_BARS, COPY_ENDPOINT, COPY_FIELDS, CURVE, DIMENSION_READINGS, INTERVALS,
     GUIDE, GUIDES, INTERCEPTS, LEVEL_BARS, LITERAL, LOCATION, LOGIC, MIRROR_LINE, OPERAND, PIE, TRAPEZOID_DISPLAY,
-    PLANE_PATHS, POLYGON, POSITION, RANGES, REFERENCE_NOTES, ROUTES, SCATTER, SPAN_STYLE,
+    MEASURED_POLYGONS, PLANE_PATHS, POLYGON, POSITION, RANGES, REFERENCE_NOTES, ROUTES, SCATTER, SPAN_STYLE,
 )
 
 UNCLEAR = obj(status={"type": "string", "enum": ["unclear"]})
@@ -192,6 +192,7 @@ OPERAND_READING = obj(reading={"anyOf":[
     obj(point=sequence(OPERAND,2,2),axis=GUIDE["properties"]["axis"],value=OPERAND,
         name=text(8,0),footName=text(8,0),evidence=text(1024)),
     obj(**POLYGON,evidence=text(1024)),
+    *(obj(**form,evidence=text(1024)) for form in MEASURED_POLYGONS),
     *(obj(**fields,evidence=text(1024)) for fields in DIMENSION_READINGS.values()),
     obj(**DIMENSION_READINGS["trapezoid"], **TRAPEZOID_DISPLAY, evidence=text(1024)),
     *(obj(**form,**display,evidence=text(1024)) for form in (BARS, LEVEL_BARS) for display in ({}, BAR_DISPLAY)),
@@ -596,6 +597,8 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             figures.projection({k:v for k,v in data.items() if k != "evidence" and v != ""})
         elif "boundary" in data:
             polygons.claims(data["boundary"],data["rightAngles"],data["sides"])
+        elif schema is OPERAND_READING and ("cuts" in data or "steps" in data):
+            polygons.measured({k:v for k,v in data.items() if k != "evidence"})
         elif schema is OPERAND_READING and (kind := next((op for op,fields in DIMENSION_READINGS.items()
                                                         if fields.keys() <= data.keys()), None)):
             measurements.READERS[kind](measurements.dimensions(data))

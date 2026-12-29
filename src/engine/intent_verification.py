@@ -3969,6 +3969,21 @@ For a derived quantity, extra comparison, or uncertain form return status unclea
 def _verify_polygon(args, source, complete, evidence):
     """Compare the complete boundary independently of drawing coordinates."""
     from ..mcp_tools import OPERANDS_TOOL
+    if "cuts" in args or "steps" in args:
+        from .operation_spec import MEASURED_OUTLINE
+        form = "steps" if "steps" in args else "cuts"
+        reading = _read("polygon",
+            "Extract the original dimensions only. Include a verbatim evidence excerpt. "
+            "If the question does not request this drawing, forbids labeling all sides, "
+            "is ambiguous or exceeds the measured form, return status unclear. " +
+            MEASURED_OUTLINE,
+            dict(request=source),complete,verification_tool=OPERANDS_TOOL,component=form,evidence=evidence)
+        if form not in reading or not guards.quoted(source, reading.pop("evidence","")):
+            raise GraphError("Could not verify the measured outline against the original request.")
+        wanted = polygons.measured(reading)[2]
+        if not guards.same_rows(wanted, polygons.measured(args)[2]):
+            raise GraphError("The outline, measurements or unit disagree with the request.")
+        return "polygon", len(wanted)
     reading = _read("polygon",
         'Return a reading with boundary (all vertex names in cyclic order, once each), '
         'rightAngles (names of the vertices to mark with a square), sides (one '
@@ -3976,7 +3991,7 @@ def _verify_polygon(args, source, complete, evidence):
         'caption including units and spaces) and evidence (verbatim excerpt). Use [] '
         'for absent marks. Do not infer lengths or angles. For a scale drawing, fixed '
         'positions, calculations, unnamed vertices or additional constructions return status unclear.',
-        dict(request=source),complete,verification_tool=OPERANDS_TOOL,evidence=evidence)
+        dict(request=source),complete,verification_tool=OPERANDS_TOOL,component="boundary",evidence=evidence)
     if "boundary" not in reading or not guards.quoted(source,reading.pop("evidence","")):
         raise GraphError("Could not establish the named polygon.")
     requested = polygons.facts(**reading)

@@ -495,6 +495,55 @@ theorem balanced_spec (total known missing : Int) :
   simp [balanced, intOrder]
   omega
 
+-- On a directed axis, total is the length traversed opposite the gap.
+-- A missing edge must have positive length (unlike a missing chart part).
+def closedRun {A B} (o : Order A B) (zero one total known missing : A) :=
+  o.both (balanced o zero one total known missing)
+    (o.either (o.eq missing zero) (o.lt known total))
+
+theorem closed_run_spec (total known missing : Int) :
+    closedRun intOrder 0 1 total known missing = true ↔
+      0 < total ∧ ((missing = 0 ∧ known = total) ∨ (missing = 1 ∧
+        ∃ r : Int, 0 < r ∧ known + r = total ∧ ∀ x : Int, known + x = total → x = r)) := by
+  have rest : (∃ r : Int, 0 < r ∧ known + r = total ∧ ∀ x : Int, known + x = total → x = r)
+      ↔ known < total := by
+    constructor
+    · rintro ⟨r, hr, he, _⟩
+      omega
+    · intro h
+      exact ⟨total-known, by omega, by omega, by intros; omega⟩
+  rw [rest]
+  simp [closedRun, balanced, intOrder]
+  omega
+
+-- Adjacent sides of a rectilinear boundary change axes. Opposite
+-- directions on the same axis would retrace an edge.
+def axisTurn {A B} (o : Order A B) (a b : A) := o.either (o.lt a b) (o.lt b a)
+
+theorem axis_turn_spec (a b : Int) :
+    axisTurn intOrder a b = true ↔ a ≠ b := by
+  simp [axisTurn, intOrder]
+  omega
+
+-- Each axis-aligned segment is exactly its closed bounding box.
+-- Strict separation on either axis excludes touches as well as crossings.
+def boxGap {A B} (o : Order A B) (l r t b x y u v : A) :=
+  o.either (o.either (o.lt r x) (o.lt y l)) (o.either (o.lt b u) (o.lt v t))
+
+theorem box_gap_spec (l r t b x y u v : Int)
+    (lr : l ≤ r) (tb : t ≤ b) (xy : x ≤ y) (uv : u ≤ v) :
+    boxGap intOrder l r t b x y u v = true ↔
+      ¬ ∃ i j : Int, (l ≤ i ∧ i ≤ r ∧ t ≤ j ∧ j ≤ b) ∧
+                      (x ≤ i ∧ i ≤ y ∧ u ≤ j ∧ j ≤ v) := by
+  simp only [boxGap, intOrder, Bool.or_eq_true, decide_eq_true_eq]
+  constructor
+  · rintro h ⟨i, j, hi, hj⟩
+    omega
+  · intro h
+    apply Classical.byContradiction
+    intro bad
+    exact h ⟨max l x, max t u, by omega⟩
+
 -- Guide comparisons are made in data coordinates, before axis projection.
 def selected {A B} (o : Order A B) (value guide : A) (below equal above : B) :=
   o.either (o.both below (o.lt value guide))
@@ -685,6 +734,11 @@ def python : String :=
   "def percent_change(start, finish):\n    return (" ++
     percentNumerator o "100" "start" "finish" ++ " / start if " ++ positive ++
     " else 'undefined' if " ++ zero ++ " else None)\n\n\n" ++
+  "def closed_run(total, known, missing):\n    return " ++
+    closedRun ord "0" "1" "total" "known" "missing" ++ "\n\n\n" ++
+  "def axis_turn(a, b):\n    return " ++ axisTurn ord "a" "b" ++ "\n\n\n" ++
+  "def box_gap(l, r, t, b, x, y, u, v):\n    return " ++
+    boxGap ord "l" "r" "t" "b" "x" "y" "u" "v" ++ "\n\n\n" ++
   "def axis_cut(k, c, t, other):\n    return " ++ axisCut o ord "0" "k" "c" "t" "other" ++
   "\n\n\ndef same_line(a, b, c, d, e, f):\n    return " ++
     sameLine o ord "0" "a" "b" "c" "d" "e" "f" ++ "\n\n\n" ++
