@@ -1,6 +1,6 @@
 # Whitescroll MCP reference
 
-[Overview](../README.md) · [Full guide](guide.md) · [Machine settings](guide.md#machine-settings)
+[Overview](../README.md) · [Lean operation reference](lean-operations.md) · [Full guide](guide.md) · [中文调用示例](mcp.zh-CN.md)
 
 Run commands from the repository root. The local examples work without a model. For a live class or shared board, [start the app](guide.md#set-up-the-full-app) first.
 
@@ -42,7 +42,7 @@ Use `tools/list` to discover the [tools and their schemas](https://modelcontextp
 | --- | --- |
 | `plan_diagram` | Supply a `prompt` and optional `layout` and `context`. With auto layout, `visuals: true` allows a card plan, an editable `title` and `drawing`, a validated `graphic` or an `image: true` suggestion. Auto cards can include an optional `art` ID and a parallel `icons` array of library IDs or `-`. The default remains cards. |
 | `validate_diagram` | Pass the diagram's `layout`, `title` and `items` directly. Works offline. |
-| `plan_outline` | Supply `topic` and `level` for ten headings in `outline`. |
+| `plan_outline` | Supply `topic` and `level` for ten headings in `outline`. The topic limit is 600 Unicode code points across outline, lesson and tutor calls. Preserve the full text, including whitespace, across calls. |
 | `generate_lesson` | Supply `topic`, `level`, zero-based `index` and `outline`. Start with `[]` and append each returned `plan.title`, or pass a complete outline. For an automatic length, send `slide_count: "auto"` on slide zero and reuse the returned count. Use `svg: true` with `images: "none"` to request optional `drawing` strokes in a 400 × 400 square with the origin at the top left. Add `guided: true` and `sceneVersion: 1` to request steps with stable IDs. Pass the previous page’s optional `study` unchanged as `priorStudy` on the next SVG request. For full continuity include `stepHistory` as shown below. |
 | `ask_tutor` | Supply `topic`, `level`, `page` and `question`. Optional `board: true` allows a sketch. Add `visuals: true` to let the model choose a private sketch, a calculated plot or a graph or image proposal. An optional `rampMotion` of `up` or `down` enables direction proposals on a ramp lesson. |
 | `render_relationships` | Supply a `network`, `flow` or `circuit` operation with its title and arguments. The tool validates typed links or complete routes and renders them offline. Declared split and merge IDs must have at least two distinct outgoing and incoming neighbors respectively. |
@@ -50,6 +50,7 @@ Use `tools/list` to discover the [tools and their schemas](https://modelcontextp
 | `render_geometry` | Pass a [measured diagram](#measured-diagrams) as `op`, `title` and `args`. The tool computes the drawing locally. |
 | `render_plot` | Choose `chart`, `wave`, `square`, `rotary`, `secant` or `vectors`. Charts return a graphic. Other plots return editable marks. |
 | `calculate` | Calculate ordered [arithmetic steps](#arithmetic-and-plots) with exact rational intermediates. |
+| `solve_sampling` | Compute [uniform draws](#uniform-draws) from disjoint groups or consecutive integer labels. |
 | `solve_science` | Calculate a [science or algebra problem](#science-and-measured-objects) from quantities in specified units. |
 | `measure_study` | Read a measured object or preview a change with synchronized diagram and narration cues. |
 | `compose_board` | Validate an image suggestion, message sequence, text annotation or free sketch. |
@@ -67,6 +68,7 @@ Use `tools/list` to discover the [tools and their schemas](https://modelcontextp
 | `wb_resize` | Set absolute `width` and `height`, keeping the top left fixed. Fixed-size objects reject unsupported changes. |
 | `wb_update_text` | Set `text` on an editable target. Omit `detail` to preserve it. Text edits and resizes on supported labels and cards reject unreadable fits below 12 board units. |
 | `wb_connect` | Connect object IDs `a` and `b`. Set `arrow` to false for an undirected line. |
+| `wb_reverse` | Reverse a directed link or a free arrow by its own `target` ID. Preserve its identity, label and style. A link with a reverse connection, a wire, an undirected line or an anchored arrow cannot be reversed. |
 | `wb_delete` | Delete `target`, remove its incident links and detach surviving dependents. |
 | `wb_relate` | Set `relation` on `target` relative to `other`. Omit `other` for `locked`. Set `enabled` to false to remove the relation. |
 | `wb_repair_layout` | Pass 1–24 IDs in `movable`, optional disjoint `locked` IDs, `canvas` and `constraints`. Unlisted objects stay put. Links follow their endpoints. Listing a link in `locked` preserves its path during this repair. |
@@ -116,7 +118,12 @@ The browser includes every committed guided step from the current class when sta
 {"topic":"Forest canopy","level":"Beginner","index":1,"outline":["Layers of a forest"],"slide_count":4,"svg":true,"images":"none","guided":true,"sceneVersion":1,"stepHistory":[{"steps":[{"stepId":"1.1","strokes":0,"cue":"Light at the treetops"},{"stepId":"1.2","strokes":0,"cue":"Shade beneath the canopy"}]}]}
 ```
 
-Copy the original step IDs and cumulative stroke counts from the response. Use the public card label or a short spoken excerpt (up to 36 characters) for each cue. Include the returned `study` alongside `steps` on each page that has one. Also copy the immediately preceding page’s study to `priorStudy` when present. Send exactly `index` pages, excluding inserted boards, chat, edits and draft steps. Omit `stepHistory` for legacy lessons without stable IDs.
+For `generate_lesson` and `ask_tutor`, send committed steps from the current lesson in playback order. Omit `stepHistory` for legacy lessons without stable IDs.
+
+- Copy the original `stepId` and cumulative `strokes` for each step. Use the public card label or a spoken excerpt of up to **210 Unicode code points** for `cue`.
+- Include each page’s returned `study` alongside `steps` when present. Pass the immediately preceding page’s study as `priorStudy`.
+- When generating a new page, send exactly `index` previous pages. Exclude answers, future pages, inserted boards, chat, edits and draft steps.
+- For guided non-SVG lesson generation, include `priorQuestions` with one public quiz question per preceding page. The MCP adapter supplies `sequential` internally.
 
 The server summarizes the steps in playback order within a fixed byte budget. It rebuilds quadratic point names, active connections, blocked nodes, sentence spans and arrows from the supplied diagram data. For a quadratic study it replaces earlier headings and prose excerpts with calculated slopes, vertical intercepts and distances from the anchor. It retains the assigned heading and future outline.
 
@@ -168,6 +175,33 @@ On the board, `requirements.example` can require a shared illustration. In `args
 
 Split crowded examples across steps. When continuing a lesson, keep the same lines and part IDs and send the changed annotations. Older calls using `tokens` still accept zero-based ranges, with `pointers` addressing tokens or `links` addressing spans.
 
+### Uniform draws
+
+Use `integer_draw` for one equally likely draw from consecutive integer labels. Pass the original conditions in source order. The tool enumerates the labels and calls `calculate` to check the probability.
+
+```json
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"solve_sampling","arguments":{"op":"integer_draw","title":"Winning labels","args":{"first":5,"last":16,"conditions":[{"kind":"remainder","divisor":3,"remainder":0},{"kind":"ending","digits":"6"}],"match":"any","language":"en"}}}}
+```
+
+Here 6 satisfies both conditions. The eligible labels are 6, 9, 12, 15 and 16, giving 5/12. Alongside `steps`, `results` and `answer`, the tool returns `outcomes` with the complete sorted label lists for each condition in `groups`, the labels meeting at least two conditions in `overlap`, the selected labels in `winners`, the population size in `total` and the reduced `numerator` and `denominator`.
+
+- The inclusive bounds `first` and `last` must lie between 0 and 9999. Use at most 1000 labels and 1 to 4 distinct conditions. Choose `language` as `en` or `zh`.
+- For `kind` set to `remainder`, supply a positive `divisor` up to 9999 and a nonnegative `remainder` smaller than it. A zero remainder selects multiples. For `ending`, use a string of 1 to 4 decimal digits in `digits`. Labels have no padding, so `"03"` matches 103 and excludes 3. For `range`, supply inclusive `first` and `last` between 0 and 9999.
+- Set `match` to `any`, `all`, `exactlyOne` or `none`. Every qualifying label contributes once regardless of how many conditions it satisfies. Mixed expressions and conditional probabilities are outside this operation. A direct MCP call uses the supplied values unchanged.
+- Draw fits up to 12 lines of 48 characters. Lessons have separate card and quiz limits. Oversized displays can be rejected even when the full result is available through MCP.
+
+Call `solve_sampling` with `op` set to `finite_draws`. The list of group sizes partitions one population. Each available item is equally likely on every draw. Groups are numbered from 1 in the supplied order. Set `replacement` to true only when the item is put back before the next draw.
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"solve_sampling","arguments":{"op":"finite_draws","title":"Draws","args":{"sizes":[4,2],"replacement":false,"events":[{"name":"One of each","sequence":[1,2],"order":"any","complement":false},{"name":"First then second","sequence":[1,2],"order":"fixed","complement":false}]}}}}
+```
+
+The tool returns `steps`, ordered `results` and an `answer`. The example gives 8/15 for either order and 4/15 for just the named order. Use a repeated group number for another draw from the same group. Set `complement` to true to subtract the selected probability from one. A client that already initialized a legacy session can omit `_meta`.
+
+- Supply 2 to 8 positive integer sizes, each at most 125,000,000,000. Give 1 to 6 events distinct names of up to 32 printable characters, without an equals sign or outer whitespace.
+- Each event describes 1 to 4 draws. The listed sequence must be possible. Each calculation fits at most eight arithmetic steps, including any permutation factor and complement. A four-draw unordered event with multiple groups uses all eight steps before a complement. Arithmetic and display size limits also apply.
+- The operation covers one sequence or one composition per event and their complements. Conditional questions and unions of different compositions require a different calculation. A direct MCP call uses the supplied arguments as written.
+
 ### Science and measured objects
 
 For classical mechanics, Einstein relativity, quantum mechanics, mathematics, chemistry and biology, select Auto Draw or ask board Chat for a calculation with the original measurements and units. For example, ask “A clock on a ship moving at 0.6c measures 8 seconds. How much time passes in the lab?” A client can use the [Lean subject library](#lean-subject-library) to make the same calculation directly. The catalogue lists the assumptions and available result quantities.
@@ -185,9 +219,18 @@ Pass `op`, `title` and `args` to `solve_science`. Supply all listed quantities a
 | `kinetic_energy` | `massKg`, `velocityMps` | K = mv²/2 in J |
 | `motion_1d` | `initialMps`, `accelerationMps2`, `seconds` | Final velocity in m/s and signed displacement in m at constant acceleration |
 | `linear_equation` | `a`, `b`, `c` | Unique solution of ax + b = c for nonzero a |
+| `parallel_dc` | `volts`, `ohms` | Ideal DC source with two to six parallel branches, one positive resistor each. Returns the common voltage, branch currents in order and total supply current. |
 | `series_dc` | `volts`, `ohms` | Ideal DC source, total resistance, current and voltage drops across one to six positive resistances in order |
 
+Both DC operations take a positive voltage and an ordered array of resistances. Keep repeated values when two devices have the same rating. The single-path operation shows each drop as the common current times the corresponding resistance. The parallel operation shows why each branch uses the source voltage and adds all branch currents. Use `parallel_dc` only for this topology. Switches, mixed networks and resistance changes are outside its contract.
+
 For `series_dc`, supply `ohms` as an array. Optionally include `"change":{"index":0,"ohms":8}` in `args` to compare the circuit with an 8 Ω first resistor. Guided lessons use a `circuit` study with component IDs for this case.
+
+For parallel branches, call `solve_science` with these arguments. The branch currents are 3 A, 2 A and 2 A in order, giving 7 A at the source.
+
+```json
+{"op":"parallel_dc","title":"Branch currents","args":{"volts":12,"ohms":[4,6,6]}}
+```
 
 For `measure_study`, set `op` to `study_reading`. Include the original `study` and a `target` in `args`. Omit both `open` and `value` to read the current result. Supply a new numeric `value` for a comparison with `before` readings and a `preview`. Each preview cue gives the spoken text and cumulative drawing count in `strokes`. Set `language` to `en` (default) or `zh`.
 
@@ -224,6 +267,33 @@ The [Lean specification](../src/lean/Science.lean) checks algebraic identities u
 ### Arithmetic and plots
 
 For `calculate`, set `op` to `calculate` and supply a title and one to eight entries in `args.steps`. Each step contains `kind`, `left` and `right`. Use `add`, `subtract`, `multiply`, `divide`, `percent` (left percent of right) or `power` (integer exponents from −12 to 12). An operand is a number within ±10¹² or a previous result such as `"r1"`. An optional `args.unit` labels the final result without converting units. The tool rejects division by zero, forward references and excessively large results. It shows nonterminating values as fractions.
+
+For two to eight named answers, use the default `working` format and omit the shared `unit`. Each row in `args.results` names one distinct step. A named step can feed later steps. Every step with no later consumer must appear in the list. Use distinct name and unit pairs. Names are limited to 32 characters and units to 12. An empty string denotes a dimensionless output.
+
+For generated worksheets, the app verifies the calculation and its presentation separately. A request limited to the final values can hide the working after independent confirmation. A request for the general term of a repeated multiplicative process can include a formula when the source specifies the initial measurement, retained factor and variable names. The app calls `calculate` to verify each requested evaluation against the named results. Direct `calculate` calls keep the full working for named answers.
+
+For generated probability worksheets, a verifier can check uniform sampling with or without replacement. It compares each ordered sequence or unordered composition separately and uses additional `calculate` calls for the conditional factors. This check supports up to eight groups and four draws per requested event. Supply the group counts and make clear whether the order matters.
+
+Use `divide` with the percentage and 100 to obtain a multiplier. The `percent` operation applies the percentage to its right operand. Its result has the right operand's unit.
+
+```json
+{
+  "op": "calculate",
+  "title": "Travel time",
+  "args": {
+    "steps": [
+      {"kind": "divide", "left": 150, "right": 3},
+      {"kind": "add", "left": "r1", "right": 12}
+    ],
+    "results": [
+      {"step": "r1", "name": "Moving", "unit": "min"},
+      {"step": "r2", "name": "Including stops", "unit": "min"}
+    ]
+  }
+}
+```
+
+The tool returns the ordered rows with `value` strings `"50"` and `"62"`, the equations in `steps`, and the labeled summary in `answer`. The caller cannot supply a value in a result row. A direct MCP call validates the arithmetic structure. In hosted planning a separate reader also checks the request, the correspondence between goals and steps, and the units. A second plan built from the question and the requested quantities must produce the same ordered values. Its private tool result is used only for checking. If the plans disagree, the application withholds the proposed answer and quiz key.
 
 For `render_plot`, use `square` with an integer `domain` for y = x². Use `secant` for a requested slope or tangent with `coefficients`, `anchor`, `samples` and `tangent`. Use `wave` with `function`, `initial` and `cycles` for sine and cosine. Each `vectors` arrow takes a board-space `origin`, positive `length`, `angle` in degrees counterclockwise from right and a `color`. The frame is 900 × 400 and y increases down the board. The tool rejects arrows that would be clipped.
 
@@ -269,7 +339,9 @@ The operation covers a side view with all centers on one axis and a shadow that 
 
 ### Editing a shared section
 
-Read the scene first and substitute real IDs for the sample IDs. Include the latest `revision` when editing to detect intervening edits. After each successful edit use its returned revision. The result lists changed IDs, affected links and the sum of absolute x and y displacements in board units. No-op calls add no history entry. If an acknowledgement times out, read the scene again before retrying a relative move.
+Call `wb_get_scene` before each edit. Use the authorized objects, selection and `revision` from that scene. Check `changed`, `affectedLinks` and the reported displacement after an edit. Read the scene again after edits, undo, redo, manual changes or model switches. If an acknowledgement times out, refresh the scene before retrying a relative move. No-op calls add no history entry.
+
+The samples below show separate calls. Replace the IDs and revisions with values from a fresh scene.
 
 Modern client example
 
@@ -279,6 +351,14 @@ Modern client example
 {"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_move_group","arguments":{"target":"car-01","dx":120,"dy":0,"preserveRelations":true,"revision":"v2"}}}
 {"jsonrpc":"2.0","id":27,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_place_relative","arguments":{"target":"annotation","anchor":"last-row","side":"below","gap":16,"align":"center","revision":"v3"}}}
 ```
+
+To reverse a directed link or free arrow, use its own ID. For example, if `wb_get_scene` lists link `edge-3` at revision `r7`, send this request on the initialized connection.
+
+```json
+{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"wb_reverse","arguments":{"target":"edge-3","revision":"r7"}}}
+```
+
+To remove a link, use `wb_delete` with its ID and the current revision. Deleting a node also removes its incident links.
 
 Earlier clients after initialization
 
@@ -292,6 +372,8 @@ Earlier clients after initialization
 Use `attached_to` and `moves_with` to preserve relative positions. For a nested group, attach the wheels and velocity arrow to the car, then attach its label to the arrow. A `points_to` arrow aims at a rectangular target's boundary. The `inside`, `below` and `aligned_with` checks enforce containment, vertical order and equal center y respectively. A contained child follows its container on group moves. Links update from endpoint IDs. For old drawings without explicit relationships, supply `members` or set the relationships first. Template rearrangement is unavailable when locks or explicit relations involve the diagram.
 
 To move an annotation below a table, use its last row as the anchor. `wb_place_relative` starts at the requested minimum gap (default 0) and scans away from the anchor to the first clear position. It holds the perpendicular alignment fixed. For above and below, `start`, `center` (default) and `end` align the left edges, centers and right edges respectively. For left and right they align the top edges, centers and bottom edges. The operation preserves text and sizes and creates no lasting relation. A placement that violates a relation or hides a link is rejected.
+
+For model edits the app sends the current scene and the instruction to a second reader without the proposed command. Each reading must choose the same operation and effective arguments against the same revision. The comparison uses registered defaults and the current board boundary for omitted layout bounds. It preserves the original call. An explicit false value still differs from a true default. A well-formed command missing a required argument can trigger one fresh request. The planner withholds the incomplete command and checks that the new reading preserves each supplied argument. An ambiguous request, unknown ID, stale revision or conflicting reading stops the edit. Explicit tool calls from an MCP client use their supplied arguments directly.
 
 The browser's **Edit** action also supports selecting an independent text item or note and a reference card or shape, in either order. This authorizes only `wb_place_relative` with the text as the target. The client sends request-specific IDs, the revision and the two selected objects' visible text, type and bounds. The page title, saved IDs, answer fields and other objects stay local.
 
@@ -334,6 +416,8 @@ For a sentence with a single copied word, read `whitescroll://schema/word-copy` 
 For an isolated direction check, read `whitescroll://schema/copy-link` and call `validate_copy_link` with `{"reading":{"evidence":"Point back to the printed verb.","tail":"inserted","head":"printed"}}`. The tool checks the endpoint roles and excerpt format. In Chat and Draw the independent verifier also checks that the excerpt occurs verbatim in the request.
 
 ### Sketch objects and pointers
+
+For a named connection port, call `validate_component` with a reading such as `{"reading":{"ports":[{"owner":3,"peer":1,"direction":"in","name":"Data","evidence":"Sensor connects to Data on Hub"}]}}`. The numbers identify the subject bearing the port and its peer. Direction is relative to the owner. Use an empty list when the request names no ports. The planner checks the quote, the arrow and the location of the visible label separately. A standalone network node cannot stand in for a port caption.
 
 When the sketch reviewer leaves text unassigned, the planner can ask `validate_component` for a reading such as `{"reading":{"captionRoles":[{"mark":4,"owner":1,"literal":"A","evidence":"label it A"}]}}`. Use the main shape number for an identifying caption and zero for an independent note. Both readings must agree on every pending ID, owner and literal. Existing assignments stay fixed and the complete reading must pass `validate_sketch` and the rendered inventory check.
 
@@ -447,6 +531,24 @@ For a directed graph containing both plain and labeled edges, a reviewer can cal
 
 Use `validate_network` for independent readings of a directed graph with a disputed fork or key. Provide one object for each directed connection. Use an empty caption for a plain edge. Set `legend` only for a key explaining edge types. A required `split` or `merge` must have distinct neighbors in the corresponding direction. The planner compares the full set of edges and preserves their endpoints when correcting a generated draft.
 
+### Cartesian working
+
+Call `render_geometry` with `op` set to `plane`. Put `work` alongside the points or curve in `args`. Supply measurements and coefficients only. The tool returns the calculation in `answer` and includes each step as editable text in `drawing`.
+
+```json
+{"op":"plane","title":"Survey","args":{"points":{"L":[1,2],"M":[4,6],"N":[7,1]},"paths":[["L","M","N","L"]],"work":{"unit":"cm","measures":[{"kind":"distance","refs":["L","M"]},{"kind":"triangleArea","refs":["L","M","N"]}]}}}
+```
+
+Use one common length unit or `""`. The tool squares that unit for areas. Each `distance` uses two distinct points. Each `triangleArea` uses three distinct noncollinear points. A measurement cannot be repeated by reversing its references.
+
+```json
+{"op":"plane","title":"Motion","args":{"curve":{"coefficients":[-2,12,0],"domain":[0,6],"features":[]},"work":{"symbols":["t","z"],"units":["s","m"],"solve":["maximum","laterZero"]}}}
+```
+
+Give axis symbols and units in horizontal, vertical order. Use bare variable names. An empty symbol defaults to `x` or `y` and an empty unit omits the unit. Choose up to three calculations from `vertex`, `minimum`, `maximum`, `zeros`, `laterZero` and `yIntercept`. Extrema include endpoints. `zeros` reports real roots on the closed interval and `laterZero` excludes the left endpoint. An unavailable requested point is an error. A solved turning point, roots and vertical intercept receive labels automatically. The same three-query limit applies to point measurements. A plane holds up to 12 legend rows with at most 38 characters per line of working.
+
+For independent review, `validate_operands` accepts a `reading` with `curveWork` and a verbatim `evidence` excerpt. For named input points use `pointWork`, a list of `coordinates` with `name` and `xy`, the original `lengthUnit` word or symbol and `evidence`. The two work fields use the corresponding `work` schemas above. The length unit is empty when no units or measurements are requested. Hosted Draw and Chat check the request separately from the proposed drawing. Direct MCP calls use the supplied fields as given.
+
 ### Coordinates and transformations
 
 For Cartesian reference lines, `render_geometry` accepts `{"op":"plane","title":"Survey","args":{"points":{"A":[2,3]},"guides":[{"axis":"y","value":-2}]}}`. A reviewer can call `validate_operands` with `{"reading":{"paths":[],"guides":[{"axis":"y","value":-2}],"reflections":[],"evidence":"Show y = -2"}}`. Each requested reflection supplies `original` and `image` point names and a `line` with the same axis and value format. The hosted planner binds the excerpt to the original request and checks the coordinates.
@@ -487,7 +589,7 @@ The layout is schematic. Length labels do not set the drawing scale. The rendere
 
 ### Charts and motion
 
-For a quadratic on a closed interval, use `render_geometry` with `{"op":"plane","title":"Quadratic","args":{"curve":{"coefficients":[2,4,-6],"domain":[-4,3],"features":["vertex","zeros"]}}}`. The three coefficients give the terms of ax² + bx + c in descending order. Use `features` to select the vertex, zeros, `yIntercept` or endpoints. An empty list draws just the curve and axes. Keep point paths and curves in separate requests. A reviewer can pass the same `curve` and a verbatim `evidence` excerpt inside the `reading` field of `validate_operands`. A conflicting interval, equation or geometry type stops publication. Changing requested labels requires two agreeing readings.
+For a quadratic on a closed interval, use `render_geometry` with `{"op":"plane","title":"Quadratic","args":{"curve":{"coefficients":[2,4,-6],"domain":[-4,3],"features":["vertex","zeros"]}}}`. The three coefficients give the terms of ax² + bx + c in descending order. Use `features` to select the vertex, zeros, `yIntercept` or endpoints. With no working requested, an empty list draws just the curve and axes. Keep point paths and curves in separate requests. A reviewer can pass the same `curve` and a verbatim `evidence` excerpt inside the `reading` field of `validate_operands`. A conflicting interval, equation or geometry type stops publication. Changing requested labels requires two agreeing readings.
 
 For a pie chart, call `render_geometry` with `{"op":"pie","title":"Blend","args":{"total":50,"unit":"g","parts":[{"name":"Oats","value":35},{"name":"Seeds","value":null}]}}`. Give 2–5 distinct names in order. Use one unit throughout, or `""` for counts. Use `null` for an unstated total when every amount is known. A positive stated total permits one unknown amount. The renderer computes the remainder and percentages, then links each nonzero sector to its legend row. Zero amounts stay in the legend.
 
@@ -587,11 +689,13 @@ Use the original sentence, including punctuation and internal spaces. Copy the t
 
 ### Lessons and follow-ups
 
+Use the same `topic` for `plan_outline`, `generate_lesson` and `ask_tutor`. For example, start with `{"topic":"How does a map show a winding path?","level":"Beginner"}` in `plan_outline`.
+
 For automatic visual selection, call `plan_diagram` with `{"prompt":"Map the dependencies in a publishing workflow","visuals":true}`. The model can return a card plan, an editable `title` and `drawing`, a validated `graphic` or an `image` suggestion. A suggestion does not submit an image job. Optional `art` and `icons` fields on automatic cards reference the illustration library. Omit `visuals` for the original card-only result. In board chat, `ask_tutor` accepts `"board":true,"visuals":true` to enable the same graph and image proposals.
 
 For an ordinary guided lesson, call `generate_lesson` with `{"topic":"Calculate the amount of substance for 24 g with molar mass 12 g/mol.","level":"Intermediate","index":0,"outline":[],"slide_count":3,"images":"none","guided":true,"sceneVersion":1}`. A numerical page uses a registered calculator for its working, example and quiz. The server validates and executes the operation locally. A qualitative page can quote quantities supplied in the topic. Neither mode requires an image provider.
 
-For a guided SVG lesson, call `generate_lesson` with `{"topic":"Reading a quadratic graph","level":"Intermediate","index":0,"outline":[],"slide_count":"auto","svg":true,"images":"none","guided":true,"sceneVersion":1}`. On the next page, increment `index`, append the returned heading to `outline` and reuse `slide_count`. If the result has a `study`, pass it unchanged as `priorStudy`. To include all earlier guided steps, send `stepHistory` in page order. Each entry contains `steps` with the original `stepId`, cumulative `strokes` and a short public `cue` of up to 36 characters, plus that page’s `study` if present. The server checks the order and recalculates supported marks. Use the same arguments with either MCP handshake. See the [protocol and drawing examples](#tools-and-resources).
+For a guided SVG lesson, call `generate_lesson` with `{"topic":"Reading a quadratic graph","level":"Intermediate","index":0,"outline":[],"slide_count":"auto","svg":true,"images":"none","guided":true,"sceneVersion":1}`. On the next page, increment `index`, append the returned heading to `outline` and reuse `slide_count`. Follow [Lesson history](#lesson-history) for `priorStudy` and `stepHistory`. The server checks the order and recalculates supported marks with either MCP handshake.
 
 Guided SVG slides can also include a `view` on each step. Copy the complete sequence when passing history to either tool, for example `{"steps":[{"stepId":"1.1","strokes":2,"cue":"Source","view":"figure"},{"stepId":"1.2","strokes":5,"cue":"Next link","view":"change"},{"stepId":"1.3","strokes":5,"cue":"Continue","view":"keep"}]}`. The first step can show all revealed marks (`figure`) or follow additions (`change`). Later steps can also preserve the preceding region while including additions (`keep`). Older slides can omit the entire sequence. The browser computes the zoom from the actual screen and label sizes. Pan or zoom to take control, then use Fit to resume automatic framing. The class stores the choices without device coordinates.
 
@@ -610,6 +714,24 @@ Lean checks the selected text occurrence, ordered measurements and page transiti
 For diagnostics, the final lesson event reports `pageChecks` and `slideProposals` on these pages. An unchanged measured page can have `slideProposals: 0`. Optional `comparedInputs`, `reviewedInputs`, `readingRepairs`, `pathChecks` and `repaired` identify the checks and corrections that ran.
 
 For a follow-up, `ask_tutor` also accepts public lesson steps. For example, send `{"topic":"Plant growth","level":"Beginner","board":true,"page":"Seeds","question":"What changed?","lessonIndex":0,"stepHistory":[{"steps":[{"stepId":"1.1","strokes":0,"cue":"Dry seed"},{"stepId":"1.2","strokes":0,"cue":"Seed after watering","edited":true}]}]}`. Use the zero-based lesson index and include every completed page through that page. During a partial reveal, omit the current page and put only revealed material in `context`. If no pages are complete, omit both history fields. The browser refreshes these inputs on each request, including after undo or redo. An edited cue records public wording. It cannot change a computed value. Omit a study when the user has detached or removed the diagram.
+
+#### Lesson reviews
+
+Read `whitescroll://schema/statement` and send each review as a separate `validate_statement` call. For a conceptual follow-up, a page review can supply `goal`, `givens`, `conditions`, `units`, `novelty`, `factual` and `evidence`. Check disclosure separately with only the prompts visible. For example, use `{"reading":{"leakage":"match","evidence":"Ask a new practice question."}}` when the quoted words occur in the request. The older `brevity` and `evidence` reading remains available.
+
+| Review | Example arguments |
+| --- | --- |
+| `lessonChoices` identifies the selection task for each question, without seeing the answer | `{"reading":{"choices":[{"field":"steps.0.say","basis":"reported","demand":"unique","count":"one"},{"field":"question","basis":"classified","demand":"any","count":"many"}]}}` |
+| `lessonBounds` extracts limits from the request and available paths | `{"reading":{"length":[{"fields":["notes"],"unit":"sentences","relation":"atMost","count":2,"evidence":"Use at most two sentences for the summary."}]}}` |
+| `lessonRedundancy` nominates removable wording on the page | `{"reading":{"redundancy":"mismatch","field":"notes","evidence":"To repeat the same point,"}}` |
+| `lessonRevision` assesses a candidate against the original field | `{"reading":{"candidate":"1","meaningPreserved":"match","improved":"match"}}` |
+
+- For `lessonChoices`, copy each assigned field once. A `reported` question asks which items a source identifies. A `classified` question asks which items satisfy a property. Count the eligible occurrences (`zero`, `one`, `many`) independently of the requested selection (`unique`, `any`, `all`). Use `other` with `none` and `na` for questions outside this task. Use `ambiguous` with `none` and `na` for conflicting readings with different answers.
+- For `lessonBounds`, use an empty `length` list when the request sets no explicit character or sentence limit.
+- If `lessonRedundancy` finds no repetition, return `match`, an empty `field` and a request excerpt.
+- For `lessonRevision`, select `1`, `2` or `reject`. An independent `lessonField` review checks the assigned requirement against a quotation from the target field. For a `selection` objection, quote the assigned question.
+
+Return `{"reading":{"status":"unclear"}}` when uncertain. A schema-valid reading alone cannot authorize an edit. See the [guard audit](lean-runtime.md#guard-audit) for binding and counting rules and [claim reviews](#claim-reviews) for factual and scope checks.
 
 ### Networks and routes
 
@@ -757,11 +879,69 @@ An MCP client can read `whitescroll://schema/linear-theorem` and call `formalize
 
 Check `verified` before presenting the result as a proof. Without native Lean, the tool returns a proposed script with `verified: false`. The `statementId` identifies the exact declaration. Direct MCP calls work offline and do not ask a model to interpret prose.
 
-Read `whitescroll://schema/statement` and call `validate_statement` to validate a second reading. This tool checks the input structure. The planner separately checks the excerpt against the request and compares the formalizations. For a theorem, use `{"reading":{"statement":…,"evidence":"…"}}` with the theorem's `args` as `statement`. For a calculation, supply a verdict on each dimension.
+In a guided lesson, the calculation menu can also expose the `chart` branch of `render_plot`. The tool supplies the plotted marks and the worksheet rows. A separate review checks the lesson heading, requested results and teaching text. The host maps the marks to the lesson viewport and keeps the quiz separate.
+
+#### Reading a calculation
+
+To validate an independent reading of formula inputs, call `validate_operands` with a `reading` object containing `quantities` and `evidence`. Give each quantity a unique `field` path and a numeric `value` in the operation's unit. Array positions start at zero, as in `ohms[0]`. Quote the source in `evidence`. Use `{"reading":{"status":"unclear"}}` for missing inputs. The tool validates the reading's shape. WhiteScroll separately checks the quote against the original request and compares the input values before displaying a calculation.
+
+Read `whitescroll://schema/statement` and call `validate_statement` to validate a second reading. This tool checks the input structure. The planner separately checks the excerpt against the request and compares the formalizations. For a theorem, use `{"reading":{"statement":…,"evidence":"…"}}` with the theorem's `args` as `statement`. For a calculation, supply a verdict on each dimension. For example, a reviewer can confirm all four dimensions of a sum.
 
 ```json
 {"reading":{"goal":"match","givens":"match","conditions":"match","units":"match","evidence":"Find the sum of 2 and 3."}}
 ```
+
+#### Claim reviews
+
+For a conceptual follow-up, send `claimChecks` and verbatim source `evidence` inside `reading`. Give each group one integer `id`, a short factual `constraint`, a `verdict` of `match`, `mismatch` or `unclear`, and a `scope` of `supported`, `assumption` or `unclear`. Use `assumption` if a claim requires an unstated condition, even when its facts match. Account for every step, summary, example, quiz premise and answer. The gate requires complete agreement on both judgments. When a request includes `inspect`, use all the supplied groups for context and return rows only for those IDs. Preserve the original IDs even if the first assigned ID is greater than one. Quote the original request in `evidence`.
+
+A fact can match while the conclusion depends on an unstated assumption. The following review blocks the claim.
+
+```json
+{"reading":{"claimChecks":[{"id":1,"constraint":"The sign can reverse if the opposing effect dominates.","verdict":"match","scope":"assumption"}],"evidence":"Compare the two effects."}}
+```
+
+When a citation clarification supplies `sourceExcerpt`, read the entire request again. Return `claimChecks` and the boolean `sourceApplies` as the only fields of `reading`. Use `true` if the excerpt identifies the task, `false` if unrelated, or return `{"reading":{"status":"unclear"}}` when uncertain. The planner binds the original passage to the fresh review. It requires the same IDs, factual verdicts and scope judgments. Only the planner can perform that comparison. A successful call to `validate_statement` validates the form of the reply.
+
+```json
+{"reading":{"claimChecks":[{"id":1,"constraint":"The competing effect can reverse the sign.","verdict":"match","scope":"assumption"}],"sourceApplies":true}}
+```
+
+For recall cards the first request contains only `cue` groups. Check the premise of the spoken prompt and its caption without access to the proposed solution. An open question can have a negative answer or several valid answers. A request for a justification can presuppose a false claim. A separate review then checks the full page, including the answers. The host assigns at most three IDs per request and at most two when the context contains composite teaching steps. Every assigned ID needs both judgments. A conflicting clarification cannot approve the disputed draft. If a revision teaches a unit conversion, check the operation, both units and the direction of the ratio.
+
+#### Quiz and worksheet reviews
+
+For a recall repair, use the exact public question. Return `quizTask` points for the tested outcome and named items. Keep their IDs when reading the revision.
+
+For a quiz, make separate `validate_statement` calls. Given “At fixed speed, how does changing distance affect time?” the reader of the question could return the following.
+
+```json
+{"reading":{"quizTask":{"demand":"both","points":[{"id":1,"words":"speed","role":"fixed"},{"id":2,"words":"distance","role":"vary"},{"id":3,"words":"time","role":"target"}]}}}
+```
+
+Identify up to twelve distinct concepts with exact, unique question excerpts. Use `increase`, `decrease`, `vary`, `fixed` or `condition` for inputs and constraints. Use `vary` for changes that can go either way. Number concepts from 1. When asked to compare a rewording, follow the supplied IDs by meaning, regardless of position. Classify each requested outcome separately. Use `necessity` for an explicit test of a requirement, `sufficiency` for a test of whether a condition is enough and `target` otherwise. A single question can include several of these roles.
+
+For the answer “At a fixed speed, time is proportional to distance.” the second reader receives the question, original task, assigned outcome IDs with excerpts and the candidate answer. Supporting steps and captions are excluded. Quote the relationship from the answer itself. A single general law can cover both directions.
+
+```json
+{"reading":{"quizResponse":{"extent":"both","covered":[{"role":"target","id":3,"words":"time is proportional to distance"}],"conditions":"supported","necessity":"absent","guarantee":"absent"}}}
+```
+
+In `covered` cite only the outcomes the answer addresses. Assign a role to each cited outcome using the question itself. Omit any missing outcome. Use `one` for a single direction or a task without variation. An input with role `vary` requires an answer that covers both directions even if the reported `demand` was `one`. Report `missing` for an unstated condition and `assumed` for an unsupported claim of necessity or certainty. An explicit claim can be `justified`. Use `absent` when there is no such claim. A reading with `status` set to `unclear` cannot approve a quiz. The host checks the exact excerpts and compares both readings before publication.
+
+For a worksheet dependency review with `inspect`, return just the assigned passage. Copy `inspect` to `field` and give an array of `claims`, including an empty array if the passage makes no complete formula claim. For example, a question that only asks what changes can return `{"reading":{"dependencies":{"field":"question","claims":[]}}}`. Only the answer review can receive an additional `quiz` for context. Every quote must come from `passage`. A missing, repeated or unassigned field blocks the combined result.
+
+The full worksheet form remains available for a complete review without `inspect`. Return `dependencies` in `reading` with `notes`, `question` and `answer` arrays. Each row identifies one output in `result`, quotes a continuous `claim` from that field and lists `inputs`. Each input contains an exact `words` excerpt from the claim and a `node` ID from the supplied terms. An ID can be an operand position or a complete intermediate. Each field can claim a complete formula once per output. Use an empty array for a field with no exhaustive claim and return an unclear reading if the mapping is ambiguous.
+
+For example, given a worksheet that multiplies a rate in `r1.left` by elapsed time in `r1.right`, the answer alone might state the formula.
+
+```json
+{"reading":{"dependencies":{"notes":[],"question":[],"answer":[{"result":"r1","claim":"Distance equals speed times time.","inputs":[{"node":"r1.left","words":"speed"},{"node":"r1.right","words":"time"}]}]}}}
+```
+
+The tool checks the response shape. The host verifies each quotation, the permitted ancestors of that result and the complete input coverage against the executed calculation. This reading does not execute arithmetic.
+
+#### Calculation format and units
 
 For a generated Draw or Chat calculation, a reviewer can report a presentation dispute instead of a verdict. Use this form only if a different available format would satisfy the request with the same calculation.
 
@@ -807,6 +987,8 @@ The result includes `drawing`, `steps` and `answer`. Each `dots` mark holds one 
 
 To ask for missing data, `validate_response` accepts a reading with `clarification` and `evidence`. The question must fit on one line of at most 160 characters without decimal digits. The planner separately requires the evidence to appear verbatim in the request.
 
+For example, if the request mentions “average speed” and omits the duration, the reviewer could send `{"reading":{"clarification":"What duration was measured?","evidence":"average speed"}}`. A clarification alone cannot authorize a calculation.
+
 ### Lean subject library
 
 When the Lean target count requires separate results, the correction request uses the same worksheet scope for the operation list, provider tools, local grammar and result check. It excludes the single-result `calculate` tool. The worksheet must supply a distinct named output for each confirmed target. A missing output blocks the response.
@@ -842,7 +1024,7 @@ The result is `β_lab = 40/41 c`. Change `objectBeta` to `1.1` and run it again.
 
 ### Python subject library
 
-The [Python API](../src/subjects/numerical) covers 119 worksheets across the same six subjects. Use `solve(subject, op, **inputs)` for any of the 83 exact calculations or 36 numerical ones. The numerical operations also have named functions in each subject module. Both entry points validate the same units, keys and domains as the MCP tools.
+The [Python API](../src/subjects/numerical) covers 120 worksheets across the same six subjects. Use `solve(subject, op, **inputs)` for any of the 84 exact calculations or 36 numerical ones. The numerical operations also have named functions in each subject module. Both entry points validate the same units, keys and domains as the MCP tools.
 
 ```python
 from src.subjects.numerical import classical, solve
@@ -861,6 +1043,68 @@ For MCP, read `whitescroll://python` for numerical operation IDs and `whitescrol
 ```
 
 The answer is pH ≈ 4. Each numerical reading includes the floating-point `estimate` and a display string `value`. The reply identifies the calculation backend as `python`, sets `approximate` to true and records the input validator in `guardBackend`. All six modules work offline with the standard library. See [available calculations and numerical limits](lean-runtime.md#python-numerical-worksheets).
+
+### Calculations on measurements
+
+Keep the observations in their original order, including duplicates. Choose the operation by the requested presentation.
+
+| Client call | Inputs |
+| --- | --- |
+| `solve_science` with `statistics` | Supply `values` and `work`. The result has `steps` and an `answer`. |
+| `render_geometry` with `bars` | Add `work` to direct readings with `initial` set to null. Match `yUnit` to the shared bar unit. |
+| `render_plot` with `chart` | Add `work` to the original points. Calculations use the vertical readings. A numeric line can also use consecutive intervals. |
+
+For example, send this to `solve_science` to sort a sample and find its median and range.
+
+```json
+{"op":"statistics","title":"Lengths","args":{"values":[5,2,2,7],"work":{"queries":["ascending","median","range"],"language":"en","xUnit":"","yUnit":"cm"}}}
+```
+
+The optional Boolean `work.resultsOnly` suppresses the original list and intermediate arithmetic. Set it to `true` for final values alone. In a one-result worksheet this leaves `steps` empty. For charts it retains all plotted measurements and labels.
+
+The sorted values are 2, 2, 5 and 7 cm. The two central values give a median of 3.5 cm. The final answer gives the range of 5 cm.
+
+For a velocity trace that crosses zero, send this to `render_plot`.
+
+```json
+{"op":"chart","title":"Motion","args":{"type":"line","points":[[0,3],[4,-1]],"xLabel":"Time (s)","yLabel":"Velocity (m/s)","work":{"queries":["rates","area","distance"],"language":"en","xUnit":"s","yUnit":"m/s"}}}
+```
+
+The slope is −1 m/s². Signed area gives 4 m of displacement. The two triangles on either side of the zero crossing contribute 4.5 m and 0.5 m to the distance of 5 m.
+
+- Use `en` or `zh`. Give the measured unit in `yUnit` and the horizontal unit in `xUnit` for interval work. Use an empty string for an unused unit. Each unit allows up to 12 characters.
+- For a whole sample, request `ascending`, `descending`, `minimum`, `maximum`, `sum`, `mean`, `median` or `range`. Choose at most one ordering.
+- On a numeric line, `initialValue` and `finalValue` return the first and last vertical readings in their measured unit. `netChange` returns the last vertical reading minus the first. `averageRate` divides this signed change by the entire horizontal span, including any flat sections. Each takes one line of working. For cumulative distance over time these give the distance covered and average speed. For signed position they give displacement and average velocity. Supply the original axis units. All horizontal coordinates must strictly increase.
+- For a line specified by successive constant rates, the source reader can submit `lineStages` with `xStart`, `yStart` and ordered `stages` containing `duration`, signed `rate` and a verbatim `excerpt` per interval. Include `stageWork` with both original axis units, `queries`, `language` and `resultsOnly`, plus `scales` and `evidence`. Two source readings must agree. Each interval contributes one endpoint, including holds. For a model proposal only, the verifier can convert the exact signed change of an interval to its absolute level at the same position. A different origin, moved point, missing endpoint or unrelated value fails verification. Direct `render_plot` arguments still require explicit points and retain the submitted values.
+- On a line with strictly increasing numeric coordinates, use `rates` for signed slopes, `decreaseRates` for their negatives, `area` for signed integrals or `distance` for absolute area under a velocity graph. Distance requires a registered speed unit with the matching horizontal time unit. Convert inconsistent scales before making the call.
+- Request one to six distinct tasks in display order. The worksheet supports up to 12 observations, subject to the renderer's own limits. It allows eight lines of working with up to 56 characters per line. Multiple intervals produce a line per interval plus a total for each integral.
+
+For a line that includes a pause, call `render_plot` with these arguments. The level rises 9 cm over 6 h, so the average rate is 1.5 cm/h.
+
+```json
+{"op":"chart","title":"Level","args":{"type":"line","points":[[2,5],[4,5],[8,14]],"work":{"queries":["netChange","averageRate"],"language":"en","xUnit":"h","yUnit":"cm"}}}
+```
+
+For an explicit chart scale, add `scales` to the chart or bars arguments. Each entry describes one numeric axis with one to ten equal intervals. For example, `"scales":[{"axis":"y","lower":-4,"upper":8,"step":2}]` marks seven ticks including both limits. All data must fit, including the baseline of a bar or area calculation and any reference line. The value axis is `y` on vertical bars and `x` on horizontal bars. Omit `scales` or use `[]` for automatic spacing. A crowded bar drawing may require fewer ticks.
+
+For a separate `validate_operands` reading, supply `reading.chartView` (`sample`, `bar`, `line`, `scatter` or `unspecified`), `reading.chartWork` (the same fields as `work`), `reading.observations` and verbatim `reading.evidence`. In a full reading include `reading.chartWork.resultsOnly`, `reading.scales` and a separate `reading.rateUnit`. Use an empty string when the question gives no literal slope unit. Otherwise quote the complete unit. For example, a level in cm over time in h can use `"rateUnit":"cm/h"` while retaining `"yUnit":"cm"` and `"xUnit":"h"`. If a chart needs no additional calculation, use empty arrays for the queries and observations. For an ambiguous task use `{"reading":{"status":"unclear"}}`. The service reads the marks and requested work separately. Changes to work or tick spacing need matching independent readings, with the original points and other arguments protected. Direct calls and file imports do not ask a model to reinterpret the data.
+
+### Worksheet units and precision
+
+Check the operation's input schema for `args.report`. All numerical worksheets, the exact library's shared-length formulas and the scalar and motion worksheets in `solve_science` accept this optional object. Supply both fields when using it.
+
+- `lengthUnit` is the common scale of all lengths in a homogeneous geometry problem. Use a listed symbol, or `""` for dimensionless data and fixed-unit formulas. The resource metadata lists `lengthInputs` and the output exponents in `lengthPowers`. An exponent of two squares the unit. This field never converts a value between scales.
+- `rounding` contains one `{symbol,places}` per result to round. Use an output ID such as `θ`, distinct from the degree sign `°`. Use zero through nine places, or an empty list to leave all results at their defaults. Unknown or repeated IDs fail validation.
+
+For example, a client that has already initialized can request a length and a direction with different precisions.
+
+```json
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"python_library","arguments":{"op":"polar_coordinates","title":"Displacement","args":{"x":-3,"y":4,"report":{"lengthUnit":"km","rounding":[{"symbol":"r","places":1},{"symbol":"θ","places":2}]}}}}}
+```
+
+The two readings display `5.0 km` and `126.87 °`. Numerical `estimate` values keep their original precision. Exact worksheets keep the exact result and append the requested approximation. An exact reading with rounding also includes `rounded` alongside `value`, `factor` and `radicand`. Omit rounding to keep only the exact form. For the magnitude of a single vector use `vector_magnitude(x,y)`. For the distance between two locations use `point_distance(x1,y1,x2,y2)`.
+
+Hosted generation can request a separate `validate_operands` reading with `numericalReport`, `lengthWord` and verbatim `evidence`. The reader sees the source and available output identifiers. It must preserve the literal input length scale. A second independent reading must agree before a correction, followed by normal tool and statement checks. Explicit client calls and saved studies receive only validation.
 
 ### Other science calculations and measurements
 
@@ -954,7 +1198,25 @@ Use `validate_operands` with `{"reading":{"switchState":"open","evidence":"open 
 
 Use `render_plot` for [charts, functions and measured arrows](#arithmetic-and-plots). A vector starts at a board coordinate and its angle increases counterclockwise from the right.
 
-For a straight line, call `render_algebra` with its coefficients in the form `a*x + b*y = c`. Use an empty name for an axis to omit. Each requested crossing must be unique. Set `drawLine` to include the line itself.
+### Straight-line graphs
+
+Use `render_algebra` with `linear_plot` for a nonvertical line with working. This example plots a falling level and marks the first time it is at most 16 cm.
+
+```json
+{"op":"linear_plot","title":"Liquid depth","args":{"lineGiven":{"initial":33,"rate":-5},"domain":[0,5],"symbols":["t","d"],"parameters":["",""],"units":["s","cm"],"axes":[],"level":{"value":16,"relation":"atMost"}}}
+```
+
+The graph runs from (0, 33) to (5, 8) and marks (3.4, 16). A level already satisfied at the start gives the lower bound. Use `equal`, `atLeast` or `atMost` for the relation. Inequalities require a closed interval. Use `null` for no level. A missing crossing, a nonunique axis intersection or a required point outside the interval fails validation.
+
+For a line specified by two points, supply those coordinates in source order. The renderer calculates the slope and intercept. An empty domain gives a line with arrows at both ends. The axis names `x` and `y` in `axes` refer to the horizontal and vertical axes respectively.
+
+```json
+{"op":"linear_plot","title":"Line through two points","args":{"lineGiven":{"points":[{"name":"R","x":3,"y":8},{"name":"S","x":-1,"y":2}]},"domain":[],"symbols":["x","y"],"parameters":["k","b"],"units":["",""],"axes":["x","y"],"level":null}}
+```
+
+Use empty strings for missing names, variable symbols, coefficient symbols or units. The defaults are x and y for coordinates and m and b for slope and intercept. Use consistent scales across givens and levels. The legend holds 12 rows of at most 38 characters each. These calls return editable marks, the answer and a verification record. For an independent reading, pass the same argument fields and a verbatim excerpt as `reading` to `validate_operands`.
+
+For named axis cuts, including a vertical line, call `render_algebra` with its coefficients in the form `a*x + b*y = c`. Use an empty name for an axis to omit. Each requested crossing must be unique. Set `drawLine` to include the line itself.
 
 ```json
 {"op":"intercepts","title":"Axis crossings","args":{"a":4,"b":3,"c":2,"xName":"U","yName":"V","drawLine":true}}
@@ -1041,3 +1303,12 @@ For an event that keeps the current state, use the same node ID for both endpoin
 ```
 
 [Check a board layout](layout-audit.md) · [Development checks](guide.md#development-and-checks) · [Design and measurements](../RESEARCH.md)
+
+### Source and geometry checks
+
+- `validate_relations` accepts `{"reading":{"flowCaption":"intake valve","evidence":"the outdoor intake valve feeds both lines"}}`. The hosted reader sees the source and immediate predecessors and successors. A single unsupported caption can be replaced with a literal only if both readings identify the same stop, its quoted context accounts for the draft and all routes and blocked stops still match.
+- Use `validate_component` with `{"reading":{"spatialOrder":[{"first":"Roof","second":"Base","axis":"y","evidence":"Roof directly above Base"}]}}` for strict relative positions. Put the upper subject first on `y` and the left subject first on `x`. Report exact source excerpts. Use the separate alignment reading for equal centers.
+- `validate_component` accepts `{"reading":{"alignments":[{"first":"Roof","second":"Base","axis":"sameX","evidence":"Roof directly above Base"}]}}`. Use `sameY` for a row. Ordinary relative order alone does not require a shared center coordinate.
+- For a schematic sphere the `shadow` argument `wholeReceiver` requests complete coverage by the umbra. The independent reading `{"reading":{"shadowScene":{"lightOrder":["Lamp","Disk","Ball"],"surface":"sphere","receiverSize":"smaller","projection":"diskTangents","wholeReceiver":true,"partial":true}}}` also requests the penumbra. A penumbra can be visible outside a fully shaded sphere.
+- For a point source, transverse flat blocker and flat screen, set `surface` to `screen` and `projection` to `pointEdges` in the shadow arguments. Omit dimensions, relative size and the penumbra label. The independent reader must report the projection for a screen. Use `diskTangents` for an extended circular source and round blocker.
+- For a named scalar computation use `validate_operands` with `{"reading":{"requestedResults":["force in N"],"quantities":[{"field":"massKg","value":3},{"field":"accelerationMps2","value":2}],"evidence":"3 kg accelerated at 2 m/s²"}}`. List every requested result, including separately requested units. A single-result worksheet cannot verify a longer list. Named multi-output worksheets use their own output symbols.

@@ -1,6 +1,6 @@
 # Whitescroll guide
 
-[Overview](../README.md) · [中文版](../README.zh-CN.md) · [Watch the demo](whitescroll.mp4)
+[Overview](../README.md) · [中文指南](guide.zh-CN.md) · [Watch the demo](whitescroll.mp4)
 
 | Goal | Start here |
 | --- | --- |
@@ -32,6 +32,13 @@ If you received **whitescroll.html**, open it directly in desktop Chrome. You ca
 For a Python-only alternative, run `python -B -m src.trial` and open `tmp/whitescroll-trial.html` in desktop Chrome. This file uses browser import maps.
 
 For a smaller file, put the optional `esbuild` CLI on your PATH (tested with 0.27.7) and run `python -B -m src.demo --single-file`. Share `tmp/whitescroll.html`. It contains the guided lessons, saved examples and built-in resources. It does not include your class library. The regular static build above only needs Python.
+
+### Compare saved examples
+
+- **How does the current change?** In **Examples → Series circuit**, tap the **4 Ω** label, choose **8** and press **Compare**. Current falls from 1 A to 0.75 A. Each resistor now drops 6 V. Select **Close** to return. To try it during replay, jump to the final step of the first diagram, wait for the full diagram, compare, then choose **Resume**.
+- **How does speed affect energy?** Switch to **Kinetic energy** in the same menu. Tap **v (m/s) = 4**, choose **6** and compare. The energy changes from 48 J to 108 J. On narrow screens use the arrows beside the thumbnail to see more labels.
+
+[Watch the offline demo](whitescroll.mp4) · [Read the transcript](demo.md#offline-demo)
 
 ## Try the 30° ramp
 
@@ -75,6 +82,23 @@ Classes with attached quadratic, circuit, flow or science studies use file versi
 
 The file omits chat, tutor follow-ups and their sketches, prediction results, undo history, machine settings and credentials. Finish generating the class and resolve or remove any pending or missing pictures. The finished volcanic islands example shares its single section without the optional generation plan. Completed pictures are embedded as PNGs. Standard files support up to 64 sections, 512 objects per section, 2,000 objects in total, and 65,536 UTF-16 units of board text within 2 MiB.
 
+### Restore an edit or resume from an earlier slide
+
+The full app saves checkpoints in this browser as you complete slides and save edits. Each version includes the board, lesson progress and conversation at that point. Unchanged objects and lessons share storage across versions of the same class. A checkpoint starts at a saved change, so you cannot resume in the middle of a model response.
+
+1. If the teacher is working, choose **Pause** and wait for the current slide to finish. Finish any board edit.
+2. For an earlier edit, open **Checkpoints** beside **Redo** and choose **Restore** next to a version. The list shows the page, progress, time and a short hash. Later versions stay available.
+3. To generate a new ending, go to an earlier generated slide and choose **Checkpoints → Keep through slide**. Confirm the slide number. This option appears when the lessons through that slide form a complete sequence. The new version keeps those pages and their associated chat.
+4. Make your changes, then choose **Resume** in the class progress controls. Generation continues at the next slide. The teacher receives the retained outline, public step cues and relevant lesson context. Other versions, private answers and checkpoint hashes stay out of that request.
+
+A resumed lesson uses the public cues available in the restored version. New versions keep up to 210 characters per cue. A long history shares a 1,200-byte allowance for the encoded cue strings. An ellipsis marks a shortened excerpt. Older versions can already contain shorter cues. Editing a cue updates the next request. If the teaching assignment or the visible prefix changes during generation, resume again from the edited version.
+
+When a review question needs a correction, Whitescroll asks a reader to identify the task and the items being studied. The writer receives those references for the specific question without the discarded key. A separate check compares what the revised question asks with the original. If the readings disagree, the correction stops.
+
+When a reviewer flags repeated wording, the writer receives the exact passage. A separate reader checks the proposed wording for repetition without seeing the discarded version. Whitescroll reviews the changed page again. If only private notes or answers changed, it can reuse the check that the public prompts hide the answers.
+
+**Clear history** in Checkpoints keeps the current class and removes its earlier versions. Deleting a class also removes its checkpoints. Checkpoints use browser storage and stay out of exported files. Clearing site data removes them. If storage fills up, export the current class before clearing history. A damaged checkpoint will not replace your board.
+
 ### Recover a large class or unsaved edits
 
 **Keep the tab with your edits open.** If another tab saved first, choose **Save a copy** to add a separate class. If browser storage is full or unavailable, use the export button in the warning. It downloads the current class directly from this tab. Verify the file before choosing **Discard & reload**. Downloading leaves the unsaved warning in place.
@@ -108,6 +132,14 @@ python -B -m src.server --no-model
 
 - **Hosted tutor** — In PowerShell, you can also run `.\run.cmd check --no-model`, then `.\run.cmd --no-model`. Open the reported address and choose a provider in [Model settings](#model-settings). Hosted providers receive relevant lesson text and questions. API charges may apply.
 - **Local tutor** — Configure [llama.cpp and Qwen](#local-runtime), run `.\run.cmd check` and resolve missing files before [starting the server](#start-and-stop).
+
+The `--no-model` check skips local model and image hardware checks. **New class** starts with illustrations off when no image provider is available. A cloud image service receives the scene description even with a local tutor. To keep a session on your machine, use local Qwen and turn off illustrations or use local Krea2.
+
+For a first lesson, choose **New class**, turn off illustrations and try this prompt.
+
+> A 3 kg cart travels at 5 m/s. Explain how speed affects kinetic energy and calculate the energy in joules.
+
+Choose **Replay** for silent playback or **Listen** for [Kokoro narration](#take-a-class). Tap a label to ask about it. **Resume** restarts the interrupted sentence. See [Checkpoints](#restore-an-edit-or-resume-from-an-earlier-slide) to continue from an earlier slide.
 
 To try a model reply, open **Library → Resources → Friction on a ramp → Create lesson**. Select **Friction** and type *Why does the red arrow point uphill while the block slides downhill? Answer in one short sentence.* Look for **Tutor · Model**. The **Why this direction?** shortcut uses **Tutor · Local rule** even with a model connected.
 
@@ -199,7 +231,7 @@ To start without loading Qwen, run `.\run.cmd --no-model` and choose an API in t
 4. Open **Library** to see past classes. Search by topic or the last section you viewed, then select a class to return to its saved board, reading position and chat. If you reload during generation, select **Resume**. Earlier standalone whiteboards are retained as **My whiteboard**.
 5. Check the generated content. The tutor can make factual mistakes. It uses lesson text, selected forces and supported algebra selections. It cannot interpret freehand strokes.
 
-In **New class**, ordinary guided slides can use the same [calculators](mcp.md#science-and-measured-objects) as Chat. Choose a numerical topic and supply the measurements and units. SVG and illustrations are optional. The tool supplies the worked steps and quiz answer. A request for missing measurements stops the slide so you can supply the missing details. For a conceptual topic the model can still teach without a calculation. A successful call checks the calculation for its submitted inputs. Check that the selected inputs and requested quantities match the question.
+In **New class**, ordinary guided slides can use the same [calculators](mcp.md#science-and-measured-objects) as Chat. Choose a numerical topic and supply the measurements and units. SVG and illustrations are optional. The tool supplies the worked steps. A conceptual quiz can ask about one part of the method. When the opening explanation or quiz gives a complete formula, Whitescroll checks the inputs it names against the arithmetic worksheet. A named intermediate can account for several inputs. A missing input can trigger one revision and a new check. When filling a rejected field, the writer gets the task and the retained parts of the draft. A separate review can compare the original and revised wording to check that the lesson still teaches the same point. A request for missing measurements stops the slide so you can supply the missing details. For a conceptual topic the model can still teach without a calculation. A successful call checks the calculation for its submitted inputs. Check that the selected inputs and requested quantities match the question.
 
 For a worked physics lesson, open **Library → Resources → Friction on a ramp**, or type **friction** in **New class** and choose **Try the 30° friction calculator**. Change the mass, gravity, kinetic friction coefficient or sliding direction, then choose **Create lesson**. The three editable slides cover the force diagram, acceleration and a review. They use local equations and vectors generated by Lean. The calculator accepts positive mass and gravity and a nonnegative coefficient, each below 1000 with up to 18 decimal places.
 
@@ -276,6 +308,12 @@ Send `{"scene":"Sea turtle above a coral reef","engine":"imagegen"}` to `POST /a
 The catalog has 50 reusable vector illustrations across seven subject groups. The tutor can choose these even with Krea2 off. Draw Auto accepts explicit subject and card icon IDs from the model. If it omits a subject illustration, a spotlight uses a magnifying glass.
 
 The eight layouts are **Flowchart**, **Mind map**, **Cycle**, **Comparison**, **Spotlight**, **Reference table**, **Timeline** and **Flashcards**. In Select mode, click a flashcard or focus it and press Enter or Space to reveal its answer. Export includes all answers. Generated classes use seven of the layouts. Choose **Cycle** in Draw mode for a repeating process.
+
+### Check a probability calculation
+
+Specify the size of each group, how many items you draw, whether you put each item back and whether order matters. Ask for each probability by name. For example, ask for one item of each color in either order, then for just one order. The working shows the conditional fractions and the number of distinct orders. A complement subtracts the result from one.
+
+New calculation pages use verified output names in their headings when they fit. On a final recall page, try the calculation before revealing the cards. Worked examples and spoken answers stay hidden during that review. If the provider reaches its output limit, the unfinished response is discarded. A complete record in the wrong container can receive one format clarification. Both readings still have to agree on the facts.
 
 ### Following an illustration
 
@@ -369,7 +407,25 @@ Versioned guided lessons check the previous study, steps, cards and quiz before 
 
 The app assigns each missing value a numbered key and keeps the mapping to the draft locally. It rejects extra keys, duplicates and missing values. On a successful repair, `repaired` lists the field paths in the final event for Chat and guided lessons, or in `stats` for Draw. For example, `args.links.1.2` identifies the label on the second link. Direct MCP tool calls use the same validators and return errors directly to the caller.
 
-Each fresh proposal goes through an offline MCP tool. DeepSeek uses a required native function call with thinking disabled. The adapter rejects plain text, mixed answers and multiple calls. Other model adapters supply a structured operation that selects the same handler. The planner cannot use tools to change the active board, call another model or start an image job. Look for `tool`, `operation` and `transport` in the final HTTP event under `stats` for Draw or at the top level for Chat. A Draw cache hit reports `source: memory` and makes no new call.
+Hosted lessons can review disjoint parts of a page at the same time. Set `model_api.claim_review_workers` to an integer from 1 to 4 to limit concurrent requests per page. The default is 3. Use 1 to run them sequentially. Each page reviewer sees the original page context and its assigned claim IDs. The tutor checks the opening quiz and recall prompts without showing their proposed answers. When checking the reasoning in an opening or revised answer separately, the tutor uses the exact quiz question as the task. The earlier exercise still supplies the givens. A contradiction confined to one note, example or answer can be corrected in isolation after two reviews identify the same passage. The complete page must still pass all checks. Local inference stays sequential.
+
+On a follow-up slide, the tutor checks brevity, novelty and factual accuracy separately. Another reader sees the quiz and recall prompts without the hidden answers and checks whether the wording gives away the solution. A caption and its spoken question should ask for the same missing information. If the voice asks for a term, a caption that names the term and asks for its definition gives the answer away. Recall may revisit earlier material. The final quiz still needs a distinct application or question.
+
+A source can identify one item even when several items share its property. The tutor checks which task a question sets. For example, a label may identify one sample as magnetic. A learner asked which sample the label identifies can use that statement. A learner asked which samples are magnetic needs evidence about all the samples. If the task asks for a unique choice and several qualify, the tutor checks the question again without showing its proposed answer.
+
+For a content dispute, a second reader must confirm the same problem in the same passage. The tutor can replace a faulty question and its dependent answer. Each card can be repaired once per draft. An unresolved disagreement or a repeated rejection pauses the slide. Completed slides remain available for resumption.
+
+For a request such as “keep the summary to two sentences,” two readers independently identify the limit and its scope. Whitescroll counts the sentences and keeps that limit through edits. A request such as “keep it brief” calls for a review of the whole page. A short caption and its spoken question can serve the same purpose without counting as needless repetition.
+
+A reviewer can point to one passage to shorten. The writer sees just that passage, the request, any applicable limits and the question when shortening its answer. Another reader compares the proposed full wording with the original. The tutor accepts only a shorter, clearer version that keeps the meaning and meets the limits. For a disputed caption, the question and answer stay fixed. The revised page must still pass content, disclosure and quiz checks.
+
+If a quiz reviewer drops the first capital from an otherwise exact, unique opening phrase, Whitescroll can recover it from the original text. This correction affects the review citation only. See [the guard audit](lean-runtime.md#guard-audit) for the limits.
+
+When a follow-up explanation needs a rewrite, the writer receives the existing question and cannot replace it. If a question itself has a disputed premise, the tutor first asks for a neutral version and checks the changed inputs, fixed conditions and requested outcomes before requesting a new answer. A separate check asks which outcomes the answer covers without access to teaching steps, captions or examples. If the question allows change in either direction, a general relationship can cover both. The tutor withholds incomplete answers, unstated assumptions and unsupported claims of necessity or certainty.
+
+If a conceptual follow-up introduces an unsupported number, the tutor can request a fresh passage before reviewing the page. The writer sees the unchanged text and the original task. A discarded question takes its answer with it. An unsupported number in the fixed heading stops the page. Results of calculations still come from the calculator.
+
+Each fresh proposal goes through an offline MCP tool. DeepSeek thinking mode requires [automatic tool selection](https://api-docs.deepseek.com/api/create-chat-completion/) for requests that need a function call. Whitescroll still requires exactly one permitted native call and rejects plain text, mixed answers and multiple calls. Other model adapters supply a structured operation that selects the same handler. The planner cannot use tools to change the active board, call another model or start an image job. Look for `tool`, `operation` and `transport` in the final HTTP event under `stats` for Draw or at the top level for Chat. A Draw cache hit reports `source: memory` and makes no new call.
 
 The model still chooses the tool, operands and descriptive text. Review the selected inputs and labels for fidelity to the question.
 
@@ -430,6 +486,8 @@ For HTTP previews, send `Accept: application/x-ndjson`. Each `preview` event con
 ## Draw and edit
 
 - **Edit** uses the selected instruction model. With no selection, the model receives object descriptions, IDs, text and geometry for the section. Select a single independent object to limit the request to that object. A cloud provider receives the instruction and the data in scope.
+- For a selected independent object, **Edit** can propose deleting just that object. A free arrow can also be reversed. To reverse a directed link, clear the selection and request the change by naming the two endpoints. Check the proposed link ID before applying. Deleting a connected node in a section edit removes its incident links.
+- A second model request checks the proposed action against the same scene without seeing the proposal. If arguments are missing, a separate request can supply them from the original instruction. These requests can add latency and provider charges. Use **Undo** or **Redo** directly for history changes.
 - To place text beside a reference, choose **Select** and Shift-click an independent text box or sticky note and a card or shape. Choose **Edit** and specify a side, for example “Center the note 12 units below the card.” The model receives temporary IDs, types, bounds and text for this pair. The browser keeps the other objects local and looks for a clear position without moving the reference. The requested gap is a minimum. If there is no room, choose a different side or make space.
 - Review the proposed section and tool arguments before choosing **Apply edit**. For relative placement the dashed outline marks the original position and the solid outline marks the proposal. Hidden flashcard answers stay hidden. Cancel leaves the board unchanged. If you change the selection or edit the board while waiting, submit a fresh request.
 - Right-click an object to **Lock position** or **Unlock object**. Right-click a selection and choose **Repair selection** to try moving just those objects clear of surrounding rectangles without a model. A lock prevents automated edits and dragging. Use **Undo** to revert a whole edit.
@@ -503,6 +561,8 @@ The offline file needs no configuration. For the full app, stop the server befor
 | `server` | Use distinct ports for `port` (board) and `model_port` (private llama.cpp). |
 | `kokoro` | Set CPU `threads` (default 4) and [speaker IDs](https://k2-fsa.github.io/sherpa/onnx/tts/all/Chinese-English/kokoro-multi-lang-v1_0.html). `english_voice` accepts 0–27 and defaults to 3 (`af_heart`). `chinese_voice` accepts 45–52 and defaults to 47 (`zf_xiaoxiao`). |
 | `model_api` | Choose `local` (default), `kimi`, `minimax`, `deepseek`, `claude`, `codex` or `gemini` for `provider`. Override each provider's model ID under `models`. `timeout_seconds` and `max_output_tokens` bound API calls. Older profiles default to local Qwen. |
+| `model_api.deepseek_reasoning_effort` | Sets the effort for DeepSeek text requests. Accepts `low`, `high` (default) or `max`. Existing profiles use the default when the key is absent. |
+| `model_api.deepseek_claim_effort` | Optional override for `claimChecks`, `claimSource`, `dependencies`, `dependencyField`, `quizTask` and `quizResponse`. Accepts the same values and inherits the general effort when omitted. |
 | `model_api.image_model` | The [OpenAI image generation tool](https://developers.openai.com/api/docs/guides/tools-image-generation) defaults here to `gpt-image-2.5-sunburst`. The Responses request uses `model_api.models.codex` as its main model and requests one 1024 × 1024 PNG at medium quality. The server sends the scene with a textbook illustration prompt and sets `store` to `false`. |
 | `qwen` | `model` accepts `"auto"` (prefer local Q4, fall back to Q8), `"compact"`, `"quality"`, `"fast"` or a GGUF path. Start with `threads` and `gpu_layers`. Use `"adaptive"` or a fixed integer, including `0` for CPU layers. Fixed counts bypass the adaptive memory reserve. |
 | `qwen.compact`, `quality`, `fast` | Adaptive mode subtracts `reserve_mib` from free GPU memory, divides by `layer_mib` and caps the count at `max_layers`. Increase the reserve if Krea2 runs short of VRAM. `cache_mib` and `checkpoints` control prompt reuse. Set `compact.draft_tokens` to `0` to disable speculative decoding. Unrecognized GGUF names use `custom` and llama.cpp's own placement in adaptive mode. |
@@ -523,6 +583,12 @@ For a separate profile, copy the complete file and set `$env:WHITESCROLL_CONFIG 
 | `WHITESCROLL_KREA_ROOT`, `WHITESCROLL_KREA_CLI`, `WHITESCROLL_CUDA` | `paths.krea_root`, `paths.krea_cli`, `paths.cuda` |
 | `WHITESCROLL_GPU_LAYERS` | `qwen.gpu_layers` |
 | `WHITESCROLL_PORT`, `WHITESCROLL_MODEL_PORT` | `server.port`, `server.model_port` |
+
+### DeepSeek reasoning and output limits
+
+Whitescroll explicitly enables [DeepSeek thinking mode](https://api-docs.deepseek.com/guides/thinking_mode/) and sends `reasoning_effort: high` by default for every DeepSeek text request, including lesson drafts, tool calls, reviews and clarifications. This keeps the reasoning setting consistent as the model checks relationships, units and assumptions. A stable setting also makes it easier to diagnose drift across attempts. High effort cannot guarantee two readings will agree.
+
+Reasoning and visible output share `model_api.max_output_tokens` (default 8,192). A request may run longer or reach that limit while thinking. A truncated reply stays rejected. If the reviewer returns a complete disagreement, inspect the cited field and the requirement each reader tested. Whitescroll never reduces reasoning effort automatically to make a retry fit. The adapter retains only the final answer or tool arguments and sends earlier visible exchanges as reference material when a tool needs chat history.
 
 ### Verify the Lean rules
 
