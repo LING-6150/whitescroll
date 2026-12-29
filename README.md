@@ -77,6 +77,12 @@ For a number line with a gap, call `render_geometry` with the following argument
 {"op":"interval","title":"Solution set","args":{"intervals":[{"upper":-3,"includeUpper":false},{"lower":1,"includeLower":true,"upper":5,"includeUpper":false}]}}
 ```
 
+Use `render_geometry` for a [sliding block or refraction diagram](docs/mcp.md#forces-and-light-rays). For a point light, call `render_shadow` with the following [screen projection](docs/mcp.md#shadow-diagrams). The two edge rays reach the screen at heights of 2 and 8 cm.
+
+```json
+{"op":"shadow","title":"Shadow on a screen","args":{"surface":"screen","source":"Lamp","blocker":"Card","receiver":"Screen","umbra":"Shadow","projection":{"lightSide":"left","language":"en","measurements":[{"sourceHeight":5,"blockerBottom":3,"blockerTop":7,"screenHeight":10,"sourceDistance":8,"receiverDistance":4,"unit":"cm"}]}}}
+```
+
 For a [read-only layout check](docs/layout-audit.md), capture the scene at the zoom you want to review. When available, `render.view` includes the smallest visible font size in CSS pixels and the overlap between lines within each object.
 
 [Connect a client](docs/mcp.md#setup) · [Try a tool call](docs/mcp.md#try-a-local-call) · [Edit a shared section](docs/mcp.md#editing-a-shared-section) · [Development checks](docs/guide.md#development-and-checks) · [Design and measurements](RESEARCH.md)

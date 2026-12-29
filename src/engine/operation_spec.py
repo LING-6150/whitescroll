@@ -93,7 +93,18 @@ For a replacement include change:{index:zero-based resistor position,ohms:new re
     "vectors": """measured arrows. args: arrows array of {origin:[x,y],length,angle,color}.
 Use a 900 by 400 board, y increasing downwards. Angle is in degrees counterclockwise from right.
 Copy lengths exactly. The tool calculates endpoints. Colors ink, blue, green, orange, red, purple.""",
-    "shadow": """side view of a full shadow or eclipse from an extended light source. Three aligned
+    "shadow": """Side view of a point-light shadow on a screen or an extended-source shadow or eclipse.
+For a point source, vertical opaque strip and parallel flat screen use args: source, blocker, receiver
+(only explicitly assigned names or symbols verbatim, empty string for each unnamed role),
+surface "screen", umbra (short shadow label), projection. projection has exactly lightSide
+(left/right, default left), language (en/zh for generic labels) and measurements (array).
+For an unmeasured schematic use an empty
+measurements array. For a measured shadow give one object in the array with sourceHeight, blockerBottom,
+blockerTop, screenHeight (heights above one baseline), sourceDistance, receiverDistance (horizontal
+distances from blocker) and unit. Never fill missing measurements or discard a partial set.
+The renderer computes both endpoint heights and hatches the shadow. Omit geometry, penumbra
+and receiverSize for point lights.
+For an extended source use three aligned
 bodies in light order. args: source, blocker, receiver, umbra (short display labels up to 16 characters
 each in the user's language), surface ("sphere" for a round receiver, "screen" for a flat one).
 For an unmeasured sphere include receiverSize relative to the blocker. Use smaller or larger
@@ -267,6 +278,15 @@ For the curve alone use square, which needs no extra sample points.""",
 function. Never invent a secant for a plain curve. args: coefficients [a,b,c] in descending powers,
 anchor (x coordinate), samples (array of 1–4 x coordinates), tangent (boolean). Optional domain
 [low,high] and names [anchorName,movingName] defaulting to A and B. Do not calculate y or slopes. Use for varying sample points and derivatives.""",
+    "incline": """Free-body diagram of a released block sliding on an inclined plane. Use this for
+force directions. args: angle (degrees from horizontal, 1–89), rises (left/right, default right),
+motion (up/down the slope), rough (true with kinetic friction, false for smooth), velocity
+(dashed/solid/hidden, default hidden), language (en/zh). No applied force or magnitudes.""",
+    "refraction": """Ray diagram across a horizontal interface, including reflection and total internal
+reflection. args: angle (degrees to normal, 1–89), incidentFrom (upperLeft, upperRight, lowerLeft or
+lowerRight), n1 and n2 (given refractive indices in travel order), medium1 and medium2 (copy given
+names exactly, empty string if unnamed), reflection, normal and angles (booleans for requested marks),
+language (en/zh). The renderer computes the transmitted angle. Never supply invented indices.""",
     "interval": """Number line, including unions of intervals and rays. args: intervals, an array of
 1–4 separate intervals ordered left to right. Each has lower and includeLower for a finite
 lower bound, upper and includeUpper for a finite upper bound. Include both pairs for a bounded
@@ -565,7 +585,7 @@ named triangles and polygons (polygon for labeled sides or right angles) and
 measurements (gauge for calibrated levels, trapezoid for parallel bases and inset for
 uniform borders), routes only for journeys with ordered stops, and network for
 connections between named places or objects with or without arrows. In a many-to-many
-association link each subject directly to each of its objects. Never chain the objects. Use shadow for aligned cast shadows and eclipses.
+association link each subject directly to each of its objects. Never chain the objects. Use shadow for cast shadows and eclipses. Use incline for sliding force diagrams and refraction for optical ray diagrams.
 For physical transport, count distinct source and destination devices before choosing.
 Several openings on one device still belong to one terminal. Never invent port numbers.
 Use flow when all paths share both devices. Use network with directed links for multiple
@@ -591,7 +611,7 @@ shared ID with multiple outgoing neighbors. A merge needs two DISTINCT incoming 
 Repeating the same approach after a retry does not create a merge.
 Reuse those IDs on every branch. If render_relationships is available, call it once with the operation
 object for network, routes, logic, circuit or flow. For shadow call render_shadow when available. For plane, attachments,
-bars, pie, scatter, series, ranges, piecewise, interval, displacement, shares, inset, polygon, trapezoid, gauge or projection call render_geometry when available.
+bars, pie, scatter, series, ranges, piecewise, interval, incline, refraction, displacement, shares, inset, polygon, trapezoid, gauge or projection call render_geometry when available.
 For linear axis crossings call render_algebra with intercepts. For bars requiring per-category
 calculations call render_derived_chart with computed_bars. Always supply original operands.
 For chart, wave, square, rotary, vectors and secant call render_plot. For arithmetic, number words

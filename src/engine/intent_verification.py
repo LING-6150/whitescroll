@@ -118,6 +118,9 @@ _HINT = {
     "pie": "Give the categories and their amounts, with a total for a missing part.",
     "scatter": "Supply one name per point and the guide coordinate.",
     "chart": "Specify the requested chart and marks.",
+    "incline": "Specify slope, direction of motion, friction and velocity display.",
+    "refraction": "Specify both indices, the incident direction and the angle to the normal.",
+    "cast": "Check the labels and side of the point light. For a measured shadow give all heights, distances and the unit.",
     "interval": "Specify every interval, ray and included or excluded endpoint.",
     "piecewise": "Specify the constant levels and which interval includes each endpoint.",
     "ranges": "Specify each bar's name, start and end in one unit.",
@@ -144,10 +147,12 @@ _HINT = {
 
 def scope(op, args):
     """Select a data schema from validated operation arguments only."""
+    if op == "shadow" and "projection" in args:
+        return "cast"
     if op == "shadow" and "geometry" not in args:
         return op
     if op in measurements.READERS or op in _DATA_PLOTS or op in (
-            "sketch", "attachments", "plane", "polygon", "series", "piecewise", "interval", "logic", "routes",
+            "sketch", "attachments", "plane", "polygon", "series", "piecewise", "interval", "incline", "refraction", "logic", "routes",
             "computed_bars", "intercepts", "projection"):
         return op
     if op == "network" and args.get("directed", True) and (args.get("stays") or (
@@ -2944,6 +2949,52 @@ ends and gaps. Return status unclear for sloped lines, independent samples, ambi
 endpoints, missing quantities or inconsistent rules."""
 
 
+_PHYSICAL_INPUTS = {
+    "incline": "A released block sliding without an applied force. Read the incline angle from "
+               "horizontal, side rising (default right), motion along the slope, roughness, requested "
+               "velocity style (default hidden) and label language en/zh. No force magnitudes.",
+    "refraction": "Read angle to normal and incident quadrant at a horizontal boundary. Put incident "
+                  "index and exact medium name first, transmitted second. Use empty strings for absent "
+                  "names. Include requested reflection, normal and angle labels and language en/zh.",
+    "cast": "Return reading with cast and evidence. cast has exactly source, blocker, receiver and "
+            "projection. Copy only the explicitly assigned name or symbol of each object, verbatim. "
+            "For every unnamed role use the empty string, even when labels are requested. Do not "
+            "supply descriptions. projection contains lightSide (left by default), language (en/zh) "
+            "and measurements. The "
+            "measurements array must be empty for an unmeasured schematic. Otherwise use a single "
+            "object with all four heights, both horizontal distances from the blocker and unit. "
+            "For partial dimensions return "
+            "status unclear. Do not compute a shadow or include surface, umbra or penumbra.",
+}
+
+
+def _physical_facts(data):
+    """Keep each typed value bound to its role, including nested projection measurements."""
+    return [[key, measurements.operands(value)] for key, value in data.items()]
+
+
+def _verify_physics(kind, args, source, complete, evidence):
+    from ..mcp_tools import OPERANDS_TOOL
+
+    actual = args
+    if kind == "cast":
+        roles = ("source", "blocker", "receiver")
+        actual = {k:args[k] for k in (*roles, "projection")}
+        if any(args[k] and not guards.quoted(source, args[k]) for k in roles):
+            raise GraphError("Use only names supplied for the light, blocker and screen.")
+
+    result = clarified_read(kind, "Independently read " + kind + " and verbatim evidence. "
+        + _PHYSICAL_INPUTS[kind] + " If required inputs are missing or unsupported return status unclear.",
+        dict(request=source), complete, verification_tool=OPERANDS_TOOL, component=kind,
+        evidence=evidence, quote_source=source,
+        clarification="Check every physical input, direction and requested mark. Quote one exact excerpt.")
+    if kind not in result or not guards.quoted(source, result["evidence"]):
+        raise GraphError(_HINT[kind])
+    if not same_facts(_physical_facts(actual), _physical_facts(result[kind])):
+        raise GraphError("The drawing inputs disagree with the independent reading. " + _HINT[kind])
+    return kind, len(actual)
+
+
 def _verify_interval(args, source, complete, evidence):
     """Bind every endpoint and its inclusion flag to the original number-line request."""
     from ..drawing.figures import interval_rows
@@ -4371,7 +4422,9 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
     try:
         if kind in ("links", "events"):
             _network_owners(args, source, complete, evidence)
-        if kind == "shadow":
+        if kind in _PHYSICAL_INPUTS:
+            comparison = _verify_physics(kind, args, source, complete, evidence)
+        elif kind == "shadow":
             fixed, comparison = _verify_shadow(args, source, complete, evidence)
         elif kind in ("sketch","attachments"):
             from ..mcp_tools import SKETCH_TOOL

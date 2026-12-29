@@ -790,13 +790,31 @@ For each withheld request, the board remained empty. The error by itself cannot 
 
 The renderer now accepts separated components on one scale and binds their endpoints and inclusion flags to an independent reading. On a quadratic, it subtracts each requested affine line before solving for crossings. It distinguishes the horizontal axis from a separate horizontal line. Numerical inputs, viewing bounds and lines remain protected when reviewers resolve a label disagreement. Both stdio generations returned identical drawings across native and generated rules for ten control inputs. Each run also exercised discovery, resources, 21 successful calls and six rejected calls.
 
-These are targeted examples. The two physics failures and independent evaluation remain open.
+The following checks revisit the two physics failures. The independent evaluation remains open.
+
+## Physics diagrams and shadows for #46
+
+The earlier incline reached sketch review without identifiable subjects on Sol. The other three attempts above ended with incomplete or invalid responses. A new shared drawing module handles a sliding body and a ray crossing a horizontal boundary through `render_geometry`. The `render_shadow` operation also accepts a point source and an upright blocker. See [forces and light rays](mcp.md#forces-and-light-rays) and [shadow diagrams](mcp.md#shadow-diagrams) for supported inputs and limits.
+
+The table shows uncached Draw Auto submissions from empty boards. Each cell is the first submission after the last change to that capability, timed through SVG export and reopening in Chrome. These checks ran in stages, with the same two hosted models, an 8,192-token cap and high effort on Flash. Each successful case used one browser plan request. That count excludes internal model calls.
+
+| Diagram and visible requirements | GPT-6.2 Sol | DeepSeek Flash |
+| --- | ---: | ---: |
+| Rough incline, three named forces and a dashed velocity arrow | 14.05 s | 8.08 s |
+| Normal, incident and reflected angles of 30°, refracted angle of 19.47° | 15.18 s | 6.22 s |
+| Point source, three supplied object names, shadow from 3 to 9 cm | 20.13 s | 6.29 s |
+| Light on the right, shadow from the baseline to 6 m | 20.69 s | 8.11 s |
+| Unmeasured point source, labeled and hatched schematic | 13.74 s | 9.45 s |
+
+Both models also drew a reversed incline with downhill motion, a smooth incline without friction or velocity, total internal reflection and an eclipse with both shadow regions. Board Chat passed separate checks for the original incline and refraction and for measured and schematic point shadows. These targeted checks do not establish the full release criteria.
+
+Earlier development runs exposed malformed readings, a layout threshold that rejected a valid diagram and disagreement over unnamed roles. In one intermediate Flash run generic names replaced the requested identifiers despite correct geometry. The final point-source reader receives only the original request. Both readings must agree on each literal name or its absence, the side, language and full measurements. Only the renderer fills an unnamed role. All 41 focused checks passed on each backend. For nine valid inputs, both stdio generations and both backends returned identical drawings. Each combination also rejected ten invalid inputs and nine mismatched reading contracts.
 
 ## Issue status
 
 | Issue | Evidence reviewed | Decision or remaining work |
 | --- | --- | --- |
-| [#46 Draw Auto](https://github.com/LING-6150/whitescroll/issues/46) | [Switch comparisons](#switch-comparisons-for-46) now include the seven-stage circuit and a separate return junction. [Editing checks](#draw-editing-and-sketch-clarification) cover export and privacy. | Keep open. [Compound Draw checks](#compound-draw-checks-for-46) still show two physics failures. Check source-grounded names across paraphrases and the full independent assessment. |
+| [#46 Draw Auto](https://github.com/LING-6150/whitescroll/issues/46) | [Switch comparisons](#switch-comparisons-for-46) now include the seven-stage circuit and a separate return junction. [Editing checks](#draw-editing-and-sketch-clarification) cover export and privacy. | Keep open. [Physics and shadow checks](#physics-diagrams-and-shadows-for-46) passed on the targeted examples. Check source-grounded names across paraphrases and complete the independent 30-prompt assessment. |
 | [#48 Correctness](https://github.com/LING-6150/whitescroll/issues/48) | [Visible ratings and requested marks](#visible-ratings-and-requested-marks) cover the two reported omissions. The [calculation review](#why-48-stays-open) found that each model completed four of six requests. | Keep open. Check complete, separately labeled results and repeat the paired 30-case assessment. |
 | [#53 Reversible experiments](https://github.com/LING-6150/whitescroll/issues/53) | [Class recordings](#new-class-recordings-and-circuit-labels) cover circuit changes, playback, pen and undo. [Motion comparisons](#motion-comparisons-and-selected-input-checks) add time limits and gap predictions to the quadratic and [switch checks](#switch-comparisons-and-calculator-output). | Closed after an isolated agent recorded two predictions and verified six scenarios with narration. |
 | [#54 First use](https://github.com/LING-6150/whitescroll/issues/54) | [Windows trial and hosted checks](#offline-examples-and-first-visit) include two exported lessons, precomputed comparisons and the original ramp and algebra. The [offline review materials](#offline-review-materials) include a tested observer sheet. | Closed after all five agents completed both first-use activities. Windows was the tested platform. |

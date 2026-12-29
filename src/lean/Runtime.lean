@@ -34,7 +34,7 @@ def arithmetic : Science.Ops Rat := ⟨(· + ·), (· - ·), (· * ·)⟩
 def plane : Geometry.Ops Rat := ⟨(· + ·), (· - ·), (· * ·)⟩
 def order : Geometry.Order Rat Bool := ⟨Rat.lt, (· == ·), (· || ·), (· && ·)⟩
 def history : LessonHistory.Arithmetic Rat := ⟨(· + ·), (· - ·), (· * ·)⟩
-def shadow : Shadow.Ops Rat := ⟨(· + ·), (· - ·), (· * ·)⟩
+def shadow : Shadow.Ops Rat := ⟨(· + ·), (· - ·), (· * ·), (-·)⟩
 
 def power (a b : Rat) : Rat :=
   let base := if b.num < 0 then a.inv else a
@@ -107,6 +107,10 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
   | "geometry", "radicand", [r, h] => return number (Geometry.radicand plane r h)
   | "geometry", "point", [x, h, p, q, t] => return pair (Geometry.point plane x h p q t)
   | "geometry", "project", [a, b, x, y] => return pair (Geometry.project plane a b x y)
+  | "optics", "projected", [s, b, r] => return number (Shadow.projected shadow s b r)
+  | "optics", "transmitted", [n, sine, inv] => return number (Shadow.transmitted shadow n sine inv)
+  | "optics", "along", [side, c, s, m] => return pair (Shadow.along shadow side c s m)
+  | "optics", "outward", [side, c, s] => return pair (Shadow.outward shadow side c s)
   | "optics", "offset", [s, p, x] => return number (Shadow.offset shadow s p x)
   | "optics", "margin", [s, b, d, x] => return number (Shadow.margin shadow s b d x)
   | "optics", "misses", [s, b, r, d, x] =>

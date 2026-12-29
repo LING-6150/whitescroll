@@ -4,7 +4,7 @@ from copy import deepcopy
 import json
 
 from ..subjects import circuits, logic, optics
-from ..drawing import constructions, data_plots, graphics, measurements, polygons, routes, vectors
+from ..drawing import constructions, data_plots, graphics, measurements, physics, polygons, routes, vectors
 from ..lean import guards, runtime as rules
 from ..drawing.drawing_commands import INKS, SKETCH_REF, sketch_stroke
 from ..drawing.figures import FIGURES, InvalidFigure, array, fields, flag, fmt, number, passage, require
@@ -15,7 +15,8 @@ MAX_MARKS = 64
 RELATIONSHIPS = ("network", "flow", "circuit", "logic", "routes")
 GEOMETRY = {name: FIGURES[name] for name in
             ("series", "ranges", "piecewise", "interval", "displacement", "shares", "inset", "projection")}
-GEOMETRY.update(plane=constructions.plane, attachments=constructions.attachments, polygon=polygons.render,
+GEOMETRY.update(incline=physics.incline, refraction=physics.refraction,
+                plane=constructions.plane, attachments=constructions.attachments, polygon=polygons.render,
                 trapezoid=measurements.trapezoid, gauge=measurements.gauge,
                 bars=data_plots.bars, pie=data_plots.pie, scatter=data_plots.scatter)
 

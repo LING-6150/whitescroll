@@ -324,7 +324,7 @@ def verification_contract(name, component=None):
                             contract=obj(reading={"anyOf":[*choices, UNCLEAR]}))
     elif name == OPERANDS_TOOL and component in (
             "chartType", "readings", "quantities", "outputs", "switchState", "studyAction",
-            "traces", "segments", "rightAngle", "intervals", "curve"):
+            "traces", "segments", "rightAngle", "intervals", "curve", "incline", "refraction", "cast"):
         schema = OPERAND_READING
     elif name == MARKS_TOOL and component in ("characters", "literals"):
         schema = MARK_READING
@@ -401,7 +401,7 @@ TOOLS = {
     OPERANDS_TOOL: reading_tool("Check an independent reading of a named polygon boundary, right angles, labeled sides, bar values and changes, pie sectors, scatter samples and guides, chart form, motion, part/total pairs, interval bars, "
                                  "steps, curves, line coefficients and intercept names, per-category arithmetic, "
                                  "guides, reflections, translations, scale readings, named numeric formula inputs, "
-                                 "requested output symbols, study input edits, switch positions or region dimensions. Include a verbatim excerpt.", OPERAND_READING),
+                                 "requested output symbols, study input edits, switch positions, inclined planes, refraction, point shadows or region dimensions. Include a verbatim excerpt.", OPERAND_READING),
     COMPONENT_TOOL: reading_tool("Validate a proposed clarification, heading, caption roles, explanation citations, shadow geometry, coordinate axis, evidence component, link direction, assessments of visible subjects, categories by occurrence ID, a pair of junction names and roles, or an insertion. "
                                   "Return unclear when indeterminate.", COMPONENT_READING),
     "render_algebra": Tool("Mark where a line crosses either coordinate axis, including vertical x=c (a=1,b=0) "
@@ -418,7 +418,9 @@ TOOLS = {
                                  "empty string, orientation (default vertical), highlight (default none). "
                                  "The tool calculates and checks the values. Never precompute them.",
                                  operation_schema(dict(computed_bars=obj(**COMPUTED_BARS))), CHECKED, render_derived_chart),
-    GEOMETRY_TOOL: Tool("For axis intercepts use render_algebra. For per-category arithmetic use render_derived_chart. "
+    GEOMETRY_TOOL: Tool("Use incline for a sliding block force diagram (angle from horizontal), refraction "
+                        "for light at a horizontal boundary (angle to normal, n1 and medium1 on incident side). "
+                        "For axis intercepts use render_algebra. For per-category arithmetic use render_derived_chart. "
                         "Use bars for direct readings, reference lines, consecutive changes or extrema. Pass "
                         "original readings and the initial value for differences, null for direct values. "
                         "Use initial and signed changes only for one running total where each result becomes the "
@@ -440,7 +442,12 @@ TOOLS = {
                         "Supply the operation and its data in one call. "
                         "Use a short topic title without measurements or answers. The renderer labels the results.",
                         geometry_schema(), MEASURED, render_geometry),
-    SHADOW_TOOL: Tool("Draw an aligned eclipse or cast shadow in side view. Supply short labels for the "
+    SHADOW_TOOL: Tool("For a point light and upright strip use screen. Include projection with lightSide, language "
+                      "and measurements. Use an empty array for a schematic or one object containing the "
+                      "heights above a common baseline, both distances from the blocker and one unit. "
+                      "Use only the exact assigned name or symbol for each point-light role, or the empty string "
+                      "if unnamed. The renderer labels unnamed objects in the given language. "
+                      "For an aligned eclipse or extended light cast shadow in side view supply labels for the "
                       "extended light source, opaque blocker, receiver and umbra. Use sphere for a round "
                       "receiver or screen for a flat one. The local renderer computes two tangent light rays "
                       "and marks the shadow. For a schematic sphere give receiverSize relative to the blocker "

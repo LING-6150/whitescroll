@@ -1,5 +1,5 @@
 """Schemas and validation for independent readings of a source request."""
-from ..drawing import constructions, data_plots, figures, graphics, measurements, polygons, routes
+from ..drawing import constructions, data_plots, figures, graphics, measurements, physics, polygons, routes
 from ..engine import occurrences, spatial, text_verification
 from ..engine.confirmation import supplied_literals
 from ..engine.operations import MAX_MARKS
@@ -8,6 +8,7 @@ from ..planner import encode, obj
 from ..subjects import calculations, logic, optics
 from .core import Tool, sequence, text
 from .visual import (
+    CAST, INCLINE, REFRACTION,
     BARS, BAR_DISPLAY, COMPUTED_BARS, COPY_ENDPOINT, COPY_FIELDS, CURVE, DIMENSION_READINGS, INTERVALS,
     GUIDE, GUIDES, INTERCEPTS, LEVEL_BARS, LITERAL, LOCATION, LOGIC, MIRROR_LINE, OPERAND, PIE, TRAPEZOID_DISPLAY,
     PLANE_PATHS, POLYGON, POSITION, RANGES, REFERENCE_NOTES, ROUTES, SCATTER, SPAN_STYLE,
@@ -199,6 +200,9 @@ OPERAND_READING = obj(reading={"anyOf":[
     obj(**CHART_READING, change=graphics.CHANGE, categorySpan=text(256,0)), obj(**CHART_READING),
     obj(**RANGES,evidence=text(1024)),
     obj(curve=CURVE,evidence=text(1024)),
+    obj(incline=INCLINE,evidence=text(1024)),
+    obj(refraction=REFRACTION,evidence=text(1024)),
+    obj(cast=CAST,evidence=text(1024)),
     obj(intervals=INTERVALS,evidence=text(1024)),
     obj(traces=sequence({"anyOf":[obj(name=text(guards.SERIES_NAME_LIMIT),initial=OPERAND,rate=OPERAND,target=OPERAND),
                                   obj(name=text(guards.SERIES_NAME_LIMIT),samples=sequence(obj(x=OPERAND,y=OPERAND),2,16))]},1,3),
@@ -616,6 +620,12 @@ def reading_tool(description, schema, *, contract=None, relations=None):
                 raise ValueError("Use distinct series names and two series for an intersection.")
             for row in rows:
                 figures.series_points(figures.measurements(row))
+        elif "incline" in data:
+            physics.incline(data["incline"])
+        elif "refraction" in data:
+            physics.refraction(data["refraction"])
+        elif "cast" in data:
+            physics.footprint(data["cast"]["projection"])
         elif "intervals" in data:
             figures.interval_rows(dict(intervals=data["intervals"]))
         elif "curve" in data:

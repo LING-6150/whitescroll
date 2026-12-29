@@ -46,7 +46,7 @@ Use `tools/list` to discover the [tools and their schemas](https://modelcontextp
 | `generate_lesson` | Supply `topic`, `level`, zero-based `index` and `outline`. Start with `[]` and append each returned `plan.title`, or pass a complete outline. For an automatic length, send `slide_count: "auto"` on slide zero and reuse the returned count. Use `svg: true` with `images: "none"` to request optional `drawing` strokes in a 400 × 400 square with the origin at the top left. Add `guided: true` and `sceneVersion: 1` to request steps with stable IDs. Pass the previous page’s optional `study` unchanged as `priorStudy` on the next SVG request. For full continuity include `stepHistory` as shown below. |
 | `ask_tutor` | Supply `topic`, `level`, `page` and `question`. Optional `board: true` allows a sketch. Add `visuals: true` to let the model choose a private sketch, a calculated plot or a graph or image proposal. An optional `rampMotion` of `up` or `down` enables direction proposals on a ramp lesson. |
 | `render_relationships` | Supply a `network`, `flow` or `circuit` operation with its title and arguments. The tool validates typed links or complete routes and renders them offline. Declared split and merge IDs must have at least two distinct outgoing and incoming neighbors respectively. |
-| `render_shadow` | Supply the [aligned source, blocker and receiver](#shadow-diagrams). The tool calculates the rays and returns an editable drawing offline. |
+| `render_shadow` | Supply a [point or extended light, blocker and receiver](#shadow-diagrams). The tool calculates the rays and returns an editable drawing offline. |
 | `render_geometry` | Pass a [measured diagram](#measured-diagrams) as `op`, `title` and `args`. The tool computes the drawing locally. |
 | `render_plot` | Choose `chart`, `wave`, `square`, `rotary`, `secant` or `vectors`. Charts return a graphic. Other plots return editable marks. |
 | `calculate` | Calculate ordered [arithmetic steps](#arithmetic-and-plots) with exact rational intermediates. |
@@ -323,7 +323,33 @@ In a plane, use `construct` to define up to four additional points. A midpoint t
 
 [Geometry.lean](../src/lean/Geometry.lean) proves identities for planar projections, crossings, circle contact, affine scales, subdivisions and inset area. It also checks interval endpoint semantics. It generates [geometry_rules.py](../src/lean/generated/geometry_rules.py), used by [the shared constructions](../src/subjects/geometry.py), the measured figures and the shadow renderer. Python resolves names, checks bounds and chooses a scale. Line constructions use rational arithmetic before rendering. The proofs cover the arithmetic identities under their stated assumptions. They do not certify the model's interpretation, the readability of labels or the browser output.
 
+### Forces and light rays
+
+Call `render_geometry` with `incline` for a released block sliding up or down a slope. Give the angle from horizontal in degrees, the side that rises, the motion along the slope and whether the surface is rough. The velocity arrow can be `solid`, `dashed` or `hidden`. Force arrows indicate directions only. A smooth slope omits friction. External forces, static friction and force magnitudes are outside this operation.
+
+```json
+{"op":"incline","title":"Sliding down a slope","args":{"angle":36,"rises":"left","motion":"down","rough":true,"velocity":"solid","language":"en"}}
+```
+
+Use `refraction` for a horizontal boundary. The incident quadrant is `upperLeft`, `upperRight`, `lowerLeft` or `lowerRight`. Measure the angle from the normal. Supply the incident medium and its index first, then the other medium and index. Use an empty string for an unnamed medium. The renderer calculates the transmitted angle to two decimal places. Above the critical angle it shows total internal reflection and omits the transmitted ray. The three booleans control the ordinary reflection, normal and angle markings.
+
+```json
+{"op":"refraction","title":"Leaving water","args":{"angle":32,"incidentFrom":"lowerLeft","n1":1.33,"n2":1,"medium1":"Water","medium2":"Air","reflection":true,"normal":true,"angles":true,"language":"en"}}
+```
+
+Both diagrams support 1° through 89° and labels in English (`en`) or Chinese (`zh`). For model proposals an independent reading checks the physical inputs and requested marks against the original request. An explicit MCP call uses the supplied values directly.
+
 ### Shadow diagrams
+
+For a **point light**, give `surface` as `screen`, the four labels and a `projection`. Use `lightSide` to place the light on the left or right. Set `language` to `en` or `zh` and use an empty `measurements` array for an unmeasured schematic. Put only assigned names in `source`, `blocker` and `receiver`. An empty string requests the default label in that language.
+
+```json
+{"op":"shadow","title":"Card shadow","args":{"source":"Lamp","blocker":"Card","receiver":"Wall","umbra":"Shadow","surface":"screen","projection":{"lightSide":"right","language":"en","measurements":[]}}}
+```
+
+For a [measured projection](../README.md#reuse-from-an-mcp-client), put one object in `measurements` with `sourceHeight`, `blockerBottom`, `blockerTop`, `screenHeight`, `sourceDistance`, `receiverDistance` and `unit`. All heights share the baseline at the foot of the screen. Both distances are positive horizontal separations from the vertical blocker. Each ray through an edge of height *b* reaches height *b + (b − sourceHeight) × receiverDistance / sourceDistance*. Both hits must fit on the screen. Hatching shows the shadow and the key gives its length and endpoint heights. This form excludes `penumbra`, `receiverSize` and `geometry`.
+
+#### Extended light sources
 
 Use `render_shadow` with `op: "shadow"`, a short `title` and an `args` object. Give the four labels `source`, `blocker`, `receiver` and `umbra` in the intended language, each up to 16 characters. Choose `surface: "sphere"` for a round receiver or `"screen"` for a flat screen perpendicular to the light axis. A purple segment marks the full shadow. Supplying a `penumbra` label adds the two crossing tangents and marks any partial shadow on the surface in green.
 
@@ -335,7 +361,7 @@ To preserve proportions, supply all five positive measurements in `args.geometry
 {"op":"shadow","title":"Shadow on a curved surface","args":{"source":"Emitter","blocker":"Disk","receiver":"Sphere","surface":"sphere","umbra":"Umbra","geometry":{"sourceRadius":7,"blockerRadius":4,"receiverRadius":11,"sourceDistance":42,"receiverDistance":24}}}
 ```
 
-The operation covers a side view with all centers on one axis and a shadow that reaches the receiver. It reports an error for overlapping bodies, missing measurements in a supplied geometry, boundaries that miss the receiver in measured diagrams, or features too small to draw. It does not model off-axis or annular eclipses.
+The extended-source form covers a side view with all centers on one axis and a shadow that reaches the receiver. It reports an error for overlapping bodies, missing measurements in a supplied geometry, boundaries that miss the receiver in measured diagrams, or features too small to draw. It does not model off-axis or annular eclipses.
 
 [Shadow.lean](../src/lean/Shadow.lean) adds the common tangent, axial shadow margin, flat screen and separation rules to the shared geometry. It generates [the shadow-specific arithmetic](../src/lean/generated/shadow_rules.py). The model chooses the roles. Python selects the roots, scales the scene and checks tangency and first contact again on the rounded coordinates to within 0.005 board units. The proofs assume the specified unit normal and roots.
 

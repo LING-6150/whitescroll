@@ -1,9 +1,10 @@
-"""Axial shadows on a sphere or screen, in a common cross-sectional plane."""
+"""Point and extended lights on a screen or sphere in a cross-sectional plane."""
 from math import asin, cos, hypot, sin, sqrt
 
 from ..lean import runtime as rules
 from .geometry import circle_contact
 from ..lean.runtime import point, project, radicand
+from ..drawing import physics
 from ..drawing.figures import fields, mark, number, require
 from ..planner import verbatim
 
@@ -103,6 +104,8 @@ def _check_rays(drawing):
 
 
 def shadow(args):
+    if isinstance(args, dict) and "projection" in args:
+        return physics.cast_shadow(args, LABEL_LIMIT)
     fields(args, "source blocker receiver surface umbra", "penumbra geometry receiverSize")
     require(args["surface"] in SURFACES, "Choose a sphere or a screen for the receiving surface.")
     sphere = args["surface"] == "sphere"
