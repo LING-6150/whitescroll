@@ -1,32 +1,36 @@
 // The first screen of the static demo. One sentence and one figure share the
 // same values, so changing either redraws both. Nothing here calls a model.
 import {makeScenes,minus} from './start-figures.js';
-import {rampInputs} from './ramp-sentence.js';
 
 const data=JSON.parse(document.getElementById('figures').textContent);
 const $=selector=>document.querySelector(selector),$$=selector=>[...document.querySelectorAll(selector)];
 const stage=$('.view'),sentence=$('.sentence'),figure=$('.figure'),facts=$('.facts'),say=$('.say'),
-  message=$('.message'),call=$('.call'),callButton=$('#showCall'),links=$('.links'),tries=$('.tries'),tabs=$('.scenes');
-const narrow=matchMedia('(max-width:820px)'),still=matchMedia('(prefers-reduced-motion:reduce)');
+  message=$('.message'),call=$('.call'),callButton=$('#showCall'),links=$('.links'),own=$('.own'),tabs=$('.scenes');
+const narrow=matchMedia('(max-width:820px)'),short=matchMedia('(max-height:500px) and (min-width:560px)'),
+  still=matchMedia('(prefers-reduced-motion:reduce)');
 const clamp=(n,low,high)=>Math.min(high,Math.max(low,n));
 const scenes=makeScenes(data);
-const view={narrow:narrow.matches,width:0,hint:true,guess:null};
-let name='eclipse',notice='',showCall=false,writing=false,lastDrawn={...scenes.eclipse.state};
+const view={narrow:false,width:0,hint:true,guess:null,edge:null,before:null,changed:null};
+const touched=new Set(); // scenes the visitor has already changed
+let name='eclipse',notice='',showCall=false,writing=false,wasDrawn=true;
 const scene=()=>scenes[name];
+const isDrawn=(id=name,state=scenes[id].state)=>scenes[id].drawn?.(state)??true;
 
-/* Drawing */
-function writeSentence(){
-  sentence.innerHTML=scene().words(scene().state).map(word=>{
+/* Sentences. Each container names its scene in data-of. */
+function writeSentence(host,id=host.dataset.of){
+  host.dataset.of=id;
+  const {words,vars,state}=scenes[id];
+  host.innerHTML=words(state).map(word=>{
     if(typeof word==='string')return word;
-    const spec=scene().vars[word.v];
+    const spec=vars[word.v];
     if(spec.flip)return `<button class="word" data-value="${word.v}">${word.t}</button>`;
     return `<button class="word" role="slider" data-value="${word.v}" aria-label="${spec.label}" aria-valuemin="${spec.list[0]}" aria-valuemax="${spec.list.at(-1)}">${word.t}</button>`;
   }).join('');
-  updateWords();
+  updateWords(host);
 }
 // Update words in place so a drag or keyboard focus survives each change.
-function updateWords(){
-  const parts=scene().words(scene().state),buttons=[...sentence.querySelectorAll('.word')];
+function updateWords(host=sentence){
+  const {words,vars,state}=scenes[host.dataset.of],parts=words(state),buttons=[...host.querySelectorAll('.word')];
   let next=0;
   parts.forEach((part,i)=>{
     if(typeof part==='string'){
@@ -34,17 +38,35 @@ function updateWords(){
       if(node?.nodeType===3&&!part.includes('<')&&parts[i+1]?.v)node.textContent=part;
       return;
     }
-    const button=buttons[next++];
-    if(!button.querySelector('input'))button.textContent=part.t;
+    const button=buttons[next++],text=String(part.t);
+    if(!button.querySelector('input')&&button.textContent!==text){
+      button.textContent=text;
+      flash(button);
+    }
     if(button.getAttribute('role')==='slider'){
-      button.setAttribute('aria-valuenow',scene().state[part.v]);
-      button.setAttribute('aria-valuetext',part.t);
-    }else button.setAttribute('aria-label',`${scene().vars[part.v].label}: ${part.t}. Press to reverse`);
+      button.setAttribute('aria-valuenow',state[part.v]);
+      button.setAttribute('aria-valuetext',text);
+    }else button.setAttribute('aria-label',`${vars[part.v].label}: ${text}. Press to reverse`);
   });
 }
+// A word darkens for a moment whenever its value moves, wherever the change came from.
+function flash(button){
+  button.classList.add('changed');
+  clearTimeout(button.timer);
+  button.timer=setTimeout(()=>button.classList.remove('changed'),350);
+}
+
+/* Drawing */
+let linked=null; // the value whose handle is lit up in the figure
+function lightHandles(){
+  for(const [handle,values] of Object.entries(scene().links))
+    figure.querySelector(`[data-handle="${handle}"]`)?.classList.toggle('linked',values.includes(linked));
+}
 function draw(){
-  const {state,shape}=scene(),wide=shape==='wide';
-  view.narrow=narrow.matches;
+  const {state,shape}=scene(),wide=shape==='wide',drawn=isDrawn();
+  view.narrow=narrow.matches&&!short.matches;
+  view.hint=!touched.has(name);
+  view.edge=drawn?null:scene().edge?.(state,view.changed==='k'?['k','r']:['r','k'])??null;
   stage.className='view '+shape;
   facts.hidden=!scene().facts;
   if(!facts.hidden){
@@ -52,24 +74,32 @@ function draw(){
     facts.innerHTML=scene().facts(state);
   }
   // Keep the sentence, figure and tabs together on the first screen.
-  const top=sentence.getBoundingClientRect().bottom+scrollY;
-  const room=view.narrow?
-    // Leave space for the facts, two lines of explanation and the fixed tabs.
-    Math.max(200,Math.min(innerHeight*(wide?.5:.42),innerHeight-top-(facts.hidden?0:facts.offsetHeight)-(wide?120:136))):
-    Math.max(250,Math.min(innerHeight*(wide?.6:.525),innerHeight-top-(wide?152:180)));
+  const top=sentence.getBoundingClientRect().bottom+scrollY,below=facts.hidden?0:facts.offsetHeight;
+  const small=innerHeight<700;
+  const room=short.matches?Math.max(150,innerHeight-116):view.narrow?
+    // Leave space for the facts, the explanation and the fixed tabs.
+    Math.max(200,Math.min(innerHeight*(wide?.58:.44),innerHeight-top-below-(name==='eclipse'?small?174:198:wide?small?126:172:small?132:176))):
+    Math.max(250,Math.min(innerHeight*(wide?.6:.525),innerHeight-top-(name==='eclipse'?198:wide?162:180)));
   view.width=figure.clientWidth||900;
   const [,,across,down]=scene().svg(state,view).box;
   view.width=Math.min(view.width,room*across/down);
   const {box,body,label}=scene().svg(state,view);
   figure.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box.join(' ')}" role="img" aria-label="${label}" style="width:${view.width.toFixed(1)}px;margin:0 auto">${body}</svg>`;
-  const drawn=scene().drawn?.(state)??true;
-  if(drawn&&name==='eclipse')lastDrawn={...state};
+  // Dim the light once, as the case stops working. Later redraws stay dim.
+  figure.classList.toggle('lost',!drawn&&wasDrawn);
+  wasDrawn=drawn;
+  lightHandles();
+  for(const word of sentence.querySelectorAll('.word'))
+    word.classList.toggle('cause',!drawn&&word.dataset.value===(view.changed??view.edge?.v));
   say.classList.toggle('refused',!drawn);
   message.innerHTML=notice||scene().say(state,view);
   $('#saveFigure').disabled=!drawn;
+  $('#lesson').hidden=name==='eclipse';
+  for(const row of $$('[data-lesson]'))row.classList.toggle('here',row.dataset.lesson===name);
+  const {tool}=scene().call(state);
   call.hidden=!showCall;
   callButton.setAttribute('aria-expanded',showCall);
-  callButton.textContent=(showCall?'Hide':'Show')+(scene().call(state).tool==='ramp_inputs'||!scene().call(state).tool?' the input':' the tool call');
+  callButton.textContent=(showCall?'Hide ':'Show ')+(view.narrow?'':'the ')+(tool&&tool!=='ramp_inputs'?view.narrow?'call':'tool call':'input');
   if(showCall)writeCall();
 }
 function writeCall(){
@@ -83,33 +113,41 @@ function writeCall(){
 /* State and links */
 let saving;
 const link=()=>'#'+[name,...Object.values(scene().state)].join('/');
-function saveLink(){
+function saveLink(now){
   clearTimeout(saving);
-  saving=setTimeout(()=>history.replaceState(null,'',link()),200);
+  const save=()=>history.replaceState(null,'',link());
+  if(now)save();
+  else saving=setTimeout(save,200);
 }
-function change(next){
-  Object.assign(scene().state,next);
+function change(next,host=sentence){
+  const id=host.dataset.of;
+  Object.assign(scenes[id].state,next);
   notice='';
-  updateWords();draw();saveLink();
+  updateWords(host);
+  if(host!==sentence)return;
+  draw();saveLink();
+}
+// Remember where a gesture started, to explain and undo what it changed.
+function begin(value){
+  if(isDrawn())view.before={...scene().state};
+  if(value)view.changed=value;
 }
 function select(tab){
-  for(const button of tabs.children){
-    const selected=button.dataset.scene===tab;
-    button.setAttribute('aria-selected',selected);
-    if(!selected)continue;
-    // Phones scroll the tabs sideways. Bring the open one fully into view.
-    const {left,right}=button.getBoundingClientRect(),edge=20;
-    tabs.scrollLeft+=Math.min(0,left-edge)+Math.max(0,right+edge-innerWidth);
-  }
+  for(const button of tabs.children)button.setAttribute('aria-selected',button.dataset.scene===tab);
 }
 function open(next,state){
   stopIntro();
-  name=next;notice='';view.guess=null;writing=false;
+  const same=name===next&&!writing;
+  name=next;notice='';linked=null;writing=false;
+  view.guess=view.before=view.changed=null;wasDrawn=true;
   Object.assign(scene().state,state);
   select(name);
-  stage.hidden=links.hidden=false;tries.hidden=true;
-  writeSentence();draw();saveLink();
-  for(const node of [sentence,figure]){
+  stage.hidden=links.hidden=sentence.hidden=false;own.hidden=true;
+  writeSentence(sentence,name);
+  if(!isDrawn())wasDrawn=false;
+  draw();saveLink();
+  if(same)return;
+  for(const node of [sentence,figure,facts]){
     node.classList.remove('swap');
     void node.offsetWidth;
     node.classList.add('swap');
@@ -126,59 +164,76 @@ function openLink(){
     shared[keys[i]]=flip?value:Number(value);
     if(!(flip??list).includes(shared[keys[i]]))return false;
   }
-  view.hint=!values.length;
   open(next,shared);
   return true;
 }
-
-/* The sentence: drag a word, use arrow keys, or click it and type. */
-sentence.addEventListener('pointerdown',event=>{
-  const word=event.target.closest('.word');
-  if(!word||word.querySelector('input')||!event.isPrimary)return;
-  stopIntro();
-  view.guess=null;
-  const id=word.dataset.value,{flip,list,px}=scene().vars[id];
-  if(flip)return;
-  const x=event.clientX,from=list.indexOf(scene().state[id]);
-  let moved=false;
-  word.setPointerCapture(event.pointerId);
-  word.classList.add('active');
-  word.onpointermove=({clientX})=>{
-    if(Math.abs(clientX-x)>4)moved=true;
-    const value=list[clamp(from+Math.round((clientX-x)/px),0,list.length-1)];
-    if(!moved||value===scene().state[id])return;
-    view.hint=false;
-    change({[id]:value});
-  };
-  word.onpointerup=word.onpointercancel=({type})=>{
-    word.onpointermove=word.onpointerup=word.onpointercancel=null;
-    word.classList.remove('active');
-    if(!moved&&type==='pointerup')typeValue(word,id);
-  };
-});
-sentence.addEventListener('click',event=>{
-  const word=event.target.closest('.word');
-  if(!word)return;
-  const id=word.dataset.value,{flip}=scene().vars[id];
-  if(flip){
-    view.guess=null;
-    change({[id]:flip.find(value=>value!==scene().state[id])});
-  }else if(!event.detail&&!word.querySelector('input'))typeValue(word,id); // Enter or a screen reader
-});
-sentence.addEventListener('keydown',event=>{
-  const word=event.target.closest('.word');
-  if(!word||event.target.tagName==='INPUT')return;
-  const id=word.dataset.value,{flip,list}=scene().vars[id];
-  const by={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1,PageUp:10,PageDown:-10,Home:-Infinity,End:Infinity}[event.key];
-  if(flip||!by)return;
+// Section links scroll without replacing the figure's own address, so Back and Copy link keep it.
+document.addEventListener('click',event=>{
+  const anchor=event.target.closest('a[href^="#"]');
+  if(!anchor||event.metaKey||event.ctrlKey||event.shiftKey)return;
   event.preventDefault();
-  stopIntro();
-  view.guess=null;view.hint=false;
-  change({[id]:list[clamp(list.indexOf(scene().state[id])+by,0,list.length-1)]});
+  const target=anchor.hash?$(anchor.hash):document.body;
+  target.scrollIntoView();
+  if(anchor.hash)target.querySelector('h2').focus({preventScroll:true});
 });
-function typeValue(word,id){
-  const {label,list,digits,unit=''}=scene().vars[id],before=scene().state[id];
-  word.innerHTML=`<input inputmode="${list[0]<0?'text':'decimal'}" aria-label="${label}" value="${digits?before.toFixed(digits):before}">`;
+
+/* A word: drag it, use arrow keys, or click it and type. */
+const hostOf=word=>word.closest('[data-of]');
+function wordEvents(area){
+  area.addEventListener('pointerdown',event=>{
+    const word=event.target.closest('.word');
+    if(!word||word.querySelector('input')||!event.isPrimary||event.button)return;
+    stopIntro();
+    view.guess=null;
+    const host=hostOf(word),id=word.dataset.value,{vars,state}=scenes[host.dataset.of],{flip,list,px}=vars[id];
+    if(host===sentence)begin(id);
+    if(flip)return;
+    const x=event.clientX,from=list.indexOf(state[id]);
+    let moved=false;
+    word.setPointerCapture(event.pointerId);
+    word.classList.add('active');
+    word.onpointermove=({clientX})=>{
+      if(Math.abs(clientX-x)>4)moved=true;
+      const value=list[clamp(from+Math.round((clientX-x)/px),0,list.length-1)];
+      if(!moved||value===state[id])return;
+      touched.add(host.dataset.of);
+      change({[id]:value},host);
+    };
+    word.onpointerup=word.onpointercancel=({type})=>{
+      word.onpointermove=word.onpointerup=word.onpointercancel=null;
+      word.classList.remove('active');
+      if(!moved&&type==='pointerup')typeValue(word);
+    };
+  });
+  area.addEventListener('click',event=>{
+    const word=event.target.closest('.word');
+    if(!word)return;
+    const host=hostOf(word),id=word.dataset.value,{vars,state}=scenes[host.dataset.of],{flip}=vars[id];
+    if(flip){
+      view.guess=null;
+      touched.add(host.dataset.of);
+      change({[id]:flip.find(value=>value!==state[id])},host);
+    }else if(!event.detail&&!word.querySelector('input'))typeValue(word); // Enter or a screen reader
+  });
+  area.addEventListener('keydown',event=>{
+    const word=event.target.closest('.word');
+    if(!word||event.target.tagName==='INPUT')return;
+    const host=hostOf(word),id=word.dataset.value,{vars,state}=scenes[host.dataset.of],{flip,list}=vars[id];
+    const by={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1,PageUp:10,PageDown:-10,Home:-Infinity,End:Infinity}[event.key];
+    if(flip||!by)return;
+    event.preventDefault();
+    stopIntro();
+    view.guess=null;
+    if(host===sentence&&view.changed!==id)begin(id);
+    touched.add(host.dataset.of);
+    change({[id]:list[clamp(list.indexOf(state[id])+by,0,list.length-1)]},host);
+  });
+}
+wordEvents(sentence);wordEvents(own);
+function typeValue(word){
+  const host=hostOf(word),id=word.dataset.value,{vars,state}=scenes[host.dataset.of];
+  const {label,list,digits,unit=''}=vars[id],before=state[id];
+  word.innerHTML=`<input inputmode="${list[0]<0?'text':'decimal'}" enterkeyhint="done" aria-label="${label}" value="${digits?before.toFixed(digits):before}">`;
   const input=word.firstChild;
   input.focus();input.select();
   let done=false;
@@ -187,13 +242,14 @@ function typeValue(word,id){
     done=true;
     const raw=input.value.trim().replace('−','-').replace(',','.'),typed=Number(raw);
     word.textContent='';
-    if(!keep||raw===''||!Number.isFinite(typed))return updateWords();
+    if(!keep||raw===''||!Number.isFinite(typed))return updateWords(host);
     const value=list.reduce((best,entry)=>Math.abs(entry-typed)<Math.abs(best-typed)?entry:best);
-    view.hint=false;
-    change({[id]:value});
+    touched.add(host.dataset.of);
+    change({[id]:value},host);
     if(value===typed)return;
-    notice=`<p>This page has saved figures for ${label.toLowerCase()} from <b>${minus(list[0])}</b> to <b>${minus(list.at(-1))}</b>${unit}. Showing the closest, <b>${minus(value)}</b>. The full app accepts other values too.</p>`;
-    if(!(scene().drawn?.(scene().state)??true))notice+=scene().say(scene().state,view);
+    const near=`<p>This page has saved figures for ${label.toLowerCase()} from <b>${minus(list[0])}</b> to <b>${minus(list.at(-1))}</b>${unit}. Using the closest, <b>${minus(value)}</b>. The full app accepts other values too.</p>`;
+    if(host!==sentence)return message.innerHTML=near;
+    notice=near+(isDrawn()?'':scene().say(scene().state,view));
     draw();
     notice='';
   };
@@ -206,14 +262,30 @@ function typeValue(word,id){
     word.focus();
   };
 }
+// Pointing at a word lights up the part of the figure it controls.
+for(const type of ['pointerover','focusin'])sentence.addEventListener(type,event=>{
+  linked=event.target.closest('.word')?.dataset.value??null;
+  lightHandles();
+});
+for(const type of ['pointerleave','focusout'])sentence.addEventListener(type,()=>{linked=null;lightHandles();});
 
 /* The figure: drag anything marked yellow. */
+const handleAt=event=>event.target.closest?.('[data-handle]')?.dataset.handle;
 const pointIn=event=>new DOMPoint(event.clientX,event.clientY).matrixTransform(figure.firstChild.getScreenCTM().inverse());
+// Some mobile browsers ignore touch-action inside an SVG and would scroll the page.
+figure.addEventListener('touchstart',event=>{if(handleAt(event)&&event.cancelable)event.preventDefault();},{passive:false});
+function lightWords(handle){
+  const values=scene().links[handle]??[];
+  for(const word of sentence.querySelectorAll('.word'))word.classList.toggle('linked',values.includes(word.dataset.value));
+}
+figure.addEventListener('pointerover',event=>{if(!figure.onpointermove)lightWords(handleAt(event));});
+figure.addEventListener('pointerleave',()=>lightWords());
 figure.addEventListener('pointerdown',event=>{
-  const handle=event.target.closest('[data-handle]')?.dataset.handle;
-  if(!handle||!event.isPrimary)return;
+  const handle=handleAt(event);
+  if(!handle||!event.isPrimary||event.button)return;
   event.preventDefault();
   stopIntro();
+  begin(scene().links[handle]?.[0]);
   view.guess=null;notice='';
   const {x,y}=pointIn(event),start={x,y,state:{...scene().state}},offset={x:0,y:0};
   // Keep hold of the Moon where it was grabbed instead of snapping its center.
@@ -224,26 +296,36 @@ figure.addEventListener('pointerdown',event=>{
   let moved=false;
   figure.setPointerCapture(event.pointerId);
   if(handle!=='flip')figure.classList.add('dragging');
+  figure.dataset.held=handle;
   figure.onpointermove=move=>{
     const p=pointIn(move);
     if(!moved&&Math.hypot(p.x-x,p.y-y)<3)return;
-    moved=true;view.hint=false;
+    moved=true;touched.add(name);
     change(scene().drag(scene().state,handle,{x:p.x-offset.x,y:p.y-offset.y},start,view));
   };
   figure.onpointerup=figure.onpointercancel=({type})=>{
     figure.onpointermove=figure.onpointerup=figure.onpointercancel=null;
     figure.classList.remove('dragging');
+    delete figure.dataset.held;
+    lightWords();
     if(type==='pointercancel')view.guess=null;
     const result=type==='pointerup'?scene().drop?.(scene().state,handle,view):null;
+    if(result?.state)touched.add(name);
     change(result?.state??{});
+    figure.querySelector(`[data-handle="${handle}"]`)?.classList.add('released');
     if(!result?.notice)return;
     notice=result.notice;
     draw();
     notice='';
   };
 });
-say.addEventListener('click',({target})=>{
-  if(target.closest('[data-back]'))change({...lastDrawn});
+document.addEventListener('click',({target})=>{
+  const way=target.closest('[data-go]')?.dataset.go;
+  if(way){
+    change({...(way==='edge'?view.edge.state:view.before)});
+    // The button is gone after the redraw. Return focus to the word it changed.
+    sentence.querySelector(`[data-value="${view.changed??'r'}"]`)?.focus({preventScroll:true});
+  }
   if(target.closest('[data-run]'))$('#run').scrollIntoView();
 });
 
@@ -273,74 +355,69 @@ function startIntro(){
   },1150);
 }
 
-/* Write your own. Only the rule for ramp problems works without a model. */
-const samples=['A 3 kg block slides downhill on a 30° ramp with μₖ = 0.35','A 5 kg box slides up a 30° slope, μ = 0.10',
-  'A 0.5 kg crate slides down a 30° incline, friction coefficient 0.6'];
-tries.innerHTML=samples.map(sample=>`<button>${sample}</button>`).join('');
-tries.onclick=({target})=>{
-  const field=$('.own');
-  if(!target.closest('button'))return;
-  field.value=target.textContent;
-  read(field.value);
-};
-function write(){
+/* Fill in your own: the same four sentences and values, with the last scene first. */
+function fillIn(){
   stopIntro();
   writing=true;
-  stage.hidden=call.hidden=links.hidden=true;tries.hidden=false;
+  const order=[name,...Object.keys(scenes).filter(id=>id!==name)];
+  own.innerHTML=order.map(id=>`<li><div data-of="${id}"></div><button data-draw="${id}">Draw this</button></li>`).join('');
+  for(const host of own.querySelectorAll('[data-of]'))writeSentence(host);
+  stage.hidden=call.hidden=links.hidden=sentence.hidden=true;own.hidden=false;
   select('own');
   say.classList.remove('refused');
-  sentence.innerHTML='<textarea class="own" rows="1" maxlength="300" aria-label="Your sentence" placeholder="Type a ramp problem"></textarea>';
-  message.innerHTML='<p>Press Enter to draw it. With no model attached, this page can read ramp problems. Pick one or edit it.</p>';
-  const field=sentence.firstChild;
-  field.oninput=()=>{field.style.height='auto';field.style.height=field.scrollHeight+'px';};
-  field.onkeydown=event=>{
-    if(event.key!=='Enter'||event.shiftKey||event.isComposing)return;
-    event.preventDefault();
-    if(field.value.trim())read(field.value);
-  };
-  field.focus();
+  message.innerHTML='<p>Change any yellow word, then draw it. This page has no AI, so it knows these four kinds of question. The full app takes questions in your own words. <button data-run>See how to run it</button></p>';
 }
-function read(topic){
-  const inputs=rampInputs(topic),{masses,frictions}=data.ramp;
-  const state=inputs&&{m:Number(inputs.mass),dir:inputs.motion,mu:Number(inputs.mu)};
-  if(state&&Number(inputs.gravity)===9.8&&masses.includes(state.m)&&frictions.includes(state.mu))return open('friction',state);
-  message.innerHTML=state?'<p><b>Read correctly, but not saved here.</b> This page holds masses up to 10 kg in half steps, μₖ up to 1 in steps of 0.05, and g = 9.8. The full app accepts other values too.</p>':
-    '<p><b>This sentence needs a model, and this page doesn’t have one.</b> Run the full app with your own model to draw it.</p><button data-run>See how to run it</button>';
-}
+own.addEventListener('click',({target})=>{
+  const id=target.closest('[data-draw]')?.dataset.draw;
+  if(id)open(id);
+});
 
 /* Tabs and actions */
 tabs.onclick=({target})=>{
   const button=target.closest('button');
   if(!button)return;
-  if(button.dataset.scene==='own')write();
+  if(button.dataset.scene==='own')fillIn();
   else open(button.dataset.scene);
 };
 function answer(button,reply){
   button.dataset.label??=button.textContent;
   button.textContent=reply;
+  button.classList.add('done');
+  $('#status').textContent=reply;
   clearTimeout(button.timer);
-  button.timer=setTimeout(()=>button.textContent=button.dataset.label,1600);
+  button.timer=setTimeout(()=>{
+    button.textContent=button.dataset.label;
+    button.classList.remove('done');
+    $('#status').textContent='';
+  },1800);
 }
-callButton.onclick=()=>{showCall=!showCall;draw();};
+callButton.onclick=()=>{
+  showCall=!showCall;
+  draw();
+  if(showCall)call.scrollIntoView({block:'nearest'});
+};
 $('#copyLink').onclick=async({target})=>{
-  clearTimeout(saving);
-  history.replaceState(null,'',link());
-  try{await navigator.clipboard.writeText(location.href);answer(target,'Copied');}
+  saveLink(true);
+  try{await navigator.clipboard.writeText(location.href);answer(target,'Link copied');}
   catch{answer(target,'Copy it from the address bar');}
 };
-$('#saveFigure').onclick=()=>{
+$('#saveFigure').onclick=({target})=>{
   const copy=figure.firstChild.cloneNode(true),anchor=document.createElement('a');
   copy.removeAttribute('style');
+  for(const part of copy.querySelectorAll('.cue,[fill=transparent],[stroke=transparent]'))part.remove();
   anchor.href=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)],{type:'image/svg+xml'}));
   anchor.download=`whitescroll-${name}.svg`;
   anchor.click();
   setTimeout(()=>URL.revokeObjectURL(anchor.href),5000);
+  answer(target,'SVG saved');
 };
 for(const button of $$('.command button'))button.onclick=async()=>{
   const code=button.previousElementSibling;
   try{await navigator.clipboard.writeText(code.textContent);answer(button,'Copied');}
   catch{getSelection().selectAllChildren(code);answer(button,'Selected');}
 };
+// Leave through the whiteboard link with the current figure in this page's address.
+for(const anchor of $$('a[href="board.html"]'))anchor.addEventListener('click',()=>saveLink(true));
 
 /* Two readings and one rule. The verdicts are saved results of the shared guard. */
 const outputs={'Δx':['displacement','Δx = 10 m'],v:['final velocity','v = −3 m/s']};
@@ -359,7 +436,7 @@ for(const button of $$('.choice button'))button.onclick=()=>{
 };
 compare();
 
-if(!openLink()){writeSentence();draw();startIntro();}
+if(!openLink()){writeSentence(sentence,name);draw();startIntro();}
 addEventListener('hashchange',openLink);
 let lastWidth=innerWidth;
 // Mobile browsers change the height while scrolling, so follow the width only.
@@ -368,4 +445,6 @@ addEventListener('resize',()=>{
   lastWidth=innerWidth;
   if(!writing)draw();
 });
+// Safari updates these queries after the resize event, so a rotated phone needs one more draw.
+for(const query of [narrow,short])query.addEventListener('change',()=>{if(!writing)draw();});
 document.fonts?.ready.then(()=>{if(!writing&&!intro)draw();});
