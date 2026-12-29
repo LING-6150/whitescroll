@@ -9,6 +9,7 @@ import Guards
 import Gates
 import Annotation
 import Intent
+import Flow
 import LessonHistory
 import LessonGuard
 
@@ -255,6 +256,13 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     return toJson (Intent.flowAliases (← s.getStr?) (← fromJson? labels) (← fromJson? extras))
   | "language", "flow_diagram", [stops, draft, read] =>
     return toJson (Intent.flowDiagram (← fromJson? stops) (← fromJson? draft) (← fromJson? read))
+  | "language", "flow_reading", [s, r] =>
+    return toJson (Flow.reading (← s.getStr?) (← fromJson? r))
+  | "graph", "flow_instructions", [ids, paths, blocked] =>
+    return toJson (Flow.instructions (← fromJson? ids) (← fromJson? paths) (← fromJson? blocked))
+  | "graph", "flow_binding", [s, r, labels, aliases, paths, blocked, witness] =>
+    return toJson (Flow.binding (← s.getStr?) (← fromJson? r) (← fromJson? labels)
+      (← fromJson? aliases) (← fromJson? paths) (← fromJson? blocked) (← fromJson? witness))
   | "language", "label_series", [s, a, b, numbered] =>
     return toJson (Intent.labelSeries (← s.getStr?) (← fromJson? a) (← fromJson? b)
       (← numbered.getBool?))
@@ -322,7 +330,7 @@ def generate (write : Bool) : IO Unit := do
   for (name, contents) in [("science", Science.python), ("history", LessonHistory.python),
       ("intent", Intent.python), ("shadow", Shadow.python), ("geometry", Geometry.python),
       ("graph", Directed.python), ("gates", Gates.python), ("annotation", Annotation.python),
-      ("lesson_guard", LessonGuard.python)] do
+      ("flow", Flow.python), ("lesson_guard", LessonGuard.python)] do
     generatedFile write ("src/lean/generated/" ++ name ++ "_rules.py") contents
 
 end Runtime

@@ -84,7 +84,11 @@ def network(op, title, args):
                 if not isinstance(key, str) or key not in labels:
                     detail = repr(key[:32]) if isinstance(key, str) else type(key).__name__
                     raise InvalidFigure(f"A route refers to an undeclared node ID {detail} at routes[{i}][{j}].")
-        require(guards.covered(routes, labels), "Every labeled node must occur in a complete physical route.")
+        if op == "flow":
+            require(guards.flow_instructions(list(labels), routes, blocked),
+                    "Use distinct simple flow paths covering every node and list each closed device once.")
+        else:
+            require(guards.covered(routes, labels), "Every labeled node must occur in a complete physical route.")
         pairs = [(a, b) for path in routes for a, b in zip(path, path[1:])]
         checks = ["blockage"] if blocked else []
         if flag(args.get("parallel", False)):

@@ -13,7 +13,7 @@ from ..planner import ROOT, TMP
 from ..settings import LEAN
 
 SOURCE = ROOT / "src" / "lean"
-MODULES = ("Intent", "DirectedGraph", "Guards", "Geometry", "LessonHistory", "LessonGuard", "Science", "Shadow",
+MODULES = ("Intent", "Flow", "DirectedGraph", "Guards", "Geometry", "LessonHistory", "LessonGuard", "Science", "Shadow",
            "Formulas", "Library", "Numerical", "Gates", "LinglibUD", "Annotation")
 GENERATORS = ("BoardLayout", "BoardRepair", "Incline", "LessonView")
 FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)

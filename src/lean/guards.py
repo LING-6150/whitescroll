@@ -1,5 +1,5 @@
 """Typed boundaries for the shared Lean guards. Keep user text and IDs verbatim."""
-from .generated import annotation_rules, guard_rules as ids, intent_rules as intent
+from .generated import annotation_rules, flow_rules, guard_rules as ids, intent_rules as intent
 from .runtime import Rule
 
 COMPONENTS, DEVICES = ids.COMPONENTS, ids.DEVICES
@@ -66,6 +66,9 @@ omitted_unit = Rule("language", intent.omitted_unit, 5)
 _label_series = Rule("language", intent.label_series, 4)
 stage_labels = Rule("language", intent.stage_labels, 3)
 flow_diagram = Rule("language", intent.flow_diagram, 3)
+flow_reading = Rule("language", flow_rules.flow_reading, 2)
+flow_instructions = Rule("graph", flow_rules.flow_instructions, 3)
+flow_binding = Rule("graph", flow_rules.flow_binding, 7)
 caption = Rule("language", intent.caption, 6)
 _stage_labels = Rule("guard", ids.stage_labels, 1)
 SERIES_NAME_LIMIT = ids.SERIES_NAME_LIMIT

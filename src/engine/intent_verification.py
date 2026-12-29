@@ -4701,8 +4701,14 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
 
                 reading = routes(reading)
                 args, reading = _flow_connectors(args, reading, source, complete, evidence)
+                if not guards.flow_reading(source, reading):
+                    if any(row[2] == "unknown" for row in reading["placements"]):
+                        raise GraphError("Which component comes first along the flow, the valve or its neighbor?")
+                    raise GraphError("Give complete flow paths with distinct stops and literal device names.")
                 args = _confirm_flow_label(args, reading, source, reread_routes, evidence)
-                names = _flow_names(source, args["labels"])
+                source_reading = reading
+                declared = names = _flow_names(source, args["labels"])
+                witness = None
 
                 def bind(data):
                     # Keep both original captions and confirmed aliases in scope
@@ -4712,13 +4718,24 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
                     return _bind_flow_names(names, data)
 
                 def read_blocked():
-                    return _read("flow", _BLOCKED + "\n" + FLOW_NAMES, dict(request=source), complete)
+                    nonlocal witness
+                    reply = _read("flow", _BLOCKED + "\n" + FLOW_NAMES, dict(request=source), complete)
+                    witness = reply.get("blocked")
+                    return reply
 
                 reading = bind(reading)
                 if not guards.flow_diagram(list(args["labels"]), args["routes"], reading["branches"]):
                     raise GraphError("The complete flow paths disagree. Check each source, junction and outlet.")
                 evidence["completePaths"] = len(reading["branches"])
                 checked = _check_flow(args, reading, read_blocked, bind)
+                # Reproject the original excerpts in Lean. A translated Python
+                # reading alone cannot establish which stop a name designated.
+                primary = {key: name for name, key in declared.items()}
+                aliases = [[ref, primary[key]] for ref, key in names.items() if ref not in declared]
+                if not guards.flow_binding(source, source_reading, list(declared.items()), aliases,
+                                           args["routes"], args["blocked"], witness):
+                    raise GraphError("Check the complete paths, closed devices and valve order against the request.")
+                evidence["flowBinding"] = True
                 rechecked = next((key for key in checked if checked[key] != reading[key]), None)
                 reading = checked
             elif kind == "events":
