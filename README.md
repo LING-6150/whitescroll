@@ -19,13 +19,13 @@
   <a href="#what-lean-4-checks">Lean 4 checks</a> · <a href="#set-up-the-full-app">Quick start</a> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-<a href="https://ling-6150.github.io/whitescroll/"><img width="100%" src="docs/preview/sentence.gif" alt="Dragging the Moon changes the number in the sentence. Changing the sentence redraws the figure. Open the demo."></a>
+<a href="https://ling-6150.github.io/whitescroll/"><img width="100%" src="docs/preview/sentence.gif" alt="Drag the Moon to change its distance, then shrink its radius from 30 to 14. The dashed outline shows the shadow at radius 20. Open the demo."></a>
 
 **Change a yellow word or drag the drawing. The other one follows.** [Try it in your browser](https://ling-6150.github.io/whitescroll/). No installation or API key needed.
 
 | Open | Try this | Watch what changes |
 | --- | --- | --- |
-| [Eclipse](https://ling-6150.github.io/whitescroll/#eclipse/30/250) | Shrink the Moon from **30** to **14** | The full shadow falls short of Earth. The faded shadow shows radius **20** for comparison |
+| [Eclipse](https://ling-6150.github.io/whitescroll/#eclipse/30/250) | Shrink the Moon from **30** to **14** | The full shadow falls short of Earth. The dashed outline shows the shadow at radius **20** for comparison |
 | [Friction](https://ling-6150.github.io/whitescroll/#friction) | Pull the red arrow the way you think friction points | Your guess is compared with the calculated direction |
 | [Circuit](https://ling-6150.github.io/whitescroll/#circuit) | Drag **4 Ω** to **8 Ω** | Current falls from 1 A to 0.75 A |
 | [Parabola](https://ling-6150.github.io/whitescroll/#parabola) | Drag the vertex | Both equations and the sentence update together |
@@ -41,12 +41,12 @@ The demo runs without a live model. Its eclipse, circuit and friction figures we
 <details>
 <summary>Go further on the whiteboard · Lessons, circuit and kinetic energy</summary>
 
-[Open the whiteboard](https://ling-6150.github.io/whitescroll/board.html) for step-by-step lessons, drawing tools and export. The ramp and parabola lessons are built in. The two saved classes offer precomputed comparisons for the listed values.
+[Open the whiteboard](https://ling-6150.github.io/whitescroll/board.html) for step-by-step lessons, drawing tools and export. From friction, circuit or parabola scenes, **Take the lesson** opens the matching lesson with its own values. Circuit and kinetic energy comparisons use precomputed results.
 
 | On the whiteboard | Try this | Watch what changes |
 | --- | --- | --- |
-| **Try algebra** | Open **Explore graph** and drag the vertex | Both forms of the quadratic update together |
-| **Examples → Series circuit** | Tap **4 Ω**, choose **8**, then **Compare** | Current falls from 1 A to 0.75 A |
+| [Parabola](https://ling-6150.github.io/whitescroll/board.html#parabola) | Open **Explore graph** and drag the vertex | Both forms of the quadratic update together |
+| [Series circuit](https://ling-6150.github.io/whitescroll/board.html#circuit) | Tap **4 Ω**, choose **8**, then **Compare** | Current falls from 1 A to 0.75 A |
 | **Examples → Kinetic energy** | Tap **v (m/s) = 4**, choose **6**, then **Compare** | Energy rises from 48 J to 108 J |
 
 </details>

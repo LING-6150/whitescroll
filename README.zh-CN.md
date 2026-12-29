@@ -19,13 +19,13 @@
   <a href="#lean-4-验算什么">Lean 4 验算什么</a> · <a href="#接入模型自由追问">快速开始</a> · <a href="README.md">English</a>
 </p>
 
-<a href="https://ling-6150.github.io/whitescroll/"><img width="100%" src="docs/preview/sentence.gif" alt="拖动月亮，句子里的数字跟着变。改句子，图也会重画。点击打开试玩。"></a>
+<a href="https://ling-6150.github.io/whitescroll/"><img width="100%" src="docs/preview/sentence.gif" alt="拖动月亮改变距离，再把半径从 30 改到 14。虚线标出半径 20 时的参考阴影。点击试玩。"></a>
 
 **改一个黄色的词，或直接拖图，另一边会跟着变。** [打开浏览器试玩](https://ling-6150.github.io/whitescroll/)，无需安装或 API 密钥。试玩界面为英文。
 
 | 打开 | 试着操作 | 看看有什么变化 |
 | --- | --- | --- |
-| [日食](https://ling-6150.github.io/whitescroll/#eclipse/30/250) | 把月亮半径从 **30** 缩到 **14** | 本影到不了地球。图中淡色的影子是半径为 **20** 时的对照 |
+| [日食](https://ling-6150.github.io/whitescroll/#eclipse/30/250) | 把月亮半径从 **30** 缩到 **14** | 本影到不了地球。虚线标出半径为 **20** 时的阴影，供对照 |
 | [摩擦力](https://ling-6150.github.io/whitescroll/#friction) | 把红色箭头拉向你认为的摩擦力方向 | 白板用计算出的方向核对你的猜测 |
 | [电路](https://ling-6150.github.io/whitescroll/#circuit) | 把 **4 Ω** 拖到 **8 Ω** | 电流从 1 A 降到 0.75 A |
 | [抛物线](https://ling-6150.github.io/whitescroll/#parabola) | 拖动顶点 | 两种形式的表达式和句子同步变化 |
@@ -41,12 +41,12 @@
 <details>
 <summary>到白板上继续 · 分步课程、串联电路和动能</summary>
 
-[打开白板](https://ling-6150.github.io/whitescroll/board.html)，可以看分步课程、画批注和导出。斜面和抛物线是内置课，电路和动能是保存好的课程，只能对比预先算好的几组数值。[中文操作指南](docs/guide.zh-CN.md)
+[打开白板](https://ling-6150.github.io/whitescroll/board.html)，可以看分步课程、画批注和导出。在摩擦力、电路和抛物线场景点 **Take the lesson** 可直达对应课程。课程使用自己的参数。电路和动能课提供预先算好的几组数值供对比。[中文操作指南](docs/guide.zh-CN.md)
 
 | 在白板里选择 | 试着操作 | 看看有什么变化 |
 | --- | --- | --- |
-| **Try algebra** | 打开 **Explore graph**，拖动抛物线顶点 | 两种形式的二次函数表达式同步变化 |
-| **Examples → Series circuit** | 点 **4 Ω**，选 **8**，再点 **Compare** | 电流从 1 A 降到 0.75 A |
+| [抛物线](https://ling-6150.github.io/whitescroll/board.html#parabola) | 打开 **Explore graph**，拖动抛物线顶点 | 两种形式的二次函数表达式同步变化 |
+| [串联电路](https://ling-6150.github.io/whitescroll/board.html#circuit) | 点 **4 Ω**，选 **8**，再点 **Compare** | 电流从 1 A 降到 0.75 A |
 | **Examples → Kinetic energy** | 点 **v (m/s) = 4**，选 **6**，再点 **Compare** | 动能从 48 J 升到 108 J |
 
 </details>
