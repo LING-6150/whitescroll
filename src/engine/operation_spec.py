@@ -6,9 +6,12 @@ from ..lean.generated.guard_rules import AXIS_LABEL_LIMIT, SERIES_NAME_LIMIT
 from ..subjects.numerical import LIBRARY as EXACT, NUMERICAL, WORKSHEETS as LIBRARY
 
 FLOW_NAMES = """Use a distinct, contiguous verbatim name from the request for each flow stop.
-For coordinated identifiers sharing one device noun, use each identifier alone. Never
-expand an omitted noun. For a unique unnamed device copy the noun alone, excluding
-articles and location words. Express its position by route order. Splitting or joining
+Choose the names once. Reuse the identical spelling for each reference to a stop.
+When several identifiers share a device noun, use just the identifiers throughout the
+group. Drop that shared noun from the adjacent identifier too. Keep it when it is part
+of an individual name. For a device identified only by its position relative to a
+neighbor, use its own distinct noun alone. Never join its neighbor's name to that noun.
+Express position by route order. Splitting or joining
 at a terminal uses that terminal directly. Add a separate junction only when specified."""
 
 # The grammar controls the envelope. Semantic bounds are enforced by the same

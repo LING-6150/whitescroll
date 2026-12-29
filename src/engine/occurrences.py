@@ -75,8 +75,12 @@ the longer surrounding clauses, unless the clauses themselves are to be connecte
 Check the last letter of every whole word and include it. For a link from one word to
 another, the first specified word is the tail, regardless of which word governs the other.
 Each span has a role and range. Each quotation has a role, range including BOTH quotation
-marks and speaker (name only). Include nested quotations. The speaker field itself
-connects the name to the opening mark. Encode attribution only here, even when the
+marks and speaker (name only). For nested speech first pair each opening mark with
+its own closing mark, innermost first. Use those two character IDs as the range.
+For each pair, select the occurrence of the name that introduces that speech or is
+credited with it. The name must lie entirely before or after its OWN pair. It may
+lie inside an outer pair. Do not use a whole reporting clause as the name.
+The speaker field connects the name to the opening mark. Encode attribution only here, even when the
 request explicitly asks to connect the two. Reserve links for other relationships.
 If an explicit arrowhead at the speaker is required, return status unclear.
 For attribution alone leave spans and links empty. A role naming a speaker describes

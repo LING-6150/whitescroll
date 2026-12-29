@@ -2127,7 +2127,8 @@ def _check_flow(args, reading, source, complete):
         # An identifier alone can hide a missing device when a generic key
         # is used for its neighbor. Withhold proposed states and routes.
         names = _flow_names(source, args["labels"])
-        reply = _read("flow", _BLOCKED, dict(request=source), complete)
+        from .operation_spec import FLOW_NAMES
+        reply = _read("flow", _BLOCKED + "\n" + FLOW_NAMES, dict(request=source), complete)
         if "blocked" not in reply:
             raise GraphError("The closed components could not be confirmed.")
         reply = _bind_flow_names(names, reply)
@@ -4617,7 +4618,11 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
                 grouped = len(args["routes"]) > 1 and guards.endpoint_pair(args["routes"])
                 from ..mcp.readings import CommonBoundary
                 try:
-                    task = (_FLOW_SECTIONS if grouped else instructions) + "\n" + FLOW_NAMES
+                    task = ((_FLOW_SECTIONS if grouped else instructions) + "\n" + FLOW_NAMES +
+                            "\nFor blocked and the first two fields of each placement, copy the "
+                            "chosen names exactly from the routes in this reading. A valve and "
+                            "its neighbor are separate stops. A direction or route description "
+                            "alone is not a physical stop.")
                     reading = clarified_read(kind, task, context, complete,
                         verification_tool=RELATIONS_TOOL, component="flowSections" if grouped else "branches",
                         evidence=evidence,
