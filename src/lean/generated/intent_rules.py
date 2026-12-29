@@ -61,6 +61,10 @@ def quoted(source, excerpt):
     return bool(excerpt) and excerpt in source
 
 
+def clarification(source, verdict, evidence, question):
+    return verdict == 'missing' and quoted(source, evidence) and bool(question)
+
+
 def shows_unit(style):
     return style != "value"
 

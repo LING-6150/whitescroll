@@ -78,6 +78,16 @@ def stayRepair (l : Logic A B) (oldTarget oldEvent source target event : A) (was
 def quoted (source excerpt : String) : Bool :=
   !excerpt.isEmpty && (source.splitOn excerpt).length > 1
 
+-- The sufficiency verdict and the question come from separate readings.
+-- Only a missing fact can suspend a request. Uncertainty is not evidence.
+def clarification (source verdict evidence question : String) : Bool :=
+  verdict == "missing" && quoted source evidence && !question.isEmpty
+
+theorem clarification_spec (source verdict evidence question : String) :
+    clarification source verdict evidence question = true ↔
+      verdict = "missing" ∧ quoted source evidence = true ∧ question.isEmpty = false := by
+  simp [clarification, and_assoc]
+
 def bareFormat := "value"
 
 def showsUnit (style : String) : Bool := style != bareFormat
@@ -447,6 +457,8 @@ def python : String :=
   "def stay_repair(a, b, old_event, x, y, event):\n    return " ++
     stayRepair py "b" "old_event" "x" "y" "event" "a != b" ++ "\n\n\n" ++
   "def quoted(source, excerpt):\n    return bool(excerpt) and excerpt in source\n\n\n" ++
+  "def clarification(source, verdict, evidence, question):\n" ++
+  "    return verdict == 'missing' and quoted(source, evidence) and bool(question)\n\n\n" ++
   "def shows_unit(style):\n    return style != " ++ reprStr bareFormat ++ "\n\n\n" ++
   "ANSWER_ONLY = " ++ reprStr answerOnlyFormats ++ "\n\n\n" ++
   "def answer_only(style):\n    return style in ANSWER_ONLY\n\n\n" ++

@@ -487,6 +487,22 @@
       </footer>
     </form>
   </dialog>
+  <dialog id="boardClarification" aria-labelledby="boardQuestion">
+    <form id="boardClarificationForm" method="dialog">
+      <h2 id="boardQuestion"></h2>
+      <details>
+        <summary>Original request</summary>
+        <p id="boardOriginal"></p>
+      </details>
+      <label>Your answer
+        <textarea id="boardAnswer" rows="2" maxlength="600" required autofocus></textarea>
+      </label>
+      <footer>
+        <button type="button" id="cancelBoard">Cancel</button>
+        <button id="continueBoard" class="primary" value="continue" disabled>Continue</button>
+      </footer>
+    </form>
+  </dialog>
   <dialog id="clarifyDialog" aria-labelledby="clarifyHeading" aria-describedby="clarifyHint">
     <form id="clarifyForm">
       <h2 id="clarifyHeading">What should this class focus on?</h2>

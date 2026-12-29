@@ -1106,7 +1106,7 @@ export function classroom(ui) {
     }
   }
 
-  async function chat(question, signal, selection, shown) {
+  async function chat(question, signal, selection, shown, clarifications=[]) {
     const owner = book(), page = ui.page();
     const pageName = excerpt(page.name,110);
     const titles = ui.state().pages.map(p=>p.name);
@@ -1127,13 +1127,14 @@ export function classroom(ui) {
     if(selection)data.selection=selection;
     else if(!demo&&!owner.inclineDemo){
       data.visuals=true;
+      if(clarifications.length)data.clarifications=clarifications;
       if(owner.incline)data.rampMotion=owner.incline.motion;
     }
     const graph=savedGraph(page);
     if(graph)data.squareGraph={h:graph.h,k:graph.k};
     const heading=selection?selection.objects[0].label+' · '+question:question;
     showChat();
-    message('student', heading, pageName);
+    message('student', clarifications.at(-1)?.answer??heading, pageName);
     const target = message('tutor','Thinking…');
     const writing=ui.beginFollowUp(page.id,heading);
     try {
@@ -1195,6 +1196,12 @@ export function classroom(ui) {
       const {result,requestId,source,responseReview}=reply??await stream('chat',data,signal,onEvent,{interruptId});
       signal.throwIfAborted();
       if(selection&&requestId!==selection.requestId)throw Error('Reply did not match this selection. Ask again.');
+      if(data.visuals&&result.clarification){
+        writing.cancel();
+        target.textContent=result.clarification;
+        target.previousElementSibling.textContent=tutorLabel(source);
+        return result;
+      }
       if(!result.answer?.trim())throw Error('No answer returned. Try again.');
       target.textContent = result.answer;
       if(data.visuals&&(result.graphic||result.image||result.motion)){

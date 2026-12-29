@@ -1814,15 +1814,20 @@ def _flow_alias(names, reading, source, complete, evidence):
     if not guards.same_rows([ref for ref, _ in pairs], extras):
         raise GraphError("The flow reading contains an unknown stop. Give each device a distinct name.")
     # Neither the graph, the proposed IDs nor the closed state is disclosed.
-    excerpts = sorted(sorted(pair) for pair in pairs)
-    verdict = _read("flow", """Within EACH pair, do the two literal excerpts
-unambiguously name the same physical stop with identical ownership and function?
+    excerpts = sorted(sorted(pair, key=len) for pair in pairs)
+    verdict = _read("flow", """Each pair lists a short excerpt and a longer one containing it.
+Read the short excerpt where it occurs INSIDE the longer phrase. Is it an identifier
+for that entire physical stop, with identical ownership and function? An identifier
+beside a device noun need not also appear separately. Check every other occurrence
+for competing referents. Overlapping spelling alone cannot establish identity.
+An attribute, owner, neighboring device or part of a different name is insufficient.
 Different pairs must refer to distinct stops. Return support explicit only if
 every pair is certain. For a port and its owner, different devices, or any
 uncertain identity, return support absent.""",
         dict(request=source, pairs=excerpts), complete, component="support", evidence=evidence)
     if verdict.get("support") != "explicit":
-        raise GraphError("Could not confirm that the different names refer to the same flow stops.")
+        names_to_check = ", ".join(f"“{a}” / “{b}”" for a, b in excerpts)
+        raise GraphError(f"Could not confirm all flow name pairs ({names_to_check}).")
     evidence["confirmedFlowName"] = True
     return {**names, **{ref: names[name] for ref, name in pairs}}
 

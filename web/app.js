@@ -2126,6 +2126,53 @@ $('prompt').onkeydown=e=>{
   e.preventDefault();
   if(!e.repeat)$('ask').requestSubmit();
 };
+function askBoardQuestion(question,original,signal){
+  const dialog=$('boardClarification'),form=$('boardClarificationForm'),answer=$('boardAnswer');
+  const submit=$('continueBoard');
+  $('boardQuestion').textContent=question;
+  $('boardOriginal').textContent=original;
+  answer.value='';
+  submit.disabled=true;
+  answer.oninput=()=>{submit.disabled=!answer.value.trim();};
+  answer.onkeydown=event=>{
+    if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){
+      event.preventDefault();
+      if(!submit.disabled)form.requestSubmit(submit);
+    }
+  };
+  return new Promise((resolve,reject)=>{
+    const cancel=()=>dialog.close('cancel');
+    $('cancelBoard').onclick=cancel;
+    dialog.returnValue='';
+    dialog.onclose=()=>{
+      signal.removeEventListener('abort',cancel);
+      dialog.onclose=null;
+      if(dialog.returnValue==='continue'&&answer.value.trim())resolve(answer.value);
+      else reject(new DOMException('Request cancelled','AbortError'));
+    };
+    dialog.showModal();
+    signal.addEventListener('abort',cancel,{once:true});
+  });
+}
+
+async function resumeBoardRequest(send,original,origin,signal){
+  const owner=book(),turns=[];
+  for(;;){
+    const reply=await send(turns);
+    signal.throwIfAborted();
+    const question=reply?.clarification??reply?.plan?.clarification;
+    if(question===undefined)return reply;
+    if(typeof question!=='string'||!question.trim()||Array.from(question).length>160)
+      throw Error('Invalid clarification question.');
+    if(turns.length===4)throw Error('More detail is needed. Please revise the original request.');
+    if(owner!==book()||current()!==origin)throw Error('Page changed. Submit again.');
+    const answer=await askBoardQuestion(question,original,signal);
+    signal.throwIfAborted();
+    if(owner!==book()||current()!==origin)throw Error('Page changed. Submit again.');
+    turns.push({question,answer});
+  }
+}
+
 async function submitQuestion(action,focus){
   const confirming=action==='confirm';
   if(confirming&&(controller||mode!=='chat'||focus!==activeTarget||!focus.needsDescription))return;
@@ -2169,7 +2216,9 @@ async function submitQuestion(action,focus){
           for(const node of target.trace)node.classList.add('questionPath');
         }
       }else{
-        const proposal=await teacher.chat(prompt,controller.signal,target?questionSelection(target):undefined,shown);
+        const selection=target?questionSelection(target):undefined;
+        const proposal=await resumeBoardRequest(
+          turns=>teacher.chat(prompt,controller.signal,selection,shown,turns),prompt,origin,controller.signal);
         controller.signal.throwIfAborted();
         if(proposal&&!target)return await reviewVisual(proposal,origin,prompt);
         if(target&&target===activeTarget)clearTarget(true);
@@ -2180,8 +2229,10 @@ async function submitQuestion(action,focus){
       await teacher.waitForLesson(controller.signal);
       const preview=drawProgress(controller.signal);
       const visuals=layout==='auto'&&!demo&&!target;
-      const answer=await stream('plan',{layout,context,prompt,...(visuals?{visuals:true}:{})},controller.signal,
-        event=>event.event==='preview'?preview(event.plan):undefined);
+      const data={layout,context,prompt,...(visuals?{visuals:true}:{})};
+      const answer=await resumeBoardRequest(turns=>stream('plan',
+        turns.length?{...data,clarifications:turns}:data,controller.signal,
+        event=>event.event==='preview'?preview(event.plan):undefined),prompt,origin,controller.signal);
       controller.signal.throwIfAborted();
       if(visuals&&(answer.plan.graphic||answer.plan.image))
         return await reviewVisual(answer.plan,origin,prompt,answer.stats?.responseReview);

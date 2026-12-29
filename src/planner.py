@@ -55,11 +55,15 @@ STRING = {"type": "string"}
 SCHEMA = obj(layout={"type": "string", "enum": list(LAYOUTS)}, title=STRING,
              items={"type": "array", "minItems": 2, "maxItems": 6,
                     "items": obj(label=STRING, detail=STRING)})
+# Bound the continuation to the same four exchanges as ordinary board history.
+CLARIFICATIONS = {"type": "array", "minItems": 1, "maxItems": 4,
+                  "items": obj(question={"type": "string", "minLength": 1, "maxLength": 160},
+                               answer={"type": "string", "minLength": 1, "maxLength": 600})}
 INPUT = {
     **obj(prompt={"type": "string", "minLength": 1, "maxLength": 600},
           layout={"enum": ["auto", *LAYOUTS], "type": "string"},
           visuals={"type": "boolean", "description": "With auto layout allow an editable drawing, a graph or an image suggestion."},
-          context={"type": "string", "maxLength": 600}),
+          clarifications=CLARIFICATIONS, context={"type": "string", "maxLength": 600}),
     "required": ["prompt"]
 }
 SYSTEM = """You are a concise whiteboard teacher. Output compact JSON without indentation:
@@ -92,6 +96,21 @@ def clean(value, limit, optional=False):
     return " ".join(verbatim(value, limit, optional).split())
 
 
+def clarification_turns(data):
+    if "clarifications" not in data:
+        return {}
+    turns = data["clarifications"]
+    if (data.get("visuals") is not True or not isinstance(turns, list)
+            or not 1 <= len(turns) <= CLARIFICATIONS["maxItems"]):
+        raise ValueError("Supply one to four clarification turns for an automatic board request.")
+    for turn in turns:
+        if not isinstance(turn, dict) or set(turn) != {"question", "answer"}:
+            raise ValueError("A clarification requires one question and answer.")
+        verbatim(turn["question"], 160)
+        verbatim(turn["answer"], 600)
+    return {"clarifications": turns}
+
+
 def normalize(data):
     if not isinstance(data, dict) or set(data) - INPUT["properties"].keys():
         raise ValueError("Invalid request fields.")
@@ -101,7 +120,7 @@ def normalize(data):
     visuals = data.get("visuals", False)
     if type(visuals) is not bool or (visuals and layout != "auto"):
         raise ValueError("Visual selection requires auto layout.")
-    return {"layout": layout, **({"visuals": True} if visuals else {}),
+    return {"layout": layout, **({"visuals": True} if visuals else {}), **clarification_turns(data),
             "context": verbatim(data.get("context", ""), 600, True),
             "prompt": verbatim(data.get("prompt"), 600)}
 
@@ -471,7 +490,8 @@ class Planner:
                 if remote:
                     request["json_object"] = True
                 complete = remote.complete if remote else lambda req: completion(req, self.key)
-                plan, corrections = generate(request, complete, tick=tick, trace=trace, source=data["prompt"])
+                plan, corrections = generate(request, complete, tick=tick, trace=trace, source=data["prompt"],
+                                             clarifications=data.get("clarifications", ()))
             else:
                 if remote:
                     request = model_request(data)
@@ -527,10 +547,11 @@ class Planner:
                                     data["layout"])
                 from .lean.runtime import display_text
                 plan["title"] = display_text(data["prompt"], plan["title"])
-            with self.lock:
-                self.cache[identity] = plan, trace
-                if len(self.cache) > 64:
-                    self.cache.popitem(last=False)
+            if "clarification" not in plan:
+                with self.lock:
+                    self.cache[identity] = plan, trace
+                    if len(self.cache) > 64:
+                        self.cache.popitem(last=False)
             stats = {k: timings.get(k) for k in ("cache_n", "prompt_n", "prompt_ms",
                                                  "predicted_n", "predicted_per_second")}
             stats.update(corrections=corrections, **trace)

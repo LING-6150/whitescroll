@@ -8,13 +8,13 @@ from .lessons.classroom import COUNT, LEVELS, MAX_SLIDES, MIN_SLIDES, normalize_
 from .lessons.lesson_validation import STEP_VIEWS
 from .providers.illustrations import ENGINES, image_engine, image_path, validate_request as validate_illustration
 from .planner import (
-    INPUT, PORT, SCHEMA, STRING, VISUAL_CARDS, clean, encode, normalize, obj, validate, verbatim, visual_cards,
+    CLARIFICATIONS, INPUT, PORT, SCHEMA, STRING, VISUAL_CARDS, clean, encode, normalize, obj, validate, verbatim, visual_cards,
 )
 from .engine import text_verification
 from .engine.operation_spec import FLOW_NAMES, MARK_OWNERS
 from .lean import guards, linear
 from .engine.operations import (
-    MAX_MARKS, compose_board, compose_cards, compose_reply, render_geometry, render_plot,
+    MAX_MARKS, compose_board, compose_cards, compose_reply, request_clarification, render_geometry, render_plot,
     render_algebra, render_derived_chart, render_relationships, render_shadow, validate_drawing,
 )
 from .drawing import board, constraints, graphics
@@ -48,7 +48,7 @@ LESSON = optional(
 TURN = obj(page=text(110), question=text(600), answer=text(2500))
 CHAT = optional(
     obj(**SUBJECT["properties"], page=text(110), question=text(600)),
-    context=text(1800, 0), outline=text(1100, 0),
+    context=text(1800, 0), outline=text(1100, 0), clarifications=CLARIFICATIONS,
     history={"type": "array", "maxItems": 4, "items": TURN},
     visuals={"type": "boolean", "description": "In board chat allow a graph or image proposal."},
     rampMotion={"type": "string", "enum": ["up", "down"], "description": "Current direction for a ramp proposal."},
@@ -108,6 +108,7 @@ PAGE = optional(
 REPLY = optional(obj(answer=STRING), expand={"type": "boolean"}, graphic=VISUAL_GRAPHIC,
                  image={"type": "boolean", "const": True}, motion={"type": "string", "enum": ["up", "down"]},
                  drawing=ARRAY_DRAWING)
+CLARIFICATION = obj(clarification=text(160))
 IMAGE_ID = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
 JOB = optional(obj(id=IMAGE_ID, state={"type": "string", "enum": ["queued", "rendering", "ready"]}),
                uri=STRING, cached={"type": "boolean"})
@@ -152,6 +153,8 @@ def plan(args):
     data = normalize(args)
     result = request("plan", data, stream=True)
     if data.get("visuals") and isinstance(result, dict):
+        if set(result) == {"clarification"}:
+            return {"clarification": verbatim(result["clarification"], 160)}
         if set(result) == {"graphic"}:
             raw = result["graphic"]
             graphic = graphics.render(raw["graph"])
@@ -248,7 +251,7 @@ CALCULATION_TOOLS = ("calculate", "solve_science", "lean_library", "python_libra
 SHARED_TOOLS = (RELATIONSHIP_TOOL, SHADOW_TOOL, GEOMETRY_TOOL, "render_plot",
                 "render_algebra", "render_derived_chart",
                 *CALCULATION_TOOLS, "formalize_linear", "compose_board")
-VISUAL_TOOLS = (*SHARED_TOOLS, "compose_cards", "compose_reply", "measure_study")
+VISUAL_TOOLS = (*SHARED_TOOLS, "compose_cards", "compose_reply", "request_clarification", "measure_study")
 
 
 class RequiredOperation(NamedTuple):
@@ -273,7 +276,7 @@ def planner_tools(mode):
         return CALCULATION_TOOLS
     if mode == "object":
         return (*CALCULATION_TOOLS, "compose_reply")
-    return (*SHARED_TOOLS, "compose_reply" if mode == "chat" else "compose_cards")
+    return (*SHARED_TOOLS, "request_clarification", "compose_reply" if mode == "chat" else "compose_cards")
 
 
 def planner_parameters(mode, name):
@@ -541,13 +544,17 @@ TOOLS = {
                           obj(image={"const":True})]}, compose_board),
     "compose_cards": Tool("Compose a summary or list of non-calculation cards in Draw.",
                           cards_schema(), VISUAL_CARDS, compose_cards),
-    "compose_reply": Tool("Answer a conversational question or request missing information. "
+    "request_clarification": Tool("Ask one short question when the original task needs a missing fact. "
+                                  "Use op clarify and args.question. Leave the board unchanged.",
+                                  operation_schema(dict(clarify=obj(question=text(160)))),
+                                  CLARIFICATION, request_clarification),
+    "compose_reply": Tool("Answer a conversational question. "
                           "Use calculate for arithmetic and a rendering tool for measured diagrams.",
                           operation_schema(dict(answer=optional(obj(answer=text(2500)),expand={"type":"boolean"}),
                                                 motion=obj(motion={"enum":["up","down"]}))),
                           REPLY, compose_reply),
     "plan_diagram": Tool("Create editable diagram JSON without changing the board." + PROVIDER,
-                         INPUT, VISUAL_PLAN, plan),
+                         INPUT, {**VISUAL_PLAN, "oneOf": [*VISUAL_PLAN["oneOf"], CLARIFICATION]}, plan),
     "validate_diagram": Tool("Check and normalize a diagram locally without inference or board changes.",
                              SCHEMA, SCHEMA, validate),
     CLAIMS_TOOL: Tool("Validate a quantified reading for one shared set. Preserve source text, predicate "
@@ -572,7 +579,7 @@ TOOLS = {
     "ask_tutor": Tool("Answer a question about a class page using the supplied context and history. "
                       "With board enabled, ask for a measured vector, e.g. draw an arrow of length 87.5 "
                       "at 30 degrees. Angles increase counterclockwise from right." + PROVIDER,
-                      CHAT, REPLY, chat),
+                      CHAT, {"type": "object", "oneOf": [REPLY, CLARIFICATION]}, chat),
     "render_graphic": Tool("Render an editable chart or diagram and SVG. Supply graph points as "
                            "[x,y] pairs or nodes and edges for offline rendering. Use each directed pair once. "
                            "For directed:false give each unordered pair once without directional requirements. "

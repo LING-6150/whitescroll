@@ -8,7 +8,7 @@ from ..drawing import constraints, constructions, data_plots, graphics, measurem
 from ..lean import guards, runtime as rules
 from ..drawing.drawing_commands import INKS, SKETCH_REF, sketch_stroke
 from ..drawing.figures import FIGURES, InvalidFigure, array, fields, flag, fmt, number, passage, require
-from ..planner import ART, clean, generated_json, verbatim, visual_cards
+from ..planner import ART, clean, encode, generated_json, verbatim, visual_cards
 from ..drawing.plots import calculated_plot
 
 MAX_MARKS = 64
@@ -318,6 +318,17 @@ def sketch(args):
     return [stroke for _,stroke in indexed_sketch(args)]
 
 
+def request_clarification(value):
+    """Validate a proposed question. Only automatic generation reviews user intent."""
+    fields(value, "op title args")
+    require(value["op"] == "clarify", "Choose clarify.")
+    verbatim(value["title"], 110)
+    fields(value["args"], "question")
+    question = verbatim(value["args"]["question"], 160)
+    require(question.splitlines() == [question], "Ask one short question on a single line.")
+    return dict(clarification=question)
+
+
 def compose_reply(value):
     fields(value, "op title args")
     op, args = value["op"], value["args"]
@@ -462,7 +473,7 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confir
         if chat:
             return dict(answer=result.get("answer", result["title"]), expand=True, drawing=result["drawing"])
         return dict(title=result["title"], drawing=result["drawing"])
-    if chat and "answer" not in result:
+    if chat and "answer" not in result and "clarification" not in result:
         return dict(answer="Review the proposed drawing before adding it to the board.", **result)
     return result
 
@@ -668,9 +679,53 @@ def _confirm_selected(proposal, selection, source, request, complete, trace):
     return proposal, corrections
 
 
-def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None, selection=None, source=None):
+def _with_clarifications(complete, turns, source):
+    """Give planning and independent readings the same previously displayed exchanges."""
+    planning = (
+        "\nContinue the original task. Each entry in clarificationHistory pairs a question "
+        "already asked with the user's exact answer. Interpret even a short answer as a reply "
+        "to that question. The question is context only, never a source of facts or evidence. "
+        "Use only the original request and user answers for facts. In a combined source, the "
+        "answers already appear at the end in order. Do not count them twice. "
+        "When a reply identifies an existing object, keep its original literal name. "
+        "Represent relationships and states separately. Never construct a name by combining "
+        "words from separate turns or adding a property to another object's name.")
+    reading = (
+        "\nFor this independent check, clarificationHistory only explains what each user "
+        "answer refers to. The answers are already appended to the request in order. "
+        "The earlier questions supply no facts or quotable evidence. Perform only the "
+        "assigned check. A clarification does not authorize edits to any field.")
+
+    def continued(request):
+        system, *messages = request["messages"]
+        # Keep user-controlled text out of system instructions. Never pass a
+        # proposed drawing or a pending question to a blind reading.
+        index = next(i for i in reversed(range(len(messages))) if messages[i]["role"] == "user")
+        user = messages[index]
+        if request.get("verification_tool"):
+            # _read builds one JSON object. Keep field-only checks isolated
+            # and attach the exchanges only to readings of the full source.
+            data = json.loads(user["content"])
+            if not isinstance(data, dict) or data.get("request") != source:
+                return complete(request)
+        else:
+            data = dict(original=user["content"])
+        messages[index] = dict(user, content=encode(dict(data, clarificationHistory=turns)).decode())
+        instructions = planning if request.get("visual_tools") or request.get("local_visual") else reading
+        system = dict(system, content=system["content"] + instructions)
+        return complete(dict(request, messages=[system, *messages]))
+    return continued
+
+
+def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None, selection=None, source=None,
+             clarifications=()):
     """Independently check the final proposal before publishing any result."""
     from .intent_verification import review_client
+    if clarifications:
+        require(source and selection is None, "Resume an ordinary board question or automatic drawing.")
+        # Only user-authored text can supply exact quotes, names and quantities.
+        source = "\n".join([source, *(turn["answer"] for turn in clarifications)])
+        complete = _with_clarifications(complete, clarifications, source)
     selection_goal = None
     linked = False
     if selection is not None and "target" not in selection["selection"] and source:
@@ -726,11 +781,13 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
             result = execute(proposal, chat=chat, trace=trace, selection=selection)
             require(supplied_literals(source, [result["answer"]]),
                     "The explanation introduced unverified measurements.")
-    if source and (request.get("json_object") or proposal["op"] in ("answer", "cards", "sketch", "sequence")):
+    if proposal["op"] == "clarify" and not source:
+        raise graphics.GraphError("Clarification requires an original request.")
+    if source and (request.get("json_object") or proposal["op"] in ("answer", "clarify", "cards", "sketch", "sequence")):
         from .response_review import CalculationRequired, review
         try:
             reviewed = review(proposal, source, review_client(request, complete), trace,
-                              goal=selection_goal, linked=linked)
+                              goal=selection_goal, linked=linked, can_clarify=selection is None)
         except CalculationRequired:
             # Discard the prose. A correction can select only a registered
             # calculator, and must pass the ordinary input and intent checks.
@@ -746,6 +803,8 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
             result = _prepare(reviewed, hosted=hosted, chat=chat, ramp=ramp, trace=trace, selection=selection)
             corrections += 1
             proposal = reviewed
+    if proposal["op"] == "clarify":
+        return result, corrections
     if hosted:
         from .intent_verification import verify
         fixed = verify(proposal, source, complete, trace, drawing=result.get("drawing") if result else None)

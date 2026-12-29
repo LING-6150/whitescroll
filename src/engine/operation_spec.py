@@ -11,7 +11,8 @@ When several identifiers share a device noun, use just the identifiers throughou
 group. Drop that shared noun from the adjacent identifier too. Keep it when it is part
 of an individual name. For a device identified only by its position relative to a
 neighbor, use its own distinct noun alone. Never join its neighbor's name to that noun.
-Express position by route order. Splitting or joining
+Express position by route order and state by the blocked list. Keep state descriptions
+out of stop names. Check that every name occurs in a single user message. Splitting or joining
 at a terminal uses that terminal directly. Add a separate junction only when specified."""
 
 # The grammar controls the envelope. Semantic bounds are enforced by the same
@@ -680,7 +681,11 @@ complete role phrase. Never use branch positions as contact labels.
 CARDS = """Draw mode. Use compose_cards for cards: summaries and lists. args: layout
 (flow/map/table/spotlight/timeline/cycle/compare/recall), items (2–6 pairs [label,detail],
 compare exactly two, cycle at least three), optional art and icons (one library ID per pair or "-")."""
-ANSWER = """Chat mode. For an explanation, discussion, question or insufficient information choose the operation
+CLARIFY = """If a necessary fact is missing, use request_clarification with op "clarify" and
+args {"question":"..."} instead of making a drawing or guessing. Ask one short question in
+the user's language about the missing fact. Do not ask about optional styling. If the user
+has supplied the needed details, perform the original task."""
+ANSWER = """Chat mode. For an explanation, discussion or a question with sufficient information choose the operation
 "answer". Its MCP tool is compose_reply. Set "op":"answer" inside the call. args: answer (string),
 optional expand (boolean). Use for non-numerical conversation only. For drawing requests use the most
 precise operation above. For a sketch put a requested short explanation in the title.
@@ -694,11 +699,11 @@ in words requires "op":"answer". Draw it again only when the current question as
 
 def system(art, *, chat=False, motion=False):
     extra = "\nmotion: only for a direct change of direction. args: motion up or down." if motion else ""
-    return RULES + "\n" + (ANSWER if chat else CARDS) + extra + "\nLibrary IDs: " + " ".join(art)
+    return RULES + "\n" + (ANSWER if chat else CARDS) + "\n" + CLARIFY + extra + "\nLibrary IDs: " + " ".join(art)
 
 
 def grammar(*, chat=False, motion=False, selected=None):
-    names = list(selected) if selected else [*OPERATIONS, "answer" if chat else "cards"]
+    names = list(selected) if selected else [*OPERATIONS, "clarify", "answer" if chat else "cards"]
     if motion:
         names.append("motion")
     return (r'''root ::= "{\"op\":\"" operation "\",\"title\":" string ",\"args\":" object "}"
@@ -727,8 +732,8 @@ def compact_menu(chat, motion):
 an unstated physical constant. For diagrams, proofs and other operations listed under DETAILS,
 return ONLY {"op":"name"} to request the complete argument contract.
 """ + calculation_menu()
-    direct.append("answer" if chat else "cards")
-    prompt += "\n" + (ANSWER if chat else CARDS)
+    direct.extend(["clarify", "answer" if chat else "cards"])
+    prompt += "\n" + (ANSWER if chat else CARDS) + "\n" + CLARIFY
     if motion:
         prompt += "\nmotion: change ramp direction. args: motion up or down."
         direct.append("motion")

@@ -99,15 +99,23 @@ instance. A shared name or a link on another object cannot establish a connectio
 """
 
 
+CALCULATION_SCOPE = (
+    "A calculation derives a numerical value or a mathematical expression. "
+    "Tracing connections or determining which objects are affected by a state change "
+    "is qualitative when no quantity is derived. Still use missing for absent essential facts.")
+
+
 def source_decision(source, complete, trace=None):
     """Classify sufficiency without showing the proposed answer or earlier verdict."""
     from ..mcp_tools import RESPONSE_TOOL
     decision = clarified_read("response",
         "Read only the original task. Choose calculation=required if it asks for a computed "
-        "result and supplies the necessary inputs, missing for essential absent inputs, "
-        "or qualitative for concepts, drawings or reference facts requiring no calculation. "
+        "result and supplies the necessary inputs, missing when any necessary fact is absent, "
+        "including a relationship or an unresolved choice needed to draw a diagram. "
+        "Choose qualitative for concepts, drawings or reference facts only when no input is missing. "
         "Do not assume sample values for missing inputs. Include the requested language code. "
-        "Give edits=[] and loops=[]. Do not calculate. Return status unclear if the goal is ambiguous.",
+        "Give edits=[] and loops=[]. Do not calculate. Return status unclear if the goal is ambiguous. "
+        + CALCULATION_SCOPE,
         dict(request=source), complete, verification_tool=RESPONSE_TOOL, component="calculation",
         evidence=trace, clarification="Separate supplied data from requested results and check sufficiency.")
     if decision.get("edits") != [] or decision.get("loops") != [] or not decision.get("calculation"):
@@ -117,7 +125,7 @@ def source_decision(source, complete, trace=None):
     return decision
 
 
-def clarify_missing(source, complete, trace=None, *, goal=None):
+def clarify_missing(source, complete, trace=None, *, goal=None, verdict=None):
     """Ask independently from the source. Never publish examples from a rejected draft."""
     from ..mcp_tools import RESPONSE_TOOL
     # The selection can supply facts. Only the original question establishes the goal.
@@ -138,7 +146,11 @@ def clarify_missing(source, complete, trace=None, *, goal=None):
         evidence=trace, quote_source=quote_source,
         clarification="Check which inputs are unavailable. Copy evidence directly from the "
                       "original question, without added quotation marks or selection metadata.")
-    if not guards.quoted(quote_source, question.get("evidence")):
+    if verdict is not None:
+        if not guards.clarification(quote_source, verdict, question.get("evidence", ""),
+                                    question.get("clarification", "")):
+            raise GraphError("Could not confirm a missing fact in the original request.")
+    elif not guards.quoted(quote_source, question.get("evidence")):
         raise GraphError("The independent reading could not confirm which inputs were missing.")
     if trace is not None:
         trace["missingInputs"] = True
@@ -170,7 +182,7 @@ absent and the question asks for it without asserting an answer. This takes prio
 even when the original request asks for a number. Give calculation=required only
 if the original givens suffice for the calculation without guessing. Return status
 unclear for an irrelevant question, an asserted answer or an ambiguous request."""
-    elif proposal["op"] in ("answer", "cards", "sketch", "sequence", "lesson"):
+    elif proposal["op"] in ("answer", "cards", "sketch", "sequence", "lesson", "flow"):
         component = "calculation"
         instructions += """
 Also give calculation. Check sufficiency first, including for non-numerical questions.
@@ -182,7 +194,8 @@ separately. Otherwise return required if the request asks for a computed result
 or the draft provides one, even if the result appears correct, is written in words
 or is only an intermediate result. Return qualitative for a purely
 conceptual explanation, verbatim data or reference facts. Inspect captions, quiz answers
-and all intermediate reasoning. If uncertain return status unclear."""
+and all intermediate reasoning. If uncertain return status unclear.
+""" + CALCULATION_SCOPE
     reply = clarified_read("response", instructions, data, complete, verification_tool=RESPONSE_TOOL,
                            component=component, evidence=trace,
                            clarification="Read the question independently of the draft. Distinguish "
@@ -304,9 +317,12 @@ def _replace(proposal, fields, edits):
         if key not in fields:
             raise GraphError("The language review referred to an unknown response field.")
         path, original, limit = fields[key]
-        if (not replacement.strip() or len(replacement) > limit or original == replacement or
-                _quantities(original) != _quantities(replacement)):
-            raise GraphError("Language edits must preserve measurements, operators and field bounds.")
+        if original == replacement:
+            raise GraphError("The language review requested an edit without changing the text.")
+        if not replacement.strip() or len(replacement) > limit:
+            raise GraphError("The language review returned a blank or oversized replacement.")
+        if _quantities(original) != _quantities(replacement):
+            raise GraphError("The language review changed a measurement or operator.")
         parent = proposal
         for part in path[:-1]:
             parent = parent[part]
@@ -395,8 +411,24 @@ def requested_language(source, proposal, complete):
     return blind["language"]
 
 
-def review(proposal, source, complete, trace=None, *, goal=None, linked=False):
+def review(proposal, source, complete, trace=None, *, goal=None, linked=False, can_clarify=False):
     """Review a validated proposal. Recheck language corrections in a fresh context."""
+    def missing(decision):
+        question = clarify_missing(source, complete, trace, goal=goal, verdict=decision["calculation"])
+        if trace is not None:
+            trace["responseReview"] = dict(language=decision["language"], calculation="missing")
+        if can_clarify:
+            return dict(op="clarify", title=proposal["title"], args=dict(question=question))
+        if proposal["op"] == "answer":
+            return dict(proposal, args=dict(answer=question))
+        raise GraphError(question)
+
+    if proposal["op"] == "clarify":
+        # Neither independent reader sees the proposed question or title.
+        decision = source_decision(source, complete, trace)
+        if not can_clarify or decision["calculation"] != "missing":
+            raise GraphError("The independent reading did not confirm a missing input.")
+        return missing(decision)
     fields = {f"f{i}": item for i, item in enumerate(_fields(proposal), 1)}
     if not fields:
         return
@@ -416,12 +448,7 @@ def review(proposal, source, complete, trace=None, *, goal=None, linked=False):
     first = _reading(source, proposal, fields, loops, complete, language=language, trace=trace,
                      context=context)
     if first.get("calculation") == "missing":
-        question = clarify_missing(source, complete, trace, goal=goal)
-        if proposal["op"] != "answer":
-            raise GraphError(question)
-        if trace is not None:
-            trace["responseReview"] = dict(language=first["language"], calculation="missing")
-        return dict(proposal, args=dict(answer=question))
+        return missing(first)
     stays, rejected = _confirmed(loops, first["loops"], source)
     fixed = deepcopy(proposal)
     changed = _replace(fixed, fields, first["edits"])
@@ -433,6 +460,8 @@ def review(proposal, source, complete, trace=None, *, goal=None, linked=False):
         checked = _reading(source, fixed, updated, remaining, complete, language=language,
                            context=context)
         if checked.get("calculation") == "missing":
+            if can_clarify:
+                return missing(checked)
             raise GraphError(clarify_missing(source, complete, trace, goal=goal))
         if checked["edits"] or checked["language"] != first["language"]:
             raise GraphError("The corrected response did not pass the language check.")

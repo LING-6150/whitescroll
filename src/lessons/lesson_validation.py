@@ -2,7 +2,7 @@
 import re
 
 from ..drawing.drawing_commands import step_drawings
-from ..planner import clean, validate, verbatim
+from ..planner import clarification_turns, clean, validate, verbatim
 from ..drawing.vectors import ramp_inputs
 from ..lean.guards import SELECTABLE_KINDS, STEP_VIEWS, object_kind
 
@@ -311,7 +311,8 @@ def normalize_request(kind, data):
             raise ValueError("Invalid conversation.")
         turns.append({k: verbatim(turn.get(k), n) for k, n in
                       (("page", 110), ("question", 600), ("answer", 2500))})
-    return dict(base, board=data.get("board") is True, outline=verbatim(data.get("outline", ""), 1100, True),
+    return dict(base, **clarification_turns(data), board=data.get("board") is True,
+                outline=verbatim(data.get("outline", ""), 1100, True),
                 page=verbatim(data.get("page"), 110), context=verbatim(data.get("context", ""), 1800, True),
                 history=turns, question=verbatim(data.get("question"), 600))
 

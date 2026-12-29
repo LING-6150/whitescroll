@@ -776,7 +776,8 @@ class Classroom:
             elif automatic:
                 from ..engine.operations import generate
                 result, corrections = generate(request, complete, chat=True, ramp="rampMotion" in data, trace=trace,
-                                               selection=data if selected else None, source=data["question"])
+                                               selection=data if selected else None, source=data["question"],
+                                               clarifications=data.get("clarifications", ()))
                 if "expand" in result:
                     yield {"event": "delta", "text": result["answer"], "expand": result["expand"]}
                     for stroke in result.get("drawing", []):

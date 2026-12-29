@@ -254,6 +254,9 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     return toJson (Intent.stageLabels (← s.getStr?) (← fromJson? a) (← fromJson? b))
   | "language", "flow_aliases", [s, labels, extras] =>
     return toJson (Intent.flowAliases (← s.getStr?) (← fromJson? labels) (← fromJson? extras))
+  | "language", "clarification", [s, verdict, evidence, question] =>
+    return toJson (Intent.clarification (← s.getStr?) (← verdict.getStr?) (← evidence.getStr?)
+      (← question.getStr?))
   | "language", "flow_diagram", [stops, draft, read] =>
     return toJson (Intent.flowDiagram (← fromJson? stops) (← fromJson? draft) (← fromJson? read))
   | "language", "flow_reading", [s, r] =>

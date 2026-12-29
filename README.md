@@ -63,6 +63,14 @@ Worksheets · [Classical physics](docs/lean-operations.md#classical-physics-经�
 
 ## Reuse from an MCP client
 
+When an automatic drawing or board question needs a missing fact, `plan_diagram` and `ask_tutor` can return just `{"clarification":"Which gate is closed?"}`. Show the question without editing the board. To continue, repeat the original call with `visuals: true` and append each question and user answer to `clarifications` in order. Draw requires automatic layout and Chat requires `board: true` without a selection. Clients can send up to four exchanges, with 160 characters per question and 600 per answer.
+
+```json
+{"prompt":"Draw two parallel pipes. One of the two gates is closed. Show the open route.","layout":"auto","visuals":true,"clarifications":[{"question":"Which gate is closed?","answer":"The upper gate is closed."}]}
+```
+
+The shared `request_clarification` command accepts `{"op":"clarify","title":"Pipe diagram","args":{"question":"Which gate is closed?"}}`. A direct call validates the question and returns it in `clarification`. Only the automatic planner checks whether information is missing from the source.
+
 Run `python -B -m src.mcp tools` to list the tools without a model. Direct calls validate your arguments and skip the model’s interpretation. To edit a shared section, enable **Allow MCP edits** and read `wb_get_scene` before each edit. For `wb_move_group`, send the current `revision`, a non-link `target`, `dx` and `dy`. Dependents follow by default. Use `members` for additional objects only and omit links.
 
 For a series circuit, call `solve_science` with `{"op":"series_dc","title":"Compare currents","args":{"volts":12,"ohms":[4,4],"change":{"index":1,"ohms":8}}}`. The index counts from zero along the path. In a visual plan or board chat response, `graphic.series` can include the original `steps`, an `explanation` in English or Chinese and the matching `change`, `after` readings and `proposed` graphic. The replacement refers to a specific load ID. Rendering either graph leaves the other intact.
