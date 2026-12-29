@@ -810,11 +810,32 @@ Both models also drew a reversed incline with downhill motion, a smooth incline 
 
 Earlier development runs exposed malformed readings, a layout threshold that rejected a valid diagram and disagreement over unnamed roles. In one intermediate Flash run generic names replaced the requested identifiers despite correct geometry. The final point-source reader receives only the original request. Both readings must agree on each literal name or its absence, the side, language and full measurements. Only the renderer fills an unnamed role. All 41 focused checks passed on each backend. For nine valid inputs, both stdio generations and both backends returned identical drawings. Each combination also rejected ten invalid inputs and nine mismatched reading contracts.
 
+## Beam supports and label checks for #46
+
+**The beam operation cannot represent two supports.** On `c125386`, a horizontal beam carrying two loads at one quarter and three quarters of its length failed with supports at both ends. Changing only the support instruction to a single named midpoint pivot kept both loads at their requested positions. A second two-support request in Chinese named each support, gave the right side first and moved the loads to one fifth and four fifths of the span.
+
+| First submissions | Flash Draw | Flash Chat | Sol Draw | Sol Chat |
+| --- | ---: | ---: | ---: | ---: |
+| Two end supports | Withheld 8.00 s | Withheld 8.73 s | Withheld 32.39 s | Withheld 39.58 s |
+| Single midpoint pivot | Passed 5.88 s | Passed 6.77 s | Passed 12.71 s | Passed 14.40 s |
+| Two named supports | Withheld 24.46 s | Withheld 17.43 s | Withheld 57.65 s | Withheld 42.81 s |
+| Three point-light naming checks | 3/3 | 3/3 | 3/3 | 3/3 |
+
+All eight two-support failures left zero objects on the board. Seven reported that the hanging chains and pivot could not be verified. Flash Draw reported an invalid independent reading on the named variant. The error responses do not expose the intermediate arguments, so the exact model draft for each failure is unknown.
+
+The [drawing schema](../src/mcp/visual.py) and [beam renderer](../src/drawing/constructions.py) allow multiple hanging chains but only one optional `pivot`. The [independent reading](../src/mcp/readings.py) caps `supports` at one. [Station comparison](../src/engine/spatial.py) projects only that single pivot. Direct tests on both backends admitted zero supports, a centered pivot and a single endpoint support. They rejected a pair at the endpoints and a well-separated interior pair supplied out of order. Substituting one support, moving it or swapping the hanging labels also failed comparison.
+
+A fix should preserve each support's position and optional label separately from hanging items through planning, validation, rendering and review. Preserve existing single-pivot inputs. Confirm that reordering the declarations preserves the diagram, deleting one support changes only that support and moving a load keeps its chain intact. Retest both entries and the exported board.
+
+For the point-light checks, describing the screen first preserved every geometric mark. A Chinese request swapped the source and screen roles while keeping the names in the same left-to-right positions. Both models reversed the rays and hatching and kept the three labels with the correct objects.
+
+The six prompts and rubric were fixed before submission. The browser sent one request per submission. Flash reported an internal clarification on the first named shadow in Draw. Internal retries are unknown for the failures. Each model used fresh empty Chrome boards at 1440 × 900, generated rules and an 8,192-token cap. Flash used high effort. Draw Auto and Board Chat alternated first. Checks used the reopened SVG with title and Chat prose hidden, then the original board. Local evidence is in `tmp/compound46/auditRoles/index.html`. These 24 development submissions are separate from the [paired release assessment](https://github.com/LING-6150/whitescroll/issues/55).
+
 ## Issue status
 
 | Issue | Evidence reviewed | Decision or remaining work |
 | --- | --- | --- |
-| [#46 Draw Auto](https://github.com/LING-6150/whitescroll/issues/46) | [Switch comparisons](#switch-comparisons-for-46) now include the seven-stage circuit and a separate return junction. [Editing checks](#draw-editing-and-sketch-clarification) cover export and privacy. | Keep open. [Physics and shadow checks](#physics-diagrams-and-shadows-for-46) passed on the targeted examples. Check source-grounded names across paraphrases and complete the independent 30-prompt assessment. |
+| [#46 Draw Auto](https://github.com/LING-6150/whitescroll/issues/46) | [Switch comparisons](#switch-comparisons-for-46) now include the seven-stage circuit and a separate return junction. [Editing checks](#draw-editing-and-sketch-clarification) cover export and privacy. | Keep open. [Physics and shadow checks](#physics-diagrams-and-shadows-for-46) passed on the targeted examples. [Two-support beams](#beam-supports-and-label-checks-for-46) still fail in both entries. The independent 30-prompt assessment remains outstanding. |
 | [#48 Correctness](https://github.com/LING-6150/whitescroll/issues/48) | [Visible ratings and requested marks](#visible-ratings-and-requested-marks) cover the two reported omissions. The [calculation review](#why-48-stays-open) found that each model completed four of six requests. | Keep open. Check complete, separately labeled results and repeat the paired 30-case assessment. |
 | [#53 Reversible experiments](https://github.com/LING-6150/whitescroll/issues/53) | [Class recordings](#new-class-recordings-and-circuit-labels) cover circuit changes, playback, pen and undo. [Motion comparisons](#motion-comparisons-and-selected-input-checks) add time limits and gap predictions to the quadratic and [switch checks](#switch-comparisons-and-calculator-output). | Closed after an isolated agent recorded two predictions and verified six scenarios with narration. |
 | [#54 First use](https://github.com/LING-6150/whitescroll/issues/54) | [Windows trial and hosted checks](#offline-examples-and-first-visit) include two exported lessons, precomputed comparisons and the original ramp and algebra. The [offline review materials](#offline-review-materials) include a tested observer sheet. | Closed after all five agents completed both first-use activities. Windows was the tested platform. |
