@@ -13,7 +13,10 @@ from .intent_verification import _read, clarified_read, confirm_qualitative
 INSTRUCTIONS = """Return one reading with language, edits and loops.
 language is the requested output language code (for example en or zh, mul for explicitly
 multilingual output). Follow an explicit output language even if it differs from the question.
-Otherwise use the language of the instructions, not that of quoted material or examples.
+Otherwise use the language the user writes in the request field. Ignore the language of
+this review prompt, tool descriptions, schema keys, examples and quoted passages.
+When requestedLanguage is present, use that code. If the draft is already in the
+requested language, return edits: [] even if the review prompt uses another language.
 Read every visible field, including short outcomes. Return edits ONLY for wrong-language
 fields, as [{field:"f1",replacement:"..."}]. Translate faithfully into the requested language.
 Leave correct fields alone. Preserve names, identifiers, quoted passages, requested literal

@@ -5,6 +5,12 @@ from ..lean.generated.geometry_rules import DOT_LIMIT, GRID_LIMIT, UNITS
 from ..lean.generated.guard_rules import AXIS_LABEL_LIMIT, SERIES_NAME_LIMIT
 from ..subjects.numerical import LIBRARY as EXACT, NUMERICAL, WORKSHEETS as LIBRARY
 
+FLOW_NAMES = """Use a distinct, contiguous verbatim name from the request for each flow stop.
+For coordinated identifiers sharing one device noun, use each identifier alone. Never
+expand an omitted noun. For a unique unnamed device copy the noun alone, excluding
+articles and location words. Express its position by route order. Splitting or joining
+at a terminal uses that terminal directly. Add a separate junction only when specified."""
+
 # The grammar controls the envelope. Semantic bounds are enforced by the same
 # dispatcher for providers with and without constrained decoding.
 LINEAR_STATEMENT = """Use domain natural, integer, rational or real. variables is an ordered list of
@@ -145,8 +151,8 @@ args: routes (list of COMPLETE paths of short string IDs, each from a real sourc
 labels (ID to displayed name), blocked (unavailable IDs NOW,
 [] if all open), optional parallel (boolean). A closed component is an existing ID, never add a
 node for a condition. Reuse IDs at junctions. Keep each supplied component ID exactly as written.
-Use a distinct verbatim source name as the label for every flow stop. Keep generated keys
-separate from these names. Include all routes in physical order. Keep every shared segment
+""" + FLOW_NAMES + """
+Keep generated keys separate from these names. Include all routes in physical order. Keep every shared segment
 on EVERY path that uses it.
 A source feeding a separate split, or a merge feeding a sink, needs a connecting edge.
 If a terminal itself splits or joins, use that ID directly. Never invent junctions.

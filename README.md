@@ -63,7 +63,7 @@ Worksheets · [Classical physics](docs/lean-operations.md#classical-physics-经�
 
 ## Reuse from an MCP client
 
-Run `python -B -m src.mcp tools` to list the tools without a model. Direct calls validate your arguments and skip the model’s interpretation. To edit a shared section, enable **Allow MCP edits** and read `wb_get_scene` before each edit.
+Run `python -B -m src.mcp tools` to list the tools without a model. Direct calls validate your arguments and skip the model’s interpretation. To edit a shared section, enable **Allow MCP edits** and read `wb_get_scene` before each edit. For `wb_move_group`, send the current `revision`, a non-link `target`, `dx` and `dy`. Dependents follow by default. Use `members` for additional objects only and omit links.
 
 For example, call `render_geometry` with the following arguments to mark the altitude without revealing the areas. See [the measurement examples](docs/mcp.md#gauges-and-partitions) for other display choices.
 

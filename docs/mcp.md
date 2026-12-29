@@ -64,7 +64,7 @@ Use `tools/list` to discover the [tools and their schemas](https://modelcontextp
 | `get_status` | Send empty arguments for provider, model and renderer readiness. |
 | `wb_get_scene` | Send `{}` to read the shared page, current revision, canvas and editable objects. Rendered text reports bounds, minimum font size in board units and overflow. Optional `render.view` gives the minimum visible font size in CSS pixels and a line overlap score from 0 to 1. |
 | `wb_move` | Translate `target` by `dx` and `dy`. Positive y points down. |
-| `wb_move_group` | Move `target` and optional additional IDs in `members`. By default follow explicit dependents recursively. Setting `preserveRelations` to false requires naming any necessary dependents yourself. |
+| `wb_move_group` | Move a non-link `target` and optional extra non-link objects in `members`. Omit `members` to follow explicit dependents recursively by default. Links track their endpoints automatically. Setting `preserveRelations` to false requires naming any necessary dependents yourself. |
 | `wb_resize` | Set absolute `width` and `height`, keeping the top left fixed. Fixed-size objects reject unsupported changes. |
 | `wb_update_text` | Set `text` on an editable target. Omit `detail` to preserve it. Text edits and resizes on supported labels and cards reject unreadable fits below 12 board units. |
 | `wb_connect` | Connect object IDs `a` and `b`. Set `arrow` to false for an undirected line. |

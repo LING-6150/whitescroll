@@ -2545,7 +2545,10 @@ def _verify_ranges(kind, args, source, complete, evidence):
     # unmarked destination to the complete literal, including internal spaces.
     anchors = {span["start"] for span in args["spans"]}
     unmarked = any(p["to"] not in anchors for p in args["pointers"])
-    literal = kind == "annotation" and unmarked and "example" not in args
+    # A speaker may sit inside a different, enclosing quotation. Bind both
+    # complete literals against the source before checking their separation.
+    attributed = any("speaker" in span for span in args["spans"])
+    literal = (attributed or (kind == "annotation" and unmarked)) and "example" not in args
     readback = references(witness=False) if literal else read()
     args = readback.confirm_notes(args, written_references, evidence)
     if len(args["spans"]) == len(readback.owners) and (quotes := readback.quotation_only()):
@@ -4543,12 +4546,14 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
             instructions = ("Use a single reading object. Inside reading follow the format below. "
                             "If any required fact is uncertain use reading with status unclear.\n" + _FORMAT[kind])
             if kind == "flow":
+                from .operation_spec import FLOW_NAMES
                 args = _flow_ends(args, source, complete, evidence)
                 context = _reference(kind, source, args)
                 grouped = len(args["routes"]) > 1 and guards.endpoint_pair(args["routes"])
                 from ..mcp.readings import CommonBoundary
                 try:
-                    reading = clarified_read(kind, _FLOW_SECTIONS if grouped else instructions, context, complete,
+                    task = (_FLOW_SECTIONS if grouped else instructions) + "\n" + FLOW_NAMES
+                    reading = clarified_read(kind, task, context, complete,
                         verification_tool=RELATIONS_TOOL, component="flowSections" if grouped else "branches",
                         evidence=evidence,
                         clarification="Trace each path from its first to last stop. Distinguish a junction "

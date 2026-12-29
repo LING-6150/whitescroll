@@ -11,7 +11,7 @@ from .planner import (
     INPUT, PORT, SCHEMA, STRING, VISUAL_CARDS, clean, encode, normalize, obj, validate, verbatim, visual_cards,
 )
 from .engine import text_verification
-from .engine.operation_spec import MARK_OWNERS
+from .engine.operation_spec import FLOW_NAMES, MARK_OWNERS
 from .lean import guards, linear
 from .engine.operations import (
     MAX_MARKS, compose_board, compose_cards, compose_reply, render_geometry, render_plot,
@@ -460,7 +460,7 @@ TOOLS = {
                             "direct neighbors, minimum-hop paths or ordered waypoints. Use "
                             "routes for travel along ordered stops, "
                             "logic for Boolean gates with computed wire levels, flow for complete physical paths, "
-                            "circuit for one DC supply. For circuits prefer "
+                            "circuit for one DC supply. " + FLOW_NAMES + " For circuits prefer "
                             "feed, branches and tail. Declare each part once with id, label and role. "
                             "Specify open on each switch. Branches are ordered arrays of parts. "
                             "In a single loop put only the positive terminal in feed and the negative "
@@ -661,8 +661,9 @@ register_board("wb_get_scene", "Read the section shared by the browser, includin
                obj(), SCENE)
 register_board("wb_move", "Translate one object by dx, dy. Use wb_move_group for attached objects.",
                obj(target=ID, dx=DIST, dy=DIST))
-register_board("wb_move_group", "Translate target and optional extra members. Follow explicit dependent objects "
-               "recursively by default. False requires listing them manually. Links track endpoints.",
+register_board("wb_move_group", "Translate a non-link target. Omit members for its dependent objects, "
+               "which follow recursively by default. Use members only for additional non-link objects. "
+               "With preserveRelations false, list necessary dependents manually. Never list links.",
                optional(obj(target=ID, dx=DIST, dy=DIST), members=IDS, preserveRelations={**BOOL, "default": True}))
 register_board("wb_resize", "Set width and height of an editable object, keeping its top left fixed.",
                obj(target=ID, width=SIZE, height=SIZE))
@@ -778,8 +779,9 @@ Align start at the left or top edge and end at the right or bottom edge. Omit ca
 """
     else:
         system += """Never rewrite text or delete anything unless explicitly requested. Use selected objects if applicable.
-Positive y is down. Move groups follow explicit dependents. Include extra related IDs as members if
-the user asks to move them together. Links follow endpoints automatically. Resize uses absolute sizes.
+Positive y is down. For group moves use the parent as target. Its dependents follow by default.
+Only list extra objects the user asks to move together as members. Never include links as target
+or members, even when named in the request. Links follow endpoints automatically. Resize uses absolute sizes.
 For repairs movable and locked are arrays of IDs. Optional constraints include gap and minFontSize.
 Use wb_place_relative for a requested side (above, below, left, right) of an anchor. Align start,
 center or end. For below a table use its bottom row. wb_relate only checks existing positions.
