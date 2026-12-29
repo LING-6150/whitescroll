@@ -297,7 +297,9 @@ language (en/zh). The renderer computes the transmitted angle. Never supply inve
 1–4 separate intervals ordered left to right. Each has lower and includeLower for a finite
 lower bound, upper and includeUpper for a finite upper bound. Include both pairs for a bounded
 interval. For a ray omit the infinite bound AND its flag. Flags are booleans, true for a
-closed endpoint. Keep every component on the same number line. Never replace infinity by a number.""",
+closed endpoint. Keep every component on the same number line. Never replace infinity by a number.
+Give the final solution set. Apply any exclusions before listing components. Check each new
+boundary against all conditions. Write a short topic title in the requested language.""",
     "plane": """Use one of two Cartesian forms. For a quadratic, including a graph with straight lines,
 args contains only curve {coefficients:[a,b,c], domain:[lower,upper] or "auto", features:[]}
 for ax²+bx+c. Use "auto" when no domain was given. Include curve.lines for one or two

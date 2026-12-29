@@ -601,7 +601,7 @@ For independent review, `validate_operands` accepts a `reading` with `curveWork`
 
 ### Coordinates and transformations
 
-For Cartesian reference lines, `render_geometry` accepts `{"op":"plane","title":"Survey","args":{"points":{"A":[2,3]},"guides":[{"axis":"y","value":-2}]}}`. A reviewer can call `validate_operands` with `{"reading":{"paths":[],"guides":[{"axis":"y","value":-2}],"reflections":[],"evidence":"Show y = -2"}}`. Each requested reflection supplies `original` and `image` point names and a `line` with the same axis and value format. The hosted planner binds the excerpt to the original request and checks the coordinates.
+For Cartesian reference lines, `render_geometry` accepts `{"op":"plane","title":"Survey","args":{"points":{"A":[2,3]},"guides":[{"axis":"y","value":-2}]}}`. A reviewer can call `validate_operands` with `{"reading":{"paths":[],"guides":[{"axis":"y","value":-2}],"reflections":[],"evidence":"Show y = -2"}}`. Each requested reflection supplies `original` and `image` point names and a `line` with the same axis and value format. The hosted planner binds the excerpt to the original request and checks the coordinates. For a straight construction, its independent review requires `paths`, `guides`, `reflections`, `translations` and `evidence`. Use empty arrays for absent features. Direct clients can still use the earlier guide-only format.
 
 For a reflection in a coordinate axis, use `"xAxis"` or `"yAxis"` as the line in both tools. The x-axis fixes y at zero and the y-axis fixes x at zero. For a translated line, give its equation, for example `{"axis":"x","value":3}` for the vertical line x = 3.
 

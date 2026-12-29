@@ -324,7 +324,7 @@ def verification_contract(name, component=None):
                             contract=obj(reading={"anyOf":[*choices, UNCLEAR]}))
     elif name == OPERANDS_TOOL and component in (
             "chartType", "readings", "quantities", "outputs", "switchState", "studyAction",
-            "traces", "segments", "rightAngle", "intervals", "curve", "incline", "refraction", "cast"):
+            "traces", "segments", "rightAngle", "intervals", "curve", "translations", "incline", "refraction", "cast"):
         schema = OPERAND_READING
     elif name == MARKS_TOOL and component in ("characters", "literals"):
         schema = MARK_READING

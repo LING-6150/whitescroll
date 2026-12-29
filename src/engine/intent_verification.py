@@ -3008,6 +3008,8 @@ def _verify_interval(args, source, complete, evidence):
         "intervals and evidence quoted verbatim. For each finite lower bound use lower and "
         "includeLower, for each finite upper bound use upper and includeUpper. Omit both fields "
         "of the infinite end of a ray. Include every component and use true for included endpoints. "
+        "Report the final set after applying all inclusions and exclusions. For a removed interval "
+        "check membership at each cut separately. Copy evidence covering all conditions. "
         "For ambiguity or unsupported requirements return status unclear.",
         dict(request=source), complete, verification_tool=OPERANDS_TOOL, component="intervals",
         evidence=evidence, clarification="Check each finite endpoint and which side extends without bound.")
@@ -3900,12 +3902,11 @@ def _verify_plane(args, source, complete, evidence):
     declared = [relation(item["kind"],item["refs"][0],item["name"],item)
                 for item in args.get("construct",[]) if item["kind"] in constructions.TRANSFORMS]
 
+    # Each independent reading must describe the complete geometry. The
+    # legacy guide-only and path-only contracts cannot attest to transforms.
     def read():
-        result = _read("plane",
-            'Classify only the geometry to display. Ignore excluded shapes. Return status unclear '
-            'for calibrated scales or computed area labels. For intercepts of a linear equation '
-            'return a,b,c for a*x+b*y=c, xName, yName, drawLine and evidence. A segment between '
-            'points requires no domain. For points, segments and straight constructions return '
+        straight = (
+            'For points, segments and straight constructions return '
             'paths, guides, reflections, translations and evidence (a verbatim excerpt of the request). '
             'Copy point names alone without their coordinate pairs. Preserve case, punctuation, '
             'primes and subscripts. '
@@ -3925,16 +3926,21 @@ def _verify_plane(args, source, complete, evidence):
             'using the name of the axis exactly. Only for an equation set line to {axis,value} '
             'where axis is the fixed coordinate. Use [] for each unused list. A Cartesian point plot '
             'without additional lines or reflections requires guides:[] and reflections:[]. '
+            'Return status unclear for curves or requests to compute linear intercepts.')
+        quadratic = (
             'For a quadratic, return only curve and evidence. Give coefficients [a,b,c] for ax²+bx+c, '
             'domain [lower,upper] or the string "auto" when no interval was given, and features. '
             'In curve.lines include every additional y=m*x+k as {slope:m,intercept:k}, even for '
             'horizontal lines. Omit lines when none were requested. Distinguish intersections with '
             'these lines from zeros (x-intercepts). List only requested vertex, zeros, yIntercept, '
             'endpoints, intersections and symmetryAxis in features. Bounds alone do not request '
-            'endpoint labels. Quote evidence verbatim. Never replace a curve with segments. '
-            'Return status unclear for unsupported or ambiguous requests.',
-            dict(request=source),complete,verification_tool=OPERANDS_TOOL,evidence=evidence,
-            component="curve" if "curve" in args else None)
+            'endpoint labels. Quote evidence verbatim. Return status unclear for other geometry.')
+        instructions = ('Classify only the geometry to display. Ignore excluded shapes. Return status '
+                        'unclear for ambiguous or unsupported requests, calibrated scales or computed '
+                        'area labels. Do not omit shapes to fit the available fields. ')
+        result = _read("plane", instructions + (quadratic if "curve" in args else straight),
+                       dict(request=source), complete, verification_tool=OPERANDS_TOOL,
+                       evidence=evidence, component="curve" if "curve" in args else "translations")
         if not guards.quoted(source,result.get("evidence","")):
             raise GraphError("Cannot establish the requested Cartesian drawing.")
         if "curve" in result or "curve" in args:
