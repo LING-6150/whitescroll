@@ -605,9 +605,16 @@ OPERATIONS.update({
     for op, entry in LIBRARY.items()
 })
 
+NETWORK_SCOPE = """A network shows named entities and their connections. Names identify nodes,
+even when the user asks for an informal diagram. All links must be representable as
+arrows (two opposite arrows for a two-way link) or all as undirected lines.
+Use a spatial drawing for explicit freehand strokes, custom shapes, exact placement
+or a mixture of arrows and plain lines. Preserve specialized subject diagrams."""
+
 MARK_OWNERS = ("Use annotate for marks on words within supplied text. Labels above or below words "
                "are spans on those occurrences, even without arrows. Keep the whole original passage "
-               "including punctuation. Use sketch for captions on drawn objects or independent notes.")
+               "including punctuation. For connections alone call render_relationships with op network. "
+               + NETWORK_SCOPE + " Use sketch for spatial object captions or independent notes.")
 
 CALL_FORMAT = """Choose ONE operation from the user's goal. When tools are available, call exactly one
 matching tool with the following arguments and no other text. Otherwise emit only this JSON object

@@ -55,7 +55,7 @@ Use `tools/list` to discover the [tools and their schemas](https://modelcontextp
 | `measure_study` | Read a measured object or preview a change with synchronized diagram and narration cues. |
 | `compose_board` | Validate an image suggestion, message sequence, text annotation or free sketch. |
 | `validate_sketch` | Check numbered sketch references and spatial relations or an ordered set of hanging chains and a pivot. |
-| `validate_sources` | Check a separate marking instruction and complete source passages with their punctuation and enclosing delimiters. |
+| `validate_sources` | Check complete source passages or identify what carries the requested marks, including network nodes, suspended objects and spatial drawings. |
 | `compose_cards` | Validate Draw cards with a layout and label/detail pairs. |
 | `compose_reply` | Validate a conversational answer or propose a direction change for a ramp. |
 | `render_graphic` | Supply [graph JSON](guide.md#charts-and-directed-graphs) with optional edge labels, paths, blockages and checks for offline SVG and editable marks. Any instruction uses the server's default text model. Pasted graph data stays local. |
@@ -490,6 +490,8 @@ For a beam with suspended objects, the same tool accepts `{"reading":{"stations"
 For an omitted caption association, the component schema at `whitescroll://schema/component` accepts `{"reading":{"captions":[3,0]}}`. Supply one caption number per unresolved shape in the given order. Zero means that shape has no label.
 
 Use `validate_sources` with `whitescroll://schema/sources` to check the marking instruction and one or two original passages before assigning character IDs. Copy the complete passage, including repeated spaces and punctuation. Set `wrapped` to true when the literal includes the pair of delimiters enclosing the entire passage.
+
+For relationships that can be drawn entirely as a network, use `{"reading":{"status":"network"}}`. Arrows in both directions are two links. Plain lines use an undirected network. A drawing that requires both styles, particular shapes or precise spatial placement can use `graphic`. When two independent readings confirm a network, the hosted planner uses its existing correction attempt for a fresh `render_relationships` call. The planner checks the new nodes and links against the original request before rendering.
 
 The sketch reader sees the original request alone. When an object hangs from a support or another object, use `{"reading":{"status":"suspension"}}` with `validate_sources`. The hosted planner must submit a typed `attachments` plan and verify the chains and support separately. A drawing that only requests relative placement can stay a sketch. For a drawing with object captions or independent notes, the reader can call `validate_sources` with the following arguments.
 

@@ -11,7 +11,7 @@ from ..drawing import measurements, polygons, routes
 from ..planner import encode
 from . import text_verification as text
 from . import occurrences, spatial
-from .operation_spec import BRANCH_OUTCOMES, IMAGE_NAMES, MARK_REQUEST
+from .operation_spec import BRANCH_OUTCOMES, IMAGE_NAMES, MARK_REQUEST, NETWORK_SCOPE
 from .confirmation import (
     agree, confirm as confirm_facts, confirm_defaults, confirm_display, confirm_subjects,
     confirmed_subset, same_counts, same_facts, selected_facts,
@@ -2730,16 +2730,30 @@ def sketch_requirements(source, complete, trace):
     evidence = {}
     if trace is not None:
         trace["markOwnership"] = evidence
-    reading = clarified_read("sketch", """Determine what carries the requested marks.
+    instructions = """Determine what carries the requested marks.
 If the user requires objects physically suspended from a support or one another,
 return {"status":"suspension"}. Preserve this requirement even in a labeled diagram.
 Simple relative positions alone do not establish hanging connections.
+If the entire request is a network, return {"status":"network"}.
+""" + NETWORK_SCOPE + """
 For other drawings with object captions, independent notes, diagrams or mixed physical
 and textual content return {"status":"graphic"}. Only if the whole drawing marks
 words or passages within supplied text, identify those passages as follows.
-""" + text.SOURCES_ONLY, dict(request=source), complete, verification_tool=SOURCES_TOOL, evidence=evidence,
+""" + text.SOURCES_ONLY
+    context = dict(request=source)
+    reading = clarified_read("sketch", instructions, context, complete, verification_tool=SOURCES_TOOL, evidence=evidence,
         clarification="Identify what is being labeled. Distinguish marks on supplied words from "
                       "labels attached to objects. Keep physical supports and hanging chains explicit.")
+    if reading == {"status":"network"}:
+        # Only replace the representation. Neither reader sees the sketch or
+        # supplies its edges. The new plan still needs normal network review.
+        confirmed = confirm_facts("network representation", dict(source=source, owner="graphic"), [reading],
+            protected=lambda d: [d["source"]], project=lambda d: [dict(status=d["owner"])],
+            reread=lambda: [_read("sketch", instructions, context, complete,
+                                  verification_tool=SOURCES_TOOL, evidence=evidence)],
+            revise=lambda d: dict(d, owner="network"), evidence=evidence)
+        evidence["owner"] = confirmed["owner"]
+        return confirmed["owner"], None
     if reading == {"status":"graphic"}:
         evidence["owner"] = "graphic"
         return "sketch", None

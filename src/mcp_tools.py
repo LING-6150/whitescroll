@@ -11,7 +11,7 @@ from .planner import (
     CLARIFICATIONS, INPUT, PORT, SCHEMA, STRING, VISUAL_CARDS, clean, encode, normalize, obj, validate, verbatim, visual_cards,
 )
 from .engine import text_verification
-from .engine.operation_spec import FLOW_NAMES, MARK_OWNERS
+from .engine.operation_spec import FLOW_NAMES, MARK_OWNERS, NETWORK_SCOPE
 from .lean import guards, linear
 from .engine.operations import (
     MAX_MARKS, compose_board, compose_cards, compose_reply, request_clarification, render_geometry, render_plot,
@@ -382,8 +382,9 @@ TOOLS = {
                                  "supply one short clarification without numbers and quote source evidence.", RESPONSE_READING),
     SOURCES_TOOL: reading_tool("Validate a directive and separate complete passages with original punctuation. Set "
                                 "wrapped only when literal includes two enclosing delimiters. Use status suspension "
-                                "for objects hanging from supports or one another. Use status graphic "
-                                "for a drawing with object captions or independent notes.",
+                                "for objects hanging from supports or one another. Use status network "
+                                "for connections alone. " + NETWORK_SCOPE + " Use status graphic "
+                                "for other drawings with object captions or independent notes.",
                                 SOURCE_READING),
     SKETCH_TOOL: reading_tool("Validate sketch objects and their parts, labels, caption pointers, independent notes, arrows and spatial "
                                "relations, or an independent reading of hanging chains and supports. "

@@ -947,11 +947,15 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                     require(not attempt, "The sketch cannot establish the requested relationships.")
                     required_op = operation
                     system, *rest = request["messages"]
-                    reminder = ("Use compose_board with op annotate and full lines, spans and pointers. "
-                                "Keep each complete original passage verbatim. Do not use sketch or copy."
-                                if operation == "annotate" else
-                                "Use op attachments. Give every chain in top-to-bottom order from its "
-                                "own anchor. Keep every support separate. Do not use sketch.")
+                    reminder = {
+                        "annotate": "Use compose_board with op annotate and full lines, spans and pointers. "
+                                    "Keep each complete original passage verbatim. Do not use sketch or copy.",
+                        "attachments": "Use op attachments. Give every chain in top-to-bottom order from its "
+                                       "own anchor. Keep every support separate. Do not use sketch.",
+                        "network": "Use render_relationships with op network. Give each entity one ID in "
+                                   "labels. Use those IDs in links, preserving all requested endpoints, "
+                                   "directions and captions. Do not use sketch.",
+                    }[operation]
                     # Bind native tool discovery to the same operation required
                     # by the structured prompt and the post-decode check.
                     request = dict(request, visual_tools=RequiredOperation(operation),
