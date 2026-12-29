@@ -588,6 +588,9 @@ def _review_inputs(source, proposal, contract, read, evidence, outputs, referenc
                       "from one. Use the share corresponding to the exact field, preserving case. "
                       "Do not supply an unstated constant or a requested unknown.")
     if not guards.quoted(source, reader.get("evidence")):
+        if proposal["op"] == "series_dc" and "change" in proposal["args"]:
+            raise GraphError("Specify the supply voltage, the resistors in order, which position to "
+                             "replace and its new resistance.")
         raise GraphError("The original request does not establish the required input roles.")
     requested = reader["outputs"] if outputs else None
     if outputs and not guards.selection(outputs, requested):
@@ -712,7 +715,7 @@ def _confirm_format(args, formats, wanted, source, read_format, trace):
 
 
 def review_statement(proposal, source, request, complete, trace=None, *, lesson=False, cards=None,
-                     result=None, unit_source=None, formats=(), on_board=False, schematic=False,
+                     result=None, unit_source=None, formats=(), on_board=False, series_format=None,
                      teaching_language=None, selected=None, bound_inputs=False, scale_reading=None, extended=False):
     """A revised presentation requires a new tool result and a separate, complete verdict."""
     from ..lean.linear import Statement
@@ -723,6 +726,10 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
     op = proposal["op"]
     theorem = op == "linear_theorem"
     outputs = OUTPUT_CHOICES.get(op, ())
+    concise = op == "series_dc" and series_format in ("value", "quantity")
+    if concise:
+        from ..subjects.science import series_outputs
+        outputs = list(series_outputs(proposal["args"]))
     requested = None
     start = monotonic()
     data = dict(request=source)
@@ -757,7 +764,7 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
             'readings. Inputs and titles cannot substitute for outputs. '
             'An inapplicable dimension matches. Never accept an invented input. Do not compute. '
             'The operation contract is: ' + OPERATIONS[op])
-        if schematic:
+        if series_format == "diagram":
             instructions += (
                 " The selected presentation is a circuit schematic. The renderer draws the supply "
                 "and resistors in the given order. It labels the supply voltage and each resistor's "
@@ -769,7 +776,12 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
                 "components, missing changes, extra components and conflicting topology.")
         if outputs:
             data["availableOutputs"] = outputs
-            instructions += " The renderer shows working only for the selected outputs."
+            if concise:
+                style = "bare numbers" if series_format == "value" else "numbers with units"
+                instructions += (f" The renderer shows only {style} in requested order. Reject any "
+                                 "missing requested working, explanation, unit or diagram.")
+            else:
+                instructions += " The renderer shows working only for the selected outputs."
         if lesson:
             instructions += (
                 ' Review the whole problem independently of the page heading. The heading is an '
@@ -864,7 +876,7 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
             from ..mcp_tools import OPERATION_TOOLS, TOOLS
             result = TOOLS[OPERATION_TOOLS[op]].call(dict(proposal, args=arguments))
             data["arguments"] = corrected = arguments
-        if requested and result is not None:
+        if requested and result is not None and not concise:
             result = select_outputs(result, arguments, requested)
     if cards:
         data["presentation"] = cards(result)
@@ -1017,6 +1029,10 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
         proposal["args"] = corrected
         if trace is not None:
             trace.setdefault("repaired", []).extend("args." + key for key in evidence["unitClarifications"])
+    if concise:
+        values = series_outputs(proposal["args"])
+        lines = [values[symbol][series_format] for symbol in requested]
+        return dict(steps=lines[:-1], answer=lines[-1])
     return result
 
 
@@ -1135,17 +1151,21 @@ def selected_value(source, args, complete, *, explain=False, trace=None):
     return dict(args, value=value)
 
 
-def schematic_requested(source, complete, trace=None):
+def series_presentation(source, complete, trace=None):
     """Read the requested representation separately from the numerical solution."""
+    from ..mcp_tools import STATEMENT_TOOL
     prompt = (
-        'Is a circuit diagram, wiring drawing or schematic explicitly requested? '
-        'Return {"support":"explicit"} if requested, {"support":"absent"} if only a calculation '
-        'or explanation is requested. Electrical quantities alone do not require a drawing. '
-        'A comparison of one series resistor replacement can show both circuits. '
-        'If the requested drawing requires other components, unsupported changes, named parts '
-        'or unspecified topology, return {"status":"unclear"}.')
-    return _presentation_choice(prompt, dict(request=source), complete, "support",
-                                ["explicit", "absent"], trace) == "explicit"
+        'Choose the requested presentation of a series circuit calculation. '
+        'Return {"reading":{"requestedFormat":"...","evidence":"..."}} with a literal excerpt. '
+        'Use diagram for an explicit circuit schematic, including a comparison with a replacement. '
+        'Use quantity for results with units and no working, value for bare numbers without units. '
+        'Use working by default when no diagram or concise answer is required. A request to omit '
+        'a drawing never requests a diagram. Use status unclear for incompatible instructions.')
+    choice = _presentation_choice(prompt, dict(request=source), complete, "requestedFormat",
+        ["diagram","working","quantity","value"], trace, verification_tool=STATEMENT_TOOL)
+    if trace is not None:
+        trace["seriesFormat"] = choice
+    return choice
 
 
 def _rows(value, width, limit):
@@ -3902,6 +3922,26 @@ def _verify_polygon(args, source, complete, evidence):
     return "polygon", len(requested)
 
 
+def _plane_defaults(reading, wanted):
+    """Only whole, unrequested image connectors and automatic axes are optional."""
+    from ..drawing import constructions
+    defaults = [("paths",*sorted((item["original"],item["image"])))
+                for kind in constructions.TRANSFORMS for item in reading.get(kind+"s",[])]
+    defaults.extend(("guides",axis,str(value)) for axis,value in constructions.AXIS_LINES.values())
+    allowed = [encode(key).decode() for key in defaults if key not in wanted]
+
+    def fixed(data):
+        guides = data.get("guides",[])
+        keys = [("guides",axis,str(v)) for axis,v in constructions.guide_lines(guides)]
+        paths = data.get("paths",[])
+        pairs = [("paths",*sorted(path)) for path in paths]
+        def keep(rows, labels):
+            return [row for row,key in zip(rows,labels,strict=True)
+                    if not allowed or not guards.selection(allowed,[encode(key).decode()])]
+        return dict(paths=keep(paths,pairs),guides=keep(guides,keys))
+    return fixed
+
+
 def _verify_plane(args, source, complete, evidence):
     """Require the original geometry type and confirm its independent operands."""
     from ..mcp_tools import OPERANDS_TOOL
@@ -4012,45 +4052,39 @@ def _verify_plane(args, source, complete, evidence):
     def facts(data):
         return [key for key,_ in strokes(data)]
 
-    # Only a complete selection of default display strokes may be omitted.
-    # Compare whole paths here so a polyline can never match a connector.
-    def optional_strokes(field, defaults, proposed):
-        return (bool(args.get(field)) and not reading[field] and guards.selection(
-            [encode(row).decode() for row in defaults],
-            [encode(row).decode() for row in proposed]))
-
-    omit = set()
-    if optional_strokes("paths",
-            (sorted((item["original"],item["image"])) for kind in constructions.TRANSFORMS
-             for item in reading.get(kind+"s",[])),
-            (sorted(path) for path in args.get("paths",[]))):
-        omit.add("paths")
-    if optional_strokes("guides",
-            ((axis,str(value)) for axis,value in constructions.AXIS_LINES.values()),
-            ((axis,str(value)) for axis,value in constructions.guide_lines(args.get("guides",[])))):
-        omit.add("guides")
+    wanted = facts(reading)
+    # A requested segment can coexist with an unrequested default connector.
+    # Freeze the actual rows (including order and polyline grouping) separately.
+    fixed = _plane_defaults(reading, wanted)
+    original = fixed(args)
 
     def protected(data):
-        return [{k:v for k,v in data.items() if k not in ("guides","paths")},
-                *(data.get(k,[])[:len(args.get(k,[]))] for k in ("guides","paths") if k not in omit)]
+        rows = fixed(data)
+        return [{k:v for k,v in data.items() if k not in rows},
+                {k:rows[k][:len(original[k])] for k in rows}]
 
     def revise(data):
         # Called only after both independent readings agree on the entire set.
-        for field in omit:
-            data[field] = []
+        for field,rows in fixed(data).items():
+            if field in data:
+                data[field] = rows
         known = set(facts(data))
         for key,item in strokes(reading):
             if key not in known:
                 data.setdefault(key[0],[]).append(item)
         return data
 
-    wanted = facts(reading)
     def reread():
         other = read()
         if not guards.same_rows(reading["transforms"],other["transforms"]):
             raise GraphError("Independent readings disagree on point transformations.")
         return facts(other)
-    result = confirm_facts("segments and reference lines",args,wanted,project=facts,
+    subject = "segments and reference lines"
+    extras = [key for key in facts(original) if key not in wanted]
+    if extras:
+        field,a,b = extras[0]
+        subject += f" (unconfirmed segment {a}–{b})" if field=="paths" else f" (unconfirmed guide {a}={b})"
+    result = confirm_facts(subject,args,wanted,project=facts,
         protected=protected,reread=reread,revise=revise,evidence=evidence)
     return (None if result is args else result), ("plane",len(wanted)+len(reading["transforms"]))
 

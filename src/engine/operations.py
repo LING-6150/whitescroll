@@ -535,7 +535,7 @@ class _NeedsWorksheet(Exception):
 
 def confirmed_calculation(proposal, source, request, complete, trace, chat, selection):
     from .completeness import clarify_format, clarify_worksheet
-    from .intent_verification import review_statement, schematic_requested
+    from .intent_verification import review_statement, series_presentation
     require(source, "A generated calculation requires the original request.")
     if set(proposal) == {"op", "title", "args"} and isinstance(proposal["op"], str):
         verbatim(proposal["title"], 110)
@@ -558,22 +558,22 @@ def confirmed_calculation(proposal, source, request, complete, trace, chat, sele
             selected["description"] = selection["context"]
         source = selection["question"]
     reference = dict(request, messages=[dict(role="user", content=source)]) if selection else request
-    schematic = False
+    series_format = None
     targets = []
 
     def confirm(result):
         from .completeness import bind_targets, scalar_targets
-        nonlocal schematic, targets
+        nonlocal series_format, targets
         if selection is None and proposal["op"] == "calculate" and request.get("json_object"):
             targets = scalar_targets(proposal["args"], source, request, complete, trace)
             if targets:
                 raise _NeedsWorksheet
         if selection is None and proposal["op"] == "series_dc":
             from .intent_verification import review_client
-            schematic = schematic_requested(source, review_client(request, complete), trace)
+            series_format = series_presentation(source, review_client(request, complete), trace)
         checked = review_statement(proposal, source, reference, complete, trace, result=result,
                                    unit_source=selection.get("question", "") if selection else None,
-                                   formats=formats, on_board=not chat, schematic=schematic, selected=selected)
+                                   formats=formats, on_board=not chat, series_format=series_format, selected=selected)
         bind_targets(targets, proposal, checked, source, request, complete, trace)
         return checked
 
@@ -588,7 +588,7 @@ def confirmed_calculation(proposal, source, request, complete, trace, chat, sele
         original.update(replacement)
         if trace is not None:
             trace.setdefault("repaired", []).append("calculation")
-    if schematic:
+    if series_format == "diagram":
         from ..subjects.science import series_schematic
         if trace is not None:
             trace["representation"] = "series_dc"

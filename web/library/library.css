@@ -25,7 +25,7 @@
 #previewGraphic{border:1px solid #cadbd7;color:var(--green)}
 #graphicForm button:disabled{opacity:.55}
 #graphicForm:has(#seriesPanel:not([hidden])) .graphicColumns{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
-#seriesViews{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+#seriesViews:not([hidden]){display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
 #seriesViews button,#editSeries{background:#eff7f4;color:var(--green);padding:0 14px;height:34px}
 #seriesViews button[aria-pressed=true]{background:var(--green);color:white}
 #seriesReadings{font-size:14px;font-variant-numeric:tabular-nums;line-height:1.85;overflow-wrap:anywhere}

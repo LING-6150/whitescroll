@@ -109,6 +109,33 @@ def series_result(volts, resistors, names, change=None, *, track_current=False):
     return result
 
 
+def series_outputs(args):
+    """Name the available readings in path order for answer-only presentations.
+
+    The independent readers get the symbols alone. The final values always
+    come from the checked operands, including the index of a replacement.
+    """
+    volts = quantity("volts", args["volts"])
+    resistors = [quantity("ohms", r) for r in args["ohms"]]
+    outputs = {}
+
+    def add(prefix):
+        total, current, drops = series(volts, resistors)
+        for name, value, unit in [("total resistance",total,"Ω"), ("current",current,"A"),
+                                  ("voltage sum",volts,"V"),
+                                  *((f"voltage drop R{i}",v,"V") for i,v in enumerate(drops,1))]:
+            label = display(value)
+            outputs[prefix+name] = dict(value=label, quantity=f"{label} {unit}")
+
+    change = args.get("change")
+    add("before " if change else "")
+    if change is not None:
+        i = index(change["index"], len(resistors))
+        resistors[i] = quantity("ohms", change["ohms"])
+        add("after ")
+    return outputs
+
+
 def output_slots(proposal, result):
     """Project only named displayed results. Keep values hidden from the reader."""
     if proposal["op"] == "series_dc" and "before" not in result:
@@ -168,6 +195,10 @@ def series_preview(graphic, language, change=None):
                   f"The supply stays at {voltage} V. The resistances add in series. "
                   f"Total resistance is now {r} times its original value, "
                   f"so I = U / ΣR gives {factor} times the original current.")
+        if factor == 1:
+            reason = (f"电源电压保持 {voltage} V，总电阻不变。由 I = U / ΣR，电流也不变。" if zh else
+                      f"The supply stays at {voltage} V and total resistance is unchanged. "
+                      "By I = U / ΣR the current stays the same.")
         panel = dict(language=language, steps=result["before"], explanation=reason,
                      change=change, proposed=proposed, after=result["steps"])
     return dict(graphic, series=panel)

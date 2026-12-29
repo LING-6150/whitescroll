@@ -189,6 +189,7 @@ export function openGraphic({source,prompt,prepared,responseReview,save,readOnly
       views.setAttribute('aria-label',heading);
       $('seriesReason').textContent=panel.explanation;
       $('cancelGraphic').textContent=zh?'关闭':'Close';
+      $('editSeries').textContent=zh?'编辑电路数据':'Edit graph data';
       $('editSeries').hidden=apply.hidden=readOnly;
       apply.disabled=readOnly;
       status.textContent=readOnly?(zh?'仅供比较，原图保持不变。':'Preview only. Your board stays unchanged.'):'';
@@ -201,7 +202,7 @@ export function openGraphic({source,prompt,prepared,responseReview,save,readOnly
           const row=document.createElement('div');
           row.textContent=line;return row;
         }));
-        apply.textContent=zh?'添加'+names[i]+'到白板':'Add '+names[i].toLowerCase()+' to board';
+        apply.textContent=zh?(i?'添加更换后的电路':'添加原电路'):'Add '+names[i].toLowerCase()+' to board';
       }
       views.replaceChildren(...options.map((_,i)=>{
         const button=document.createElement('button');
