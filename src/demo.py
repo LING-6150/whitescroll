@@ -114,10 +114,10 @@ def examples():
 
 def licensed(page):
     # Keep charset and CSP first, including in both standalone builds.
-    notice = (ROOT / "LICENSE").read_bytes().strip()
+    notice = b"\n\n".join((ROOT / name).read_bytes().strip() for name in ("NOTICE", "LICENSE"))
     if page.count(b"</head>") != 1 or b"--" in notice:
         raise ValueError("Cannot embed the code license in the page")
-    return page.replace(b"</head>", b"<!-- Whitescroll\n" + notice + b"\n-->\n</head>")
+    return page.replace(b"</head>", b"<!-- " + notice + b"\n-->\n</head>")
 
 
 def start_page():
