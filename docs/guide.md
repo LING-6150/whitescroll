@@ -23,9 +23,13 @@ python -B -m src.demo
 python -B -m http.server --bind 127.0.0.1 --directory tmp/demo
 ```
 
-Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). The first screen pairs one sentence with one figure. Drag, click or use the arrow keys on a yellow word, or drag the yellow part of the figure, and the other follows. The address keeps the scene and its values, so **Copy link** shares exactly what you see. Add `#friction`, `#circuit` or `#parabola` to open a scene directly.
+Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). The first screen pairs one sentence with one figure. Drag, click or use the arrow keys on a yellow word, or drag the yellow part of the figure, and the other follows. The address keeps the scene and its values, so **Copy link** shares the same parameters. Add `#friction`, `#circuit` or `#parabola` to open a scene directly.
 
-The build saves each eclipse, circuit and friction figure from the Python engine, including the reasons it declines to draw a case. The browser computes the parabola. **Write your own** reads supported 30° ramp problems and leaves other sentences to the full app.
+The build saves each eclipse, circuit and friction figure from the Python engine, including the reasons it declines to draw a case. The browser computes the parabola. Choose **Fill in your own** (**Fill in** on phones), edit the highlighted parts of any of the four examples and select **Draw this**. Free-form questions require the full app with a teaching model.
+
+In [Eclipse](https://ling-6150.github.io/whitescroll/#eclipse/30/250), keep the distance at 250 and change the radius from 30 to 14. The full shadow no longer reaches Earth. The faded shadow shows the result for radius 20. Select **Use radius 20** to apply that value, or **Back to 30** to undo the change. **Save SVG** is disabled while the figure shows a comparison only.
+
+For friction, the circuit or the parabola, **Take the lesson** (**Take lesson** on phones) opens a list of whiteboard lessons. The whiteboard uses its own values. Use your browser’s Back button to return to your figure.
 
 **Open the whiteboard** leads to `board.html`, where the downhill lesson plays. Choose **Switch to uphill** to draw a friction arrow or pick a direction and check your prediction. **Continue** applies the change. **Cancel** leaves the downhill lesson intact. Reloading restores the saved class. Leave the terminal open while browsing. Press Ctrl+C to stop the server.
 

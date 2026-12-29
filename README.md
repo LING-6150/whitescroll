@@ -25,10 +25,12 @@
 
 | Open | Try this | Watch what changes |
 | --- | --- | --- |
-| [Eclipse](https://ling-6150.github.io/whitescroll/#eclipse/30/250) | Shrink the Moon from **30** to **14** | Its full shadow no longer reaches Earth. Whitescroll declines to draw a total eclipse and says why |
+| [Eclipse](https://ling-6150.github.io/whitescroll/#eclipse/30/250) | Shrink the Moon from **30** to **14** | The full shadow falls short of Earth. The faded shadow shows radius **20** for comparison |
 | [Friction](https://ling-6150.github.io/whitescroll/#friction) | Pull the red arrow the way you think friction points | Your guess is compared with the calculated direction |
 | [Circuit](https://ling-6150.github.io/whitescroll/#circuit) | Drag **4 Ω** to **8 Ω** | Current falls from 1 A to 0.75 A |
 | [Parabola](https://ling-6150.github.io/whitescroll/#parabola) | Drag the vertex | Both equations and the sentence update together |
+
+Choose **Fill in your own** to edit one of these four examples, then select **Draw this**. [Demo guide](docs/guide.md#try-the-static-demo)
 
 The demo runs without a live model. Its eclipse, circuit and friction figures were saved from Whitescroll’s own engine. Your browser computes the parabola.
 
