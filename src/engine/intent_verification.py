@@ -511,6 +511,12 @@ def clarified_read(kind, instructions, data, complete, *, clarification, evidenc
         keys = flow_fields[component]
         if not guards.ordered_rows([first[k] for k in keys], [fresh.get(k, "") for k in keys]):
             raise GraphError("Clarifying the citation changed the flow decision.")
+    if bad_quote and component in ("intervals", "translations", "curve"):
+        # A new citation cannot authorize a change to any geometric operand.
+        def operands(reading):
+            return [{k: v for k, v in reading.items() if k != "evidence"}]
+        if not guards.ordered_rows(operands(first), operands(fresh)):
+            raise GraphError("Clarifying the citation changed the geometry.")
     return fresh
 
 
@@ -2998,6 +3004,11 @@ def _verify_physics(kind, args, source, complete, evidence):
     return kind, len(actual)
 
 
+_GEOMETRY_EXCERPT = ("Copy a single continuous excerpt of the original request as evidence. "
+                     "Preserve every sign, space, unit and punctuation mark verbatim. "
+                     "Never reconstruct an excerpt from the numerical fields.")
+
+
 def _verify_interval(args, source, complete, evidence):
     """Bind every endpoint and its inclusion flag to the original number-line request."""
     from ..drawing.figures import interval_rows
@@ -3010,9 +3021,10 @@ def _verify_interval(args, source, complete, evidence):
         "of the infinite end of a ray. Include every component and use true for included endpoints. "
         "Report the final set after applying all inclusions and exclusions. For a removed interval "
         "check membership at each cut separately. Copy evidence covering all conditions. "
-        "For ambiguity or unsupported requirements return status unclear.",
+        "For ambiguity or unsupported requirements return status unclear. " + _GEOMETRY_EXCERPT,
         dict(request=source), complete, verification_tool=OPERANDS_TOOL, component="intervals",
-        evidence=evidence, clarification="Check each finite endpoint and which side extends without bound.")
+        evidence=evidence, quote_source=source,
+        clarification="Check each finite endpoint and which side extends without bound. " + _GEOMETRY_EXCERPT)
     if "intervals" not in result or not guards.quoted(source,result["evidence"]):
         raise GraphError(_HINT["interval"])
 
@@ -3910,7 +3922,9 @@ def _verify_plane(args, source, complete, evidence):
             'paths, guides, reflections, translations and evidence (a verbatim excerpt of the request). '
             'Copy point names alone without their coordinate pairs. Preserve case, punctuation, '
             'primes and subscripts. '
-            'In paths list every requested chain of adjacent named vertices as an array of names. '
+            'In paths list every requested chain of adjacent named vertices as an array of two or '
+            'more names. Never include singleton points, bare strings or empty paths. Use paths:[] '
+            'if no segments were requested. '
             'Include original and transformed sides when both are requested. Repeat the first name '
             'to close a polygon. Exclude implicit construction strokes, axes and guides. '
             'Never join separate points without a requested connection. '
@@ -3938,9 +3952,11 @@ def _verify_plane(args, source, complete, evidence):
         instructions = ('Classify only the geometry to display. Ignore excluded shapes. Return status '
                         'unclear for ambiguous or unsupported requests, calibrated scales or computed '
                         'area labels. Do not omit shapes to fit the available fields. ')
-        result = _read("plane", instructions + (quadratic if "curve" in args else straight),
-                       dict(request=source), complete, verification_tool=OPERANDS_TOOL,
-                       evidence=evidence, component="curve" if "curve" in args else "translations")
+        task = instructions + (quadratic if "curve" in args else straight)
+        result = clarified_read("plane", task + " " + _GEOMETRY_EXCERPT,
+            dict(request=source), complete, verification_tool=OPERANDS_TOOL,
+            evidence=evidence, component="curve" if "curve" in args else "translations",
+            quote_source=source, clarification=_GEOMETRY_EXCERPT)
         if not guards.quoted(source,result.get("evidence","")):
             raise GraphError("Cannot establish the requested Cartesian drawing.")
         if "curve" in result or "curve" in args:
