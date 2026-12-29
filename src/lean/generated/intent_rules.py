@@ -114,6 +114,21 @@ def stage_labels(source, draft, copy):
         [name for name in copy if quoted(name, d)] == [c]) for d, c in zip(draft, copy))
 
 
+def flow_aliases(source, labels, extras):
+    vocab = labels + extras
+    def related(term):
+        return [s for s in vocab if s != term and (quoted(s, term) or quoted(term, s))]
+    return [[ref, name] for ref in extras for name in labels
+            if quoted(source, ref) and quoted(source, name)
+            and related(ref) == [name] and related(name) == [ref]]
+
+
+def flow_diagram(stops, draft, read):
+    left, right = set(map(tuple, draft)), set(map(tuple, read))
+    return (len(set(stops)) == len(stops) and set(stops) == {s for path in read for s in path}
+            and len(left) == len(draft) and len(right) == len(read) and left == right)
+
+
 def label_series(source, draft, copy, numbered):
     if numbered and not copy:
         return all(not quoted(source, d) for d, _ in draft)

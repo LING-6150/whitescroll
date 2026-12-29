@@ -21,6 +21,22 @@ MAX_CATEGORIES = 12
 MAX_NODES = graph_rules.MAX_NODES
 
 
+def flow_aliases(source, labels, extras):
+    """Transport candidate pairs only. The caller must confirm physical identity."""
+    # A stop may have its declared spelling and one independent alternative.
+    if (not isinstance(source, str) or not isinstance(labels, list) or not isinstance(extras, list)
+            or len(labels) + len(extras) > 2 * MAX_NODES
+            or not all(isinstance(s, str) and s for s in labels + extras)):
+        raise ValueError("Invalid flow vocabulary.")
+    pairs = (intent_rules.flow_aliases(source, labels, extras) if LEAN is None else
+             worker.call("language", "flow_aliases", (source, labels, extras)))
+    if (not isinstance(pairs, list) or len(pairs) > len(extras)
+            or not all(isinstance(pair, list) and len(pair) == 2 and
+                       pair[0] in extras and pair[1] in labels for pair in pairs)):
+        raise LeanError("Invalid flow aliases from Lean.")
+    return pairs
+
+
 def check_arity(kind, count):
     if kind not in GATES or not gates_rules.arity(kind, count):
         raise ValueError("NOT needs one input. Other supported gates need at least two.")

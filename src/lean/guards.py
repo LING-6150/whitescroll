@@ -65,6 +65,7 @@ answer_only = Rule("language", intent.answer_only, 1)
 omitted_unit = Rule("language", intent.omitted_unit, 5)
 _label_series = Rule("language", intent.label_series, 4)
 stage_labels = Rule("language", intent.stage_labels, 3)
+flow_diagram = Rule("language", intent.flow_diagram, 3)
 caption = Rule("language", intent.caption, 6)
 _stage_labels = Rule("guard", ids.stage_labels, 1)
 SERIES_NAME_LIMIT = ids.SERIES_NAME_LIMIT

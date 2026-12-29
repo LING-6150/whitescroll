@@ -251,6 +251,10 @@ def dispatch (subject op : String) (args : List Json) : Result := do
       role (!(Intent.quoted source draft)) (Intent.quoted source literal) (Intent.quoted source role))
   | "language", "stage_labels", [s, a, b] =>
     return toJson (Intent.stageLabels (← s.getStr?) (← fromJson? a) (← fromJson? b))
+  | "language", "flow_aliases", [s, labels, extras] =>
+    return toJson (Intent.flowAliases (← s.getStr?) (← fromJson? labels) (← fromJson? extras))
+  | "language", "flow_diagram", [stops, draft, read] =>
+    return toJson (Intent.flowDiagram (← fromJson? stops) (← fromJson? draft) (← fromJson? read))
   | "language", "label_series", [s, a, b, numbered] =>
     return toJson (Intent.labelSeries (← s.getStr?) (← fromJson? a) (← fromJson? b)
       (← numbered.getBool?))

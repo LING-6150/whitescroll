@@ -1743,13 +1743,16 @@ def _flow_names(source, labels):
     return dict(zip(names, labels, strict=True))
 
 
+def _flow_references(reading):
+    refs = [name for path in reading.get("branches", []) for name in path]
+    refs.extend(name for pair in reading.get("placements", []) for name in pair[:2] if name)
+    refs.extend(name for name in reading["blocked"] if name)
+    return refs
+
+
 def _bind_flow_names(names, reading):
     """Validate every reference before translating any of the reader's fields."""
-    branches, placements = reading.get("branches", []), reading.get("placements", [])
-    refs = [name for path in branches for name in path]
-    refs.extend(name for pair in placements for name in pair[:2] if name)
-    refs.extend(name for name in reading["blocked"] if name)
-    if not guards.bound_references(list(names), refs):
+    if not guards.bound_references(list(names), _flow_references(reading)):
         raise GraphError("The flow reading contains an unknown stop.")
     # The empty reference denotes an unnamed valve. Its placement must
     # still uniquely determine a device in the subsequent flow check.
@@ -1757,8 +1760,8 @@ def _bind_flow_names(names, reading):
     bound[""] = ""
     result = dict(blocked=[bound[name] for name in reading["blocked"]])
     if "branches" in reading:
-        result.update(branches=[[bound[name] for name in path] for path in branches],
-                      placements=[[bound[a], bound[b], side] for a,b,side in placements])
+        result.update(branches=[[bound[name] for name in path] for path in reading["branches"]],
+                      placements=[[bound[a], bound[b], side] for a,b,side in reading["placements"]])
     return result
 
 
@@ -1803,32 +1806,25 @@ def _confirm_flow_label(args, reading, source, reread, evidence):
 
 
 def _flow_alias(names, reading, source, complete, evidence):
-    """Clarify one longer or shorter source name without changing the graph."""
-    seen = {s for path in reading["branches"] for s in path}
-    seen.update(s for s in reading["blocked"] if s)
-    seen.update(s for placement in reading["placements"] for s in placement[:2] if s)
-    extra, missing = seen.difference(names), names.keys() - seen
-    if len(extra) != 1 or len(missing) != 1:
+    """Extend this diagram's vocabulary only after every pair is confirmed."""
+    extras = sorted(set(_flow_references(reading)).difference(names))
+    if not extras:
         return names
-    old, new = missing.pop(), extra.pop()
-    if not guards.quoted(source, new):
-        return names
-    # The shorter expression must identify just one possible longer name.
-    short, long = sorted((old, new), key=len)
-    rest = sorted(seen.intersection(names))
-    if not guards.stage_labels(source, [short, *rest], [long, *rest]):
-        return names
-    verdict = _read("flow", """Do these two literal excerpts unambiguously name
-the same physical stop? Return support explicit only if they refer to one device
-with identical ownership and function. For a port and its owner, two distinct
-devices, or any uncertain identity, return support absent.""",
-        dict(request=source, excerpts=[short, long]), complete, component="support", evidence=evidence)
+    pairs = rules.flow_aliases(source, list(names), extras)
+    if not guards.same_rows([ref for ref, _ in pairs], extras):
+        raise GraphError("The flow reading contains an unknown stop. Give each device a distinct name.")
+    # Neither the graph, the proposed IDs nor the closed state is disclosed.
+    excerpts = sorted(sorted(pair) for pair in pairs)
+    verdict = _read("flow", """Within EACH pair, do the two literal excerpts
+unambiguously name the same physical stop with identical ownership and function?
+Different pairs must refer to distinct stops. Return support explicit only if
+every pair is certain. For a port and its owner, different devices, or any
+uncertain identity, return support absent.""",
+        dict(request=source, pairs=excerpts), complete, component="support", evidence=evidence)
     if verdict.get("support") != "explicit":
-        return names
+        raise GraphError("Could not confirm that the different names refer to the same flow stops.")
     evidence["confirmedFlowName"] = True
-    bound = dict(names)
-    bound[new] = bound.pop(old)
-    return bound
+    return {**names, **{ref: names[name] for ref, name in pairs}}
 
 
 def _network_owners(args, source, complete, evidence):
@@ -2157,7 +2153,7 @@ not a common stop. If a separate junction is absent or ambiguous, return status 
     return fixed
 
 
-def _check_flow(args, reading, source, complete):
+def _check_flow(args, reading, read_blocked, bind):
     """Check the closed devices independently of their effect on downstream paths."""
     if reading.keys() != {"blocked", "placements", "branches"}:
         return reading
@@ -2168,12 +2164,10 @@ def _check_flow(args, reading, source, complete):
     if args["blocked"] and not set(args["blocked"]) <= placed:
         # An identifier alone can hide a missing device when a generic key
         # is used for its neighbor. Withhold proposed states and routes.
-        names = _flow_names(source, args["labels"])
-        from .operation_spec import FLOW_NAMES
-        reply = _read("flow", _BLOCKED + "\n" + FLOW_NAMES, dict(request=source), complete)
+        reply = read_blocked()
         if "blocked" not in reply:
             raise GraphError("The closed components could not be confirmed.")
-        reply = _bind_flow_names(names, reply)
+        reply = bind(reply)
         if not guards.same_rows(reply["blocked"], args["blocked"]):
             raise GraphError("The closed components differ from the independent reading.")
         if not reading["blocked"]:
@@ -4709,12 +4703,22 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
                 args, reading = _flow_connectors(args, reading, source, complete, evidence)
                 args = _confirm_flow_label(args, reading, source, reread_routes, evidence)
                 names = _flow_names(source, args["labels"])
-                names = _flow_alias(names, reading, source, complete, evidence)
-                reading = _bind_flow_names(names, reading)
-                if not same_facts(args["routes"], reading["branches"]):
+
+                def bind(data):
+                    # Keep both original captions and confirmed aliases in scope
+                    # for the entire diagram, including the independent state read.
+                    nonlocal names
+                    names = _flow_alias(names, data, source, complete, evidence)
+                    return _bind_flow_names(names, data)
+
+                def read_blocked():
+                    return _read("flow", _BLOCKED + "\n" + FLOW_NAMES, dict(request=source), complete)
+
+                reading = bind(reading)
+                if not guards.flow_diagram(list(args["labels"]), args["routes"], reading["branches"]):
                     raise GraphError("The complete flow paths disagree. Check each source, junction and outlet.")
                 evidence["completePaths"] = len(reading["branches"])
-                checked = _check_flow(args, reading, source, complete)
+                checked = _check_flow(args, reading, read_blocked, bind)
                 rechecked = next((key for key in checked if checked[key] != reading[key]), None)
                 reading = checked
             elif kind == "events":

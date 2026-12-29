@@ -260,6 +260,51 @@ theorem stage_labels_spec (source : String) (draft copy : List String)
       (p.1 = p.2 ∨ (copy.filter fun name => quoted name p.1) = [p.2]) := by
   simpa [stageLabels, List.all_eq_true] using h
 
+-- Check the whole vocabulary, including names introduced only by a valve
+-- placement or a second reading. A literal overlap is only a candidate.
+-- The independent reader must still establish identity of the device.
+def relatedNames (vocab : List String) (term : String) :=
+  vocab.filter fun s => s != term && (quoted s term || quoted term s)
+
+def flowAliases (source : String) (labels extras : List String) : List (String × String) :=
+  let vocab := labels ++ extras
+  extras.flatMap fun ref =>
+    (labels.filter fun name =>
+      quoted source ref && quoted source name &&
+      relatedNames vocab ref == [name] && relatedNames vocab name == [ref]).map (ref, ·)
+
+theorem flow_aliases_spec (source ref name : String) (labels extras : List String) :
+    (ref, name) ∈ flowAliases source labels extras ↔
+      ref ∈ extras ∧ name ∈ labels ∧ quoted source ref = true ∧ quoted source name = true ∧
+      relatedNames (labels ++ extras) ref = [name] ∧
+      relatedNames (labels ++ extras) name = [ref] := by
+  simp [flowAliases, List.mem_flatMap, and_assoc, and_left_comm, and_comm]
+
+theorem flow_alias_unique {source ref a b : String} {labels extras : List String}
+    (ha : (ref, a) ∈ flowAliases source labels extras)
+    (hb : (ref, b) ∈ flowAliases source labels extras) : a = b := by
+  have left := ((flow_aliases_spec ..).mp ha).2.2.2.2.1
+  have right := ((flow_aliases_spec ..).mp hb).2.2.2.2.1
+  simpa using left.symm.trans right
+
+-- Compare ordered source-to-sink paths before stripping shared legs.
+-- Different paths may visit the same stop, but none may be omitted.
+def flowDiagram (stops : List String) (draft read : List (List String)) : Bool :=
+  decide (stops.Nodup ∧ stops ⊆ read.flatten ∧ read.flatten ⊆ stops ∧
+    draft.Nodup ∧ read.Nodup ∧ draft ⊆ read ∧ read ⊆ draft)
+
+theorem flow_diagram_spec (stops : List String) (draft read : List (List String)) :
+    flowDiagram stops draft read = true ↔
+      stops.Nodup ∧ (∀ s, s ∈ stops ↔ ∃ path ∈ read, s ∈ path) ∧
+      draft.Nodup ∧ read.Nodup ∧ (∀ path, path ∈ draft ↔ path ∈ read) := by
+  simp only [flowDiagram, decide_eq_true_eq, ← List.mem_flatten]
+  constructor
+  · rintro ⟨hs, f, g, hd, hr, a, b⟩
+    exact ⟨hs, fun _ => ⟨@f _, @g _⟩, hd, hr, fun _ => ⟨@a _, @b _⟩⟩
+  · rintro ⟨hs, cover, hd, hr, paths⟩
+    exact ⟨hs, fun {s} => (cover s).mp, fun {s} => (cover s).mpr, hd, hr,
+      fun {p} => (paths p).mp, fun {p} => (paths p).mpr⟩
+
 theorem discard_spec (source : String) (draft : List (String × String)) :
     labelSeries source draft [] true = true ↔
     ∀ p ∈ draft, quoted source p.1 = false := by
@@ -429,6 +474,17 @@ def python : String :=
   "def stage_labels(source, draft, copy):\n" ++
   "    return len(draft) == len(copy) and all(quoted(source, c) and (d == c or\n" ++
   "        [name for name in copy if quoted(name, d)] == [c]) for d, c in zip(draft, copy))\n\n\n" ++
+  "def flow_aliases(source, labels, extras):\n" ++
+  "    vocab = labels + extras\n" ++
+  "    def related(term):\n" ++
+  "        return [s for s in vocab if s != term and (quoted(s, term) or quoted(term, s))]\n" ++
+  "    return [[ref, name] for ref in extras for name in labels\n" ++
+  "            if quoted(source, ref) and quoted(source, name)\n" ++
+  "            and related(ref) == [name] and related(name) == [ref]]\n\n\n" ++
+  "def flow_diagram(stops, draft, read):\n" ++
+  "    left, right = set(map(tuple, draft)), set(map(tuple, read))\n" ++
+  "    return (len(set(stops)) == len(stops) and set(stops) == {s for path in read for s in path}\n" ++
+  "            and len(left) == len(draft) and len(right) == len(read) and left == right)\n\n\n" ++
   "def label_series(source, draft, copy, numbered):\n" ++
   "    if numbered and not copy:\n        return all(not quoted(source, d) for d, _ in draft)\n" ++
   "    return len(draft) == len(copy) and all(spelling(source, d, c, fd, fc)\n" ++
