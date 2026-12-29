@@ -160,7 +160,9 @@ node for a condition. Reuse IDs at junctions. Keep each supplied component ID ex
 Keep generated keys separate from these names. Include all routes in physical order. Keep every shared segment
 on EVERY path that uses it.
 A source feeding a separate split, or a merge feeding a sink, needs a connecting edge.
-If a terminal itself splits or joins, use that ID directly. Never invent junctions.
+If a terminal itself splits or joins, use that ID directly. Keep a separate junction
+only when the request identifies a distinct shared stop or a common lead. Route
+count, branch direction and a common origin or destination do not add stops.
 For paths between the same devices use flow even if they use different ports. Keep a
 single ID for each device unless individual ports are explicitly named or requested.
 Use an edge for an unnamed port or passive conduit between two stops. Do not make up

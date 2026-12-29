@@ -1762,6 +1762,46 @@ def _bind_flow_names(names, reading):
     return result
 
 
+def _confirm_flow_label(args, reading, source, reread, evidence):
+    """Replace one unsupported caption only on a fully identified, unchanged route."""
+    literals = {k:_flow_literal(source, v) for k,v in args["labels"].items()}
+    invalid = [k for k,v in literals.items() if v is None]
+    if not invalid:
+        return args
+    stops = {s for route in reading["branches"] for s in route}
+    unmatched = stops.difference(literals.values())
+    if len(invalid) != 1 or len(unmatched) != 1 or len(stops) != len(literals):
+        raise GraphError("Give each flow stop a distinct literal name from the request.")
+    key, replacement = invalid[0], unmatched.pop()
+    if not guards.quoted(source, replacement):
+        raise GraphError("The independent flow name is absent from the request.")
+
+    def topology(routes, blocked):
+        return [*(["route", *path] for path in routes), *(["blocked", k] for k in blocked)]
+
+    def project(data):
+        names = {k:_flow_literal(source, v) for k,v in data["labels"].items()}
+        return topology([[names[k] for k in route] for route in data["routes"]],
+                        [names[k] for k in data["blocked"]])
+
+    def witness():
+        other = reread()
+        if not same_facts(reading["placements"], other["placements"]):
+            raise GraphError("The independent readings disagree on valve placement.")
+        return topology(other["branches"], other["blocked"])
+
+    def protected(data):
+        return [dict(data, labels={k:v for k,v in data["labels"].items() if k != key})]
+
+    def revise(data):
+        data["labels"][key] = replacement
+        return data
+
+    return confirm_facts("flow stop name", args, topology(reading["branches"],reading["blocked"]),
+                         project=project, protected=protected, reread=witness, revise=revise,
+                         evidence=evidence)
+
+
 def _flow_alias(names, reading, source, complete, evidence):
     """Clarify one longer or shorter source name without changing the graph."""
     seen = {s for path in reading["branches"] for s in path}
@@ -2050,9 +2090,11 @@ def _flow_ends(args, source, complete, evidence):
     # branched. A split near the source says nothing about the final merge.
     topology = clarified_read("flow", """Trace the complete flow from source to sink.
 Return flowTopology. Decide the two ends independently. Supply no names.
-For inlet, first locate the device where paths diverge. If the source feeds a
-separate branching point, choose splitAfterSource even when no connecting pipe
-is named. Only choose splitAtSource if the source itself has the separate exits.
+Trace only the described connections. A branch count or the verb describing
+division or reunion alone does not introduce an extra device or common pipe.
+For inlet choose splitAtSource when separate routes start at the same source.
+Use splitAfterSource only when a common lead or separate branching point is
+specified downstream of the source. The lead need not have a proper name.
 For outlet choose mergeAtSink when separate paths enter the same sink directly.
 Choose mergeBeforeSink only if the paths first combine and a single common segment
 then carries the combined flow to the sink. A shared destination alone is mergeAtSink.
@@ -4649,11 +4691,23 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
             if kind == "flow":
                 # Bind complete paths before projecting onto branch-local devices.
                 # A successful interior check cannot justify a missing shared lead.
-                if grouped:
-                    parts = reading["flowSections"]
-                    reading = dict(blocked=parts["blocked"], placements=parts["placements"],
-                                   branches=[parts["fromSource"] + p + parts["toSink"] for p in parts["paths"]])
+                def routes(data):
+                    if grouped and "flowSections" in data:
+                        parts = data["flowSections"]
+                        return dict(blocked=parts["blocked"], placements=parts["placements"],
+                                    branches=[parts["fromSource"] + p + parts["toSink"] for p in parts["paths"]])
+                    if not grouped and data.keys() == {"branches","placements","blocked"}:
+                        return data
+                    raise GraphError("A complete independent reading of the routes is required.")
+
+                def reread_routes():
+                    return routes(_read("flow", task, context, complete,
+                        verification_tool=RELATIONS_TOOL, component="flowSections" if grouped else "branches",
+                        evidence=evidence))
+
+                reading = routes(reading)
                 args, reading = _flow_connectors(args, reading, source, complete, evidence)
+                args = _confirm_flow_label(args, reading, source, reread_routes, evidence)
                 names = _flow_names(source, args["labels"])
                 names = _flow_alias(names, reading, source, complete, evidence)
                 reading = _bind_flow_names(names, reading)
