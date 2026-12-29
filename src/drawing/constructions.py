@@ -371,16 +371,15 @@ def _coordinate_drawing(points, segments, angles, lengths, guides, origin, *, eq
     wires += [(xy(p),xy(p)) for p in points.values()]
     occupied = [(667,oy,13,14),(ox+20,23,12,14),(346,380,330,24)]
 
-    def place(options,width,name,color="ink",**extra):
-        size=min(width,16*len(name)+2)
-        x,y=geometry.label_position(options,size,wires,occupied)
-        return label(x,y,width,name,color,**extra)
-
     out = [mark("arrow","ink",68,oy,650,oy),mark("arrow","ink",ox,352,ox,24),
            label(667,oy,26,"x"),label(ox+20,23,25,"y")]
-    if (0,0) not in points.values():
-        out.append(place([(ox+u,oy+v) for u,v in ((-21,22),(21,22),(-21,-22),(21,-22),
-                          (-24,51),(24,51),(-24,-51),(24,-51))],34,origin))
+    groups=[]
+    base=len(occupied)
+    show_origin=(0,0) not in points.values()
+    if show_origin:
+        options=[(ox+u,oy+v) for u,v in ((-21,22),(21,22),(-21,-22),(21,-22),
+                                         (-24,51),(24,51),(-24,-51),(24,-51))]
+        groups.append((options,min(34,16*len(origin)+2)))
     # Keep labels adjacent to the vertices even where several lines meet.
     labels={}
     for name,p in points.items():
@@ -390,10 +389,22 @@ def _coordinate_drawing(points, segments, angles, lengths, guides, origin, *, eq
         dx,dy=(1 if x>=ox else -1),(-1 if y<=oy else 1)
         options=[(x+dx*u,y+dy*v) for u,v in ((23,18),(23,-18),(-23,18),(-23,-18),
                   (32,0),(-32,0),(0,28),(0,-28),(34,27),(-34,27),(34,-27),(-34,-27))]
+        # Sweep nested boxes at half-radius increments, from just clear
+        # of the marker (radius six plus three units) to two label radii.
+        width=min(36,16*len(name)+2)
+        rx,ry=width/2+9,14+9
+        for scale in (1,1.5,2):
+            for t in (0,.25,-.25,.5,-.5,.75,-.75):
+                for sign in (1,-1):
+                    options.extend(((x+sign*dx*rx*scale,y+t*dy*ry*scale),
+                                    (x+t*dx*rx*scale,y+sign*dy*ry*scale)))
         options.extend((x+u,y+v) for a,b in ((45,0),(0,43),(46,20),(19,52),(52,35),(35,52))
                        for u in (a,-a) for v in (b,-b))
-        labels[name]=len(occupied)
-        geometry.label_position(options,min(36,16*len(name)+2),wires,occupied)
+        labels[name]=base+len(groups)
+        groups.append((options,width))
+    geometry.reserve_group(groups,wires,occupied)
+    if show_origin:
+        out.append(label(*occupied[base][:2],34,origin))
     # Number both scales along the margins. A horizontal edge can otherwise
     # bisect its own tick label, and moving a single number changes its reading.
     internal = fixed+3*(xh-xl+yh-yl) <= 64

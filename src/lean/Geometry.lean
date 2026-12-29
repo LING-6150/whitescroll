@@ -241,6 +241,25 @@ def contains {A B} (o : Order A B) (lo hi : A) (left right : B) (x : A) :=
 def intOrder : Order Int Bool :=
   ⟨fun a b => decide (a < b), (· == ·), (· || ·), (· && ·)⟩
 
+-- Closed projections of two label boxes, or two runs on a routing lane.
+-- A positive gap separates every pair of points on the two spans.
+def spansApart {A B} (o : Ops A) (ord : Order A B) (l r a b gap : A) :=
+  let fits := fun x y => ord.either (ord.lt (o.add x gap) y) (ord.eq (o.add x gap) y)
+  ord.either (fits r a) (fits b l)
+
+theorem spansApart_spec (l r a b gap : Int) (lr : l ≤ r) (ab : a ≤ b) (pos : 0 < gap) :
+    spansApart ops intOrder l r a b gap = true ↔
+    ∀ x y : Int, l ≤ x → x ≤ r → a ≤ y → y ≤ b → gap ≤ y-x ∨ gap ≤ x-y := by
+  simp only [spansApart, ops, intOrder, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq]
+  constructor
+  · intro h x y _ _ _ _
+    omega
+  · intro h
+    have near := h (max l a) (max l a)
+    have left := h r a lr (by omega) (by omega) ab
+    have right := h l b (by omega) lr ab (by omega)
+    omega
+
 -- Check increasing number-line endpoints and the space between their
 -- labels in a common projection, before dividing by the positive span.
 def endpointGap {A B} (o : Ops A) (ord : Order A B) (l r span width gap : A) :=
@@ -650,6 +669,8 @@ def python : String :=
     "    \"" ++ name ++ "\": " ++ (Lean.toJson powers).compress ++ ",") ++ "\n}\n\n\n" ++
   "def unit_scale(x, p, y, q):\n    return " ++ unitScale o ord "0" "x" "p" "y" "q" ++ "\n\n\n" ++
   "def small_text(pixels):\n    return " ++ smallText ord o.mul toString "pixels" "1" ++ "\n\n\n" ++
+  "def spans_apart(l, r, a, b, gap):\n    return " ++
+    spansApart o ord "l" "r" "a" "b" "gap" ++ "\n\n\n" ++
   "def crowded_lines(overlap):\n    return " ++ crowdedLines ord o.mul toString "overlap" "1" ++ "\n\n\n" ++
   "def path_rows(intervals):\n    span = " ++ span ++ "\n    height = " ++ height ++ "\n" ++
   "    return (span, height) if height >= " ++ toString captionHeight ++ " else None\n\n\n" ++

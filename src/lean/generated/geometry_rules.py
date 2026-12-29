@@ -120,6 +120,10 @@ def small_text(pixels):
     return (pixels < (8 * 1))
 
 
+def spans_apart(l, r, a, b, gap):
+    return ((((r + gap) < a) or ((r + gap) == a)) or (((b + gap) < l) or ((b + gap) == l)))
+
+
 def crowded_lines(overlap):
     return (1 < (3 * overlap))
 

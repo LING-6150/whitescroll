@@ -2,7 +2,7 @@
 from fractions import Fraction
 from math import sqrt
 
-from ..lean.runtime import affine, point, project, radicand
+from ..lean.runtime import affine, point, project, radicand, spans_apart
 
 
 class InvalidFigure(ValueError):
@@ -92,3 +92,43 @@ def label_position(candidates, width, segments, occupied, *, canvas=(900,400)):
     if position is not None:
         return position
     raise InvalidFigure("Labels overlap the plotted geometry. Use fewer points or shorter labels.")
+
+
+def reserve_group(groups, segments, occupied):
+    """Reserve a whole set of neighboring captions or leave the layout untouched.
+
+    Coordinate plots have at most eight points and the origin. Limit the
+    search to 4096 trials even when no assignment exists. Cache clearance
+    against the fixed drawing separately from the movable reservations.
+    """
+    pending = []
+    remaining = 4096
+    sites = [dict.fromkeys(options) for options, _ in groups]
+
+    def place(i):
+        nonlocal remaining
+        if i == len(groups):
+            return True
+        width = groups[i][1]
+        w = width/2
+        for (x,y), valid in sites[i].items():
+            if not remaining:
+                return False
+            remaining -= 1
+            if valid is False:
+                continue
+            if any(not (spans_apart(x-w,x+w,u-a,u+a,2) or spans_apart(y-14,y+14,v-b,v+b,2))
+                   for u,v,a,b in pending):
+                continue
+            if valid is None:
+                valid = reserve_label([(x,y)],width,segments,occupied.copy()) is not None
+                sites[i][x,y] = valid
+            if valid:
+                pending.append((x,y,w,14))
+                if place(i+1):
+                    return True
+                pending.pop()
+        return False
+
+    require(place(0), "Labels overlap the plotted geometry. Use fewer points or shorter labels.")
+    occupied.extend(pending)

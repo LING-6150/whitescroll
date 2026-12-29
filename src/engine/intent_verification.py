@@ -11,7 +11,7 @@ from ..drawing import measurements, polygons, routes
 from ..planner import encode
 from . import text_verification as text
 from . import occurrences, spatial
-from .operation_spec import MARK_REQUEST
+from .operation_spec import BRANCH_OUTCOMES, IMAGE_NAMES, MARK_REQUEST
 from .confirmation import (
     agree, confirm as confirm_facts, confirm_defaults, confirm_display, confirm_subjects,
     confirmed_subset, same_counts, same_facts, selected_facts,
@@ -75,12 +75,16 @@ Return blocked as an array of exact source names, each once. Never substitute a 
 device that receives no flow. Use an empty list if nothing is closed. If ownership is
 ambiguous return status unclear."""
 _DIRECTION = """Set directed to true for arrows, dependencies, transitions, flows or
-other directional relations. Set directed to false for undirected connections,
-including paths depicted as lines without arrows regardless of the order of endpoint names.
-If directions are mixed or uncertain, return status unclear. """
+other directional relations. An explicit arrow in each direction is two directed
+edges with opposite endpoints. Both can coexist with one-way edges in a directed graph.
+Set directed to false for undirected connections, including paths depicted as lines
+without arrows regardless of the order of endpoint names. Leave an unordered association
+as one pair. Return status unclear for a mixture of arrowless and directed links or
+when requested directions cannot be established. """
 _LINKS = """If there is ONE plain association and NO requested caption, condition or order, use
 {"pairs":[[sourceID,destinationID]]} without a predicate. For all other relationships return
-{"links":[[sourceID,destinationID,label]]}. Extract each requested relationship once.
+{"links":[[sourceID,destinationID,label]]}. Each links row MUST contain exactly three
+strings, including the empty third string "" for an unlabeled link. Extract each requested relationship once.
 For undirected connections use each unordered pair once. Trace a process from its starting point, including unlabeled
 steps leading into a decision as well as the labeled outcomes. A cycle can traverse an
 existing edge again. Do not list a second copy of that
@@ -89,7 +93,8 @@ only as vocabulary where supported in the language of the request. For an ordere
 For a single kind of association shared by all pairs, use "" throughout unless the user
 requires edge captions. If individual edges must be distinguished, copy their matching
 eventNames as captions and leave the others empty. Keep all distinct relation types, conditions and directions.
-Keep both edges of a two-way relation. Do not infer shortcuts, reverse arrows or additional facts."""
+Keep both edges of a two-way relation. Do not infer shortcuts, reverse arrows or additional facts.
+""" + BRANCH_OUTCOMES
 _COMMON_LABEL = """Read the request independently. Is there one and the same relation in the
 same direction for EVERY requested pair? If so, and showing it on each edge is allowed, return
 {"label":"..."} with the exact short predicate copied verbatim from the request in its original
@@ -1314,8 +1319,10 @@ def confirm_decision(args, source, complete, trace=None, *, direction=None):
 
     def read():
         result = _read("links",
-            _ROUTE_LIMIT + _NETWORK_FIELDS + 'List every edge once with source and target IDs. For caption use "" unless '
-            'the request calls for an edge label, event or condition. A highlight is not a caption. '
+            _ROUTE_LIMIT + _NETWORK_FIELDS + '\n' + BRANCH_OUTCOMES + '\n'
+            'List each edge once as an object with string fields source and target (node IDs) and caption. '
+            'Use "" for caption unless the request calls for an edge label, event, outcome or condition. '
+            'A highlight is not a caption. '
             'Reuse matching eventNames exactly. Do not use a description of connectivity as a condition. '
             'Use decision "none" unless the user specifies mutually exclusive outcomes. Use "retry" '
             'for a conditional return with an escape, "choice" for other conditional decisions. '
@@ -4017,6 +4024,7 @@ def _verify_plane(args, source, complete, evidence):
             'A midpoint supplies its parent segment automatically. Use the two ends of a '
             'requested segment even if another point is marked on it. Do not split it at the mark. '
             'Never join separate points without a requested connection, including a point and its image. '
+            + IMAGE_NAMES + ' '
             'For each displacement give a translations item {original,image,start:[x,y],delta:[dx,dy]}. '
             'Use the given starting coordinates and signed increments in coordinate units. Positive x '
             'is right, positive y is up. Do not compute the endpoint. A displacement is not a reflection '
@@ -4024,8 +4032,8 @@ def _verify_plane(args, source, complete, evidence):
             'List every requested axis-aligned '
             'reference line to display once in guides as {axis,value}, with axis the fixed coordinate '
             'x or y. Exclude ordinary coordinate axes, ticks, sides, segments and construction strokes. '
-            'For each axis-aligned reflection give {original,image,line} with the two supplied point '
-            'names. For a named coordinate axis set line to the string "xAxis" or "yAxis" '
+            'For each axis-aligned reflection give {original,image,line}. '
+            'For a named coordinate axis set line to the string "xAxis" or "yAxis" '
             'using the name of the axis exactly. Only for an equation set line to {axis,value} '
             'where axis is the fixed coordinate. If asked to show the mirror line, also list its '
             'equation in guides unless it is an ordinary coordinate axis. '

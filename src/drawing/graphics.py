@@ -718,6 +718,43 @@ def _legend(marks, width, height, entries):
     return height + 48*((len(entries)+1)//2)+14 if entries else height
 
 
+def _rank_lanes(graph, positions, axis):
+    """Color overlapping rank intervals on the two outside edges of a DAG."""
+    if graph["layout"] == "circular" or "services" in graph:
+        return {}
+    ranks = sorted({p[axis] for p in positions.values()})
+    jobs = []
+    for edge in graph["edges"]:
+        a,b = edge["source"],edge["target"]
+        start,end = positions[a][axis],positions[b][axis]
+        if any(start < v < end for v in ranks):
+            jobs.append((start,end,positions[a][1-axis],positions[b][1-axis],a,b))
+    lanes = {}
+    # Visit by projected position so reordering edges preserves the routes.
+    for start,end,u,v,a,b in sorted(jobs):
+        preferred = 1 if u+v > 0 else -1
+        tracks = ((side,level) for level in range(len(lanes)+1) for side in (preferred,-preferred))
+        lanes[a,b] = next(track for track in tracks if all(
+            track != used or rules.spans_apart(start,end,positions[x][axis],positions[y][axis],1)
+            for (x,y),used in lanes.items()))
+    return lanes
+
+
+def _bypass(coords, axis, a, b, lane, side):
+    """Enter a clear side directly. Go around other nodes in the same rank."""
+    def port(key, direction):
+        p = coords[key]
+        u,v = p[axis],p[1-axis]
+        if any(q[axis] == u and side*(q[1-axis]-v) > 0 for q in coords.values()):
+            # The rank pitch leaves a channel beyond the 208 by 80 box.
+            bend = u+direction*(79 if axis else 143)
+            return [(bend,v+side*24),(bend,lane)]
+        return [(u,lane)]
+
+    points = port(a,1) + port(b,-1)[::-1]
+    return [(v,u) for u,v in points] if axis else points
+
+
 def _network_marks(graph, marked):
     positions = {key: (x, y) for key, x, y in _positions(graph)}
     nodes = graph["nodes"]
@@ -733,6 +770,23 @@ def _network_marks(graph, marked):
     top = min(y-(164 if loops.get(key) == -1 else 52) for key, (_, y) in positions.items())
     bottom = max(y+(164 if loops.get(key) == 1 else 52) for key, (_, y) in positions.items())
     height = max(300, bottom-top)
+    axis = 1 if graph["layout"] == "vertical" else 0
+    lanes = _rank_lanes(graph, positions, axis)
+    if lanes:
+        # Allow for captions on the exterior runs, and keep the title clear.
+        labeled = any("label" in edge for edge in graph["edges"])
+        pitch = (190 if axis else 44) if labeled else 32
+        margin = (96 if axis else 24) if labeled else 12
+        clearance = (104 if axis else 32) if labeled else 24
+        outer = max(level for _,level in lanes.values())
+        # The innermost run must clear even the widest intermediate
+        # rank. Count from the node boundary on both sides of the graph.
+        inset = margin + outer*pitch + clearance
+        if axis:
+            width = max(width, max(xs)-min(xs) + 2*(104+inset))
+        else:
+            # The existing top and bottom already include 12 beyond the box.
+            height = max(height, bottom-top + 2*(inset-12))
     coords = {key: (round(x+(width-max(xs)-min(xs))/2, 2),
                     round(120+y+(height-bottom-top)/2, 2))
               for key, (x, y) in positions.items()}
@@ -763,12 +817,15 @@ def _network_marks(graph, marked):
             # Same-endpoint links use two cubic controls. Their midpoint anchors the label.
             lane = ay+loops[a]*144
             via = [(ax-126, lane), (ax+126, lane)]
-        elif graph["layout"] == "horizontal" and any(ax < x < bx for x, _ in coords.values()):
-            lane = height+108 if ay > by else 120
-            via = [(ax+143, ay), (ax+143, lane), (bx, lane)]
-        elif graph["layout"] == "vertical" and any(ay < y < by for _, y in coords.values()):
-            lane = width-8 if ax > bx else 8
-            via = [(ax, ay+79), (lane, ay+79), (lane, by)]
+        elif (a,b) in lanes:
+            side,level = lanes[a,b]
+            offset = (outer-level)*pitch
+            if axis:
+                lane = margin+offset if side < 0 else width-margin-offset
+            else:
+                # The graph starts 120 units below the title.
+                lane = 120+margin+offset if side < 0 else 120+height-margin-offset
+            via = _bypass(coords,axis,a,b,lane,side)
         elif (b, a) in pairs:
             length = math.hypot(dx, dy)
             offset = 100 if "label" in edge else 64

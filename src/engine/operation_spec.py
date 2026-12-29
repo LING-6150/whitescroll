@@ -5,6 +5,19 @@ from ..lean.generated.geometry_rules import DOT_LIMIT, GRID_LIMIT, UNITS
 from ..lean.generated.guard_rules import AXIS_LABEL_LIMIT, SERIES_NAME_LIMIT
 from ..subjects.numerical import LIBRARY as EXACT, NUMERICAL, WORKSHEETS as LIBRARY
 
+# Both model calls get the same notation without seeing each other's choices.
+IMAGE_NAMES = """For a translation or reflection of a figure, describe the image of every
+vertex separately. Preserve all supplied names exactly. For an unnamed image point
+append one mathematical prime (′, U+2032) to its original name. If already in use,
+append another prime until the name is unique. Reuse the same names in paths.
+Correspondence alone does not add a segment from a point to its image."""
+
+BRANCH_OUTCOMES = """When an explicit choice is between named destinations
+and the destination itself is the entire outcome, use its exact node name as the
+exit caption if captions are allowed. Preserve any separately supplied condition
+or outcome instead.
+Multiple available connections alone do not imply a choice or require captions."""
+
 FLOW_NAMES = """Use a distinct, contiguous verbatim name from the request for each flow stop.
 Choose the names once. Reuse the identical spelling for each reference to a stop.
 When several identifiers share a device noun, use just the identifiers throughout the
@@ -211,6 +224,7 @@ after it. Do not complete an implied cycle. Each directed pair is unique. A repe
 uses the existing edge even if the action happens again after a return. Never add a second
 caption for that pair. Give EVERY decision exit a different nonempty outcome label (1–24
 characters). A requested branch action can itself be the outcome. Preserve the original language.
+""" + BRANCH_OUTCOMES + """
 Omit absent link labels entirely. A route may have both plain links and labeled links.
 Mark a distinguished edge with its own short caption. A single caption does not require a legend.
 Omit split and merge IDs unless a named junction is requested. A merge needs distinct predecessors.
@@ -329,8 +343,9 @@ midpoint [A,B], foot [point,A,B] onto line AB, intersection [A,B,C,D] of lines A
 These constructions draw their supporting segments. A midpoint already draws the whole
 parent segment. Do not split that segment into paths through the midpoint.
 For movement by a displacement use {kind:"translation",name,refs:[original],delta:[dx,dy]}.
-Use signed coordinate increments, positive right and up. Put the given starting point alone
-in points. The tool computes the endpoint. Omit paths unless a connection is requested.
+Use signed coordinate increments, positive right and up. Put the given starting points
+in points and let the tool compute their images. Omit paths unless a connection or
+figure is requested. """ + IMAGE_NAMES + """
 For a reflection use {kind:"reflection",name,refs:[original],line}. Put only the supplied
 coordinates in points. The tool computes the image. Refer to its new name in paths when
 a connecting segment is requested. Use line "xAxis" or "yAxis" for a named coordinate
