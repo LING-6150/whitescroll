@@ -234,15 +234,22 @@ def quadratic(curve):
     return drawing, ", ".join(labels[x] for x in sorted(labels))
 
 
-def path_segments(paths, points):
-    """Reduce polylines to undirected connections between named vertices."""
+def path_segments(paths, points, *, supporting=()):
+    """Return undirected edges beyond the strokes already drawn by construct.
+
+    The reading schema supplies only names. When projecting onto a validated
+    plane each position has exactly one name, including constructed points.
+    Only an exact endpoint pair duplicates a stroke, never a partial overlap.
+    """
+    drawn = {tuple(sorted(pair)) for pair in supporting}
     edges = []
     for path in array(paths,0,8):
         ids = array(path,2,9)
         require(all(isinstance(k,str) and k in points for k in ids), "Path endpoints need named points.")
         for a,b in zip(ids,ids[1:]):
             require(a != b, "Consecutive vertices must be distinct.")
-            edges.append(tuple(sorted((a,b))))
+            if not drawn or tuple(sorted((points[a],points[b]))) not in drawn:
+                edges.append(tuple(sorted((a,b))))
     return list(dict.fromkeys(edges))
 
 
@@ -314,7 +321,8 @@ def plane(args):
     require(len(points) <= 8, "Show at most eight points including constructed points.")
     origin = verbatim(args.get("origin","0"), 8)
     require(origin not in points or points[origin] == (0,0), "The origin must be at (0,0).")
-    segments.extend((points[a],points[b]) for a,b in path_segments(args.get("paths",[]),points))
+    edges = path_segments(args.get("paths",[]),points,supporting=segments)
+    segments.extend((points[a],points[b]) for a,b in edges)
     segments = list(dict.fromkeys(tuple(sorted(pair)) for pair in segments))
     require(len(segments) <= 12, "Show at most twelve distinct segments.")
     return _coordinate_drawing(points, segments, angles, lengths, guides, origin)

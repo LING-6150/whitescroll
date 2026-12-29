@@ -317,6 +317,8 @@ and paths. List only the requested segments, including each edge of a transforme
 Omit paths for unconnected points.
 Optional construct list of {kind,name,refs} defining new named points. refs are existing names in order:
 midpoint [A,B], foot [point,A,B] onto line AB, intersection [A,B,C,D] of lines AB and CD.
+These constructions draw their supporting segments. A midpoint already draws the whole
+parent segment. Do not split that segment into paths through the midpoint.
 For movement by a displacement use {kind:"translation",name,refs:[original],delta:[dx,dy]}.
 Use signed coordinate increments, positive right and up. Put the given starting point alone
 in points. The tool computes the endpoint. Omit paths unless a connection is requested.
@@ -324,6 +326,8 @@ For a reflection use {kind:"reflection",name,refs:[original],line}. Put only the
 coordinates in points. The tool computes the image. Refer to its new name in paths when
 a connecting segment is requested. Use line "xAxis" or "yAxis" for a named coordinate
 axis. For an equation use line {axis,value} where axis is the fixed coordinate.
+Reflecting a point alone does not connect it to its image. Include the mirror equation
+in guides when asked to display it, unless it is an ordinary coordinate axis.
 The coordinate axes, origin and ticks are automatic. Never list ordinary axes in guides.
 For additional reference lines, including axes of symmetry, supply guides as an array of
 {axis,value} where axis is the fixed coordinate x or y and value is its number. Do not

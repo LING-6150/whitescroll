@@ -3903,7 +3903,7 @@ def _verify_plane(args, source, complete, evidence):
     from ..drawing import constructions
     from ..drawing.figures import number
     points = {k:tuple(map(number,xy)) for k,xy in args.get("points",{}).items()}
-    constructions.construct(points,args.get("construct",[]))
+    supporting,_,_ = constructions.construct(points,args.get("construct",[]))
 
     def relation(kind,a,b,item):
         operand = item[constructions.TRANSFORMS[kind]]
@@ -3927,7 +3927,9 @@ def _verify_plane(args, source, complete, evidence):
             'if no segments were requested. '
             'Include original and transformed sides when both are requested. Repeat the first name '
             'to close a polygon. Exclude implicit construction strokes, axes and guides. '
-            'Never join separate points without a requested connection. '
+            'A midpoint supplies its parent segment automatically. Use the two ends of a '
+            'requested segment even if another point is marked on it. Do not split it at the mark. '
+            'Never join separate points without a requested connection, including a point and its image. '
             'For each displacement give a translations item {original,image,start:[x,y],delta:[dx,dy]}. '
             'Use the given starting coordinates and signed increments in coordinate units. Positive x '
             'is right, positive y is up. Do not compute the endpoint. A displacement is not a reflection '
@@ -3938,7 +3940,9 @@ def _verify_plane(args, source, complete, evidence):
             'For each axis-aligned reflection give {original,image,line} with the two supplied point '
             'names. For a named coordinate axis set line to the string "xAxis" or "yAxis" '
             'using the name of the axis exactly. Only for an equation set line to {axis,value} '
-            'where axis is the fixed coordinate. Use [] for each unused list. A Cartesian point plot '
+            'where axis is the fixed coordinate. If asked to show the mirror line, also list its '
+            'equation in guides unless it is an ordinary coordinate axis. '
+            'Use [] for each unused list. A Cartesian point plot '
             'without additional lines or reflections requires guides:[] and reflections:[]. '
             'Return status unclear for curves or requests to compute linear intercepts.')
         quadratic = (
@@ -3997,7 +4001,7 @@ def _verify_plane(args, source, complete, evidence):
         guides = data.get("guides",[])
         for item,(axis,value) in zip(guides,constructions.guide_lines(guides)):
             yield ("guides",axis,str(value)),item
-        for a,b in constructions.path_segments(data.get("paths",[]),points):
+        for a,b in constructions.path_segments(data.get("paths",[]),points,supporting=supporting):
             yield ("paths",a,b),[a,b]
 
     def facts(data):
