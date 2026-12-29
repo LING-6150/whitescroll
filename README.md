@@ -5,11 +5,13 @@ Pause a lesson to ask about a word, draw a prediction or change a measurement. W
 
 > **[Lean 4 coverage](#what-gets-checked)** · **84 exact worksheets** · **36 numerical worksheets with checked inputs** · **6 subjects** · [Complete operation reference](docs/lean-operations.md)
 
-[Try it offline](#try-it-offline) · [Set up the full app](#set-up-the-full-app) · [User guide](docs/guide.md) · [MCP](#reuse-from-an-mcp-client) · [简体中文](README.zh-CN.md)
+[Try online](https://ling-6150.github.io/whitescroll/board.html#friction) · [Try it offline](#try-it-offline) · [Set up the full app](#set-up-the-full-app) · [User guide](docs/guide.md) · [MCP](#reuse-from-an-mcp-client) · [简体中文](README.zh-CN.md)
 
-[![The block slides uphill. A student draws a friction arrow, checks it and sees the correct downhill direction. Watch the full trailer.](docs/whitescroll-trailer.gif)](docs/whitescroll-trailer.mp4)
+Choose **Switch to uphill**, draw a friction arrow from the block and select **Check prediction**. The preset lesson needs no installation, login or API key. To ask your own questions, connect a model in the full app.
 
-[Watch the 30-second trailer](docs/whitescroll-trailer.mp4) · [Bilingual transcript](docs/demo.md#whitescroll-trailer). The ramp and parabola are built in. The circuit reply was generated ahead of time. The *Calculated* badge is a preview.
+[![The block slides uphill. A student draws a friction arrow, checks it and sees the correct downhill direction. Watch the full trailer.](docs/whitescroll-trailer.gif)](https://cdn.jsdelivr.net/gh/LING-6150/whitescroll@main/docs/whitescroll-trailer.mp4)
+
+[Watch the 30-second trailer](https://cdn.jsdelivr.net/gh/LING-6150/whitescroll@main/docs/whitescroll-trailer.mp4) · [Bilingual transcript](docs/demo.md#whitescroll-trailer). The ramp and parabola are built in. The circuit reply was generated ahead of time. The *Calculated* badge is a preview.
 
 ## Try it offline
 
@@ -68,3 +70,5 @@ Run `python -B -m src.mcp tools` to list the tools without a model. Direct calls
 ## License
 
 WhiteScroll’s original code, icons, vector illustrations and lesson templates use the [MIT + No Capture License (MITNC-1.1)](LICENSE). This source-available license permits commercial use subject to the exclusions in Section 2. See [license scope and third-party materials](THIRD_PARTY.md) for recordings, model outputs and external tools.
+
+The online demo is built separately. Its [homepage footer](https://ling-6150.github.io/whitescroll/#run) links to the license for that build.

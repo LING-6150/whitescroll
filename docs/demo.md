@@ -4,7 +4,7 @@
 
 ## Whitescroll trailer
 
-[Watch the 30-second trailer](whitescroll-trailer.mp4) · [Watch the full circuit example](#ai-lesson)
+[Watch the 30-second trailer](https://cdn.jsdelivr.net/gh/LING-6150/whitescroll@main/docs/whitescroll-trailer.mp4) · [Watch the full circuit example](#ai-lesson)
 
 | Time | On screen | 画面与操作 |
 | --- | --- | --- |

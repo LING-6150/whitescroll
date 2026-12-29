@@ -5,11 +5,13 @@
 
 > **[Lean 4 核验范围](#白板能核对什么)** · **84 项精确计算** · **36 项核验输入的数值估算** · **6 门学科** · [完整操作索引](docs/lean-operations.md)
 
-[离线试玩](#离线试玩) · [接入模型](#接入模型自由追问) · [使用指南](docs/guide.zh-CN.md) · [MCP](#使用-mcp-客户端) · [English](README.md)
+[在线试玩](https://ling-6150.github.io/whitescroll/board.html#friction) · [离线试玩](#离线试玩) · [接入模型](#接入模型自由追问) · [使用指南](docs/guide.zh-CN.md) · [MCP](#使用-mcp-客户端) · [English](README.md)
 
-[![木块沿斜面上滑。学生画出摩擦力箭头，点击检查，看到正确的下坡方向。点击观看完整宣传片。](docs/whitescroll-trailer.gif)](docs/whitescroll-trailer.mp4)
+点 **Switch to uphill** 让木块上滑，从木块出发画出摩擦力箭头，再点 **Check prediction** 查看反馈。在线试玩使用预置课程，无需安装、登录或配置 API 密钥。自由提问需在完整版中接入模型。
 
-[看 30 秒宣传片](docs/whitescroll-trailer.mp4) · [中英对照文字版](docs/demo.md#whitescroll-trailer)。斜面和抛物线是内置课，电路问答使用预生成的 AI 回复。片中的 *Calculated* 标识来自预览版。
+[![木块沿斜面上滑。学生画出摩擦力箭头，点击检查，看到正确的下坡方向。点击观看完整宣传片。](docs/whitescroll-trailer.gif)](https://cdn.jsdelivr.net/gh/LING-6150/whitescroll@main/docs/whitescroll-trailer.mp4)
+
+[看 30 秒宣传片](https://cdn.jsdelivr.net/gh/LING-6150/whitescroll@main/docs/whitescroll-trailer.mp4) · [中英对照文字版](docs/demo.md#whitescroll-trailer)。斜面和抛物线是内置课，电路问答使用预生成的 AI 回复。片中的 *Calculated* 标识来自预览版。
 
 ## 离线试玩
 
@@ -68,3 +70,5 @@ python -B -m src.server --no-model
 ## 许可证
 
 WhiteScroll 的原创代码、图标、矢量插画和课程模板采用 [MIT + No Capture 许可证（MITNC-1.1）](LICENSE)。该许可证允许查看源码和商业使用，具体排除条款见第 2 节。录屏、模型生成内容和外部工具的使用条件见[授权范围与第三方材料](THIRD_PARTY.md)。
+
+在线试玩版单独构建，适用的许可证见[试玩首页页脚](https://ling-6150.github.io/whitescroll/#run)。
