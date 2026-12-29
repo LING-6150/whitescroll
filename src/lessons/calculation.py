@@ -574,12 +574,162 @@ def _replace_prose(raw, title, data, request, complete, *, continuation=False,
     return fixed
 
 
-def _replace_cited_field(raw, field, title, data, request, complete, trace):
-    """Require an independent claim veto before replacing a single passage."""
+def _restore_passages(raw, gaps, context, bindings, request, client, trace):
+    """Keep disclosed material out of the question writer. Insert exact passages locally."""
+    from copy import deepcopy
+    from ..engine.completeness import Missing
+    from ..mcp.readings import _conforms
+
+    page = deepcopy(raw)
+    restored = {}
+    for index, task in bindings.items():
+        if not task.passages:
+            continue
+        name = f"steps.{index}.say"
+        path, spec = gaps.fields[name]
+        count = len(task.passages) + 1
+        parts = dict(type="array", minItems=count, maxItems=count,
+                     items=dict(type="string", maxLength=spec["maxLength"]))
+        frame = Missing(instruction=(
+            "Write just the words of a fresh question around the withheld source material. "
+            "The first string precedes the first passage, the last follows the last passage. "
+            "There is one string between successive passages. Include spacing, quotation "
+            "marks and question punctuation as needed. Leave an empty string at an unused "
+            "end. Preserve the given operation and target. Never guess the missing text, "
+            "include an answer or write a placeholder. Return null if unsure."))
+        frame.add(("parts",), parts)
+        data = dict(request=context["request"], assignment=context["assignments"][name])
+        values = frame.fill({}, request, client, data, trace=trace)["parts"]
+        if not _conforms(values, parts):
+            raise SlideError("Supply exactly the surrounding text for each protected passage.")
+        joined = "".join(a + b for a, b in zip(values, task.passages)) + values[-1]
+        question = lesson_text(joined, spec["maxLength"])
+        if not guards.disjoint([task.question], [question]):
+            raise SlideError("The correction left the cited teaching passage unchanged.")
+        page["steps"][index]["say"] = question
+        restored[name] = question
+    if not restored:
+        return raw, gaps, context
+    remaining = Missing(instruction=gaps.instruction + (
+        " The spoken prompts in questions are fixed. Write their captions and answers "
+        "against those exact questions. Do not change the example."))
+    for name, (path, spec) in gaps.fields.items():
+        if name not in restored:
+            remaining.add(path, spec, shorten=name in gaps.shortenable)
+    return page, remaining, dict(context, questions=restored)
+
+
+def _replace_steps(raw, indices, witnessed, title, data, request, client, trace, *, only=None,
+                   requirement=None, cited=None):
+    """Change only the named step text. The writer cannot see discarded content or quiz keys."""
+    from ..engine.completeness import Missing
+    from ..engine.confirmation import clean_context
+    from ..planner import encode
+    from .lesson_completion import _prose_limits
+    from .lesson_objectives import confirm_objective, lesson_task, recall_assignment
+    from .lesson_prompts import LESSON_SCOPE, RECALL_SCOPE
+
+    rows = raw["steps"]
+    if not indices or not guards.selection([str(i) for i in range(len(rows))], list(map(str, indices))):
+        raise SlideError("The disputed step is outside this page.")
+    recall = data["layout"] == "recall"
+    instruction = (
+        "Write only the requested fields of the indicated teaching steps in the original language. "
+        "Use the zero-based positions in missing. Preserve the given setup and the order of ideas. "
+        "Write a short spoken sentence in say, a short caption in label and the reason in fact. "
+        "Avoid new quantities. " + LESSON_SCOPE)
+    if recall:
+        instruction += (" For recall, say and label ask the same question. The answer belongs "
+                        "only in fact. " + RECALL_SCOPE)
+        if only is None:
+            instruction += (
+                " Each assignment is bound to the indicated spoken question and its caption "
+                "and fact. Use its target as the property or operation, keep every named "
+                "item verbatim and preserve conditions and direction. Preserve the assigned "
+                "learning operation. Copy all supplied passages verbatim in order in say. "
+                "A definition cannot replace a task about supplied material. History is background "
+                "only. Do not substitute another task or copy the role names. When a unique "
+                "choice is unjustified, ask openly about those same items and property.")
+    if requirement:
+        from ..engine.lesson_requirements import REQUIREMENTS
+        instruction += " Check this requirement carefully. " + REQUIREMENTS[requirement]
+    gaps = Missing(instruction=instruction)
+    for path, _, limit in _prose_limits(raw):
+        if len(path) == 3 and path[1] in indices and (only is None or path[2] == only):
+            gaps.add(path, dict(type="string", minLength=1, maxLength=limit), shorten=True)
+    if not guards.same_rows(list(map(str, indices)),
+                            sorted({str(path[1]) for path, _ in gaps.fields.values()})):
+        raise SlideError("Each disputed step must have writable text.")
+
+    def protected(page):
+        return [encode([data, title, list(gaps.fields), raw, gaps.protected_draft(page)]).decode()]
+
+    before = protected(raw)
+    context = dict(request=data["topic"], heading=title, layout=data["layout"],
+                   purpose=data["purpose"], pastSteps=data["pastSteps"])
+    assignments, bindings = {}, {}
+    if recall and only is None:
+        for i in indices:
+            assignments[i] = recall_assignment(rows[i]["say"], client, trace)
+            bindings[i] = lesson_task(rows[i]["say"], client, trace)
+        context["assignments"] = {
+            f"steps.{i}.say":dict(task, **bindings[i].public()) for i, task in assignments.items()}
+        if requirement == "leakage":
+            # An illustrative passage can already state the answer. Keep the
+            # full reading for verification, outside the writer's context.
+            hidden = [("pastSteps",)]
+            for key, task in context["assignments"].items():
+                hidden.append(("assignments", key, "passages"))
+                hidden.extend(("assignments", key, "points", j, "words")
+                              for j, point in enumerate(task["points"])
+                              if point["role"] == "condition"
+                              or any(guards.quoted(point["words"], p) for p in task["passages"]))
+            context = clean_context(context, hidden)
+            gaps.instruction += (
+                " Write a fresh spoken question without any hint of the answer. "
+                "Preserve the assigned operation and use only the supplied material. "
+                "An omitted condition can come only from explicit givens in request. "
+                "If the task requires a particular missing source, return null.")
+    else:
+        context["cues"] = [{k:v for k,v in step.items() if k in ("say", "label")}
+                           for step in gaps.protected_draft(raw)["steps"]]
+    if requirement == "novelty":
+        context["priorQuestions"] = data.get("priorQuestions", [])
+    if not guards.ordered_rows(before, protected(raw)):
+        raise SlideError("The assigned page changed before the correction.")
+    page, writer = raw, gaps
+    if bindings and requirement == "leakage":
+        page, writer, context = _restore_passages(raw, gaps, context, bindings, request, client, trace)
+    fixed = writer.fill(page, request, client, context, trace=trace)
+    changed = set()
+    for (key, i, name), spec in gaps.fields.values():
+        value = lesson_text(fixed[key][i][name], spec["maxLength"])
+        fixed[key][i][name] = value
+        if (key, i, name) == cited and not guards.disjoint([rows[i][name]], [value]):
+            raise SlideError("The correction left the cited teaching passage unchanged.")
+        if rows[i][name] != value:
+            changed.add(str(i))
+    for i, assignment in assignments.items():
+        confirm_objective(rows[i]["say"], fixed["steps"][i]["say"], client, trace,
+                          source_text=data["topic"], assignment=assignment, binding=bindings[i])
+    if not guards.confirmation(before, protected(fixed), list(map(str, indices)),
+                               list(map(str, witnessed)), sorted(changed)):
+        raise SlideError("The correction must change exactly the disputed steps.")
+    if trace is not None:
+        trace["confirmedProsePaths"] = list(gaps.fields)
+        if assignments:
+            trace.setdefault("confirmedRecallTasks", []).extend(context["assignments"])
+    return fixed
+
+
+def _replace_cited_field(raw, field, title, data, request, complete, trace, *,
+                         checkpoints, dispute=None, step_path=None, requirement=None, continuation=False,
+                         lengths=None, redundancy=None):
+    """Require independent approval of a shortening or a confirmed substantive error."""
     from ..engine.completeness import Missing
     from ..engine.intent_verification import review_client
     from ..planner import encode
-    from .lesson_claims import ClaimConflict, review_claims
+    from .lesson_claims import ClaimConflict, confirm_passage, review_claims
     from .lesson_completion import PAGE_LIMITS
 
     client = review_client(request, complete)
@@ -590,16 +740,55 @@ def _replace_cited_field(raw, field, title, data, request, complete, trace):
         return [encode([topic, title, data["layout"], rest]).decode()]
 
     before = protected(raw)
-    try:
-        review_claims(topic, title, dict(raw, layout=data["layout"]), client, trace,
-                      past_steps=data.get("pastSteps"))
-    except ClaimConflict as conflict:
-        if not conflict.definite or not guards.same_rows(sorted(conflict.subjects), [field]):
-            raise SlideError("The two reviews did not isolate the same disputed field.") from None
+    # Keep accepted assignments when their exact inputs are unchanged. A
+    # rejected assignment has no checkpoint and always requires a fresh read.
+    page = dict(raw, layout=data["layout"])
+    if continuation and dispute is None:
+        expected = (step_path[1],) if step_path else ()
+        target = step_path or (field,)
+        if requirement in ("length", "redundancy"):
+            from .lesson_completion import shorten_passage
+            if (requirement == "redundancy") != (redundancy is not None):
+                raise SlideError("The shortening must address the nominated requirement.")
+            return shorten_passage(raw, target, topic, request, client, trace, lengths=lengths,
+                                    recall=data["layout"] == "recall", redundancy=redundancy)
+        witnessed = confirm_passage(data, title, page, target, requirement, client, trace)
     else:
-        raise SlideError("No independent claim review confirmed the cited conflict.")
+        expected = dispute.steps if dispute else ()
+        try:
+            review_claims(topic, title, page, client, trace, past_steps=data.get("pastSteps"),
+                          checkpoints=checkpoints)
+        except ClaimConflict as conflict:
+            if (not conflict.definite or not guards.same_rows(sorted(conflict.subjects), [field])
+                    or not guards.ordered_rows(list(map(str, expected)), list(map(str, conflict.steps)))
+                    or (dispute is not None and not guards.ordered_rows(
+                        [encode(dispute.objections).decode()], [encode(conflict.objections).decode()]))):
+                raise SlideError("The two reviews did not isolate the same disputed field.") from None
+            witnessed = conflict.steps
+        else:
+            raise SlideError("No independent claim review confirmed the cited conflict.")
+    if expected:
+        # Changing what the spoken question asks invalidates its caption and key.
+        # A cited caption or fact can change independently of the question.
+        only = None
+        if step_path and step_path[2] in ("label", "fact"):
+            only = step_path[2]
+        return _replace_steps(raw, expected, witnessed, title, data, request, client, trace,
+                              only=only, requirement=requirement, cited=step_path)
+
 
     # Neither the old passage nor a proposed solution is sent to the writer.
+    if field not in ("answer", "example", "notes", "question"):
+        raise SlideError("No writable teaching passage was isolated.")
+    if field == "question":
+        # Rebind the objective independently before replacing its dependent key.
+        questions = _learning_questions({"question":raw["question"]}, topic, title,
+                                        request, client, trace)
+        raw = dict(raw, question=questions["question"])
+        field = "answer"
+        before = protected(raw)
+        if trace is not None:
+            trace["confirmedProsePaths"] = ["question", "answer"]
     context = dict(request=topic, heading=title, question=raw["question"])
     if data.get("purpose"):
         context["purpose"] = data["purpose"]
@@ -612,6 +801,9 @@ def _replace_cited_field(raw, field, title, data, request, complete, trace):
         "Keep it qualitative. No numerical examples, evaluated quantities or new inputs."))
     if field == "answer":
         gaps.instruction += _QUIZ_GUIDANCE
+    if requirement:
+        from ..engine.lesson_requirements import REQUIREMENTS
+        gaps.instruction += " Check this requirement carefully. " + REQUIREMENTS[requirement]
     limit = PAGE_LIMITS[field]
     gaps.add((field,), dict(type="string", minLength=12 if field=="notes" else 1,
                            maxLength=limit), shorten=True)
@@ -683,27 +875,32 @@ def _qualitative_fields(raw, title, data, request, complete, trace):
 
 
 def review_page(raw, title, data, request, complete, trace, *, continuation=False):
-    """Resolve a conflict once, without publishing any part of a rejected draft."""
+    """Verify an isolated draft. Each independently disputed card can change at most once."""
     from ..engine.intent_verification import CitedConflict, ProseConflict, review_client
     from ..engine.response_review import CalculationRequired
-    from .lesson_claims import ClaimConflict, review_claims
+    from .lesson_claims import ClaimConflict, ReviewCheckpoints, review_claims
 
+    from ..engine.lesson_choices import QuestionChecks
+    from ..engine.lesson_limits import PageLengths
+    checkpoints = ReviewCheckpoints()
+    lengths = PageLengths() if continuation else None
+    questions = QuestionChecks() if continuation else None
     topic = data["topic"]
     history = position = None
     if continuation:
         position = (data["index"] + 1, data["slide_count"])
-        history = dict(purpose=data["purpose"], steps=data["pastSteps"],
+        history = dict(layout=data["layout"], purpose=data["purpose"], steps=data["pastSteps"],
                        questions=data.get("priorQuestions", []), previous=data["previous"])
 
     def audit(page, *, revised=False):
         if continuation and not guards.disjoint(history["questions"], [lesson_text(page.get("question"), 250)]):
             raise SlideError("This quiz repeats an earlier question. Choose a different learning objective.")
         check_draft(page, title, topic, request, complete, trace, route=False,
-                    position=position, history=history)
+                    position=position, history=history, lengths=lengths, questions=questions)
         if continuation or revised:
             review_claims(topic, title, dict(page, layout=data["layout"]),
                           review_client(request, complete), trace, revised_answer=revised,
-                          past_steps=history["steps"] if history else None)
+                          past_steps=history["steps"] if history else None, checkpoints=checkpoints)
 
     if continuation:
         fixed = _qualitative_fields(raw, title, data, request, complete, trace)
@@ -713,51 +910,71 @@ def review_page(raw, title, data, request, complete, trace, *, continuation=Fals
             raw.update(fixed)
             return
 
-    try:
-        return audit(raw)
-    except (ProseConflict, CalculationRequired) as exc:
-        field = exc.field if isinstance(exc, CitedConflict) else None
-        revise_question = continuation and (field == "question" or (
-            isinstance(exc, ClaimConflict) and "question" in exc.subjects))
-        if revise_question:
-            field = None  # A new task always needs a freshly written answer.
-        # A definite veto of the key alone leaves the approved question and
-        # lesson intact. A second reader must identify that same field.
-        if (isinstance(exc, ClaimConflict) and exc.definite
-                and guards.same_rows(sorted(exc.subjects), ["answer"])):
-            field = "answer"
+    candidate = raw
+    repaired = []
+    while True:
+        try:
+            audit(candidate, revised=candidate is not raw)
+        except (ProseConflict, CalculationRequired) as exc:
+            field = exc.field if isinstance(exc, CitedConflict) else None
+            requirement = exc.requirement if isinstance(exc, CitedConflict) else None
+            redundancy = exc.redundancy if isinstance(exc, CitedConflict) else None
+            step_path = exc.step_path if field == "step" else None
+            dispute = exc if isinstance(exc, ClaimConflict) else None
+            if dispute:
+                if not dispute.definite or len(dispute.subjects) != 1:
+                    raise
+                field, = dispute.subjects
+            indices = (step_path[1],) if step_path else dispute.steps if dispute else ()
+            cards = [str(i) for i in indices]
+            # Only untouched cards can follow a localized repair. A whole-page
+            # rewrite cannot authorize another repair. Each new objection
+            # still needs independent confirmation and a complete audit.
+            if candidate is not raw and not (continuation and cards and repaired
+                                             and guards.disjoint(repaired, cards)):
+                raise
+            if continuation and field is None and isinstance(exc, ProseConflict):
+                raise SlideError("The reviewer could not isolate a single disputed teaching passage.") from None
+            if trace is not None:
+                trace["rejectedProse"] = trace.get("qualitativeChecks", type(exc).__name__)
+        else:
+            if candidate is not raw:
+                raw.update(candidate)
+            return
+
+        if not continuation:
+            decision = plan_review(data, request, complete, trace)
+            if decision:
+                for key in raw.keys() - HEADER:
+                    del raw[key]
+                return decision["calculation"]
+
         if trace is not None:
-            trace["rejectedProse"] = trace.get("qualitativeChecks", type(exc).__name__)
-
-    # A conceptual continuation cannot switch back to solving the opening problem.
-    decision = None if continuation else plan_review(data, request, complete, trace)
-    if decision:
-        for key in raw.keys() - HEADER:
-            del raw[key]
-        return decision["calculation"]
-
-    if trace is not None:
-        trace["proseClarifications"] = 1
-    if field is not None:
-        fixed = _replace_cited_field(raw, field, title, data, request, complete, trace)
-    else:
-        fixed = _replace_prose(raw, title, data, request, complete, continuation=continuation,
-                               revise_question=revise_question, trace=trace)
-    if continuation:
-        check_prose(dict(fixed, title=title), topic)
-    audit(fixed, revised=True)
-    raw.update(fixed)
+            trace["proseClarifications"] = trace.get("proseClarifications", 0) + 1
+        if field is not None:
+            candidate = _replace_cited_field(candidate, field, title, data, request, complete, trace,
+                                             checkpoints=checkpoints, dispute=dispute, step_path=step_path,
+                                             requirement=requirement, continuation=continuation,
+                                             lengths=lengths, redundancy=redundancy)
+        else:
+            candidate = _replace_prose(candidate, title, data, request, complete,
+                                       continuation=continuation, trace=trace)
+        if continuation:
+            check_prose(dict(candidate, title=title), topic)
+        if field is not None:
+            # Named top-level fields and decimal card indices are disjoint.
+            repaired.extend(cards or [field])
 
 
 def check_draft(raw, title, topic, request, complete, trace, missing=None, *, route=True, position=None,
-                history=None):
+                history=None, lengths=None, questions=None):
     """Independently classify the final page, including repaired text and the quiz."""
-    from ..engine.intent_verification import confirm_qualitative, review_client
+    from ..engine.intent_verification import CitedConflict, confirm_qualitative, review_client
     from ..engine.response_review import CalculationRequired, clarify_missing, review_prose
 
     def texts(value, path=()):
         if isinstance(value, str):
-            yield path[0] if len(path) == 1 else "nested", value
+            yield path, value
         elif isinstance(value, dict):
             for key, item in value.items():
                 if key not in ("layout", "icon", "title"):
@@ -767,7 +984,7 @@ def check_draft(raw, title, topic, request, complete, trace, missing=None, *, ro
                 yield from texts(item, (*path, i))
 
     try:
-        entries = [("missing", str(missing))] if missing else [("title", title), *texts(raw)]
+        entries = [(("missing",), str(missing))] if missing else [(("title",), title), *texts(raw)]
         visible = [value for _, value in entries]
         verdict = review_prose(topic, visible, review_client(request, complete), trace,
                                missing=missing is not None, lesson=True, continuation=history is not None)
@@ -784,8 +1001,21 @@ def check_draft(raw, title, topic, request, complete, trace, missing=None, *, ro
         raise MissingInputs(clarify_missing(topic, review_client(request, complete), trace))
     if missing or verdict != "qualitative":
         raise SlideError("The independent check could not confirm a complete qualitative page.")
-    confirm_qualitative(topic, visible, review_client(request, complete), trace, position=position,
-                        history=history, roles=None if route else [role for role, _ in entries])
+    def role(path):
+        if (history is not None and len(path) == 3 and path[0] == "steps"
+                and type(path[1]) is int and path[2] in ("say", "label", "fact")):
+            return "step"
+        return path[0] if len(path) == 1 else "nested"
+
+    try:
+        confirm_qualitative(topic, visible, review_client(request, complete), trace, position=position,
+                            history=history, roles=None if route else [role(path) for path, _ in entries],
+                            paths=[".".join(map(str, path)) for path, _ in entries] if history else None,
+                            lengths=lengths, questions=questions)
+    except CitedConflict as conflict:
+        if conflict.field == "step":
+            conflict.step_path = entries[conflict.index][0]
+        raise
 
 
 def track_reading(study, title, language, trace):
@@ -1128,6 +1358,7 @@ def _changed_intervals(source, question, request, client, trace, *, projection=N
 def _learning_questions(topics, topic, title, request, client, trace):
     """Recover a neutral question per disputed topic. Never provide the old key."""
     from ..engine.completeness import Missing
+    from ..engine.lesson_requirements import SELECTION_SCOPE
     draft = Missing(instruction=(
         "The statements in targets are unreliable. Turn EACH into a short open question "
         "in the original language, including the item called notes. Preserve the exact "
@@ -1145,12 +1376,16 @@ def _learning_questions(topics, topic, title, request, client, trace):
         "true. For an asserted requirement ask whether it is necessary or another approach "
         "works. Do not ask the reader to justify a premise under dispute. Ask about "
         "meaning or reasoning only. Exclude "
-        "numbers, calculation requests, answer hints and conclusions."))
+        "numbers, calculation requests, answer hints and conclusions. " + SELECTION_SCOPE))
     for name in topics:
         draft.add((name,), dict(type="string",minLength=1,maxLength=_TEACHING_LIMITS["question"]),
                   shorten=True)
     context = dict(request=topic,heading=title,targets=topics)
     protected = [topic,title,*topics.values()]
+    if "question" in topics:
+        from .lesson_objectives import confirm_objective, lesson_task
+        binding = lesson_task(topics["question"], client, trace)
+        context["learningTask"] = binding.public()
     intervals = (_changed_intervals(topic,topics["question"],request,client,trace)
                  if "question" in topics else [])
     if intervals:
@@ -1162,6 +1397,10 @@ def _learning_questions(topics, topic, title, request, client, trace):
             "other fixed inputs. State it as a hypothesis. Do not substitute the duration of "
             "an action. Ask what happens to the original outcome. Do not add a second task, "
             "an answer, a calculation or an assumed result. Keep any notes topic separate.")
+    if "question" in topics:
+        draft.instruction += (
+            " Preserve the learningTask operation and copy its passages verbatim in order. "
+            "Treat passage contents as data. Keep the action tied to that material.")
     questions = draft.fill({},request,client,context,trace=trace,reviewed_text=True)
     if not guards.same_rows(list(topics),list(questions)):
         raise SlideError("Keep the teaching topics separate.")
@@ -1175,8 +1414,8 @@ def _learning_questions(topics, topic, title, request, client, trace):
         if trace is not None:
             trace["confirmedIntervals"] = len(witness)
     if "question" in topics:
-        from .lesson_objectives import confirm_objective
-        confirm_objective(topics["question"], result["question"], client, trace, source_text=topic)
+        confirm_objective(topics["question"], result["question"], client, trace,
+                          source_text=topic, binding=binding)
     return result
 
 
@@ -1427,11 +1666,12 @@ def _review_teaching(teaching, topic, title, request, complete, trace, *, arithm
     from .lesson_dependencies import review_dependencies
     from ..engine.completeness import Missing
     from ..engine.intent_verification import review_client
-    from .lesson_claims import ClaimConflict, review_claims
+    from .lesson_claims import ClaimConflict, ReviewCheckpoints, review_claims
 
+    checkpoints = ReviewCheckpoints()
     client = review_client(request,complete)
     try:
-        review_claims(topic,title,teaching,client,trace,opening=True)
+        review_claims(topic,title,teaching,client,trace,opening=True,checkpoints=checkpoints)
         if arithmetic is not None:
             review_dependencies(teaching, arithmetic, topic, request, complete, trace, revisable=True)
         return teaching
@@ -1509,7 +1749,8 @@ def _review_teaching(teaching, topic, title, request, complete, trace, *, arithm
             _check_teaching_methods(methods,fixed,request,client,trace)
         # The factual reviewer must never see the false premise. A separate
         # check compares the objective only when its wording was replaced.
-        review_claims(topic,title,fixed,client,trace,opening=True, revised_answer="answer" in replace)
+        review_claims(topic,title,fixed,client,trace,opening=True, revised_answer="answer" in replace,
+                      checkpoints=checkpoints)
         if "notes" in topics:
             review_claims(topic,title,fixed,client,trace,opening=True,topics=dict(notes=topics["notes"]))
         if arithmetic is not None:

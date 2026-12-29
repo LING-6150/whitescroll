@@ -267,6 +267,23 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     return toJson (Intent.displayTokens (← source.getStr?) (← draft.getStr?))
   | "language", "quoted", [source, excerpt] =>
     return toJson (Intent.quoted (← source.getStr?) (← excerpt.getStr?))
+  | "language", "question_choice", [basis, demand, count, verdict] =>
+    return toJson (Intent.questionChoice (← basis.getStr?) (← demand.getStr?)
+      (← count.getStr?) (← verdict.getStr?))
+  | "language", "text_bound", [parts, unit, relation, bound] =>
+    return toJson (Intent.textBound (← fromJson? parts) (← unit.getStr?) (← relation.getStr?) (← bound.getNat?))
+  | "language", "lesson_binding", [s, op, e, ps, t, action, cite, copies] =>
+    return toJson (Intent.lessonBinding (← s.getStr?) (← op.getStr?) (← e.getStr?) (← fromJson? ps)
+      (← t.getStr?) (← action.getStr?) (← cite.getStr?) (← fromJson? copies))
+  | "language", "resolved_redundancy", [old, candidate, citation, evidence, meaning, improvement, requirement, verdict] =>
+    return toJson (Intent.resolvedRedundancy (← old.getStr?) (← candidate.getStr?)
+      (← citation.getStr?) (← evidence.getStr?) (← meaning.getStr?) (← improvement.getStr?)
+      (← requirement.getStr?) (← verdict.getStr?))
+  | "language", "shorter_revision", [old, candidate, meaning, improvement] =>
+    return toJson (Intent.shorterRevision (← old.getStr?) (← candidate.getStr?)
+      (← meaning.getStr?) (← improvement.getStr?))
+  | "language", "initial_quote", [source, draft, literal] =>
+    return toJson (Intent.initialQuote (← source.getStr?) (← draft.getStr?) (← literal.getStr?))
   | "language", "space_omission", [source, fragment] =>
     return toJson (Intent.spaceOmission (← source.getStr?) (← fragment.getStr?))
   | "language", "omitted_quote", [source, fragment] =>

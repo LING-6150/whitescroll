@@ -5,6 +5,7 @@ import re
 from ..drawing.drawing_commands import INKS, SLIDE_CHARS, SLIDE_STROKES, STEP_CHARS, STEP_STROKES
 from .lesson_validation import LEVELS, MAX_SLIDES, MIN_SLIDES, SEQUENCES, SQUARE_STEPS, STEP_VIEWS, object_question
 from ..engine import operation_spec
+from ..engine.lesson_requirements import SELECTION_SCOPE
 from ..subjects.science import MEASURED, QUANTITIES
 from ..subjects import trajectories
 from ..planner import ALIAS, ART, encode, narrow_context
@@ -92,12 +93,30 @@ LESSON_SCOPE = (
 
 # Recall cues are shown before any card facts or quiz answers.
 RECALL_SCOPE = (
-    "Each spoken question must stand on its own. State any hypothetical change and "
+    "Each spoken question must stand on its own. Ask about the concept directly. "
+    "Name its subject in the question instead of pointing to a page, another prompt "
+    "or an unspecified earlier example. Include any material the learner must inspect. "
+    "State any hypothetical change and "
     "the necessary fixed conditions in that question before asking about its effect. "
     "Do not refer to conditions only found in a later example, quiz or hidden answer. "
     "Review the earlier concepts directly. Preserve the difference between what can "
     "happen and what happened. Do not imply uniqueness or rule out valid alternatives. "
-    "Put each answer in its card fact alone.")
+    "Keep examples explicitly illustrative. If only some cases were taught, ask for "
+    "one valid instance or specify the subset. Never present a partial list as a definition. "
+    "For both recall and the quiz, make the intended operation explicit. "
+    "Prefer a fresh, simple instance for classification. Avoid quoting a rule as "
+    "the material to classify. " + SELECTION_SCOPE + " "
+    "Choose one missing fact per card. The spoken question and its caption must "
+    "ask for that same missing fact in the same direction. Shorten the question for "
+    "the caption by dropping context, never by swapping the given and the unknown. "
+    "A learner reading both together must still need to supply the answer. "
+    "Put each answer in its card fact alone. Use a few words per caption and a single "
+    "short sentence per spoken prompt and per answer. When asking for one choice, test "
+    "each candidate against the criteria. If several qualify, explicitly invite any one "
+    "and give one valid choice in the key. For application, prefer a fresh, minimal "
+    "illustration of the earlier idea. Do not copy an earlier conclusion as a clue. "
+    "Give only the context needed to answer. Keep the key out of both the caption and speech. "
+    "Use a fresh application for the final quiz, distinct from the recall prompts.")
 
 WORKED = """
 When the format includes example, work through a concrete case in about 30 words.
@@ -795,8 +814,8 @@ between edited prose and computed values. Distinguish proposed changes from save
             instructions = """Teach a new qualitative section in the requested language.
 Use the assigned purpose and the class topic. The opening handles the complete worked problem.
 """ + LESSON_SCOPE + """
-Make the final quiz a single new inference. State necessary assumptions in the
-question and ask about the consequence. Never ask the learner to repeat information
+Make the final quiz a single new inference or application. For a hypothetical change,
+state necessary assumptions in the question and ask about the consequence. Never ask the learner to repeat information
 already given in that question. When inputs vary, identify the change and necessary
 fixed inputs. Check each dependency and claimed invariant. Never assume a new event,
 a fixed outcome or a change in an independent quantity.

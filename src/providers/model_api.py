@@ -249,7 +249,9 @@ class RemoteModel:
         else:
             body = dict(model=self.model, messages=messages, max_tokens=limit, stream=True)
             if self.provider == "deepseek":
+                # Keep the selected effort explicit for drafts, tools, reviews and retries.
                 body["thinking"] = {"type": "enabled"}
+                body["reasoning_effort"] = MODEL_API["deepseek_reasoning_effort"]
                 if verification_tool is not None:
                     from ..mcp_tools import STATEMENT_TOOL, verification_contract
                     if visual_tools:
@@ -258,11 +260,10 @@ class RemoteModel:
                         tool = verification_contract(verification_tool, verification_component)
                     except ValueError as exc:
                         raise ModelError(str(exc)) from None
-                    # These bounded claim batches share the output limit with
-                    # reasoning. Choose the effort before the first reading.
+                    # Honor the optional, narrower override on existing profiles.
                     if verification_tool == STATEMENT_TOOL and verification_component in (
                             "claimChecks", "claimSource", "dependencies", "dependencyField",
-                            "quizTask", "quizResponse"):
+                            "lessonTask", "quizTask", "quizResponse"):
                         body["reasoning_effort"] = MODEL_API["deepseek_claim_effort"]
                     endpoint = spec.base_url + "/beta" + spec.generation_path
                     body["tools"] = [dict(type="function", function=dict(

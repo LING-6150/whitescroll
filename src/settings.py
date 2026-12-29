@@ -41,6 +41,10 @@ def nonempty(v):
     return isinstance(v, str) and bool(v.strip()) and not any(c in v for c in '"\r\n\0')
 
 
+def deepseek_effort(value):
+    return value in ("low", "high", "max")
+
+
 positive = integer(1)
 nonnegative = integer(0)
 profile = {"cache_mib": nonnegative, "checkpoints": nonnegative}
@@ -56,7 +60,8 @@ SCHEMA = {
         "image_model": model_id,
         "tool_idle_seconds": integer(1, 3600),
         "claim_review_workers": integer(1, 4),  # Bound simultaneous hosted streams per page.
-        "deepseek_claim_effort": lambda v: v in ("low", "high", "max"),
+        "deepseek_reasoning_effort": deepseek_effort,
+        "deepseek_claim_effort": deepseek_effort,
         "timeout_seconds": integer(1, 3600), "max_output_tokens": integer(256, 65536),
     },
     "qwen": {
@@ -114,7 +119,8 @@ def load(path):
             api.setdefault("timeout_seconds", 240)
             api.setdefault("tool_idle_seconds", 30)
             api.setdefault("max_output_tokens", 8192)
-            api.setdefault("deepseek_claim_effort", "high")
+            api.setdefault("deepseek_reasoning_effort", "high")
+            api.setdefault("deepseek_claim_effort", api["deepseek_reasoning_effort"])
             api.setdefault("claim_review_workers", 3)
             models = api.setdefault("models", {})
             if isinstance(models, dict):

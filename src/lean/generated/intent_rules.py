@@ -61,6 +61,76 @@ def quoted(source, excerpt):
     return bool(excerpt) and excerpt in source
 
 
+_ASCII_LOWER = str.maketrans('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')
+
+
+def initial_quote(source, draft, literal):
+    word = literal.partition(' ')[0]
+    return (literal == source[:len(draft)] and 3 <= len(word) and len(word) + 1 < len(literal)
+            and 'A' <= literal[0] <= 'Z' and all('a' <= c <= 'z' for c in word[1:])
+            and draft == literal[0].lower() + literal[1:] and not quoted(source, draft)
+            and not quoted(source[1:].translate(_ASCII_LOWER), literal.translate(_ASCII_LOWER)))
+
+
+_END_MARKS = ".?!。？！"
+_SENTENCE_PADDING = " \u0009\r\n\"'”’»)]}」』】）"
+
+
+def _sentence_count(text):
+    count, active = 0, False
+    for c, following in zip(text, text[1:] + ' '):
+        if c in _END_MARKS and not (c == '.' and following.isascii() and following.isalnum()):
+            active = False
+        elif c not in _SENTENCE_PADDING and not active:
+            count, active = count + 1, True
+    return count
+
+
+def question_choice(basis, demand, count, verdict):
+    selection = (basis in ('reported', 'classified') and demand in ('unique', 'any', 'all')
+                 and count in ('zero', 'one', 'many'))
+    other = basis in ('other', 'ambiguous') and demand == 'none' and count == 'na'
+    supported = (basis != 'ambiguous' and (demand != 'unique' or count == 'one')
+                 and (demand != 'any' or count != 'zero'))
+    return (selection or other) and ((verdict == 'match' and supported)
+                                     or (verdict == 'mismatch' and not supported))
+
+
+def text_bound(parts, unit, relation, bound):
+    if not parts or unit not in ('characters', 'sentences'):
+        return False
+    n = sum(map(len if unit == 'characters' else _sentence_count, parts))
+    return ((relation == 'atMost' and n <= bound) or (relation == 'atLeast' and bound <= n)
+            or (relation == 'exactly' and n == bound))
+
+
+LESSON_OPERATIONS = ["identify", "define", "classify", "compare", "explain", "predict", "calculate", "construct", "evaluate", "transform",
+ "describe", "recall"]
+
+
+def _task_passages(source, passages):
+    for p in passages:
+        if not p or source.count(p) != 1:
+            return False
+        source = source.partition(p)[2]
+    return True
+
+
+def lesson_binding(s, op, evidence, passages, t, action, cite, copies):
+    return (op in LESSON_OPERATIONS and quoted(s, evidence) and quoted(t, cite)
+            and _task_passages(s, passages) and _task_passages(t, copies)
+            and op == action and passages == copies)
+
+
+def shorter_revision(original, candidate, meaning, improvement):
+    return 0 < len(candidate) < len(original) and meaning == improvement == 'match'
+
+
+def resolved_redundancy(original, candidate, citation, evidence, meaning, improvement, requirement, verdict):
+    return (shorter_revision(original, candidate, meaning, improvement) and quoted(original, citation)
+            and quoted(candidate, evidence) and requirement == 'redundancy' and verdict == 'match')
+
+
 def space_omission(source, fragment):
     return omitted_quote(source, fragment) and source.replace(' ', '') == fragment.replace(' ', '')
 

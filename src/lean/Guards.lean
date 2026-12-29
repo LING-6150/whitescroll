@@ -321,13 +321,49 @@ def reviewBatch (o : Ops L B) (before after pending requested rest witness : L) 
 
 -- A cited contradiction may nominate just one independently writable field.
 -- Occurrences include the request and protected fields. Duplicates, an unclear
--- judgment or a change to the requested task or units cannot nominate a field.
-def draftDispute (o : Ops L B) (goal givens conditions units occurrences : L) : B :=
-  o.both (o.both (o.kind goal ["match"]) (o.kind units ["match"]))
-    (o.both (o.either
+-- judgment or a dispute about units can never nominate a field.
+def premiseDispute (o : Ops L B) (goal givens conditions : L) : B :=
+  o.both (o.kind goal ["match"])
+    (o.either
       (o.both (o.kind givens ["mismatch"]) (o.kind conditions ["match", "mismatch"]))
       (o.both (o.kind givens ["match"]) (o.kind conditions ["mismatch"])))
+
+def draftDispute (o : Ops L B) (goal givens conditions units occurrences : L) : B :=
+  o.both (o.kind units ["match"])
+    (o.both (premiseDispute o goal givens conditions)
       (o.kind occurrences ["answer", "notes", "example"]))
+
+-- A continuation may nominate a single passage for a second independent
+-- reading. A goal objection never makes the lesson objective writable.
+def continuationDispute (o : Ops L B) (goal givens conditions units occurrences : L) : B :=
+  o.both (o.kind occurrences ["answer", "notes", "example", "step"])
+    (o.both (o.kind units ["match"])
+      (o.either
+        (o.both (o.kind goal ["mismatch"])
+          (o.both (o.kind givens ["match"]) (o.kind conditions ["match", "mismatch"])))
+        (premiseDispute o goal givens conditions)))
+
+-- An isolated edit needs a single rejected requirement, the same independent
+-- rejection on the frozen passage, and exactly one writable occurrence.
+-- A quiz may be rephrased but never assigned a new objective.
+def lessonObjection (o : Ops L B) (before after disputed verdict witness result hits : L) : B :=
+  o.both (o.equal before after)
+    (o.both (o.equal disputed witness)
+      (o.both (o.kind verdict ["mismatch"])
+        (o.both (o.equal verdict result)
+          (o.either
+            (o.both (o.kind hits ["step", "notes", "answer", "example"])
+              (o.kind disputed ["goal", "givens", "conditions", "brevity", "novelty", "leakage", "factual"]))
+            (o.either
+              (o.both (o.kind hits ["question"])
+                (o.kind disputed ["brevity", "leakage", "factual"]))
+              (o.both (o.kind hits ["step", "question"])
+                (o.kind disputed ["selection"])))))))
+
+-- An unresolved axis cannot authorize a change, even with a veto on the other.
+def definiteObjection (o : Ops L B) (verdict scope : L) : B :=
+  o.either (o.both (o.kind verdict ["mismatch"]) (o.kind scope ["supported", "assumption"]))
+    (o.both (o.kind verdict ["match"]) (o.kind scope ["assumption"]))
 
 -- Both readers have already ruled out the claim on one axis. The other
 -- axis remains unresolved. This permits discarding the claim, never approval.
@@ -364,6 +400,13 @@ def quizSupport (o : Ops L B) (conditions necessity guarantee : L) : B :=
 def groundedReview (o : Ops L B) (before after requested witness verdicts scopes : L) : B :=
   o.both (reviewed o before after requested witness verdicts)
     (o.uniform witness scopes "supported")
+
+-- A checkpoint binds the exact input projection and the ordered assignment.
+-- Only the witness rows may be permuted. An empty review proves nothing.
+def reviewCheckpoint (o : Ops L B) (saved current assigned requested witness verdicts scopes : L) : B :=
+  o.both (o.equal assigned requested)
+    (o.both (o.batchCount reviewBatchLimit requested)
+      (groundedReview o saved current requested witness verdicts scopes))
 
 -- Equal labels imply equal roles. Within a single source, equal roles
 -- also require equal labels. The operands are unordered occurrence pairs.
@@ -1035,7 +1078,41 @@ theorem draft_dispute_spec (g v c u : String) (hits : Ids) :
         (v = "match" ∧ c = "mismatch")) ∧
       (hits = ["answer"] ∨ hits = ["notes"] ∨ hits = ["example"]) := by
   match hits with
-  | [] | [_] | _ :: _ :: _ => simp [draftDispute, native]
+  | [] | [_] | _ :: _ :: _ => simp [draftDispute, premiseDispute, native, and_assoc, and_left_comm, and_comm]
+
+theorem continuation_dispute_spec (g v c u : String) (hits : Ids) :
+    continuationDispute native [g] [v] [c] [u] hits = true ↔
+      (hits = ["answer"] ∨ hits = ["notes"] ∨ hits = ["example"] ∨ hits = ["step"]) ∧
+      u = "match" ∧
+      ((g = "mismatch" ∧ v = "match" ∧ (c = "match" ∨ c = "mismatch")) ∨
+       (g = "match" ∧ ((v = "mismatch" ∧ (c = "match" ∨ c = "mismatch")) ∨
+        (v = "match" ∧ c = "mismatch")))) := by
+  match hits with
+  | [] | [_] | _ :: _ :: _ => simp [continuationDispute, premiseDispute, native]
+
+theorem lesson_objection_spec (before after disputed verdict witness result hits : Ids) :
+    lessonObjection native before after disputed verdict witness result hits = true →
+      before = after ∧ disputed = witness ∧ verdict = ["mismatch"] ∧
+      result = ["mismatch"] ∧ disputed.length = 1 ∧ hits.length = 1 := by
+  intro h
+  cases verdict with
+  | nil => simp [lessonObjection, native] at h
+  | cons v vs =>
+    cases vs with
+    | cons => simp [lessonObjection, native] at h
+    | nil =>
+      match disputed, hits with
+      | [_], [_] =>
+        simp [lessonObjection, native] at h
+        exact ⟨h.1, h.2.1, by simp [h.2.2.1], by rw [← h.2.2.2.1, h.2.2.1], rfl, rfl⟩
+      | [], _ | _ :: _ :: _, _ | _, [] | _, _ :: _ :: _ =>
+        simp [lessonObjection, native] at h
+
+theorem definite_objection_spec (v s : String) :
+    definiteObjection native [v] [s] = true ↔
+      (v = "mismatch" ∧ (s = "supported" ∨ s = "assumption")) ∨
+      (v = "match" ∧ s = "assumption") := by
+  simp [definiteObjection, native]
 
 theorem reversed_veto_spec (v s v' s' : String) :
     reversedVeto native [v] [s] [v'] [s'] = true ↔
@@ -1078,6 +1155,15 @@ theorem grounded_review_spec (before after subjects reviews verdicts scopes : Id
       (∀ v ∈ verdicts, v = "match") ∧ reviews.length = scopes.length ∧
       ∀ s ∈ scopes, s = "supported" := by
   simp [groundedReview, reviewed, agreement, sameRows, permutation, sameIds, native, and_assoc]
+
+theorem review_checkpoint_spec (saved current assigned requested witness verdicts scopes : Ids) :
+    reviewCheckpoint native saved current assigned requested witness verdicts scopes = true ↔
+      assigned = requested ∧ 0 < requested.length ∧ requested.length ≤ reviewBatchLimit ∧
+      saved = current ∧ requested.Nodup ∧ witness.Nodup ∧
+      requested ⊆ witness ∧ witness ⊆ requested ∧ witness.length = verdicts.length ∧
+      (∀ v ∈ verdicts, v = "match") ∧ witness.length = scopes.length ∧
+      ∀ s ∈ scopes, s = "supported" := by
+  simp [reviewCheckpoint, groundedReview, reviewed, agreement, sameRows, permutation, sameIds, native, and_assoc]
 
 theorem reversed_veto_excludes_approval
     {before after subjects reviews verdicts scopes : Ids} {v s v' s' : String}
@@ -1537,6 +1623,12 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
     fun | [a,b,r,w,v] => some (reviewed o a b r w v) | _ => none⟩,
   ⟨"draft_dispute", ["goal", "givens", "conditions", "units", "occurrences"],
     fun | [g,v,c,u,h] => some (draftDispute o g v c u h) | _ => none⟩,
+  ⟨"definite_objection", ["verdict", "scope"],
+    fun | [v,s] => some (definiteObjection o v s) | _ => none⟩,
+  ⟨"continuation_dispute", ["goal", "givens", "conditions", "units", "occurrences"],
+    fun | [g,v,c,u,h] => some (continuationDispute o g v c u h) | _ => none⟩,
+  ⟨"lesson_objection", ["before", "after", "disputed", "verdict", "witness", "result", "hits"],
+    fun | [a,b,d,v,w,r,h] => some (lessonObjection o a b d v w r h) | _ => none⟩,
   ⟨"reversed_veto", ["priorVerdict", "priorScope", "verdict", "scope"],
     fun | [a,b,v,s] => some (reversedVeto o a b v s) | _ => none⟩,
   ⟨"confirmed_rejection", ["priorVerdict", "priorScope", "verdict", "scope"],
@@ -1549,6 +1641,8 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
     fun | [c,n,g] => some (quizSupport o c n g) | _ => none⟩,
   ⟨"grounded_review", ["before", "after", "requested", "witness", "verdicts", "scopes"],
     fun | [a,b,r,w,v,s] => some (groundedReview o a b r w v s) | _ => none⟩,
+  ⟨"review_checkpoint", ["saved", "current", "assigned", "requested", "witness", "verdicts", "scopes"],
+    fun | [a,b,i,r,w,v,s] => some (reviewCheckpoint o a b i r w v s) | _ => none⟩,
   ⟨"caption_groups", ["subjects", "classified", "repeated", "roles", "within_source"],
     fun | [s,c,r,g,w] => some (captionGroups o s c r g w) | _ => none⟩,
   ⟨"mark_display", ["subjects", "styled", "visible", "assessed"],

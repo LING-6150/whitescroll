@@ -238,7 +238,19 @@ def reviewed(before, after, requested, witness, verdicts):
 
 
 def draft_dispute(goal, givens, conditions, units, occurrences):
-    return ((len(goal) == 1 and goal[0] in ["match"] and len(units) == 1 and units[0] in ["match"]) and (((len(givens) == 1 and givens[0] in ["mismatch"] and len(conditions) == 1 and conditions[0] in ["match","mismatch"]) or (len(givens) == 1 and givens[0] in ["match"] and len(conditions) == 1 and conditions[0] in ["mismatch"])) and len(occurrences) == 1 and occurrences[0] in ["answer","notes","example"]))
+    return (len(units) == 1 and units[0] in ["match"] and ((len(goal) == 1 and goal[0] in ["match"] and ((len(givens) == 1 and givens[0] in ["mismatch"] and len(conditions) == 1 and conditions[0] in ["match","mismatch"]) or (len(givens) == 1 and givens[0] in ["match"] and len(conditions) == 1 and conditions[0] in ["mismatch"]))) and len(occurrences) == 1 and occurrences[0] in ["answer","notes","example"]))
+
+
+def definite_objection(verdict, scope):
+    return ((len(verdict) == 1 and verdict[0] in ["mismatch"] and len(scope) == 1 and scope[0] in ["supported","assumption"]) or (len(verdict) == 1 and verdict[0] in ["match"] and len(scope) == 1 and scope[0] in ["assumption"]))
+
+
+def continuation_dispute(goal, givens, conditions, units, occurrences):
+    return (len(occurrences) == 1 and occurrences[0] in ["answer","notes","example","step"] and (len(units) == 1 and units[0] in ["match"] and ((len(goal) == 1 and goal[0] in ["mismatch"] and (len(givens) == 1 and givens[0] in ["match"] and len(conditions) == 1 and conditions[0] in ["match","mismatch"])) or (len(goal) == 1 and goal[0] in ["match"] and ((len(givens) == 1 and givens[0] in ["mismatch"] and len(conditions) == 1 and conditions[0] in ["match","mismatch"]) or (len(givens) == 1 and givens[0] in ["match"] and len(conditions) == 1 and conditions[0] in ["mismatch"]))))))
+
+
+def lesson_objection(before, after, disputed, verdict, witness, result, hits):
+    return (before == after and (disputed == witness and (len(verdict) == 1 and verdict[0] in ["mismatch"] and (verdict == result and ((len(hits) == 1 and hits[0] in ["step","notes","answer","example"] and len(disputed) == 1 and disputed[0] in ["goal","givens","conditions","brevity","novelty","leakage","factual"]) or ((len(hits) == 1 and hits[0] in ["question"] and len(disputed) == 1 and disputed[0] in ["brevity","leakage","factual"]) or (len(hits) == 1 and hits[0] in ["step","question"] and len(disputed) == 1 and disputed[0] in ["selection"])))))))
 
 
 def reversed_veto(priorVerdict, priorScope, verdict, scope):
@@ -263,6 +275,10 @@ def quiz_support(conditions, necessity, guarantee):
 
 def grounded_review(before, after, requested, witness, verdicts, scopes):
     return (((before == after and (len(set(requested)) == len(requested) and (len(set(witness)) == len(witness) and (set(requested) <= set(witness) and set(witness) <= set(requested))))) and len(witness) == len(verdicts) and all(v == "match" for v in verdicts)) and len(witness) == len(scopes) and all(v == "supported" for v in scopes))
+
+
+def review_checkpoint(saved, current, assigned, requested, witness, verdicts, scopes):
+    return (assigned == requested and (0 < len(requested) <= 3 and (((saved == current and (len(set(requested)) == len(requested) and (len(set(witness)) == len(witness) and (set(requested) <= set(witness) and set(witness) <= set(requested))))) and len(witness) == len(verdicts) and all(v == "match" for v in verdicts)) and len(witness) == len(scopes) and all(v == "supported" for v in scopes))))
 
 
 def caption_groups(subjects, classified, repeated, roles, within_source):

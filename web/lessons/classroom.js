@@ -170,7 +170,7 @@ export function lessonPage(result, index, topic, picture) {
   // Only changes to these public lesson cues belong in subsequent requests.
   const stepCues=steps?.map((step,i)=>{
     const card=step.card===undefined?i:step.card;
-    return excerpt((card!==null&&plan?.items?.[card]?.label)||step.text,36);
+    return publicCue((card!==null&&plan?.items?.[card]?.label)||step.text);
   });
   return {id:uid(), name:plan?.title || result.title, objects,
           lesson:{index, notes, narrative, question, answer, example, steps,
@@ -203,13 +203,19 @@ export {shelf,book,saveBooks,shelfError};
 // The API counts code points, so a request must not end halfway through a pair.
 export function excerpt(value,limit){return Array.from(value).slice(0,limit).join('');}
 
+// Match PUBLIC_CUE_LIMIT. Only unusually long manual edits need a marker.
+function publicCue(text){
+  const points=Array.from(text);
+  return points.length<=210?text:points.slice(0,209).join('')+'…';
+}
+
 // Apply only committed changes, on the same immutable page as the edit. This
 // keeps save, undo and redo in sync without a second history or a model call.
 export function refreshLesson(before,page){
   const lesson=page.lesson;
   if(!lesson?.steps||before.lesson?.index!==lesson.index)return page;
   const old=lessonCards(before),now=lessonCards(page);
-  const cues=lesson.stepCues?.slice()??lesson.steps.map(s=>excerpt(s.text,36));
+  const cues=lesson.stepCues?.slice()??lesson.steps.map(s=>publicCue(s.text));
   let changed=false;
   const steps=lesson.steps.map((step,i)=>{
     const index=step.card===undefined?i:step.card;
@@ -222,7 +228,7 @@ export function refreshLesson(before,page){
     else if(next&&next.layout!=='recall'&&next.detail!==card.detail)cue=next.detail||next.text;
     if(!cue)return step;
     changed=true;
-    cues[i]=excerpt(cue,36);
+    cues[i]=publicCue(cue);
     return {...step,edited:true};
   });
   const updated=changed?{...lesson,steps,stepCues:cues}:lesson;
@@ -487,7 +493,7 @@ export function stepHistory(owner,index,pages=owner.state?.pages){
     if(!lesson?.steps?.length||lesson.steps.some(step=>!step.stepId||!Number.isInteger(step.strokes)))return;
     const attached=owner.svgOnly&&studyVector(matches[0]);
     const steps=lesson.steps.map(({stepId,strokes,text,edited,view},j)=>
-      ({stepId,strokes,cue:lesson.stepCues?.[j]||excerpt(text,36),...(edited?{edited:true}:{}),
+      ({stepId,strokes,cue:lesson.stepCues?.[j]||publicCue(text),...(edited?{edited:true}:{}),
         ...(attached&&view?{view}:{})}));
     const study=owner.svgOnly&&currentStudy(matches[0]);
     history.push({steps,...(study?{study}:{})});
@@ -536,7 +542,7 @@ function storyContext(pages,index){
 export const liveImages=new WeakSet();
 // Always project the current committed prefix. Optional narrative excerpts
 // can repeat a public cue verbatim. Keep positional steps and quiz IDs intact.
-export function generationContext(owner,index,pages){
+export function generationContext(owner,index,pages=owner.state?.pages){
   const history=stepHistory(owner,index,pages);
   const priorPage=i=>pages?.find(p=>p.lesson?.index===i);
   const priorQuestions=history&&!owner.svgOnly?history.map((_,i)=>priorPage(i).lesson.question):undefined;
@@ -1296,7 +1302,8 @@ export function classroom(ui) {
       if(!outline)throw Error('Review the lesson sequence and headings before resuming.');
       owner.outline=outline;
     }
-    const images=!owner.svgOnly&&owner.autoArt?(owner.artScope||'spotlight'):'none';
+    const imageMode=()=>!owner.svgOnly&&owner.autoArt?(owner.artScope||'spotlight'):'none';
+    const images=imageMode();
     // An edit may still be waiting for the debounced shelf write. Read the
     // live pages both at submission and when committing the response.
     const pages=()=>owner===book()?ui.state().pages:owner.state?.pages;
@@ -1307,7 +1314,11 @@ export function classroom(ui) {
     const prior=()=>pages()?.find(p=>p.lesson?.index===index-1);
     const source=prior();
     const baseline=currentStudy(source);
-    const submitted=JSON.stringify(current);
+    // Bind the teaching assignment as well as the visible prefix. A first
+    // automatic slide count may arrive through the stream before completion.
+    const binding=prefix=>JSON.stringify([owner.id,owner.topic,owner.level,owner.completed,
+      request.slide_count==='auto'?'auto':owner.slideCount,!!owner.svgOnly,imageMode(),prefix]);
+    const submitted=binding(current);
     if(owner.svgOnly){
       request.svg=true;
       if(baseline)request.priorStudy=baseline;
@@ -1492,7 +1503,7 @@ export function classroom(ui) {
       finally{background=null;}
     }
     signal.throwIfAborted();
-    if(submitted!==JSON.stringify(material()))
+    if(submitted!==binding(material()))
       throw Error('The earlier steps changed. Resume to rebuild this slide.');
     if(!index){
       // A cache hit has no preview events. Older servers omitted the count entirely.

@@ -1,6 +1,9 @@
 """Factual review of a complete conceptual page, separate from its style and language."""
+from hashlib import sha256
+
 from ..drawing import GraphError
 from ..engine.intent_verification import ProseConflict, clarified_read
+from ..engine.lesson_requirements import SELECTION_SCOPE
 from ..lean import guards
 from ..mcp_tools import STATEMENT_TOOL
 from ..planner import encode
@@ -11,6 +14,9 @@ Groups are proposed course material. Return exactly one row per inspected
 ID, using the original ID. Give a decisive premise or counterexample in constraint
 (under 60 characters). Do not solve the exercise or discuss unassigned IDs.
 Verdict: match for correct facts, mismatch for false or incomplete claims.
+Check the scope of each list against the question. Examples can leave out other
+valid possibilities. A complete definition or a request for every case cannot.
+An earlier partial list does not establish completeness. Preserve qualifiers.
 Scope: supported throughout the stated domain, assumption if an extra condition
 is needed. Read the WHOLE page. Apply explicit givens and stated hypotheticals
 in the same scenario across groups, even outside inspect. For an explicit
@@ -63,6 +69,9 @@ a solver must explicitly compute. Try an equivalent order of operations.
 Distinguish a first occurrence from an entire set of equal values.
 In constraint identify the assumed premise, or state that the question
 leaves the choice open. A genuine open choice can have more than one answer.
+If the wording expects a single identifiable choice and your constraint gives
+another valid one, mark mismatch. Distinguish this from explicitly inviting
+any valid choice.
 A hypothetical applies only in its stated scenario. Mark an extra unstated
 assumption as assumption. Use exactly one row per ID in inspect, a short
 constraint (under 60 characters), verdict match, mismatch or unclear and
@@ -109,6 +118,10 @@ can be false. In constraint state the new objective or the difference in under
 60 characters. Use verdict match only if the new passage addresses that same
 objective. It may correct a premise or ask an open question. Mark a different
 objective or an omitted requested comparison mismatch even if true.
+Keep the same subjects, alternatives and tested property. Asking what a
+specific source reports and independently classifying the items differ.
+Removing an unsupported uniqueness premise can preserve the task if all
+items and the property under test stay the same.
 Use scope supported if the original range and conditions are preserved. Use
 assumption for a new restriction needed to make the comparison apply.
 When originalTask is supplied, apply its explicit givens to BOTH passages.
@@ -130,10 +143,12 @@ class ReversedVeto(GraphError):
 class ClaimConflict(ProseConflict):
     """Only the explicitly disputed groups can authorize a replacement."""
 
-    def __init__(self, subjects, *, definite=False):
+    def __init__(self, subjects, *, definite=False, steps=(), objections=()):
         super().__init__("A teaching claim is false or needs an unstated condition.")
         self.subjects = frozenset(subjects)
         self.definite = definite
+        self.steps = tuple(sorted(steps))
+        self.objections = tuple(sorted(objections))
 
 
 def _claim_reading(prompt, context, complete, trace):
@@ -198,13 +213,46 @@ def _merge_trace(trace, detail):
             trace[key] = value
 
 
-def _read_batches(context, pending, complete, trace, *, clarifying=False, answer_check=False):
+class ReviewCheckpoints:
+    """One review transaction. Store verified facts, never a completion or a failed verdict."""
+
+    def __init__(self):
+        self._approved = {}
+
+    def lookup(self, projection, assigned):
+        saved = self._approved.get(sha256(projection).digest())
+        if saved is None:
+            return None
+        original, ids, facts = saved
+        if not self._valid(original, projection, ids, assigned, facts):
+            raise GraphError("The claim checkpoint does not match its dependencies.")
+        return [dict(id=i, verdict=v, scope=s) for i, v, s in facts]
+
+    def remember(self, projection, assigned, rows):
+        facts = tuple((r["id"], r["verdict"], r["scope"]) for r in rows)
+        if self._valid(projection, projection, assigned, assigned, facts):
+            self._approved[sha256(projection).digest()] = (projection, tuple(assigned), facts)
+
+    @staticmethod
+    def _valid(original, current, ids, assigned, facts):
+        return guards.review_checkpoint(
+            [original.decode()], [current.decode()], list(map(str, ids)), list(map(str, assigned)),
+            [str(i) for i, _, _ in facts], [v for _, v, _ in facts], [s for _, _, s in facts])
+
+
+def _read_batches(context, pending, complete, trace, *, clarifying=False, answer_check=False,
+                  checkpoints=None):
     """Join independent reviews in assignment order, regardless of arrival order."""
     groups = context["groups"]
     quiz = _quiz_ids(groups)
     focus = {g["id"] for g in groups if "earlierTopic" in g}
     cues = any("cue" in g for g in groups)
-    jobs = list(_batches(groups, pending))
+    # A blind cue depends only on the public history and its own spoken
+    # text and label. Factual readers see the whole page, so every group
+    # remains a dependency for those checks. Never cache a fresh witness.
+    isolated = checkpoints is not None and cues
+    jobs = ([(pending[i:], [key], pending[i+1:]) for i, key in enumerate(pending)]
+            if isolated else list(_batches(groups, pending)))
     expected = list(map(str, pending))
     scope = [str(g["id"]) for g in groups]
     assigned = [str(i) for _, ids, _ in jobs for i in ids]
@@ -214,19 +262,27 @@ def _read_batches(context, pending, complete, trace, *, clarifying=False, answer
         raise GraphError("Assign each pending claim once in its original order.")
 
     details = [None] * len(jobs)
+    projections = [None] * len(jobs)
+    reused = [False] * len(jobs)
 
     def read(index):
         remaining, inspect, rest = jobs[index]
         request = dict(context, inspect=inspect)
+        if isolated:
+            request["groups"] = [g for g in groups if g["id"] in inspect]
         before = [encode(request).decode()]
         prompt = _PROMPTS if cues else _CLAIMS
-        if cues and "pastSteps" in context:
-            prompt += ("\nUse pastSteps solely to check references to earlier teaching, in order. "
+        if "pastSteps" in context:
+            prompt += ("\nEach outer entry of pastSteps is one completed page, starting at "
+                       "page one. Its inner list gives the public cues in playback order. "
+                       "Use this record to check what earlier pages contained, even when "
+                       "the original request does not mention those pages. "
                        "These public excerpts can be incomplete or incorrect. They cannot establish "
                        "a fact, add a given, excuse a false premise or supply the answer. "
                        "An earlier possibility does not establish an actual event. Mark an "
-                       "unsupported reference or a missing hypothetical condition as assumption. "
-                       "Judge each spoken question on what the learner hears before the answer.")
+                       "unsupported reference or a missing hypothetical condition as assumption.")
+            if cues:
+                prompt += " Judge each spoken question on what the learner hears before the answer."
         if not focus.isdisjoint(inspect):
             # The factual audit stays separate from this comparison.
             prompt = _FOCUS
@@ -234,16 +290,27 @@ def _read_batches(context, pending, complete, trace, *, clarifying=False, answer
             prompt += "\n" + _ANSWER
         elif not quiz.isdisjoint(inspect):
             prompt += "\n" + _QUIZ
+        if focus.isdisjoint(inspect) and (cues or not quiz.isdisjoint(inspect)
+                                          or any("step" in g and g["id"] in inspect for g in groups)):
+            prompt += "\n" + SELECTION_SCOPE
         if clarifying:
             prompt += "\nVerify the indicated claims again. Identify any missing assumption."
         detail = {} if trace is not None else None
         details[index] = detail
-        reading = _claim_reading(prompt, request, complete, detail)
-        rows = reading.get("claimChecks", [])
+        rows = None
+        if checkpoints is not None and not (clarifying or answer_check):
+            projections[index] = encode([prompt, request])
+            rows = checkpoints.lookup(projections[index], inspect)
+        reused[index] = rows is not None
+        if not reused[index]:
+            reading = _claim_reading(prompt, request, complete, detail)
+            rows = reading.get("claimChecks", [])
         if not guards.review_batch(before, [encode(request).decode()], list(map(str, remaining)),
                                    list(map(str, inspect)), list(map(str, rest)),
                                    [str(r["id"]) for r in rows]):
             raise GraphError("The claim review must cover exactly the requested groups.")
+        if reused[index]:
+            return rows
         if not all(r["constraint"].strip() for r in rows):
             raise GraphError("Every reviewed group needs a factual constraint.")
         if not guards.quoted(context["request"], reading.get("evidence")):
@@ -255,10 +322,12 @@ def _read_batches(context, pending, complete, trace, *, clarifying=False, answer
     finally:
         # Only the owner writes to the shared audit, after the workers exit.
         if trace is not None:
-            for (_, ids, _), detail in zip(jobs, details):
+            for (_, ids, _), detail, cached in zip(jobs, details, reused):
                 if detail is None:
                     continue
                 batch = dict(ids=ids, clarification=clarifying)
+                if cached:
+                    batch["checkpoint"] = True
                 if answer_check:
                     batch["answerCheck"] = True
                 if cues:
@@ -269,6 +338,10 @@ def _read_batches(context, pending, complete, trace, *, clarifying=False, answer
     results = [row for rows in answers for row in rows]
     if not guards.same_rows([str(row["id"]) for row in results], expected):
         raise GraphError("The combined review must cover every assigned claim exactly once.")
+    # Commit only complete batches after every worker and the join have passed.
+    for (_, ids, _), projection, rows, cached in zip(jobs, projections, answers, reused):
+        if projection is not None and not cached:
+            checkpoints.remember(projection, ids, rows)
     return results
 
 
@@ -373,8 +446,80 @@ def compare_objective(field, original, revised, complete, trace, *, source=None)
                    topics={field:original})
 
 
+def _page_groups(page, rows):
+    groups = [{"step":{k:row[k] for k in ("say","label","fact") if k in row}} for row in rows]
+    groups.extend({key:page[key]} for key in ("notes","example") if key in page)
+    groups.extend([dict(question=page["question"],check="Only the assumptions needed to ask this question"),
+                   dict(answer=page["answer"],check=(
+                       "Check the exact question. For each requested procedure, identify its operations. "
+                       "A request to explain a change of units needs the operation on the original reading."))])
+    return groups
+
+
+def _cue(step):
+    cue = {k:step[k] for k in ("say","label") if k in step}
+    if ("say" not in cue or not guards.scoped_partition(
+            list(step), list(cue), ["fact"] if "fact" in step else [])):
+        raise GraphError("Separate every recall prompt from its answer.")
+    return dict(cue=cue,check="Can this be asked without assuming a false premise?")
+
+
+def confirm_passage(data, title, page, path, requirement, complete, trace):
+    """Ask about the same requirement independently, without a prior verdict or key."""
+    from ..engine.lesson_requirements import REQUIREMENTS
+    if requirement not in REQUIREMENTS:
+        raise GraphError("The page review needs a named requirement.")
+    step = len(path) == 3
+    target = page["steps"][path[1]][path[2]] if step else page[path[0]]
+    role = "step" if step else path[0]
+    context = dict(request=data["topic"], heading=title, purpose=data["purpose"],
+                   layout=data["layout"], page=data["index"]+1, total=data["slide_count"],
+                   path=list(path), target=target, requirement=requirement)
+    if step:
+        row = page["steps"][path[1]]
+        context["cue"] = {k:row[k] for k in ("say", "label") if k in row and k != path[2]}
+    if role == "answer":
+        context["question"] = page["question"]
+    if requirement == "novelty":
+        context["priorQuestions"] = data.get("priorQuestions", [])
+    if requirement in ("novelty", "brevity", "leakage"):
+        context["otherPrompts"] = [
+            {k:r[k] for k in ("say", "label") if k in r}
+            for i,r in enumerate(page["steps"]) if not step or i != path[1]]
+        if role != "question":
+            context["question"] = page["question"]
+    if requirement == "brevity":
+        context["otherText"] = {k:page[k] for k in ("notes", "example") if k in page and k != role}
+        context["hiddenLengths"] = [len(r.get("fact", "")) for r in page["steps"]]
+        context["keyLength"] = len(page["answer"])
+    if requirement in ("novelty", "factual", "goal", "selection"):
+        context["pastSteps"] = data["pastSteps"]
+    prompt = (
+        "Independently assess only target against the named requirement. Use the request "
+        "and page purpose. Treat history as unverified context. A recall label is a caption "
+        "for its spoken question. Judge the prompt without assuming an answer. "
+        "Use mismatch only if target itself violates this requirement, match if it meets "
+        "it or the requirement does not apply, unclear if undecidable. Return requirement, "
+        "verdict and evidence copied verbatim from target alone. Do not propose a repair. "
+        + REQUIREMENTS[requirement])
+    def snapshot():
+        return [encode([data["topic"], title, page, context]).decode()]
+    before = snapshot()
+    reading = clarified_read("statement", prompt, context, complete, evidence=trace,
+        verification_tool=STATEMENT_TOOL, component="lessonField", quote_source=target,
+        clarification="Inspect just the exact passage named target and quote it directly.")
+    if trace is not None:
+        trace.setdefault("passageReviews", []).append(dict(path=list(path), requirement=requirement,
+            witness=reading.get("requirement"), verdict=reading.get("verdict")))
+    if (not guards.quoted(target, reading.get("evidence"))
+            or not guards.lesson_objection(before, snapshot(), [requirement], ["mismatch"],
+                    [reading.get("requirement", "")], [reading.get("verdict", "")], [role])):
+        raise GraphError(f"The independent review did not confirm {requirement} on this passage.")
+    return (path[1],) if step else ()
+
+
 def review_claims(source, title, page, complete, trace=None, *, opening=False, topics=None,
-                  revised_answer=False, past_steps=None):
+                  revised_answer=False, past_steps=None, checkpoints=None):
     """No favorable summary can override a failed or missing individual review."""
     if opening:
         if not guards.same_rows(list(page),["notes","question","answer"]):
@@ -391,38 +536,29 @@ def review_claims(source, title, page, complete, trace=None, *, opening=False, t
         for key in topics:
             compare_objective(key, topics[key], page[key], complete, trace, source=source)
         return
-    groups = [{"step":{k:row[k] for k in ("say","label","fact") if k in row}} for row in rows]
-    groups.extend({key:page[key]} for key in ("notes","example") if key in page)
-    groups.extend([dict(question=page["question"],check="Only the assumptions needed to ask this question"),
-                   dict(answer=page["answer"],check=(
-                       "Check the exact question. For each requested procedure, identify its operations. "
-                       "A request to explain a change of units needs the operation on the original reading."))])
+    groups = _page_groups(page, rows)
     if not opening and page.get("layout") == "recall":
         # On recall cards even the spoken question can assert a false
         # premise. Keep the proposed solutions out of this first review.
-        cues = []
-        for group in groups[:len(rows)]:
-            step = group["step"]
-            cue = {k:step[k] for k in ("say","label") if k in step}
-            if ("say" not in cue or not guards.scoped_partition(
-                    list(step), list(cue), ["fact"] if "fact" in step else [])):
-                raise GraphError("Separate every recall prompt from its answer.")
-            cues.append(dict(cue=cue,check="Can this be asked without assuming a false premise?"))
-        _review_groups(source, title, cues, complete, trace, past_steps=past_steps)
+        cues = [_cue(group["step"]) for group in groups[:len(rows)]]
+        _review_groups(source, title, cues, complete, trace, past_steps=past_steps,
+                       checkpoints=checkpoints)
     if opening:
         # Ask the existing recall reader to try to refute the question
         # without seeing the proposed explanation or answer.
         if not guards.scoped_partition(list(page), ["question"], ["notes", "answer"]):
             raise GraphError("Separate the opening quiz from the explanation and key.")
         try:
-            _review_groups(source, title, [dict(cue=dict(say=page["question"]))], complete, trace)
+            _review_groups(source, title, [dict(cue=dict(say=page["question"]))], complete, trace,
+                           checkpoints=checkpoints)
         except ClaimConflict as conflict:
             raise ClaimConflict(["question"], definite=conflict.definite) from conflict
-    _review_groups(source, title, groups, complete, trace, opening=opening, revised_answer=revised_answer)
+    _review_groups(source, title, groups, complete, trace, opening=opening,
+                   revised_answer=revised_answer, past_steps=past_steps, checkpoints=checkpoints)
 
 
 def _review_groups(source, title, groups, complete, trace, *, opening=False, topics=None,
-                   revised_answer=False, past_steps=None):
+                   revised_answer=False, past_steps=None, checkpoints=None):
     items = [dict(id=i,**row) for i,row in enumerate(groups,1)]
     if topics:
         if not opening or len(items) != 1 or not guards.same_rows(list(groups[0]), list(topics)):
@@ -442,13 +578,13 @@ def _review_groups(source, title, groups, complete, trace, *, opening=False, top
             raise GraphError("The objective comparison changed its passages.")
     else:
         context = dict(heading=title, groups=items, request=source)
-        # Only the blind recall pass needs the ordered, public playback cues.
-        # Include them in the protected context before assigning any batches.
-        if past_steps and all("cue" in group for group in items):
+        # Factual groups can also refer to earlier teaching. The exact public
+        # history participates in each affected assignment's checkpoint.
+        if past_steps and any("cue" in group or "step" in group for group in items):
             context["pastSteps"] = past_steps
     before = [encode(context).decode()]
     expected = [str(r["id"]) for r in items]
-    checks = _read_batches(context, [r["id"] for r in items], complete, trace)
+    checks = _read_batches(context, [r["id"] for r in items], complete, trace, checkpoints=checkpoints)
     initial = {r["id"]:(r["verdict"], r["scope"]) for r in checks}
     for attempt in range(2):
         actual = [str(r["id"]) for r in checks]
@@ -463,10 +599,11 @@ def _review_groups(source, title, groups, complete, trace, *, opening=False, top
                 _confirm_answer(context, before, complete, trace, original=not revised_answer)
             if not topics and _quiz_ids(items):
                 from .lesson_objectives import check_quiz
-                if not check_quiz(_quiz_context(context), complete, trace):
+                objections = []
+                if not check_quiz(_quiz_context(context), complete, trace, objections=objections):
                     if revised_answer:
                         raise GraphError("The revised key lacks necessary coverage or support.")
-                    raise ClaimConflict(["answer"], definite=True)
+                    raise ClaimConflict(["answer"], definite=True, objections=objections)
             return
         if not guards.ordered_rows(before,after):
             raise GraphError("The reviewed teaching context changed.")
@@ -488,6 +625,10 @@ def _review_groups(source, title, groups, complete, trace, *, opening=False, top
                     if not guards.confirmed_rejection([old_verdict], [old_scope], [verdict], [scope]):
                         raise GraphError("The teaching claims remain uncertain.")
         # IDs refer to the original groups, even if the reader reordered rows.
-        disputed = [next(iter(groups[r["id"] - 1])) for r in checks
+        rejected = [r["id"] for r in checks
                     if r["verdict"] == "mismatch" or r["scope"] == "assumption"]
-        raise ClaimConflict(disputed, definite="unclear" not in verdicts + scopes)
+        disputed = [next(iter(groups[i-1])) for i in rejected]
+        steps = [i-1 for i, key in zip(rejected, disputed) if key in ("cue", "step")]
+        objections = [(r["id"], r["verdict"], r["scope"]) for r in checks if r["id"] in rejected]
+        raise ClaimConflict(disputed, definite="unclear" not in verdicts + scopes,
+                            steps=steps, objections=objections)

@@ -78,6 +78,154 @@ def stayRepair (l : Logic A B) (oldTarget oldEvent source target event : A) (was
 def quoted (source excerpt : String) : Bool :=
   !excerpt.isEmpty && (source.splitOn excerpt).length > 1
 
+-- The model identifies the primary operation and any text used as data.
+-- A rewrite may move an example within the question, never swap two examples.
+def lessonOperations := ["identify", "define", "classify", "compare", "explain",
+  "predict", "calculate", "construct", "evaluate", "transform", "describe", "recall"]
+
+def taskPassages (source : String) : List String → Bool
+  | [] => true
+  | p :: ps =>
+    if p.isEmpty then false else
+    match source.splitOn p with
+    | [_, after] => taskPassages after ps
+    | _ => false
+
+def lessonBinding (s op evidence : String) (passages : List String)
+    (t action cite : String) (copies : List String) : Bool :=
+  lessonOperations.contains op && quoted s evidence && quoted t cite &&
+  taskPassages s passages && taskPassages t copies && decide (op = action ∧ passages = copies)
+
+theorem lesson_binding_spec (s op evidence : String) (passages : List String)
+    (t action cite : String) (copies : List String) :
+    lessonBinding s op evidence passages t action cite copies = true ↔
+      op ∈ lessonOperations ∧ quoted s evidence = true ∧ quoted t cite = true ∧
+      taskPassages s passages = true ∧ taskPassages t copies = true ∧
+      op = action ∧ passages = copies := by
+  simp [lessonBinding, and_assoc]
+
+-- A generated evidence field can lose the capital at the beginning of a
+-- sentence. Restore only a unique source prefix. Restrict this operation to
+-- multiword excerpts starting with an ASCII title-case word of at least
+-- three letters. Single symbols, short units and initialisms stay exact.
+def initialQuote (source draft literal : String) : Bool :=
+  let word := literal.takeWhile (· != ' ')
+  decide (literal = source.take draft.length ∧
+    3 ≤ word.length ∧ word.length + 1 < literal.length ∧
+    literal.front.isUpper = true ∧ (word.drop 1).toList.all Char.isLower = true ∧
+    draft = String.singleton literal.front.toLower ++ literal.drop 1 ∧
+    quoted source draft = false ∧ quoted (source.drop 1).toLower literal.toLower = false)
+
+theorem initial_quote_spec (source draft literal : String)
+    (h : initialQuote source draft literal = true) :
+    literal = source.take draft.length ∧
+    draft = String.singleton literal.front.toLower ++ literal.drop 1 ∧
+    quoted source draft = false ∧ quoted (source.drop 1).toLower literal.toLower = false := by
+  simp only [initialQuote, decide_eq_true_eq] at h
+  obtain ⟨sourceStart, _, _, _, _, spelling, missing, unique⟩ := h
+  exact ⟨sourceStart, spelling, missing, unique⟩
+
+-- A report selects the objects identified by the source. A classification
+-- considers all objects satisfying the property in the declared domain.
+-- The reader owns those interpretations and counts. Check their consequences.
+abbrev choiceDomain (basis demand count : String) : Prop :=
+  ((basis = "reported" ∨ basis = "classified") ∧
+   (demand = "unique" ∨ demand = "any" ∨ demand = "all") ∧
+   (count = "zero" ∨ count = "one" ∨ count = "many")) ∨
+  ((basis = "other" ∨ basis = "ambiguous") ∧ demand = "none" ∧ count = "na")
+
+abbrev choiceSupported (basis demand count : String) : Prop :=
+  basis ≠ "ambiguous" ∧ (demand = "unique" → count = "one") ∧
+  (demand = "any" → count ≠ "zero")
+
+def questionChoice (basis demand count verdict : String) : Bool :=
+  decide (choiceDomain basis demand count ∧
+    ((verdict = "match" ∧ choiceSupported basis demand count) ∨
+     (verdict = "mismatch" ∧ ¬ choiceSupported basis demand count)))
+
+theorem question_choice_match (basis demand count : String) :
+    questionChoice basis demand count "match" = true ↔
+      choiceDomain basis demand count ∧ choiceSupported basis demand count := by
+  simp only [questionChoice, decide_eq_true_eq]
+  simp
+
+theorem question_choice_mismatch (basis demand count : String) :
+    questionChoice basis demand count "mismatch" = true ↔
+      choiceDomain basis demand count ∧ ¬ choiceSupported basis demand count := by
+  simp only [questionChoice, decide_eq_true_eq]
+  simp
+
+theorem unique_choice (basis count : String) :
+    questionChoice basis "unique" count "match" = true →
+      (basis = "reported" ∨ basis = "classified") ∧ count = "one" := by
+  rw [question_choice_match]
+  simp [choiceDomain, choiceSupported]
+  grind
+
+-- Count generated prose per field. A run of sentence marks ends one
+-- nonempty span. A period inside a number or token is not a boundary.
+-- Spaces and closing punctuation cannot create a trailing sentence.
+def endMarks := ".?!。？！"
+def sentencePadding := " \t\r\n\"'”’»)]}」』】）"
+def sentenceCount (text : String) : Nat :=
+  let chars := text.toList
+  let pairs := chars.zip (chars.drop 1 ++ [' '])
+  let state := pairs.foldl (fun (acc : Nat × Bool) (c, next) =>
+    if endMarks.contains c && !(c == '.' && (next.isAlpha || next.isDigit)) then
+      (acc.1, false)
+    else if sentencePadding.contains c || acc.2 then acc
+    else (acc.1 + 1, true)) (0, false)
+  state.1
+
+def withinLimit (n : Nat) (relation : String) (bound : Nat) : Bool :=
+  decide ((relation = "atMost" ∧ n ≤ bound) ∨ (relation = "atLeast" ∧ bound ≤ n) ∨
+          (relation = "exactly" ∧ n = bound))
+
+def textBound (parts : List String) (unit relation : String) (bound : Nat) : Bool :=
+  decide (parts ≠ []) &&
+    ((unit == "characters" && withinLimit (parts.map String.length).sum relation bound) ||
+     (unit == "sentences" && withinLimit (parts.map sentenceCount).sum relation bound))
+
+theorem text_bound_spec (parts : List String) (unit relation : String) (bound : Nat) :
+    textBound parts unit relation bound = true ↔
+      parts ≠ [] ∧ ((unit = "characters" ∧ withinLimit (parts.map String.length).sum relation bound = true) ∨
+                    (unit = "sentences" ∧ withinLimit (parts.map sentenceCount).sum relation bound = true)) := by
+  simp only [textBound, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq]
+
+theorem exact_limit (n bound : Nat) :
+    withinLimit n "exactly" bound = true ↔ n = bound := by
+  simp [withinLimit]
+
+-- A stylistic objection alone cannot commit an edit. Require a strict
+-- reduction and affirmative independent judgments on both semantic axes.
+def shorterRevision (original candidate meaning improvement : String) : Bool :=
+  decide (0 < candidate.length ∧ candidate.length < original.length ∧
+          meaning = "match" ∧ improvement = "match")
+
+theorem shorter_revision_spec (original candidate meaning improvement : String) :
+    shorterRevision original candidate meaning improvement = true ↔
+      0 < candidate.length ∧ candidate.length < original.length ∧
+      meaning = "match" ∧ improvement = "match" := by
+  simp only [shorterRevision, decide_eq_true_eq]
+
+-- The comparison reader judges fidelity. A second reader sees only the
+-- revised page and must find the nominated requirement satisfied there.
+def resolvedRedundancy (original candidate citation evidence meaning improvement
+    requirement verdict : String) : Bool :=
+  shorterRevision original candidate meaning improvement &&
+  quoted original citation && quoted candidate evidence &&
+  decide (requirement = "redundancy" ∧ verdict = "match")
+
+theorem resolved_redundancy_spec (original candidate citation evidence meaning improvement
+    requirement verdict : String) :
+    resolvedRedundancy original candidate citation evidence meaning improvement requirement verdict = true ↔
+      0 < candidate.length ∧ candidate.length < original.length ∧
+      meaning = "match" ∧ improvement = "match" ∧
+      quoted original citation = true ∧ quoted candidate evidence = true ∧
+      requirement = "redundancy" ∧ verdict = "match" := by
+  simp only [resolvedRedundancy, Bool.and_eq_true, shorter_revision_spec,
+             decide_eq_true_eq, and_assoc]
+
 -- An independently delimited measurement may exclude a trailing description.
 -- Both spans must identify the very same occurrence and the same scale.
 def measuredPrefix (source full amount suffix tail old unit : String) : Bool :=
@@ -505,6 +653,53 @@ def python : String :=
   "def stay_repair(a, b, old_event, x, y, event):\n    return " ++
     stayRepair py "b" "old_event" "x" "y" "event" "a != b" ++ "\n\n\n" ++
   "def quoted(source, excerpt):\n    return bool(excerpt) and excerpt in source\n\n\n" ++
+  "_ASCII_LOWER = str.maketrans('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')\n\n\n" ++
+  "def initial_quote(source, draft, literal):\n" ++
+  "    word = literal.partition(' ')[0]\n" ++
+  "    return (literal == source[:len(draft)] and 3 <= len(word) and len(word) + 1 < len(literal)\n" ++
+  "            and 'A' <= literal[0] <= 'Z' and all('a' <= c <= 'z' for c in word[1:])\n" ++
+  "            and draft == literal[0].lower() + literal[1:] and not quoted(source, draft)\n" ++
+  "            and not quoted(source[1:].translate(_ASCII_LOWER), literal.translate(_ASCII_LOWER)))\n\n\n" ++
+  "_END_MARKS = " ++ (Lean.toJson endMarks).compress ++ "\n" ++
+  "_SENTENCE_PADDING = " ++ (Lean.toJson sentencePadding).compress ++ "\n\n\n" ++
+  "def _sentence_count(text):\n" ++
+  "    count, active = 0, False\n" ++
+  "    for c, following in zip(text, text[1:] + ' '):\n" ++
+  "        if c in _END_MARKS and not (c == '.' and following.isascii() and following.isalnum()):\n" ++
+  "            active = False\n" ++
+  "        elif c not in _SENTENCE_PADDING and not active:\n" ++
+  "            count, active = count + 1, True\n" ++
+  "    return count\n\n\n" ++
+  "def question_choice(basis, demand, count, verdict):\n" ++
+  "    selection = (basis in ('reported', 'classified') and demand in ('unique', 'any', 'all')\n" ++
+  "                 and count in ('zero', 'one', 'many'))\n" ++
+  "    other = basis in ('other', 'ambiguous') and demand == 'none' and count == 'na'\n" ++
+  "    supported = (basis != 'ambiguous' and (demand != 'unique' or count == 'one')\n" ++
+  "                 and (demand != 'any' or count != 'zero'))\n" ++
+  "    return (selection or other) and ((verdict == 'match' and supported)\n" ++
+  "                                     or (verdict == 'mismatch' and not supported))\n" ++
+  "\n" ++
+  "\n" ++
+  "def text_bound(parts, unit, relation, bound):\n" ++
+  "    if not parts or unit not in ('characters', 'sentences'):\n        return False\n" ++
+  "    n = sum(map(len if unit == 'characters' else _sentence_count, parts))\n" ++
+  "    return ((relation == 'atMost' and n <= bound) or (relation == 'atLeast' and bound <= n)\n" ++
+  "            or (relation == 'exactly' and n == bound))\n\n\n" ++
+  "LESSON_OPERATIONS = " ++ reprStr lessonOperations ++ "\n\n\n" ++
+  "def _task_passages(source, passages):\n" ++
+  "    for p in passages:\n" ++
+  "        if not p or source.count(p) != 1:\n            return False\n" ++
+  "        source = source.partition(p)[2]\n" ++
+  "    return True\n\n\n" ++
+  "def lesson_binding(s, op, evidence, passages, t, action, cite, copies):\n" ++
+  "    return (op in LESSON_OPERATIONS and quoted(s, evidence) and quoted(t, cite)\n" ++
+  "            and _task_passages(s, passages) and _task_passages(t, copies)\n" ++
+  "            and op == action and passages == copies)\n\n\n" ++
+  "def shorter_revision(original, candidate, meaning, improvement):\n" ++
+  "    return 0 < len(candidate) < len(original) and meaning == improvement == 'match'\n\n\n" ++
+  "def resolved_redundancy(original, candidate, citation, evidence, meaning, improvement, requirement, verdict):\n" ++
+  "    return (shorter_revision(original, candidate, meaning, improvement) and quoted(original, citation)\n" ++
+  "            and quoted(candidate, evidence) and requirement == 'redundancy' and verdict == 'match')\n\n\n" ++
   "def space_omission(source, fragment):\n" ++
   "    return omitted_quote(source, fragment) and source.replace(' ', '') == fragment.replace(' ', '')\n\n\n" ++
   "def omitted_quote(source, fragment):\n" ++

@@ -5,7 +5,7 @@ from http.client import HTTPConnection, HTTPException
 import json
 
 from .lessons.classroom import COUNT, LEVELS, MAX_SLIDES, MIN_SLIDES, normalize_request, titles
-from .lessons.lesson_validation import STEP_VIEWS
+from .lessons.lesson_validation import PUBLIC_CUE_LIMIT, STEP_VIEWS
 from .providers.illustrations import ENGINES, image_engine, image_path, validate_request as validate_illustration
 from .planner import (
     INPUT, PORT, SCHEMA, STRING, VISUAL_CARDS, clean, encode, normalize, obj, validate, verbatim, visual_cards,
@@ -75,7 +75,7 @@ STUDY["then"] = {"properties": {"args": obj(
 STEP_VIEW = {"type": "string", "enum": list(STEP_VIEWS),
              "description": "Copy for every framed diagram step. Only later steps can keep a previous view."}
 PAST_STEP = optional(obj(stepId=text(8), strokes={"type": "integer", "minimum": 0, "maximum": MAX_MARKS},
-                         cue=text(36)), edited={"const": True}, view=STEP_VIEW)
+                         cue=text(PUBLIC_CUE_LIMIT)), edited={"const": True}, view=STEP_VIEW)
 PAST_PAGE = optional(obj(steps={"type": "array", "minItems": 2, "maxItems": 6, "items": PAST_STEP}), study=STUDY)
 CHAT = optional(CHAT, lessonIndex={"type": "integer", "minimum": 0, "maximum": MAX_SLIDES - 1},
                 stepHistory={"type": "array", "items": PAST_PAGE, "minItems": 1, "maxItems": MAX_SLIDES,
@@ -86,9 +86,13 @@ CHAT["if"] = {"required": ["stepHistory"]}
 CHAT["then"] = {"properties": {"board": {"const": True}}}
 LESSON = optional(LESSON, guided={"type": "boolean"}, sceneVersion={"type": "integer", "const": 1},
                   priorStudy=STUDY,
+                  priorQuestions={**sequence(text(250), 1, MAX_SLIDES - 1),
+                                  "description": "For a guided non-SVG lesson, copy the public quiz question "
+                                                 "of each preceding page in stepHistory order. Omit answer keys."},
                   stepHistory={"type": "array", "items": PAST_PAGE, "maxItems": MAX_SLIDES - 1,
                                "description": "All earlier guided pages in order. Copy step IDs, cumulative strokes, "
                                               "short public cues and any studies. Repeat the last study as priorStudy."})
+LESSON["dependentRequired"] = {"priorQuestions": ["stepHistory"]}
 STEP = optional(obj(text=text(178), strokes={"type": "integer", "minimum": 0, "maximum": MAX_MARKS}),
                 stepId=text(8), card={"type": ["integer","null"], "minimum": 0, "maximum": 5},
                 drawingOmitted={"type": "boolean"}, hold={"type":"boolean"}, view=STEP_VIEW,
@@ -420,6 +424,16 @@ TOOLS = {
                                   "excerpt of the request or return unclear. For a claim citation review "
                                   "with sourceExcerpt, return claimChecks and sourceApplies. For worksheet "
                                   "dependencies, identify complete formulas and quote each named input. "
+                                  "For lessonChoices distinguish what the source identifies from which "
+                                  "items meet a criterion. Report the demanded and eligible choices. "
+                                  "For lessonReview judge page content. For lessonBounds report explicit "
+                                  "length constraints. For lessonRedundancy identify an exact field and "
+                                  "excerpt. For lessonRevision assess meaning and improvement separately. "
+                                  "For lessonPrompts check "
+                                  "disclosure before reveal. For lessonField return the named requirement, "
+                                  "verdict and an exact target excerpt. "
+                                  "For lessonTask identify the primary operation and copy the passages "
+                                  "the learner must inspect, in order. "
                                   "For quizTask cite question roles. For quizResponse cite answered "
                                   "targets and assess conditions, necessity and guarantees.", STATEMENT_READING),
     "formalize_linear": Tool("Compile a universal linear theorem to Lean 4. Use linear_theorem with "

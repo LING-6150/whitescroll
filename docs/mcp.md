@@ -1,6 +1,6 @@
 # Whitescroll MCP reference
 
-[Overview](../README.md) · [Full guide](guide.md) · [Machine settings](guide.md#machine-settings)
+[Overview](../README.md) · [Lean operation reference](lean-operations.md) · [Full guide](guide.md) · [中文调用示例](mcp.zh-CN.md)
 
 Run commands from the repository root. The local examples work without a model. For a live class or shared board, [start the app](guide.md#set-up-the-full-app) first.
 
@@ -118,7 +118,12 @@ The browser includes every committed guided step from the current class when sta
 {"topic":"Forest canopy","level":"Beginner","index":1,"outline":["Layers of a forest"],"slide_count":4,"svg":true,"images":"none","guided":true,"sceneVersion":1,"stepHistory":[{"steps":[{"stepId":"1.1","strokes":0,"cue":"Light at the treetops"},{"stepId":"1.2","strokes":0,"cue":"Shade beneath the canopy"}]}]}
 ```
 
-Copy the original step IDs and cumulative stroke counts from the response. Use the public card label or a short spoken excerpt (up to 36 characters) for each cue. Include the returned `study` alongside `steps` on each page that has one. Also copy the immediately preceding page’s study to `priorStudy` when present. Send exactly `index` pages, excluding inserted boards, chat, edits and draft steps. Omit `stepHistory` for legacy lessons without stable IDs.
+For `generate_lesson` and `ask_tutor`, send committed steps from the current lesson in playback order. Omit `stepHistory` for legacy lessons without stable IDs.
+
+- Copy the original `stepId` and cumulative `strokes` for each step. Use the public card label or a spoken excerpt of up to **210 Unicode code points** for `cue`.
+- Include each page’s returned `study` alongside `steps` when present. Pass the immediately preceding page’s study as `priorStudy`.
+- When generating a new page, send exactly `index` previous pages. Exclude answers, future pages, inserted boards, chat, edits and draft steps.
+- For guided non-SVG lesson generation, include `priorQuestions` with one public quiz question per preceding page. The MCP adapter supplies `sequential` internally.
 
 The server summarizes the steps in playback order within a fixed byte budget. It rebuilds quadratic point names, active connections, blocked nodes, sentence spans and arrows from the supplied diagram data. For a quadratic study it replaces earlier headings and prose excerpts with calculated slopes, vertical intercepts and distances from the anchor. It retains the assigned heading and future outline.
 
@@ -220,6 +225,12 @@ Pass `op`, `title` and `args` to `solve_science`. Supply all listed quantities a
 Both DC operations take a positive voltage and an ordered array of resistances. Keep repeated values when two devices have the same rating. The single-path operation shows each drop as the common current times the corresponding resistance. The parallel operation shows why each branch uses the source voltage and adds all branch currents. Use `parallel_dc` only for this topology. Switches, mixed networks and resistance changes are outside its contract.
 
 For `series_dc`, supply `ohms` as an array. Optionally include `"change":{"index":0,"ohms":8}` in `args` to compare the circuit with an 8 Ω first resistor. Guided lessons use a `circuit` study with component IDs for this case.
+
+For parallel branches, call `solve_science` with these arguments. The branch currents are 3 A, 2 A and 2 A in order, giving 7 A at the source.
+
+```json
+{"op":"parallel_dc","title":"Branch currents","args":{"volts":12,"ohms":[4,6,6]}}
+```
 
 For `measure_study`, set `op` to `study_reading`. Include the original `study` and a `target` in `args`. Omit both `open` and `value` to read the current result. Supply a new numeric `value` for a comparison with `before` readings and a `preview`. Each preview cue gives the spoken text and cumulative drawing count in `strokes`. Set `language` to `en` (default) or `zh`.
 
@@ -328,7 +339,9 @@ The operation covers a side view with all centers on one axis and a shadow that 
 
 ### Editing a shared section
 
-Read the scene first and substitute real IDs for the sample IDs. Include the latest `revision` when editing to detect intervening edits. After each successful edit use its returned revision. The result lists changed IDs, affected links and the sum of absolute x and y displacements in board units. No-op calls add no history entry. If an acknowledgement times out, read the scene again before retrying a relative move.
+Call `wb_get_scene` before each edit. Use the authorized objects, selection and `revision` from that scene. Check `changed`, `affectedLinks` and the reported displacement after an edit. Read the scene again after edits, undo, redo, manual changes or model switches. If an acknowledgement times out, refresh the scene before retrying a relative move. No-op calls add no history entry.
+
+The samples below show separate calls. Replace the IDs and revisions with values from a fresh scene.
 
 Modern client example
 
@@ -338,6 +351,14 @@ Modern client example
 {"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_move_group","arguments":{"target":"car-01","dx":120,"dy":0,"preserveRelations":true,"revision":"v2"}}}
 {"jsonrpc":"2.0","id":27,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"wb_place_relative","arguments":{"target":"annotation","anchor":"last-row","side":"below","gap":16,"align":"center","revision":"v3"}}}
 ```
+
+To reverse a directed link or free arrow, use its own ID. For example, if `wb_get_scene` lists link `edge-3` at revision `r7`, send this request on the initialized connection.
+
+```json
+{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"wb_reverse","arguments":{"target":"edge-3","revision":"r7"}}}
+```
+
+To remove a link, use `wb_delete` with its ID and the current revision. Deleting a node also removes its incident links.
 
 Earlier clients after initialization
 
@@ -668,11 +689,13 @@ Use the original sentence, including punctuation and internal spaces. Copy the t
 
 ### Lessons and follow-ups
 
+Use the same `topic` for `plan_outline`, `generate_lesson` and `ask_tutor`. For example, start with `{"topic":"How does a map show a winding path?","level":"Beginner"}` in `plan_outline`.
+
 For automatic visual selection, call `plan_diagram` with `{"prompt":"Map the dependencies in a publishing workflow","visuals":true}`. The model can return a card plan, an editable `title` and `drawing`, a validated `graphic` or an `image` suggestion. A suggestion does not submit an image job. Optional `art` and `icons` fields on automatic cards reference the illustration library. Omit `visuals` for the original card-only result. In board chat, `ask_tutor` accepts `"board":true,"visuals":true` to enable the same graph and image proposals.
 
 For an ordinary guided lesson, call `generate_lesson` with `{"topic":"Calculate the amount of substance for 24 g with molar mass 12 g/mol.","level":"Intermediate","index":0,"outline":[],"slide_count":3,"images":"none","guided":true,"sceneVersion":1}`. A numerical page uses a registered calculator for its working, example and quiz. The server validates and executes the operation locally. A qualitative page can quote quantities supplied in the topic. Neither mode requires an image provider.
 
-For a guided SVG lesson, call `generate_lesson` with `{"topic":"Reading a quadratic graph","level":"Intermediate","index":0,"outline":[],"slide_count":"auto","svg":true,"images":"none","guided":true,"sceneVersion":1}`. On the next page, increment `index`, append the returned heading to `outline` and reuse `slide_count`. If the result has a `study`, pass it unchanged as `priorStudy`. To include all earlier guided steps, send `stepHistory` in page order. Each entry contains `steps` with the original `stepId`, cumulative `strokes` and a short public `cue` of up to 36 characters, plus that page’s `study` if present. The server checks the order and recalculates supported marks. Use the same arguments with either MCP handshake. See the [protocol and drawing examples](#tools-and-resources).
+For a guided SVG lesson, call `generate_lesson` with `{"topic":"Reading a quadratic graph","level":"Intermediate","index":0,"outline":[],"slide_count":"auto","svg":true,"images":"none","guided":true,"sceneVersion":1}`. On the next page, increment `index`, append the returned heading to `outline` and reuse `slide_count`. Follow [Lesson history](#lesson-history) for `priorStudy` and `stepHistory`. The server checks the order and recalculates supported marks with either MCP handshake.
 
 Guided SVG slides can also include a `view` on each step. Copy the complete sequence when passing history to either tool, for example `{"steps":[{"stepId":"1.1","strokes":2,"cue":"Source","view":"figure"},{"stepId":"1.2","strokes":5,"cue":"Next link","view":"change"},{"stepId":"1.3","strokes":5,"cue":"Continue","view":"keep"}]}`. The first step can show all revealed marks (`figure`) or follow additions (`change`). Later steps can also preserve the preceding region while including additions (`keep`). Older slides can omit the entire sequence. The browser computes the zoom from the actual screen and label sizes. Pan or zoom to take control, then use Fit to resume automatic framing. The class stores the choices without device coordinates.
 
@@ -691,6 +714,26 @@ Lean checks the selected text occurrence, ordered measurements and page transiti
 For diagnostics, the final lesson event reports `pageChecks` and `slideProposals` on these pages. An unchanged measured page can have `slideProposals: 0`. Optional `comparedInputs`, `reviewedInputs`, `readingRepairs`, `pathChecks` and `repaired` identify the checks and corrections that ran.
 
 For a follow-up, `ask_tutor` also accepts public lesson steps. For example, send `{"topic":"Plant growth","level":"Beginner","board":true,"page":"Seeds","question":"What changed?","lessonIndex":0,"stepHistory":[{"steps":[{"stepId":"1.1","strokes":0,"cue":"Dry seed"},{"stepId":"1.2","strokes":0,"cue":"Seed after watering","edited":true}]}]}`. Use the zero-based lesson index and include every completed page through that page. During a partial reveal, omit the current page and put only revealed material in `context`. If no pages are complete, omit both history fields. The browser refreshes these inputs on each request, including after undo or redo. An edited cue records public wording. It cannot change a computed value. Omit a study when the user has detached or removed the diagram.
+
+#### Lesson reviews
+
+Read `whitescroll://schema/statement` and send each review as a separate `validate_statement` call. For a conceptual follow-up, a page review can supply `goal`, `givens`, `conditions`, `units`, `novelty`, `factual` and `evidence`. Check disclosure separately with only the prompts visible. For example, use `{"reading":{"leakage":"match","evidence":"Ask a new practice question."}}` when the quoted words occur in the request. The older `brevity` and `evidence` reading remains available.
+
+| Review | Example arguments |
+| --- | --- |
+| `lessonTask` separates the learning operation from the material under study | `{"reading":{"operation":"identify","passages":["Birds fly."],"evidence":"Which word is the verb?"}}` |
+| `lessonChoices` identifies the selection task for each question, without seeing the answer | `{"reading":{"choices":[{"field":"steps.0.say","basis":"reported","demand":"unique","count":"one"},{"field":"question","basis":"classified","demand":"any","count":"many"}]}}` |
+| `lessonBounds` extracts limits from the request and available paths | `{"reading":{"length":[{"fields":["notes"],"unit":"sentences","relation":"atMost","count":2,"evidence":"Use at most two sentences for the summary."}]}}` |
+| `lessonRedundancy` nominates removable wording on the page | `{"reading":{"redundancy":"mismatch","field":"notes","evidence":"To repeat the same point,"}}` |
+| `lessonRevision` assesses a candidate against the original field | `{"reading":{"candidate":"1","meaningPreserved":"match","improved":"match"}}` |
+
+- For `lessonTask`, read one question without the key or another reading. Select the primary operation from the statement schema. Copy each complete passage the learner needs to inspect in order. Omit enclosing quotation marks and preserve internal punctuation, whitespace, units and case. Use `[]` when no material is supplied. Cite the part that asks for the action. The contract allows up to 12 passages with up to 250 characters each and one excerpt of up to 250 characters. Return `{"reading":{"status":"unclear"}}` if the task is ambiguous.
+- For `lessonChoices`, copy each assigned field once. A `reported` question asks which items a source identifies. A `classified` question asks which items satisfy a property. Count the eligible occurrences (`zero`, `one`, `many`) independently of the requested selection (`unique`, `any`, `all`). Use `other` with `none` and `na` for questions outside this task. Use `ambiguous` with `none` and `na` for conflicting readings with different answers.
+- For `lessonBounds`, use an empty `length` list when the request sets no explicit character or sentence limit.
+- If `lessonRedundancy` finds no repetition, return `match`, an empty `field` and a request excerpt.
+- For `lessonRevision`, select `1`, `2` or `reject`. An independent `lessonField` review checks the assigned requirement against a quotation from the target field. For a `selection` objection, quote the assigned question.
+
+Return `{"reading":{"status":"unclear"}}` when uncertain. A schema-valid reading alone cannot authorize an edit. See the [guard audit](lean-runtime.md#guard-audit) for binding and counting rules and [claim reviews](#claim-reviews) for factual and scope checks.
 
 ### Networks and routes
 
@@ -840,7 +883,37 @@ Check `verified` before presenting the result as a proof. Without native Lean, t
 
 In a guided lesson, the calculation menu can also expose the `chart` branch of `render_plot`. The tool supplies the plotted marks and the worksheet rows. A separate review checks the lesson heading, requested results and teaching text. The host maps the marks to the lesson viewport and keeps the quiz separate.
 
-Read `whitescroll://schema/statement` and call `validate_statement` to validate a second reading. This tool checks the input structure. The planner separately checks the excerpt against the request and compares the formalizations. For a theorem, use `{"reading":{"statement":…,"evidence":"…"}}` with the theorem's `args` as `statement`. For a calculation, supply a verdict on each dimension. For a conceptual follow-up, send `claimChecks` and verbatim source `evidence` inside `reading`. Give each group one integer `id`, a short factual `constraint`, a `verdict` of `match`, `mismatch` or `unclear`, and a `scope` of `supported`, `assumption` or `unclear`. Use `assumption` if a claim requires an unstated condition, even when its facts match. Account for every step, summary, example, quiz premise and answer. The gate requires complete agreement on both judgments. When a request includes `inspect`, use all the supplied groups for context and return rows only for those IDs. Preserve the original IDs even if the first assigned ID is greater than one. Quote the original request in `evidence`.
+#### Reading a calculation
+
+To validate an independent reading of formula inputs, call `validate_operands` with a `reading` object containing `quantities` and `evidence`. Give each quantity a unique `field` path and a numeric `value` in the operation's unit. Array positions start at zero, as in `ohms[0]`. Quote the source in `evidence`. Use `{"reading":{"status":"unclear"}}` for missing inputs. The tool validates the reading's shape. WhiteScroll separately checks the quote against the original request and compares the input values before displaying a calculation.
+
+Read `whitescroll://schema/statement` and call `validate_statement` to validate a second reading. This tool checks the input structure. The planner separately checks the excerpt against the request and compares the formalizations. For a theorem, use `{"reading":{"statement":…,"evidence":"…"}}` with the theorem's `args` as `statement`. For a calculation, supply a verdict on each dimension. For example, a reviewer can confirm all four dimensions of a sum.
+
+```json
+{"reading":{"goal":"match","givens":"match","conditions":"match","units":"match","evidence":"Find the sum of 2 and 3."}}
+```
+
+#### Claim reviews
+
+For a conceptual follow-up, send `claimChecks` and verbatim source `evidence` inside `reading`. Give each group one integer `id`, a short factual `constraint`, a `verdict` of `match`, `mismatch` or `unclear`, and a `scope` of `supported`, `assumption` or `unclear`. Use `assumption` if a claim requires an unstated condition, even when its facts match. Account for every step, summary, example, quiz premise and answer. The gate requires complete agreement on both judgments. When a request includes `inspect`, use all the supplied groups for context and return rows only for those IDs. Preserve the original IDs even if the first assigned ID is greater than one. Quote the original request in `evidence`.
+
+A fact can match while the conclusion depends on an unstated assumption. The following review blocks the claim.
+
+```json
+{"reading":{"claimChecks":[{"id":1,"constraint":"The sign can reverse if the opposing effect dominates.","verdict":"match","scope":"assumption"}],"evidence":"Compare the two effects."}}
+```
+
+When a citation clarification supplies `sourceExcerpt`, read the entire request again. Return `claimChecks` and the boolean `sourceApplies` as the only fields of `reading`. Use `true` if the excerpt identifies the task, `false` if unrelated, or return `{"reading":{"status":"unclear"}}` when uncertain. The planner binds the original passage to the fresh review. It requires the same IDs, factual verdicts and scope judgments. Only the planner can perform that comparison. A successful call to `validate_statement` validates the form of the reply.
+
+```json
+{"reading":{"claimChecks":[{"id":1,"constraint":"The competing effect can reverse the sign.","verdict":"match","scope":"assumption"}],"sourceApplies":true}}
+```
+
+For recall cards the first request contains only `cue` groups. Check the premise of the spoken prompt and its caption without access to the proposed solution. An open question can have a negative answer or several valid answers. A request for a justification can presuppose a false claim. A separate review then checks the full page, including the answers. The host assigns at most three IDs per request and at most two when the context contains composite teaching steps. Every assigned ID needs both judgments. A conflicting clarification cannot approve the disputed draft. If a revision teaches a unit conversion, check the operation, both units and the direction of the ratio.
+
+#### Quiz and worksheet reviews
+
+For a recall repair, use the exact public question. Return `quizTask` points for the tested outcome and named items. Keep their IDs when reading the revision.
 
 For a quiz, make separate `validate_statement` calls. Given “At fixed speed, how does changing distance affect time?” the reader of the question could return the following.
 
@@ -870,13 +943,7 @@ For example, given a worksheet that multiplies a rate in `r1.left` by elapsed ti
 
 The tool checks the response shape. The host verifies each quotation, the permitted ancestors of that result and the complete input coverage against the executed calculation. This reading does not execute arithmetic.
 
-When a citation clarification supplies `sourceExcerpt`, read the entire request again. Return `claimChecks` and the boolean `sourceApplies` as the only fields of `reading`. Use `true` if the excerpt identifies the task, `false` if unrelated, or return `{"reading":{"status":"unclear"}}` when uncertain. The planner binds the original passage to the fresh review. It requires the same IDs, factual verdicts and scope judgments. Only the planner can perform that comparison. A successful call to `validate_statement` validates the form of the reply.
-
-For recall cards the first request contains only `cue` groups. Check the premise of the spoken prompt and its caption without access to the proposed solution. An open question can have a negative answer or several valid answers. A request for a justification can presuppose a false claim. A separate review then checks the full page, including the answers. The host assigns at most three IDs per request and at most two when the context contains composite teaching steps. Every assigned ID needs both judgments. A conflicting clarification cannot approve the disputed draft.
-
-```json
-{"reading":{"goal":"match","givens":"match","conditions":"match","units":"match","evidence":"Find the sum of 2 and 3."}}
-```
+#### Calculation format and units
 
 For a generated Draw or Chat calculation, a reviewer can report a presentation dispute instead of a verdict. Use this form only if a different available format would satisfy the request with the same calculation.
 
@@ -921,6 +988,8 @@ The optional `args.format` controls presentation. MCP retains the ordered workin
 The result includes `drawing`, `steps` and `answer`. Each `dots` mark holds one row, with alternating x and y centers in `points`, a common `radius` and a `color`. The board turns each pair into a separate editable dot. Both array formats include dimensions and the multiplication equation. Use them in automatic Draw and board Chat. Selected-object replies stay within the selection and use text formats. Fixed-layout cards use the working and final result.
 
 To ask for missing data, `validate_response` accepts a reading with `clarification` and `evidence`. The question must fit on one line of at most 160 characters without decimal digits. The planner separately requires the evidence to appear verbatim in the request.
+
+For example, if the request mentions “average speed” and omits the duration, the reviewer could send `{"reading":{"clarification":"What duration was measured?","evidence":"average speed"}}`. A clarification alone cannot authorize a calculation.
 
 ### Lean subject library
 
@@ -1011,6 +1080,12 @@ The slope is −1 m/s². Signed area gives 4 m of displacement. The two triangle
 - For a line specified by successive constant rates, the source reader can submit `lineStages` with `xStart`, `yStart` and ordered `stages` containing `duration`, signed `rate` and a verbatim `excerpt` per interval. Include `stageWork` with both original axis units, `queries`, `language` and `resultsOnly`, plus `scales` and `evidence`. Two source readings must agree. Each interval contributes one endpoint, including holds. For a model proposal only, the verifier can convert the exact signed change of an interval to its absolute level at the same position. A different origin, moved point, missing endpoint or unrelated value fails verification. Direct `render_plot` arguments still require explicit points and retain the submitted values.
 - On a line with strictly increasing numeric coordinates, use `rates` for signed slopes, `decreaseRates` for their negatives, `area` for signed integrals or `distance` for absolute area under a velocity graph. Distance requires a registered speed unit with the matching horizontal time unit. Convert inconsistent scales before making the call.
 - Request one to six distinct tasks in display order. The worksheet supports up to 12 observations, subject to the renderer's own limits. It allows eight lines of working with up to 56 characters per line. Multiple intervals produce a line per interval plus a total for each integral.
+
+For a line that includes a pause, call `render_plot` with these arguments. The level rises 9 cm over 6 h, so the average rate is 1.5 cm/h.
+
+```json
+{"op":"chart","title":"Level","args":{"type":"line","points":[[2,5],[4,5],[8,14]],"work":{"queries":["netChange","averageRate"],"language":"en","xUnit":"h","yUnit":"cm"}}}
+```
 
 For an explicit chart scale, add `scales` to the chart or bars arguments. Each entry describes one numeric axis with one to ten equal intervals. For example, `"scales":[{"axis":"y","lower":-4,"upper":8,"step":2}]` marks seven ticks including both limits. All data must fit, including the baseline of a bar or area calculation and any reference line. The value axis is `y` on vertical bars and `x` on horizontal bars. Omit `scales` or use `[]` for automatic spacing. A crowded bar drawing may require fewer ticks.
 

@@ -367,12 +367,16 @@ class Missing:
                     "The clarified record changed the source facts.")
         return record
 
-    def _shorten(self, result, original, complete, context, trace):
+    def _shorten(self, result, original, complete, context, trace, *, selector=None, limits=()):
         """Request one smaller patch only for valid strings still over their bound."""
-        retry = Missing(instruction=(
-            "The previous wording exceeded the display limit. Give two shorter alternatives "
+        reason = ("Condense the nominated passage within all supplied limits. " if selector
+                  else "The previous wording exceeded the display limit. ")
+        retry = Missing(instruction=(reason +
+            "Give two shorter alternatives "
             "for each field as an array of strings, in preference order. The first should be "
-            "a concise phrase. In the second use shorter synonyms and compact punctuation. "
+            "a concise phrase. In the second use simpler wording. Remove redundancy. "
+            "Use full words. Do not invent abbreviations, acronyms, fragments or ellipses. "
+            "Preserve literal names, established symbols and units exactly. "
             "Preserve each action and what it acts on. Avoid figurative language. "
             "Aim for targetLength, counting spaces and punctuation. Do not repeat the rejected "
             "wording. Keep facts, distinctions, requested names, numbers, units and the original "
@@ -405,6 +409,12 @@ class Missing:
                 {name:item["length"] for name,item in rejected.items()})
         # Do not send other repaired values or let the model edit their paths.
         data = dict(request=context.get("request", context.get("input")), overlength=rejected)
+        if selector:
+            for key in ("focus", "learningTask"):
+                if key in context:
+                    data[key] = context[key]
+        if limits:
+            data["limits"] = limits
         # A quiz key is scoped to its question, which may change the scenario.
         # Keep the same assignment for the writer and independent selector.
         binding = ""
@@ -428,7 +438,8 @@ class Missing:
             "Choose the ID of the most faithful candidate only if it retains every required "
             "fact, action, object, quantity, unit and distinction, in the same language. "
             "Check what each subject does and to what. Reject vagueness, invented facts, "
-            "metaphors replacing technical facts and omissions. The candidate must stand alone. "
+            "metaphors replacing technical facts, omissions, new abbreviations, new acronyms "
+            "and clipped words. Preserve original units and symbols. The candidate must stand alone. "
             "Choose reject if none preserves the meaning or if uncertain." + binding))
         for name, (path, _) in retry.fields.items():
             value = field_value(fixed, path)
@@ -443,10 +454,14 @@ class Missing:
             review.add(path, dict(type="string", enum=["reject", *choices]))
         # Bind the independent decision to a checked literal. The reviewer
         # cannot propose another rewrite or change any other field.
-        selected = review.fill(result, original, complete, data)
+        if selector is None:
+            selected = review.fill(result, original, complete, data)
+        else:
+            require(len(review.fields) == 1, "A passage review requires exactly one field.")
         for name, (path, _) in review.fields.items():
-            key = field_value(selected, path)
             choices = rejected[name]["candidates"]
+            key = (field_value(selected, path) if selector is None else
+                   selector(name, choices, data.get("question")))
             require(isinstance(key, str) and guards.selection(list(choices), [key]),
                     "Could not confirm the meaning of the shortened text for " + name + ".")
             field_value(fixed, path[:-1])[path[-1]] = choices[key]

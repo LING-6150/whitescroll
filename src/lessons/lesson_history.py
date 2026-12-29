@@ -3,8 +3,8 @@ from ..drawing.figures import array, fields, fmt, passage, require, secant_data
 from ..lean.runtime import appendable, quadratic_line
 from ..lean.guards import framing
 from ..engine.operations import MAX_MARKS
-from ..planner import clean, encode
-from .lesson_validation import SlideError
+from ..planner import clean, encode, verbatim
+from .lesson_validation import PUBLIC_CUE_LIMIT, SlideError
 from .study import playback, secant_ends
 from ..subjects.science import QUANTITIES
 
@@ -123,7 +123,7 @@ def summarize(pages, index, svg, prior):
                                                          boundaries[-1] if boundaries else 0, marks, MAX_MARKS),
                     "Out-of-order lesson step or invalid playback boundary.")
             boundaries.append(marks)
-            cues.append(clean(step["cue"], 36))
+            cues.append(verbatim(step["cue"], PUBLIC_CUE_LIMIT))
             if "edited" in step:
                 require(step["edited"] is True, "Only mark changed public cues as edited.")
                 if "study" in page:
@@ -138,8 +138,15 @@ def summarize(pages, index, svg, prior):
     require((pages[-1].get("study") if pages else None) == prior, "Lesson history and prior study disagree.")
     if not result:
         return {}
-    # Up to 12 pages including the current one in chat. Retain every step in order.
-    limit = min(90, 1200 // sum(map(len, result)))
+    # Keep whole public cues while they fit. Share the serialized byte budget
+    # across long cues after reserving the shorter ones at their actual size.
+    budget = 1200
+    sizes = sorted(len(encode(cue)) for row in result for cue in row)
+    for i, size in enumerate(sizes):
+        limit = budget // (len(sizes) - i)
+        if size >= limit:
+            break
+        budget -= size
     context = {"pastSteps": [[_short(cue, limit) for cue in row] for row in result]}
     if views:
         context["priorViews"] = views

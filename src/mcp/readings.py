@@ -2,6 +2,7 @@
 from ..drawing import constructions, data_plots, figures, graphics, linear_plot, measurements, plane_work, polygons, routes
 from ..engine import occurrences, spatial, text_verification
 from ..engine.confirmation import supplied_literals
+from ..engine.lesson_requirements import PAGE_REQUIREMENTS, PRESENTATION, REQUIREMENTS as LESSON_REQUIREMENTS
 from ..engine.operations import MAX_MARKS
 from ..lean import guards, linear, runtime
 from ..planner import encode, obj
@@ -72,7 +73,23 @@ QUIZ_POINT = dict(id={"type":"integer", "minimum":1, "maximum":12}, words=text(2
 QUIZ_OUTCOMES = ("target", "necessity", "sufficiency")
 QUIZ_EXTENT = {"type":"string", "enum":["one","both"]}
 QUIZ_FORCE = {"type":"string", "enum":["absent","justified","assumed","unclear"]}
+# Six cards with three text fields each plus title, notes, example and quiz
+# pair. Permit two bounds per field and whole-page bounds in the same reading.
+LESSON_FIELDS = 6 * 3 + 5
+LENGTH_RULE = obj(fields=sequence(text(64), 1, LESSON_FIELDS),
+                  unit={"type":"string","enum":["characters","sentences"]},
+                  relation={"type":"string","enum":["atMost","atLeast","exactly"]},
+                  count={"type":"integer","minimum":0,"maximum":65536}, evidence=text(600))
+# A lesson has up to six spoken recall questions and one final quiz.
+QUESTION_CHOICE = obj(field=text(64),
+    basis={"type":"string","enum":["reported","classified","other","ambiguous"]},
+    demand={"type":"string","enum":["unique","any","all","none"]},
+    count={"type":"string","enum":["zero","one","many","na"]})
 STATEMENT_FORMS = {
+    # Same 12 independently cited items and 250-character limit as the quiz.
+    "lessonTask": obj(operation={"type":"string", "enum":list(guards.LESSON_OPERATIONS)},
+                      passages=sequence(text(250), 0, 12), evidence=text(250)),
+    "lessonChoices": obj(choices=sequence(QUESTION_CHOICE, 1, 7)),
     "quizTask": obj(quizTask=obj(demand=QUIZ_EXTENT, points=sequence(
         obj(**QUIZ_POINT, role={"type":"string", "enum":[
             "increase","decrease","vary","fixed","condition",*QUIZ_OUTCOMES]}), 1, 12))),
@@ -85,6 +102,17 @@ STATEMENT_FORMS = {
         field={"type":"string", "enum":["notes","question","answer"]}, claims=FORMULA_INPUTS)),
     "statement": obj(statement=LINEAR_STATEMENT, evidence=text(600)),
     "verdict": obj(**CALCULATION_REVIEW),
+    "lessonReview": obj(**dict.fromkeys(PAGE_REQUIREMENTS, REVIEW_AXIS), evidence=text(600)),
+    **{name:obj(**{axis:REVIEW_AXIS}, evidence={**text(600), "description":
+        "One verbatim substring of request for match or the offending field for mismatch. No commentary."})
+       for name, axis in PRESENTATION.items() if name != "lessonRedundancy"},
+    "lessonBounds": obj(length=sequence(LENGTH_RULE, 0, 2 * (LESSON_FIELDS + 1))),
+    "lessonRedundancy": obj(redundancy=REVIEW_AXIS, field=text(64,0), evidence=text(600)),
+    "lessonRevision": obj(candidate={"type":"string","enum":["1","2","reject"]},
+                          meaningPreserved=REVIEW_AXIS, improved=REVIEW_AXIS),
+    "lessonField": obj(requirement={"type":"string", "enum":list(LESSON_REQUIREMENTS)},
+                       verdict=REVIEW_AXIS, evidence={**text(600), "description":
+                           "One verbatim substring of target alone. No commentary."}),
     "claimChecks": obj(claimChecks=CLAIM_CHECKS, evidence=text(600)),
     "claimSource": obj(claimChecks=CLAIM_CHECKS, sourceApplies={
         "type":"boolean", "description":"Does the supplied exact source excerpt identify the original task?"}),
@@ -438,8 +466,14 @@ def reading_tool(description, schema, *, contract=None, relations=None):
         data = args["reading"]
         if data == {"status":"unclear"}:
             return args
+        if schema is STATEMENT_READING and "choices" in data:
+            names = [r["field"] for r in data["choices"]]
+            if not all(k.strip() for k in names) or not guards.distinct(names):
+                raise ValueError("Read each question field once.")
+            # Binding and the consequences of each count belong to the page review.
+            return args
         if schema is STATEMENT_READING and data.keys() & {
-                "sourceApplies", "dependencies", "quizTask", "quizResponse"}:
+                "sourceApplies", "dependencies", "quizTask", "quizResponse", "length", "meaningPreserved", "passages"}:
             # The planner checks these against the frozen source or worksheet.
             # A valid response shape alone cannot approve a passage.
             return args

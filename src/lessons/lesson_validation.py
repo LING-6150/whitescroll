@@ -8,6 +8,8 @@ from ..lean.guards import CLASS_TOPIC_LIMIT, SELECTABLE_KINDS, STEP_VIEWS, objec
 
 
 COUNT = 10  # Earlier saved classes and clients without a slide count.
+# A public edit can replace a cue with a full, non-recall card detail.
+PUBLIC_CUE_LIMIT = 210
 LEVELS = ("Beginner", "Intermediate", "Advanced")
 # Give successive sections different teaching jobs even when a small model
 # would otherwise repeat a mind map for every page.

@@ -563,7 +563,39 @@ export function reviewed(before, after, requested, witness, verdicts) {
  * @param {readonly string[]} occurrences
  */
 export function draft_dispute(goal, givens, conditions, units, occurrences) {
-  return ((goal.length === 1 && ["match"].includes(goal[0]) && units.length === 1 && ["match"].includes(units[0])) && (((givens.length === 1 && ["mismatch"].includes(givens[0]) && conditions.length === 1 && ["match","mismatch"].includes(conditions[0])) || (givens.length === 1 && ["match"].includes(givens[0]) && conditions.length === 1 && ["mismatch"].includes(conditions[0]))) && occurrences.length === 1 && ["answer","notes","example"].includes(occurrences[0])));
+  return (units.length === 1 && ["match"].includes(units[0]) && ((goal.length === 1 && ["match"].includes(goal[0]) && ((givens.length === 1 && ["mismatch"].includes(givens[0]) && conditions.length === 1 && ["match","mismatch"].includes(conditions[0])) || (givens.length === 1 && ["match"].includes(givens[0]) && conditions.length === 1 && ["mismatch"].includes(conditions[0])))) && occurrences.length === 1 && ["answer","notes","example"].includes(occurrences[0])));
+}
+
+/**
+ * @param {readonly string[]} verdict
+ * @param {readonly string[]} scope
+ */
+export function definite_objection(verdict, scope) {
+  return ((verdict.length === 1 && ["mismatch"].includes(verdict[0]) && scope.length === 1 && ["supported","assumption"].includes(scope[0])) || (verdict.length === 1 && ["match"].includes(verdict[0]) && scope.length === 1 && ["assumption"].includes(scope[0])));
+}
+
+/**
+ * @param {readonly string[]} goal
+ * @param {readonly string[]} givens
+ * @param {readonly string[]} conditions
+ * @param {readonly string[]} units
+ * @param {readonly string[]} occurrences
+ */
+export function continuation_dispute(goal, givens, conditions, units, occurrences) {
+  return (occurrences.length === 1 && ["answer","notes","example","step"].includes(occurrences[0]) && (units.length === 1 && ["match"].includes(units[0]) && ((goal.length === 1 && ["mismatch"].includes(goal[0]) && (givens.length === 1 && ["match"].includes(givens[0]) && conditions.length === 1 && ["match","mismatch"].includes(conditions[0]))) || (goal.length === 1 && ["match"].includes(goal[0]) && ((givens.length === 1 && ["mismatch"].includes(givens[0]) && conditions.length === 1 && ["match","mismatch"].includes(conditions[0])) || (givens.length === 1 && ["match"].includes(givens[0]) && conditions.length === 1 && ["mismatch"].includes(conditions[0])))))));
+}
+
+/**
+ * @param {readonly string[]} before
+ * @param {readonly string[]} after
+ * @param {readonly string[]} disputed
+ * @param {readonly string[]} verdict
+ * @param {readonly string[]} witness
+ * @param {readonly string[]} result
+ * @param {readonly string[]} hits
+ */
+export function lesson_objection(before, after, disputed, verdict, witness, result, hits) {
+  return (before.length === after.length && before.every((x, i) => x === after[i]) && (disputed.length === witness.length && disputed.every((x, i) => x === witness[i]) && (verdict.length === 1 && ["mismatch"].includes(verdict[0]) && (verdict.length === result.length && verdict.every((x, i) => x === result[i]) && ((hits.length === 1 && ["step","notes","answer","example"].includes(hits[0]) && disputed.length === 1 && ["goal","givens","conditions","brevity","novelty","leakage","factual"].includes(disputed[0])) || ((hits.length === 1 && ["question"].includes(hits[0]) && disputed.length === 1 && ["brevity","leakage","factual"].includes(disputed[0])) || (hits.length === 1 && ["step","question"].includes(hits[0]) && disputed.length === 1 && ["selection"].includes(disputed[0]))))))));
 }
 
 /**
@@ -630,6 +662,19 @@ export function quiz_support(conditions, necessity, guarantee) {
  */
 export function grounded_review(before, after, requested, witness, verdicts, scopes) {
   return (((before.length === after.length && before.every((x, i) => x === after[i]) && (new Set(requested).size === requested.length && (new Set(witness).size === witness.length && (requested.every(id => witness.includes(id)) && witness.every(id => requested.includes(id)))))) && witness.length === verdicts.length && verdicts.every(v => v === "match")) && witness.length === scopes.length && scopes.every(v => v === "supported"));
+}
+
+/**
+ * @param {readonly string[]} saved
+ * @param {readonly string[]} current
+ * @param {readonly string[]} assigned
+ * @param {readonly string[]} requested
+ * @param {readonly string[]} witness
+ * @param {readonly string[]} verdicts
+ * @param {readonly string[]} scopes
+ */
+export function review_checkpoint(saved, current, assigned, requested, witness, verdicts, scopes) {
+  return (assigned.length === requested.length && assigned.every((x, i) => x === requested[i]) && (requested.length > 0 && requested.length <= 3 && (((saved.length === current.length && saved.every((x, i) => x === current[i]) && (new Set(requested).size === requested.length && (new Set(witness).size === witness.length && (requested.every(id => witness.includes(id)) && witness.every(id => requested.includes(id)))))) && witness.length === verdicts.length && verdicts.every(v => v === "match")) && witness.length === scopes.length && scopes.every(v => v === "supported"))));
 }
 
 /**
