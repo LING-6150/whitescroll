@@ -55,7 +55,7 @@ CHAT = optional(
     board={"type": "boolean", "description": "Allow a sketch and board layout suggestions."})
 STUDY = optional(obj(version=SLIDES | {"minimum": 1},
                      op={"enum": ["workflow", "flow", "annotate", *science.MEASURED]},
-                     args={"type": "object", "maxProperties": 10}),
+                     args={"type": "object", "maxProperties": science.MAX_STUDY_ARGS}),
                  outputs={**sequence(text(48), 1, 3), "uniqueItems":True,
                           "description":"Confirmed worksheet output symbols in display order."})
 STUDY["if"] = {"properties": {"op": {"const": "workflow"}}}
@@ -300,6 +300,12 @@ def verification_contract(name, component=None):
         return TOOLS[name]
     if not isinstance(component, str):
         raise ValueError("Select a named reading.")
+    if name == SKETCH_TOOL and component in ("objects", "stations"):
+        # Keep both scene formats (with or without notes) for scene review.
+        choices = SKETCH_READING["properties"]["reading"]["anyOf"]
+        forms = [row for row in choices if component in row["properties"]]
+        return reading_tool(f"Report {component} and their related fields or status unclear.",
+                            SKETCH_READING, contract=obj(reading={"anyOf":[*forms, UNCLEAR]}))
     if name == COMPONENT_TOOL:
         schema = COMPONENT_READING
     elif name == RESPONSE_TOOL and component in ("language", "calculation", "clarification"):
@@ -318,7 +324,7 @@ def verification_contract(name, component=None):
                             contract=obj(reading={"anyOf":[*choices, UNCLEAR]}))
     elif name == OPERANDS_TOOL and component in (
             "chartType", "readings", "quantities", "outputs", "switchState", "studyAction",
-            "traces", "segments"):
+            "traces", "segments", "rightAngle"):
         schema = OPERAND_READING
     elif name == MARKS_TOOL and component in ("characters", "literals"):
         schema = MARK_READING
@@ -428,7 +434,7 @@ TOOLS = {
                         "[low,high,value,includeLow,includeHigh] with Boolean flags. "
                         "For a full domain use [low,high,includeLow,includeHigh]. Use "
                         "ranges for interval bars and overlaps, inset for uniform borders, "
-                        "trapezoid for perpendicular partitions and region areas, gauge for a calibrated "
+                        "trapezoid for perpendicular partitions with optional areas and rightAngle marker, gauge for a calibrated "
                         "vessel or level on one or two vertical metric scales. "
                         "Supply the operation and its data in one call. "
                         "Use a short topic title without measurements or answers. The renderer labels the results.",

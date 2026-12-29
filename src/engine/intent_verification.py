@@ -186,6 +186,11 @@ def _read(kind, instructions, data, complete, *, verification_tool=None, compone
     from .completeness import structured_reply
     from ..mcp.readings import ConnectorFormat, ExcerptFormat
     from ..mcp_tools import COMPONENT_TOOL, SKETCH_TOOL, SOURCES_TOOL, VERIFICATION_TOOLS, verification_contract
+    if verification_tool == SKETCH_TOOL:
+        required = {"sketch":"objects", "attachments":"stations"}.get(kind)
+        if required is None or component not in (None, required):
+            raise GraphError("Choose a matching sketch or attachment reading.")
+        component = required
     if verification_tool is None:
         verification_tool = COMPONENT_TOOL
         instructions = ("Put the following requested object INSIDE the reading field. "
@@ -3075,11 +3080,15 @@ def _verify_dimensions(kind, args, source, complete, evidence):
                     "first. Set longer to upper, lower or equal according to its position. "
                     "Give wide and narrow as the greater and lesser base lengths, height, unit "
                     "(standard symbol or empty), and offset (center for symmetry, otherwise the "
-                    "specified distance between left endpoints measured horizontally).\n"
+                    "specified distance between left endpoints measured horizontally). "
+                    "For this figure also specify areas (true only for requested regional areas) "
+                    "and rightAngle (true only when asked to mark the perpendicular foot with a "
+                    "right-angle symbol). A perpendicular alone does not request a symbol.\n"
                     + OPERATIONS["gauge"] + "\n" + OPERATIONS["inset"])
     def read():
         reading = _read(kind, instructions, dict(request=source), complete,
-                        verification_tool=OPERANDS_TOOL, evidence=evidence)
+                        verification_tool=OPERANDS_TOOL, evidence=evidence,
+                        component="rightAngle" if kind=="trapezoid" else None)
         if not guards.quoted(source,reading.get("evidence","")):
             raise GraphError(_HINT[kind])
         return measurements.dimensions(reading)
@@ -3089,6 +3098,9 @@ def _verify_dimensions(kind, args, source, complete, evidence):
 
     draft = {"unit":"", **args} if kind=="inset" else args
     display = ("vessel",) if kind=="gauge" else ()
+    if kind == "trapezoid":
+        draft = {**measurements.TRAPEZOID_DISPLAY, **args}
+        display = tuple(measurements.TRAPEZOID_DISPLAY)
     fixed = confirm_display(kind, draft, read(), protected=inputs, reread=read,
                             choices=lambda d:[[k,d[k]] for k in display],
                             revise=lambda d,rows:dict(d, **dict(rows)), evidence=evidence)

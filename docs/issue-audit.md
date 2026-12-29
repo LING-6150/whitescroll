@@ -748,12 +748,39 @@ Eight Chrome runs used the switch control on the original desktop and narrow vie
 
 The first hosted Draw pair produced different node counts. Sol used seven stages and passed the first revision. Flash included a return junction and failed at eight stages. With both junctions requested explicitly, a fresh pair produced two eight-stage diagrams. Both passed when the typed graphs were sent to the updated comparison tool. A separate live Sol Chat request on the selected switch returned a matching preview. These results cover the comparison path. They do not establish that every Draw board supports a direct switch click or that compound drawing passes the full release assessment.
 
+## Visible ratings and requested marks
+
+For [#48](https://github.com/LING-6150/whitescroll/issues/48), compare the source request with the component labels, board and reopened SVG. Keep the label and its component together when scoring. A correct current alone cannot establish that the resistance is visible.
+
+| Check | Observation |
+| --- | --- |
+| Scale the source voltage and all three resistances by the same factor | Both direct SVGs retain the same currents. Each shows its own supply voltage and all three ratings at the correct components. |
+| Open a branch or omit a rating | The disconnected load retains its resistance and shows zero current. Unknown ratings and undetermined currents stay absent. Compact classroom comparisons retain the previous current labels. |
+| Change the last decimal digit of a supplied rating | Both distinct ratings survived the live Sol drawing, including the one on the disconnected branch. Computed currents retain their usual display precision. |
+| Change only the trapezoid display options | With fixed dimensions, each combination of area labels and a right-angle symbol rendered independently. A square marks the foot of the altitude. The direct tool still accepts the earlier argument set. |
+| Alter a validated circuit before rendering | Native and generated runs rejected all seven changes on each of three circuits, including swapped captions, a missing rating and a reversed wire. This checks the projection before the SVG paint order is applied. |
+
+The two [reported drawings](https://github.com/LING-6150/whitescroll/issues/48) ran through Draw Auto on independent blank Chrome boards at 1440 × 900 with GPT-6.2 Sol, generated rules and an 8,192-token output cap. The first submissions took 40.45 s and 12.87 s. The circuit showed 15 V and the correct 3, 8 and 12 Ω loads with currents of 1, 0 and 1 A. The trapezoid showed the three lengths and a square without area labels. Reopening the exported SVGs preserved these details. A separate example with the longer base above omitted both decorations as requested. Another example displayed the individual areas and the square.
+
+The isolated DeepSeek session had no key. A separate running service produced fresh DeepSeek Flash circuit graphs. The updated local tools rendered the ratings and closed the open branch in a temporary comparison. The service's reasoning effort was unobserved. The updated planner and review steps still need end-to-end Flash coverage.
+
+The [#46 follow-up](https://github.com/LING-6150/whitescroll/issues/46#issuecomment-8164119712) separates a sketch reading from hanging chains and a pivot. Each restricted reader accepts uncertainty and rejects the other shape. The direct MCP tool retains both formats. Both stdio generations passed discovery, resource reads, 19 successful calls and three rejected calls each. All six study variants with seven through ten fields now work. Three variants exceeded the earlier runtime limit.
+
+| Additional first submissions with Sol | Outcome |
+| --- | --- |
+| Containment sketch | The geometry and colors were correct. A title appeared despite the request for no words. |
+| A single pivot and a separate two-chain example | Both rendered. The two-support control was withheld. The attachment format permits one pivot. |
+| A bounded interval together with a ray | No drawing after 72.41 s. Sketch review could not identify the subjects. |
+| A parabola together with a horizontal line and their intersections | No drawing after 88.91 s. The response was incomplete or invalid. |
+
+These checks use known examples and controls. The paired Draw and Chat release assessment remains outstanding.
+
 ## Issue status
 
 | Issue | Evidence reviewed | Decision or remaining work |
 | --- | --- | --- |
 | [#46 Draw Auto](https://github.com/LING-6150/whitescroll/issues/46) | [Switch comparisons](#switch-comparisons-for-46) now include the seven-stage circuit and a separate return junction. [Editing checks](#draw-editing-and-sketch-clarification) cover export and privacy. | Keep open. Check compound figures, source-grounded names across paraphrases and the full independent assessment. |
-| [#48 Correctness](https://github.com/LING-6150/whitescroll/issues/48) | The [calculation review](#why-48-stays-open) found that both models invoked tools on all six requests and completed four each. The [earlier class review](#calculation-coverage-and-page-reviews) found repeated reviews during page generation. | Keep open. Check complete, separately labeled results and repeat the paired 30-case assessment. |
+| [#48 Correctness](https://github.com/LING-6150/whitescroll/issues/48) | [Visible ratings and requested marks](#visible-ratings-and-requested-marks) cover the two reported omissions. The [calculation review](#why-48-stays-open) found that each model completed four of six requests. | Keep open. Check complete, separately labeled results and repeat the paired 30-case assessment. |
 | [#53 Reversible experiments](https://github.com/LING-6150/whitescroll/issues/53) | [Class recordings](#new-class-recordings-and-circuit-labels) cover circuit changes, playback, pen and undo. [Motion comparisons](#motion-comparisons-and-selected-input-checks) add time limits and gap predictions to the quadratic and [switch checks](#switch-comparisons-and-calculator-output). | Closed after an isolated agent recorded two predictions and verified six scenarios with narration. |
 | [#54 First use](https://github.com/LING-6150/whitescroll/issues/54) | [Windows trial and hosted checks](#offline-examples-and-first-visit) include two exported lessons, precomputed comparisons and the original ramp and algebra. The [offline review materials](#offline-review-materials) include a tested observer sheet. | Closed after all five agents completed both first-use activities. Windows was the tested platform. |
 | [#1 Editable sketches](https://github.com/LING-6150/whitescroll/issues/1) | The [follow-up](#editable-sketch-follow-up-for-1) passed the binding, placement, painted-edge and readability checks. [Placement checks](#placement-roles-and-model-clarification) separate model intent, execution and completion. | All three acceptance targets met. Keep the six readability false alarms visible in future comparisons. |

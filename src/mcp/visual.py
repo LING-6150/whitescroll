@@ -237,6 +237,7 @@ def relationship_schema():
 OPERAND = {"type":"number","minimum":-1000000,"maximum":1000000}
 METRIC = {"type":"string","enum":list(runtime.UNITS)}
 SCALE = obj(unit=METRIC, start=OPERAND, end=OPERAND, step=OPERAND)
+TRAPEZOID_DISPLAY = dict(areas={"type":"boolean"}, rightAngle={"type":"boolean"})
 DIMENSIONS = dict(
     gauge=dict(scales=sequence(SCALE,1,2), level=obj(value=OPERAND,unit=METRIC), vessel={"type":"boolean"}),
     trapezoid=dict(top=OPERAND, bottom=OPERAND, height=OPERAND, unit=text(6,0),
@@ -329,6 +330,7 @@ def geometry_schema():
                             name={**name,"description":"Original given point name. Copy exactly."},
                             footName={**name,"description":"Optional separate name for the computed foot."}))
     kinds.update({k:obj(**v) for k,v in DIMENSIONS.items()})
+    kinds["trapezoid"] = optional(kinds["trapezoid"], **TRAPEZOID_DISPLAY)
     kinds["inset"]["required"] = ["width","height","margin"]
     return operation_schema(kinds)
 

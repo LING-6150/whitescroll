@@ -183,7 +183,7 @@ def _terminal(sign, label):
     return sign + " " + label
 
 
-def solve(args, paths, names, blocked):
+def solve(args, paths, names, blocked, *, compact=False):
     """Only independent series branches across one ideal source have a known current here."""
     labels = names.copy()
     if "parallel" in args:
@@ -249,15 +249,20 @@ def solve(args, paths, names, blocked):
         require(guards.loaded_branch(list(ids), loads), "Each branch needs a load. Short circuits are unsupported.")
     active = [ids for ids, live in zip(branches, conducting(paths, blocked), strict=True) if live]
     connected = leads.union(*active) if active else set()
-    known = volts and connected.intersection(loads) <= resistance.keys()
-    if known and active and len(paths) == 1:
+    known = volts is not None and connected.intersection(loads) <= resistance.keys()
+    rated_series = known and len(active) == len(paths) == 1
+    # Use the validated input numbers for ratings, even with no current.
+    # Only calculated readings use the rounded display format. Compact
+    # lesson rows retain their existing space for parallel branch currents.
+    if volts is not None and (not compact or rated_series):
+        labels[positive] += f" · {args['volts']} V"
+    if rated_series:
         from .science import series_readings
         measured = series_readings(dict(args, routes=paths, blocked=blocked))
         require(measured is not None, "The series readings require one complete rated path.")
         _, current, drops = measured
-        labels[positive] += f" · {fmt(volts)} V"
         for key, drop in drops.items():
-            labels[key] += f" · {fmt(current)} A · {fmt(resistance[key])} Ω · {fmt(drop)} V"
+            labels[key] += f" · {fmt(current)} A · {args['ohms'][key]} Ω · {fmt(drop)} V"
         return State(labels, types, prefix, suffix)
     current = {}
     if active and known:
@@ -273,9 +278,11 @@ def solve(args, paths, names, blocked):
             labels[k] += " · 0 A"
         elif k in current:
             labels[k] += " · "+fmt(current[k])+" A"
+        if k in resistance and not compact:
+            labels[k] += f" · {args['ohms'][k]} Ω"
     return State(labels, types, prefix, suffix)
 
 
-def for_graph(graph):
+def for_graph(graph, *, compact=False):
     return solve(graph["circuit"], graph["paths"], {n["id"]: n["label"] for n in graph["nodes"]},
-                 graph.get("blocked", []))
+                 graph.get("blocked", []), compact=compact)

@@ -338,8 +338,10 @@ each up to 4 characters). Never supply coordinates or repeat the first name at t
 rightAngles lists the vertex names to mark with a square. sides lists {start,end,label}
 with both endpoint names and the exact supplied side caption including spaces and units.
 Use [] for unused arrays. No inferred lengths, extra labels, scale drawing or calculations.""",
-    "trapezoid": """trapezoid divided by perpendiculars, with dimensions and individual region areas.
-args: top, bottom, height, offset and unit (standard length symbol or ""). Copy the edge
+    "trapezoid": """trapezoid divided by perpendiculars, with dimensions.
+args: top, bottom, height, offset, unit (standard length symbol or ""), areas and rightAngle.
+Set areas true only for requested region areas. Set rightAngle true only for a requested
+right-angle symbol at the foot of the height. Include both booleans. Copy the edge
 at the TOP into top and the edge at the BOTTOM into bottom. Either edge may be longer.
 Never sort lengths or turn the figure over. offset is "center" for isosceles or symmetric
 figures. Otherwise provide the specified horizontal distance from the longer base's left end

@@ -9,7 +9,7 @@ from ..subjects import calculations, logic, optics
 from .core import Tool, sequence, text
 from .visual import (
     BARS, BAR_DISPLAY, COMPUTED_BARS, COPY_ENDPOINT, COPY_FIELDS, CURVE, DIMENSION_READINGS,
-    GUIDE, GUIDES, INTERCEPTS, LEVEL_BARS, LITERAL, LOCATION, LOGIC, MIRROR_LINE, OPERAND, PIE,
+    GUIDE, GUIDES, INTERCEPTS, LEVEL_BARS, LITERAL, LOCATION, LOGIC, MIRROR_LINE, OPERAND, PIE, TRAPEZOID_DISPLAY,
     PLANE_PATHS, POLYGON, POSITION, RANGES, REFERENCE_NOTES, ROUTES, SCATTER, SPAN_STYLE,
 )
 
@@ -192,6 +192,7 @@ OPERAND_READING = obj(reading={"anyOf":[
         name=text(8,0),footName=text(8,0),evidence=text(1024)),
     obj(**POLYGON,evidence=text(1024)),
     *(obj(**fields,evidence=text(1024)) for fields in DIMENSION_READINGS.values()),
+    obj(**DIMENSION_READINGS["trapezoid"], **TRAPEZOID_DISPLAY, evidence=text(1024)),
     *(obj(**form,**display,evidence=text(1024)) for form in (BARS, LEVEL_BARS) for display in ({}, BAR_DISPLAY)),
     obj(**PIE,evidence=text(1024)),
     obj(**SCATTER,evidence=text(1024)),

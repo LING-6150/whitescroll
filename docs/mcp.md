@@ -805,7 +805,7 @@ The renderer adds a junction when a common device connects directly to several b
 {"op":"circuit","title":"Parallel branches","args":{"labels":{"p":"Supply","k":"Switch","a":"Lamp","b":"Heater","n":"Return"},"components":{"p":"positive","k":"switch","a":"lamp","b":"resistor","n":"negative"},"routes":[["p","k","a","n"],["p","b","n"]],"blocked":["k"],"loads":["a","b"],"parallel":true,"volts":12,"ohms":{"b":6}}}
 ```
 
-Use `junction` where wires meet and `wire` for an intermediate connection. The returned graph keeps ratings and types under `circuit`. Its `paths` and `edges` describe the external wiring. The separate `cell` mark draws the source. With insufficient ratings, the renderer leaves unknown currents unnumbered. Older graphs without component types retain their general network layout.
+Use `junction` where wires meet and `wire` for an intermediate connection. The returned graph keeps ratings and types under `circuit`. Its `paths` and `edges` describe the external wiring. The separate `cell` mark draws the source. The schematic places the supplied voltage at the positive terminal and each supplied resistance on its load, even when a switch is open. With insufficient ratings, the renderer leaves unknown currents unnumbered. Older graphs without component types retain their general network layout.
 
 ### Gauges and partitions
 
@@ -817,7 +817,7 @@ For a vertically calibrated gauge, give `render_geometry` one or two scales in l
 
 Choose units from one family. Volume supports mL, cL, dL and L. Length supports mm, cm, dm and m. Mass supports mg, g and kg. Use matching physical endpoints with one to eight complete intervals on each side. A vessel starts at zero. Set `vessel` to false for a vertical bar. The level must lie within the scale. `validate_operands` takes the same fields under `reading` with a verbatim `evidence` excerpt. Two independent readings must agree before the outline can change. Scale order, values and units stay fixed.
 
-For a perpendicular partition, `render_geometry` takes the physical upper and lower base lengths in `top` and `bottom`. Either base can be longer. Use `"center"` for symmetry or supply the horizontal distance between the left endpoints. The shorter base must project inside the longer base. The renderer computes the area of each nonempty region and rejects shapes too small to label.
+For a perpendicular partition, `render_geometry` takes the physical upper and lower base lengths in `top` and `bottom`. Either base can be longer. Use `"center"` for symmetry or supply the horizontal distance between the left endpoints. The shorter base must project inside the longer base. Set `areas` to false to omit region areas and `rightAngle` to true to mark the foot of an altitude. Omitted options retain the original area labels and omit the square. The renderer rejects shapes too small for the selected marks. Include both flags together when supplying display choices to `validate_operands`.
 
 ```json
 {"op":"trapezoid","title":"Cross section","args":{"top":12,"bottom":5,"height":4,"offset":3,"unit":"cm"}}

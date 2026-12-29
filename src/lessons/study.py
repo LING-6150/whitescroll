@@ -55,7 +55,7 @@ def _paths(op, args, count):
     ranks = graphics.layers(graph["nodes"], graph["edges"])
     labels = {o["id"]: o["label"] for o in graph["nodes"]}
     if "circuit" in graph:
-        labels = circuits.for_graph(graph).labels
+        labels = circuits.for_graph(graph, compact=True).labels
     require(ranks and len(ranks) >= 2, "A flow needs at least two forward stages.")
     intervals = len(ranks) - 1
     rows = geometry_rules.path_rows(intervals)

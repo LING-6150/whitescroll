@@ -21,6 +21,8 @@ SCIENCE_INPUTS = {
 }
 QUANTITIES = {**SCIENCE_INPUTS, **library.QUANTITIES}
 MEASURED = ("secant", "circuit", "trajectories", *QUANTITIES)
+# Public measure_study limit, including optional circuit topology and load fields.
+MAX_STUDY_ARGS = 10
 POSITIVE = {"molarMassGPerMol", "volumeL", "initialML", "finalML", "massKg", "volts", "ohms"}
 NONNEGATIVE = {"massG", "moles", "initialMolPerL", "seconds"}
 HALF = Fraction(1, 2)
@@ -225,7 +227,7 @@ def measurement_inputs(value):
     study, target = args["study"], verbatim(args["target"], 8)
     fields(study, "version op args", "outputs")
     require(type(study["version"]) is int and 1 <= study["version"] <= 12, "Invalid study version.")
-    require(isinstance(study["args"], dict) and len(study["args"]) <= 8, "Invalid study arguments.")
+    require(isinstance(study["args"], dict) and len(study["args"]) <= MAX_STUDY_ARGS, "Invalid study arguments.")
     data = study["args"]
     require(isinstance(data.get("components", {}), dict), "Use typed circuit components.")
     switch = study["op"] == "circuit" and data.get("components", {}).get(target) == "switch"

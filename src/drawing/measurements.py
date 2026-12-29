@@ -3,11 +3,17 @@ from fractions import Fraction
 
 from ..lean import guards, runtime as rules
 from ..planner import verbatim
-from .figures import array, exact, fields, inset_data, line, mark, number, require, shade, text
+from .figures import array, exact, fields, flag, inset_data, line, mark, number, require, shade, text
+
+
+# Preserve the original display for direct tools and saved drawings.
+TRAPEZOID_DISPLAY = dict(areas=True, rightAngle=False)
 
 
 def partition(args):
-    fields(args, "top bottom height offset unit")
+    fields(args, "top bottom height offset unit", " ".join(TRAPEZOID_DISPLAY))
+    for key in TRAPEZOID_DISPLAY.keys() & args.keys():
+        flag(args[key])
     top, bottom, height = (number(args[k]) for k in ("top","bottom","height"))
     unit = verbatim(args["unit"], 6, optional=True)
     require(not unit or unit.strip(), "Choose a length unit or an empty string.")
@@ -24,10 +30,10 @@ def trapezoid(args):
     top, bottom, height, left, unit = partition(args)
     narrow, wide = sorted((top,bottom))
     right = wide-narrow-left
-    parts = rules.sections(narrow, wide, left, height/2)
+    display = {**TRAPEZOID_DISPLAY, **args}
     scale = min(636/wide, 254/height)
     h, w = height*scale, wide*scale
-    require(h>=116, "The height is too small for the area labels.")
+    require(h>=116 if display["areas"] else h>=48, "The height is too small for the requested marks.")
     x0, x3 = 392-w/2, 392+w/2
     x1, x2 = x0+left*scale, x3-right*scale
     y0, y1 = 200-h/2, 200+h/2
@@ -40,6 +46,16 @@ def trapezoid(args):
     for x,overhang in ((x1,left),(x2,right)):
         if overhang:
             out.append(line("blue", x,a, x,b))
+    if display["rightAngle"]:
+        # Put the square inside the rectangular region, on a projected
+        # altitude when available. For equal bases the side is the altitude.
+        x, dx = (x1, 16) if left or not right else (x2, -16)
+        require(x2-x1 >= abs(dx)+4, "The projected base is too narrow for the right-angle mark.")
+        y = b-abs(dx) if a < b else b+abs(dx)
+        out.append(line("blue", x,y, x+dx,y, x+dx,b))
+    if not display["areas"]:
+        return out, ""
+    parts = rules.sections(narrow, wide, left, height/2)
     suffix = unit+"²" if unit else ""
     answers = []
 
