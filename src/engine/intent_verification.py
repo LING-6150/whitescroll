@@ -515,7 +515,7 @@ def clarified_read(kind, instructions, data, complete, *, clarification, evidenc
         # A new citation cannot authorize a change to any geometric operand.
         def operands(reading):
             return [{k: v for k, v in reading.items() if k != "evidence"}]
-        if not guards.ordered_rows(operands(first), operands(fresh)):
+        if not agree(operands(first), operands(fresh), [], [], []):
             raise GraphError("Clarifying the citation changed the geometry.")
     return fresh
 
