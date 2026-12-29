@@ -97,3 +97,51 @@ export async function demoFetch(path,options={}){
   }
   return Response.json({error:'This feature requires the Whitescroll server.'},{status:404});
 }
+
+// The first screen can name a lesson, as in board.html#circuit. Open it through
+// the page's own controls, so saving, reuse and playback follow a normal click.
+const lessons={
+  friction:{shows:owner=>owner.inclineDemo,open(shelf){
+    const {books,lastRamp}=shelf,ramps=books.filter(lessons.friction.shows);
+    // Try ramp only appears on the algebra lesson. Elsewhere, use the library.
+    if(lessons.parabola.shows(books[shelf.active]))return byId('demoSwitch').click();
+    byId('library').click();
+    const saved=ramps.find(owner=>owner.id===lastRamp)??ramps[0];
+    if(!saved)byId('resources').click();
+    document.querySelector(`#resourceLibrary [data-choice="${saved?'book'+books.indexOf(saved):'inclineDemo'}"]`).click();
+  }},
+  parabola:{shows:owner=>owner.state.pages.some(page=>page.lesson?.completeSquare),
+    open(){byId('demoSwitch').click();}},
+  circuit:{shows:owner=>owner.exampleId===circuitId(),open(){
+    const samples=byId('demoSamples');
+    samples.value=circuitId();
+    samples.dispatchEvent(new Event('change'));
+  }}
+};
+const byId=id=>document.getElementById(id);
+const circuitId=()=>examples.find(({label})=>label==='Series circuit').file.book.state.pages[0].id;
+async function openLesson({shows,open}){
+  try{
+    const {shelf,book}=await import('../lessons/classroom.js');
+    if(shows(book()))return;
+    open(shelf);
+    // Opening waits for the storage lock. Give up if saving is unavailable.
+    for(let wait=0;wait<1500&&!shows(book());wait+=20)await new Promise(done=>setTimeout(done,20));
+  }finally{reveal();}
+}
+const reveal=()=>document.documentElement.removeAttribute('data-opening');
+if(globalThis.document){
+  const name=location.hash.slice(1);
+  if(Object.hasOwn(lessons,name)){
+    // Forget the name once it is read. A reload then keeps the visitor's own place.
+    history.replaceState(history.state,'',location.pathname+location.search);
+    // Cover the lesson that was open before, so the page never flashes it.
+    document.documentElement.setAttribute('data-opening','');
+    setTimeout(reveal,4000);
+    // The switch appears when the whiteboard has finished starting.
+    new MutationObserver((_,observer)=>{
+      observer.disconnect();
+      openLesson(lessons[name]);
+    }).observe(byId('demoSwitch'),{attributeFilter:['hidden']});
+  }
+}

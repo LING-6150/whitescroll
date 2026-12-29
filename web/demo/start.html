@@ -27,7 +27,7 @@
   <div class="sentence">A Moon of radius 30 passes 250 from Earth. Where does its shadow fall?</div>
   <noscript><p>This demo needs JavaScript to draw.</p></noscript>
   <div class="view"><div class="figure"></div><dl class="facts" hidden></dl></div>
-  <div class="say"><div class="message" aria-live="polite"></div><div class="links"><button id="showCall" aria-expanded="false">Show the tool call</button><button id="copyLink">Copy link</button><button id="saveFigure">Save SVG</button><a id="lesson" href="#board" hidden><span>Take <span class="far">the </span>lesson</span></a></div></div>
+  <div class="say"><div class="message" aria-live="polite"></div><div class="links"><button id="showCall" aria-expanded="false">Show the tool call</button><button id="copyLink">Copy link</button><button id="saveFigure">Save SVG</button><a id="lesson" href="board.html" hidden><span>Take <span class="far">the </span>lesson</span></a></div></div>
   <ul class="own" hidden></ul>
   <p id="status" role="status"></p>
   <pre class="call" hidden></pre>
@@ -54,14 +54,14 @@
   <div class="about">
     <h2 tabindex="-1">See the reasoning on the whiteboard.</h2>
     <p>This page changes one figure at a time. The whiteboard explains it step by step, and you can draw on it, ask about a label and export your work. It also needs no account and no AI.</p>
-    <a class="open" href="board.html">Open the whiteboard</a>
-    <p class="fine">It opens in this tab with its own numbers. Your browser’s Back button brings you back here with your figure unchanged.</p>
+    <a class="open" id="openBoard" href="board.html">Open the whiteboard</a>
+    <p class="fine">Each lesson opens in this tab with its own numbers. Your browser’s Back button brings you back here with your figure unchanged.</p>
   </div>
   <dl class="lessons">
-    <div data-lesson="friction"><dt>Friction</dt><dd>Opens on your first visit. Choose <b>Switch to uphill</b> to predict the force yourself.</dd></div>
-    <div data-lesson="parabola"><dt>Parabola</dt><dd>Choose <b>Try algebra</b> to see where the two equations come from.</dd></div>
-    <div data-lesson="circuit"><dt>Circuit</dt><dd>Under <b>Examples</b>, choose <b>Series circuit</b>. Then tap a resistor to compare values.</dd></div>
-    <div><dt>Kinetic energy</dt><dd>Also under <b>Examples</b>. Find out what a little more speed does.</dd></div>
+    <div data-lesson="friction"><dt><a href="board.html#friction">Friction</a></dt><dd>Choose <b>Switch to uphill</b> to predict the force yourself.</dd></div>
+    <div data-lesson="parabola"><dt><a href="board.html#parabola">Parabola</a></dt><dd>See where the two equations come from, then choose <b>Explore graph</b>.</dd></div>
+    <div data-lesson="circuit"><dt><a href="board.html#circuit">Circuit</a></dt><dd>Tap a resistor to compare values.</dd></div>
+    <div><dt>Kinetic energy</dt><dd>On the whiteboard, look under <b>Examples</b>. Find out what a little more speed does.</dd></div>
   </dl>
 </section>
 <section id="run">
