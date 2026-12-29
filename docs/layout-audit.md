@@ -12,6 +12,15 @@ python -B -m src.layout_audit tmp/scene.json --html tmp/layout.html
 
 The command prints JSON. It accepts up to 2 MiB, 256 scenes and 512 objects per scene. The report counts all findings and lists the first 256 per scene. Open the optional HTML report locally. Pick a new filename each time to avoid overwriting an earlier report. Both outputs can contain board text.
 
+## Review the current view
+
+Wait for fonts to load and capture the board at each zoom and window size you want to check. The optional `render.view` describes visible SVG text within each object. It excludes hidden answers and text inside nested SVG artwork. Older scenes and browsers without visibility measurements skip these two checks.
+
+- `small-screen-text` means `minFontPx` is below 8 CSS pixels at this zoom. The existing `minFontSize` uses board units.
+- `crowded-lines` means two line boxes in one object overlap by more than one third in both directions. For each pair, divide the shared width by the narrower width and the shared height by the shorter height. The highest of the pairs' smaller fractions is `lineOverlap`.
+
+These are review thresholds. Browser boxes can include empty space above or below the letters, especially with mixed fonts. Inspect the original before deciding to move anything. The audit never edits an object, changes a revision or resizes the board.
+
 ## Try a small example
 
 Use this scene as `tmp/scene.json` to see a straight arrow cross the middle of a label. The arrow endpoints are relative to the arrow's origin. The browser's text bounds use board coordinates.

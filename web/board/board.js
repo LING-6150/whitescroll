@@ -50,9 +50,30 @@ function tip(o,b){
   return {...o,x:left,y:top,w:Math.abs(x-u),h:Math.abs(y-v),ax:x-left,ay:y-top,bx:u-left,by:v-top};
 }
 
-// Use actual browser glyph bounds, independent of zoom and scroll.
-function metrics(group,o){
+// Measure only visible board text for the current view. Nested illustrations
+// and hidden answers are not lines of the surrounding card. A broad overlap
+// in both axes distinguishes overprinting from adjacent columns and leading.
+function lineOverlap(lines){
+  let largest=0;
+  lines.sort((a,b)=>a.top-b.top);
+  for(let i=0;i<lines.length;i++){
+    const a=lines[i];
+    for(let j=i+1;j<lines.length&&lines[j].top<a.bottom;j++){
+      const b=lines[j];
+      const w=Math.min(a.right,b.right)-Math.max(a.left,b.left);
+      if(w<=0)continue;
+      const h=Math.min(a.bottom,b.bottom)-b.top;
+      largest=Math.max(largest,Math.min(w/Math.min(a.width,b.width),h/Math.min(a.height,b.height)));
+    }
+  }
+  return Math.min(1,largest);
+}
+
+// Keep measurements for proposed edits independent of viewport and zoom.
+function metrics(group,o,inspect=false){
   let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity,size=Infinity,overflow=false;
+  const lines=[];
+  let pixels=Infinity;
   const inverse=group.getCTM().inverse();
   for(const node of group.querySelectorAll('text')){
     if(!node.textContent)continue;
@@ -61,16 +82,27 @@ function metrics(group,o){
     const a=new DOMPoint(box.x,box.y).matrixTransform(matrix);
     const b=new DOMPoint(box.x+box.width,box.y+box.height).matrixTransform(matrix);
     left=Math.min(left,a.x);right=Math.max(right,b.x);top=Math.min(top,a.y);bottom=Math.max(bottom,b.y);
-    const font=parseFloat(getComputedStyle(node).fontSize)*Math.hypot(matrix.c,matrix.d);
+    const em=parseFloat(getComputedStyle(node).fontSize);
+    const font=em*Math.hypot(matrix.c,matrix.d);
     size=Math.min(size,font);
     overflow ||= node.hasAttribute('textLength');
+    if(inspect&&node.ownerSVGElement===group.ownerSVGElement&&
+        node.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})){
+      const rect=node.getBoundingClientRect(),screen=node.getScreenCTM();
+      if(rect.width>0&&rect.height>0&&screen){
+        lines.push(rect);
+        pixels=Math.min(pixels,em*Math.hypot(screen.c,screen.d));
+      }
+    }
   }
   if(!Number.isFinite(size))return null;
   // Timeline markers are intentionally outside the card.
   const margin=o.layout==='timeline'?68:2;
   const round=n=>Math.round(n*1000)/1000;
-  return {bounds:{x:o.x+round(left),y:o.y+round(top),w:round(right-left),h:round(bottom-top)},minFontSize:round(size),
+  const result={bounds:{x:o.x+round(left),y:o.y+round(top),w:round(right-left),h:round(bottom-top)},minFontSize:round(size),
     overflow:overflow||left < -margin||top < -margin||right>o.w+margin||bottom>o.h+margin};
+  if(lines.length)result.view={minFontPx:round(pixels),lineOverlap:lineOverlap(lines)};
+  return result;
 }
 
 function measure(o){
@@ -105,7 +137,7 @@ export function scene(page,revision,world,selected){
     if(selected.has(o.id))item.selected=true;
     const node=nodes.get(o.id);
     if(node&&o.text!=null){
-      const render=metrics(node,o);
+      const render=metrics(node,o,true);
       if(render)item.render=render;
     }
     return item;

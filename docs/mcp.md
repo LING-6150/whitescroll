@@ -62,7 +62,7 @@ Use `tools/list` to discover the [tools and their schemas](https://modelcontextp
 | `generate_illustration` | Supply a `scene` and optional `engine`. `imagegen` sends the scene to OpenAI. `krea2` renders locally. Omitting the engine prefers ImageGen when configured. |
 | `illustration_status` | Pass the returned `id` to check progress. Once ready, read the returned `uri` with `resources/read`. |
 | `get_status` | Send empty arguments for provider, model and renderer readiness. |
-| `wb_get_scene` | Send `{}` to read the shared page, current revision, canvas and editable objects. Rendered text reports bounds, minimum font size in board units and overflow. |
+| `wb_get_scene` | Send `{}` to read the shared page, current revision, canvas and editable objects. Rendered text reports bounds, minimum font size in board units and overflow. Optional `render.view` gives the minimum visible font size in CSS pixels and a line overlap score from 0 to 1. |
 | `wb_move` | Translate `target` by `dx` and `dy`. Positive y points down. |
 | `wb_move_group` | Move `target` and optional additional IDs in `members`. By default follow explicit dependents recursively. Setting `preserveRelations` to false requires naming any necessary dependents yourself. |
 | `wb_resize` | Set absolute `width` and `height`, keeping the top left fixed. Fixed-size objects reject unsupported changes. |
@@ -340,6 +340,8 @@ The operation covers a side view with all centers on one axis and a shadow that 
 ### Editing a shared section
 
 Call `wb_get_scene` before each edit. Use the authorized objects, selection and `revision` from that scene. Check `changed`, `affectedLinks` and the reported displacement after an edit. Read the scene again after edits, undo, redo, manual changes or model switches. If an acknowledgement times out, refresh the scene before retrying a relative move. No-op calls add no history entry.
+
+For example, `"view": {"minFontPx": 7.5, "lineOverlap": 0}` inside an object's `render` describes small text at the current zoom. Capture another scene after zooming, even when the revision stays the same. The [layout audit](layout-audit.md) accepts older scenes without these measurements.
 
 The samples below show separate calls. Replace the IDs and revisions with values from a fresh scene.
 

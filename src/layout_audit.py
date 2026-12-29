@@ -15,6 +15,8 @@ from itertools import combinations
 import json
 from pathlib import Path
 
+from .lean.generated import geometry_rules
+
 
 def number(data, key):
     n = data.get(key)
@@ -94,6 +96,18 @@ def audit(scene):
                     raise ValueError("Invalid render metrics")
                 if render["overflow"]:
                     flag("text-overflow", key)
+                if "view" in render:
+                    view = render["view"]
+                    if not isinstance(view, dict) or view.keys() != {"minFontPx", "lineOverlap"}:
+                        raise ValueError("Invalid view measurements")
+                    pixels = number(view, "minFontPx")
+                    overlap = number(view, "lineOverlap")
+                    if pixels < 0 or not 0 <= overlap <= 1:
+                        raise ValueError("View measurements are outside their allowed ranges")
+                    if geometry_rules.small_text(pixels):
+                        flag("small-screen-text", key)
+                    if geometry_rules.crowded_lines(overlap):
+                        flag("crowded-lines", key)
                 box = rect(render.get("bounds"))
             else:
                 if not obj["text"].strip() and not detail.strip():
@@ -129,6 +143,7 @@ text{font:17px system-ui;fill:#163449}.label{fill:#167360;fill-opacity:.16;strok
 between lines. Nested SVG icons may distort these bounds. Dashed boxes use the frame
 as an estimate and skip overflow checks.
 Overflow includes browser text compression. Lines show straight arrow shafts only.
+Small screen text and crowded lines describe the captured view when available.
 Links, icons and ink are omitted. Hover over a box for its text and ID.</p>"""
     flagged = sum(bool(item["findings"]) for item in results)
     yield f'<p><b>Scenes to review · {flagged} / {len(results)}</b></p>'

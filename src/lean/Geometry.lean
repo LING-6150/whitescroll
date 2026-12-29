@@ -523,6 +523,21 @@ theorem percent_spec (start finish p : R) :
   simp only
   constructor <;> intro h <;> grind
 
+-- Read-only warnings for the current view. A font below eight CSS pixels
+-- or more than one third mutual line coverage is a reason to inspect.
+-- The browser measures the two ratios independently of board placement.
+def smallText {A B} (o : Order A B) (mul : A → A → A) (lit : Nat → A) (px scale : A) :=
+  o.lt px (mul (lit 8) scale)
+
+def crowdedLines {A B} (o : Order A B) (mul : A → A → A) (lit : Nat → A) (covered span : A) :=
+  o.lt span (mul (lit 3) covered)
+
+theorem readable_metrics (px scale covered span : Int) :
+    (smallText intOrder (· * ·) Int.ofNat px scale = false ∧
+     crowdedLines intOrder (· * ·) Int.ofNat covered span = false) ↔
+    8 * scale ≤ px ∧ 3 * covered ≤ span := by
+  simp [smallText, crowdedLines, intOrder]
+
 def python : String :=
   let o := Ops.mk (bin "+") (bin "-") (bin "*")
   let ord := Order.mk (bin "<") (bin "==") (bin "or") (bin "and")
@@ -547,6 +562,8 @@ def python : String :=
   "WORKSHEET_BASES = {\n" ++ String.intercalate "\n" (worksheetBases.map fun (name, powers) =>
     "    \"" ++ name ++ "\": " ++ (Lean.toJson powers).compress ++ ",") ++ "\n}\n\n\n" ++
   "def unit_scale(x, p, y, q):\n    return " ++ unitScale o ord "0" "x" "p" "y" "q" ++ "\n\n\n" ++
+  "def small_text(pixels):\n    return " ++ smallText ord o.mul toString "pixels" "1" ++ "\n\n\n" ++
+  "def crowded_lines(overlap):\n    return " ++ crowdedLines ord o.mul toString "overlap" "1" ++ "\n\n\n" ++
   "BAR_OPERANDS = {\n" ++ String.intercalate "\n" pairs ++ "\n}\n\n\n" ++
   "BAR_CHECKS = {\n" ++ String.intercalate "\n" checks ++ "\n}\n\n\n" ++
   "GRID_LIMIT = " ++ toString gridLimit ++ "\n" ++

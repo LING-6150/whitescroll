@@ -147,6 +147,10 @@ Hosted Draw and Chat ask a separate model call to read the original operands wit
 
 ## Guard audit
 
+**Board readability and drag selection.** `Geometry.readable_metrics` characterizes the boundaries for [two read-only warnings](layout-audit.md#review-the-current-view). Lean emits the comparisons in `geometry_rules.py`. The browser measures visible SVG line boxes, font sizes, transforms and the largest pairwise overlap on a scene read. Font hinting and leading can change the measured boxes. The audit treats missing view measurements as unavailable. These thresholds do not gate edits.
+
+`Repair.touches_spec` includes tangent contact with a round stroke. `BoardRepair.lean` emits the squared-distance comparison in `web/board/repair.js`. The browser derives segment distances from the marquee and the same arrowhead geometry, end caps and widths used for painting. The proof covers the comparison. It does not certify SVG measurement, browser hit testing or floating-point distance calculations.
+
 **Metric worksheet coverage.** `Geometry.worksheetScales` generates case-sensitive symbols from a finite prefix list. Length and mass use nano, micro, milli, centi, deci, the base symbol, deca, hecto and kilo. The mass base here is the gram. Both `µ` and `μ` denote micro. The same length factors generate square and cubic units, reciprocal areas, speeds per second and accelerations. For example, a millimetre cubed is a microlitre, and a square hectometre is a hectare. The registry also includes litres through ML, tonnes, subsecond time, density, molar mass and concentration, and energy in Wh, kWh and MWh. Electrical quantities, force, pressure, frequency and energy use engineering prefixes from nano to giga. Capitalization matters for pairs such as `mW` and `MW`.
 
 Lean checks the full list of symbols and exponent aliases for collisions at build time with `native_decide`. The existing exact scale rule checks each conversion at runtime. The server derives its length choices and compatible time and speed axes from the same list as offline class import. The separate two-scale vessel and bar drawing tool retains its own unit choices.

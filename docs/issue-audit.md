@@ -718,6 +718,26 @@ The full suite ran 825 tests, with 822 passes and three skips. All three skipped
 
 The local `draw-review.html` and `draw-review.csv` in run B include 12 exact matches to earlier requests by prompt, model, entry and viewport. The earliest comparison used an older server with later browser assets. Archived provider call counts are unavailable and one timeout has no screenshot. Chrome decoded all 146 image instances offline across 38 comparisons. The viewer reuses images across comparison groups. These focused tests do not refresh the frozen 30-case release scores.
 
+## Editable sketch follow-up for #1
+
+The working tree based on `32ebbc3` passed the three proposed checks for [#1](https://github.com/LING-6150/whitescroll/issues/1) in Chrome 159 on Windows. The binding and placement runs used fixed inputs. The read-only [layout audit](layout-audit.md) used screenshots of the committed SVG at two widths (1440 and 390 CSS pixels), two zoom levels and two font settings. A prior agent review supplied the ratings before the changes. The 96 views are repeated observations of 12 scenes. They give a regression comparison, with no independent human rating or estimate of general accuracy.
+
+| Check | Previous run | Follow-up |
+| --- | ---: | ---: |
+| Fixed sketches, 23 checks per sketch | 12/12 | 12/12 |
+| Placement scripts | 24/24 | 24/24 |
+| Marquees on the arrow wing, highlighter edge and timeline marker | 1/3 | 3/3 |
+| Serious views flagged, target ≥90% | 20/32 | 32/32 |
+| Readable views flagged, limit ≤10% | 4/64 | 6/64 |
+
+All six requested moves changed only the target. Six already aligned cases stayed put. Six unavailable placements and six conflicting writes were refused. The duplicate case applied the first write exactly once. Across the 24 scene and width combinations, the audit preserved the stored objects and all text survived reload. The narrow chart changed scale on reload. SVG and PNG exports were captured separately, including both answer settings for review cards.
+
+Four false alarms came from compressed chart labels and two from mixed-font line boxes on the English card. The audit leaves layout and content alone. Median click-to-two-frame time was 31.94 ms without the extra read and 31.39 ms with a synchronous scene read and audit, with 12 samples each. The difference is smaller than frame timing noise.
+
+Separate live Chat requests tested the Chinese roots-to-leaf chain, a repeated-icon chain and the reversed sequence of plant parts. DeepSeek Flash and GPT-6.2 Sol each produced correct explicit bindings in 3/3 first submissions. Moving the middle icon preserved its label and both directed links through undo, redo and reload.
+
+Two independent stdio clients exercised both protocol generations on a synthetic shared board. The two models alternated in both orders. All 18 first proposals matched the expected edit and arguments, produced the expected changes and reached the second client. The second client rejected every stale write. The existing hosted service supplied model responses. The browser, scene schema and MCP clients used the working tree. The full unit suite remained red. All failing test names also failed on the unmodified base.
+
 ## Issue status
 
 | Issue | Evidence reviewed | Decision or remaining work |
@@ -726,7 +746,7 @@ The local `draw-review.html` and `draw-review.csv` in run B include 12 exact mat
 | [#48 Correctness](https://github.com/LING-6150/whitescroll/issues/48) | The [calculation review](#why-48-stays-open) found that both models invoked tools on all six requests and completed four each. The [earlier class review](#calculation-coverage-and-page-reviews) found repeated reviews during page generation. | Keep open. Check complete, separately labeled results and repeat the paired 30-case assessment. |
 | [#53 Reversible experiments](https://github.com/LING-6150/whitescroll/issues/53) | [Class recordings](#new-class-recordings-and-circuit-labels) cover circuit changes, playback, pen and undo. [Motion comparisons](#motion-comparisons-and-selected-input-checks) add time limits and gap predictions to the quadratic and [switch checks](#switch-comparisons-and-calculator-output). | Closed after an isolated agent recorded two predictions and verified six scenarios with narration. |
 | [#54 First use](https://github.com/LING-6150/whitescroll/issues/54) | [Windows trial and hosted checks](#offline-examples-and-first-visit) include two exported lessons, precomputed comparisons and the original ramp and algebra. The [offline review materials](#offline-review-materials) include a tested observer sheet. | Closed after all five agents completed both first-use activities. Windows was the tested platform. |
-| [#1 Editable sketches](https://github.com/LING-6150/whitescroll/issues/1) | The [editor checks](#editable-sketch-checks) cover 12 fixed cases. [Placement checks](#placement-roles-and-model-clarification) separate model intent, execution and completion. The [offline review](#offline-sketch-and-diagram-review) includes endpoint, tip and label questions. | Improve detection of serious readability failures and marquee selection of painted arrowheads and highlighter edges. |
+| [#1 Editable sketches](https://github.com/LING-6150/whitescroll/issues/1) | The [follow-up](#editable-sketch-follow-up-for-1) passed the binding, placement, painted-edge and readability checks. [Placement checks](#placement-roles-and-model-clarification) separate model intent, execution and completion. | All three acceptance targets met. Keep the six readability false alarms visible in future comparisons. |
 | [#45 Roadmap](https://github.com/LING-6150/whitescroll/issues/45) | Both hosted models identified the correct directed link for 20/20 selections. Generation and correctness remain open. | Review the paired generation and classroom evidence, including interruptions and recovery. Repeat the complete numerical gate after correcting the identified failures. |
 
 ## How to interpret the results

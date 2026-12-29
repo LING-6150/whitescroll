@@ -65,6 +65,8 @@ Worksheets 路 [Classical physics](docs/lean-operations.md#classical-physics-缁忓
 
 Run `python -B -m src.mcp tools` to list the tools without a model. Direct calls validate your arguments and skip the model鈥檚 interpretation. To edit a shared section, enable **Allow MCP edits** and read `wb_get_scene` before each edit.
 
+For a [read-only layout check](docs/layout-audit.md), capture the scene at the zoom you want to review. When available, `render.view` includes the smallest visible font size in CSS pixels and the overlap between lines within each object.
+
 [Connect a client](docs/mcp.md#setup) 路 [Try a tool call](docs/mcp.md#try-a-local-call) 路 [Edit a shared section](docs/mcp.md#editing-a-shared-section) 路 [Development checks](docs/guide.md#development-and-checks) 路 [Design and measurements](RESEARCH.md)
 
 ## License

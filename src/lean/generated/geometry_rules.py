@@ -116,6 +116,14 @@ def unit_scale(x, p, y, q):
     return (((0 < p) and (0 < q)) and ((x * p) == (y * q)))
 
 
+def small_text(pixels):
+    return (pixels < (8 * 1))
+
+
+def crowded_lines(overlap):
+    return (1 < (3 * overlap))
+
+
 BAR_OPERANDS = {
     'add': lambda a, b, p, q: (((a == p) and (b == q)) or ((a == q) and (b == p))),
     'subtract': lambda a, b, p, q: ((a == p) and (b == q)),

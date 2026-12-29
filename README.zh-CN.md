@@ -65,6 +65,8 @@ python -B -m src.server --no-model
 
 运行 `python -B -m src.mcp tools` 即可列出工具，无需模型。直接调用时，系统按规则核对传入的参数，跳过模型读题环节。编辑共享小节前，先打开 **Allow MCP edits**，每次编辑前用 `wb_get_scene` 读取当前白板。
 
+做[只读排版检查](docs/layout-audit.md)时，先调到想检查的缩放比例再读取白板。浏览器能测量可见文字时，`render.view` 会给出每个对象的最小可见字号（CSS 像素）和内部各行文字的重叠程度。
+
 [接入客户端](docs/mcp.md#setup) · [中文调用示例](docs/mcp.zh-CN.md) · [编辑共享小节](docs/mcp.md#editing-a-shared-section) · [开发检查](docs/guide.md#development-and-checks) · [设计与实测](RESEARCH.md)
 
 ## 许可证

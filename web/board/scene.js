@@ -939,16 +939,24 @@ function path(d,color,width){
   return '<path d="'+d+'" stroke="'+color+'" stroke-width="'+width+'" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
 }
 
+// Use the same centreline and round stroke width for painting and selection.
+export const strokeWidth=o=>o.type==='arrow'?3:o.type==='marker'?19:o.weight||3.6;
+// Give a single sample a round cap, just like the end of a longer path.
+export const inkTail=.01;
+export function arrowWings({ax,ay,bx,by}){
+  const angle=Math.atan2(by-ay,bx-ax),head=Math.min(16,Math.hypot(bx-ax,by-ay)*.45);
+  const leg=offset=>[bx-head*Math.cos(angle+offset),by-head*Math.sin(angle+offset)];
+  return [leg(.5),leg(-.5)];
+}
+
 export function strokePath(o){
   if(o.type==='box')return '<rect width="'+o.w+'" height="'+o.h+'" stroke="'+o.color+'" stroke-width="3" fill="none" rx="8"/>';
   if(o.type==='arrow'){
-    const {ax,ay,bx,by}=o,angle=Math.atan2(by-ay,bx-ax);
-    const head=Math.min(16,Math.hypot(bx-ax,by-ay)*.45);
-    const leg = offset=>'L'+(bx-head*Math.cos(angle+offset))+' '+(by-head*Math.sin(angle+offset));
+    const {ax,ay,bx,by}=o,[first,second]=arrowWings(o);
     const tip='M'+bx+' '+by;
-    return path('M'+ax+' '+ay+'L'+bx+' '+by+leg(.5)+tip+leg(-.5),o.color,3);
+    return path('M'+ax+' '+ay+'L'+bx+' '+by+'L'+first.join(' ')+tip+'L'+second.join(' '),o.color,strokeWidth(o));
   }
-  return path('M'+o.points.join(' ')+' l.01 .01',o.color,o.type==='marker'?19:o.weight||3.6);
+  return path('M'+o.points.join(' ')+' l'+inkTail+' '+inkTail,o.color,strokeWidth(o));
 }
 
 export function cardIcon(id,x,y,size){

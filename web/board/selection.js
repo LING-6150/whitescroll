@@ -1,4 +1,5 @@
-import {bounds, footprint, linkPath} from './scene.js';
+import {arrowWings, bounds, footprint, inkTail, linkPath, strokeWidth} from './scene.js';
+import {touchesStroke} from './repair.js';
 import {projectLayers,paintLayers} from './viewport.js';
 import {trackEdits} from './edits.js';
 
@@ -161,12 +162,48 @@ export function hitObject(target,p,objects,selected,tool,zoom){
   return objects.findLast(o=>selected.has(o.id)&&intersects(o,area));
 }
 
+// A segment crossing a closed box has distance zero. Otherwise the nearest
+// pair includes a segment endpoint or a box corner. Work in stroke-local
+// coordinates, without reading the DOM on every pointer event.
+function strokeIntersects(o,area){
+  const l=area.x-o.x,t=area.y-o.y,r=l+area.w,b=t+area.h,radius=strokeWidth(o)/2;
+  const pointGap=(x,y)=>Math.max(l-x,0,x-r)**2+Math.max(t-y,0,y-b)**2;
+  function segment(x,y,u,v){
+    const left=Math.min(x,u),right=Math.max(x,u),top=Math.min(y,v),bottom=Math.max(y,v);
+    if(left>r+radius||right<l-radius||top>b+radius||bottom<t-radius)return false;
+    const dx=u-x,dy=v-y,length2=dx*dx+dy*dy;
+    if(!length2)return touchesStroke(pointGap(x,y),radius);
+    if(left<=r&&right>=l&&top<=b&&bottom>=t){
+      // Test the remaining separating axis, perpendicular to the stroke.
+      const cross=(a,c)=>dx*(c-y)-dy*(a-x);
+      const lo=cross(dy>0?r:l,dx>0?t:b),hi=cross(dy>0?l:r,dx>0?b:t);
+      if(lo<=0&&hi>=0)return true;
+    }
+    const cornerGap=(a,c)=>{
+      const s=Math.max(0,Math.min(1,((a-x)*dx+(c-y)*dy)/length2));
+      return (a-x-s*dx)**2+(c-y-s*dy)**2;
+    };
+    return touchesStroke(Math.min(pointGap(x,y),pointGap(u,v),
+      cornerGap(l,t),cornerGap(l,b),cornerGap(r,t),cornerGap(r,b)),radius);
+  }
+  if(o.type==='arrow'){
+    if(segment(o.ax,o.ay,o.bx,o.by))return true;
+    return arrowWings(o).some(([x,y])=>segment(o.bx,o.by,x,y));
+  }
+  const p=o.points;
+  for(let i=2;i<p.length;i+=2)if(segment(p[i-2],p[i-1],p[i],p[i+1]))return true;
+  const x=p.at(-2),y=p.at(-1);
+  return segment(x,y,x+inkTail,y+inkTail);
+}
+
 export function marqueeSelection(objects,selected,area,add,zoom){
   const ids=new Set(add?selected:[]);
   // A click on empty space clears the selection, even next to an object.
   const moved=Math.hypot(area.w,area.h)*zoom>=3;
   if(moved)for(const o of objects){
-    if(o.type!=='link'&&intersects(o,area))ids.add(o.id);
+    if(o.type==='link')continue;
+    const stroke=o.type==='arrow'||o.type==='marker'||o.type==='pen';
+    if(stroke?strokeIntersects(o,area):intersects(o,area))ids.add(o.id);
   }
   return {ids,moved};
 }

@@ -47,6 +47,16 @@ theorem correct (rows : List Row) :
     rows.all check = true ↔ ∀ r ∈ rows, Fits r := by
   simp [check, Fits, containment, separation, List.all_eq_true, and_assoc, or_assoc]
 
+-- For a round stroke, the squared distance to the nearest centreline
+-- point must be at most the squared radius. Include tangent contact.
+def touches {A B : Type} (le : A → A → B) (mul : A → A → A) (distSq radius : A) :=
+  le distSq (mul radius radius)
+
+theorem touches_spec (distances : List Nat) (radius : Nat) :
+    distances.any (fun d => touches (fun a b => decide (a ≤ b)) (· * ·) d radius) = true ↔
+    ∃ d ∈ distances, d ≤ radius ^ 2 := by
+  simp [List.any_eq_true, touches, Nat.pow_two]
+
 def fields (s : String) : Box String :=
   ⟨s ++ ".left", s ++ ".top", s ++ ".right", s ++ ".bottom"⟩
 
@@ -54,7 +64,9 @@ def browser : String :=
   let op := fun (s x y : String) => x ++ s ++ y
   let inside := containment (op "<=") (op "&&") (fields "a") (fields "b")
   let apart := separation (op "+") (op "<=") (op "||") (fields "a") (fields "b") "g"
-  "const inside=(a,b)=>" ++ inside ++ ";\nconst apart=(a,b,g)=>" ++ apart ++ ";"
+  let hit := touches (op "<=") (op "*") "distanceSquared" "radius"
+  "const inside=(a,b)=>" ++ inside ++ ";\nconst apart=(a,b,g)=>" ++ apart ++ ";\n" ++
+  "export const touchesStroke=(distanceSquared,radius)=>" ++ hit ++ ";"
 
 end Repair
 
