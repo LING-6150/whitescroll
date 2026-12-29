@@ -24,6 +24,18 @@
 #graphicForm footer{position:sticky;bottom:-22px;background:white;padding:12px 0;margin:0 0 -12px}
 #previewGraphic{border:1px solid #cadbd7;color:var(--green)}
 #graphicForm button:disabled{opacity:.55}
+#graphicForm:has(#seriesPanel:not([hidden])) .graphicColumns{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+#seriesViews{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+#seriesViews button,#editSeries{background:#eff7f4;color:var(--green);padding:0 14px;height:34px}
+#seriesViews button[aria-pressed=true]{background:var(--green);color:white}
+#seriesReadings{font-size:14px;font-variant-numeric:tabular-nums;line-height:1.85;overflow-wrap:anywhere}
+#seriesReadings div:nth-child(2){font-size:17px;font-weight:650;color:var(--green);margin-bottom:8px}
+#graphicForm #seriesReason{font-size:15px;line-height:1.55;border-top:1px solid var(--line);padding-top:12px}
+#editSeries{margin-top:16px}
+@media(max-width:680px){
+  #graphicForm:has(#seriesPanel:not([hidden])) .graphicColumns{grid-template-columns:minmax(0,1fr)}
+  #graphicForm:has(#seriesPanel:not([hidden])) .graphicOutput{grid-row:1}
+}
 @media(max-width:680px){
   .graphicColumns{grid-template-columns:minmax(0,1fr);gap:12px}
   #graphicData{height:128px}

@@ -453,6 +453,15 @@ class Handler(BaseHTTPRequestHandler):
             if kind == "edit":
                 data = payload
             elif kind == "graphic":
+                if isinstance(payload, dict) and payload.keys() == {"graph", "series"}:
+                    # An explicit, local comparison never sends graph data to a model.
+                    from .subjects.science import series_preview
+                    spec = payload["series"]
+                    if not isinstance(spec, dict) or spec.keys() != {"language", "target", "ohms"}:
+                        raise ValueError("Supply the language, resistor ID and replacement resistance.")
+                    original = mcp_tools.TOOLS["render_graphic"].call(dict(graph=payload["graph"]))
+                    return self.send(series_preview(original, spec["language"],
+                        dict(target=spec["target"], ohms=spec["ohms"])))
                 data = graphics.validate_request(payload)
                 if "graph" in data and not data["instruction"]:
                     return self.graphic(data)

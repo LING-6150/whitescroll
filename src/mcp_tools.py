@@ -22,7 +22,7 @@ from .subjects import calculations, library, science
 from .mcp.core import Tool, operation_schema, optional, sequence, text
 from .mcp.visual import (
     ARRAY_DRAWING, CHECKED, COMPUTED_BARS, INTERCEPTS, LIBRARY_RESULT, MEASURED, PYTHON_RESULT, READING, SKETCH,
-    SCIENCE_RESULT, SKETCH_ID, SKETCH_LINK, VISUAL_PLAN, calculation_schema, cards_schema, composition_schema,
+    SCIENCE_RESULT, SKETCH_ID, SKETCH_LINK, VISUAL_GRAPHIC, VISUAL_PLAN, calculation_schema, cards_schema, composition_schema,
     geometry_schema, library_schema, plot_schema, relationship_schema, science_schema, shadow_schema,
 )
 from .mcp.readings import (
@@ -105,7 +105,7 @@ PAGE = optional(
              "items":{"oneOf":[SLIDE_MARK,optional(SKETCH_LINK,arrow={"type":"boolean"})]},
              "description":"Validated strokes for a 400 by 400 SVG. Local IDs bind labels and links."},
     icons={"type":"array","items":{"type":["string","null"]}})
-REPLY = optional(obj(answer=STRING), expand={"type": "boolean"}, graphic=graphics.OUTPUT,
+REPLY = optional(obj(answer=STRING), expand={"type": "boolean"}, graphic=VISUAL_GRAPHIC,
                  image={"type": "boolean", "const": True}, motion={"type": "string", "enum": ["up", "down"]},
                  drawing=ARRAY_DRAWING)
 IMAGE_ID = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
@@ -153,7 +153,13 @@ def plan(args):
     result = request("plan", data, stream=True)
     if data.get("visuals") and isinstance(result, dict):
         if set(result) == {"graphic"}:
-            return {"graphic": graphics.render(result["graphic"]["graph"])}
+            raw = result["graphic"]
+            graphic = graphics.render(raw["graph"])
+            if "series" in raw:
+                from .subjects.science import series_preview
+                panel = raw["series"]
+                graphic = series_preview(graphic, panel["language"], panel.get("change"))
+            return {"graphic": graphic}
         if set(result) == {"image"} and result["image"] is True:
             return {"image": True}
         if set(result) == {"title", "drawing"}:

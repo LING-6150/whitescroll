@@ -388,8 +388,13 @@ def shadow_schema():
     return obj(op={"type": "string", "enum": ["shadow"]}, title=text(110), args={"oneOf":[args, point]})
 
 
+_SERIES = dict(language={"type":"string","enum":["en","zh"]}, steps=sequence(STRING,3,8), explanation=STRING)
+VISUAL_GRAPHIC = optional(graphics.OUTPUT, series={"oneOf":[
+    obj(**_SERIES),
+    obj(**_SERIES, change=obj(target=STRING, ohms={"type":"number","exclusiveMinimum":0}),
+        proposed=graphics.OUTPUT, after=sequence(STRING,3,8))]})
 VISUAL_PLAN = {"type": "object", "oneOf": [
-    VISUAL_CARDS, obj(title=text(110), drawing=ARRAY_DRAWING), obj(graphic=graphics.OUTPUT), obj(image={"type": "boolean", "const": True})]}
+    VISUAL_CARDS, obj(title=text(110), drawing=ARRAY_DRAWING), obj(graphic=VISUAL_GRAPHIC), obj(image={"type": "boolean", "const": True})]}
 MEASURED = optional(obj(title=text(110), drawing=SKETCH), answer=STRING)
 CHECKED = obj(title=text(110), drawing=SKETCH, answer=STRING,
               verification=obj(rule={"type":"string","enum":["axis_cut","bar_checks"]},

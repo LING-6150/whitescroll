@@ -94,7 +94,9 @@ For a numerical solution of one equation use linear_equation instead. """ + LINE
 Outputs only total resistance, current, ordered voltage drops and voltage sum. It cannot report power.
 args: volts, ohms (ordered array of 1–6 resistances). Follow the stated physical path from
 positive to negative. When no position is specified, preserve the order of first mention.
-For a replacement include change:{index:zero-based resistor position,ohms:new resistance}. Use the original values in ohms.""",
+For one replacement include change:{index:zero-based resistor position,ohms:new resistance}.
+Use the original values in ohms. The renderer can show both circuits and explain the current
+change. Never guess which of several equal resistors is the target.""",
     "calculate": TEXT_ARITHMETIC + "\n" + DRAWING_FORMAT_GUIDE,
     "vectors": """measured arrows. args: arrows array of {origin:[x,y],length,angle,color}.
 Use a 900 by 400 board, y increasing downwards. Angle is in degrees counterclockwise from right.
@@ -176,8 +178,9 @@ Give terminals plain names without polarity signs. The renderer adds the signs.
 Set components to an ID-to-type object for every part (positive, negative, lamp, resistor, switch,
 junction, wire). Only a terminal or junction can split or merge. Supply blocked with only OPEN switch IDs,
 [] when closed. List every lamp and resistor in loads. Optional volts and ohms (load ID to positive
-resistance). Use stable names for components, without changing readings in their names. Use this
-operation for a schematic even if the request also asks for a numerical reading. Do not guess ratings.""",
+resistance). Use stable names for components, without changing readings in their names.
+For a measured series of unnamed resistors use series_dc, including requests to draw a diagram
+or compare a replacement. This circuit operation depicts a single state. Do not guess ratings.""",
     "network": """connections between named entities. args: labels (ID to name), links (list of [fromID,toID]
 or [fromID,toID,short condition]), checks (default []), optional layout horizontal/vertical/circular.
 Use directed:false for simple connections without arrows. Include each unordered pair once,

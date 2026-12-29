@@ -568,7 +568,7 @@ def confirmed_calculation(proposal, source, request, complete, trace, chat, sele
             targets = scalar_targets(proposal["args"], source, request, complete, trace)
             if targets:
                 raise _NeedsWorksheet
-        if selection is None and proposal["op"] == "series_dc" and "change" not in proposal["args"]:
+        if selection is None and proposal["op"] == "series_dc":
             from .intent_verification import review_client
             schematic = schematic_requested(source, review_client(request, complete), trace)
         checked = review_statement(proposal, source, reference, complete, trace, result=result,
@@ -592,7 +592,19 @@ def confirmed_calculation(proposal, source, request, complete, trace, chat, sele
         from ..subjects.science import series_schematic
         if trace is not None:
             trace["representation"] = "series_dc"
-        return execute(series_schematic(proposal), chat=chat, trace=trace)
+        from .response_review import requested_language
+        from .intent_verification import review_client
+        language = requested_language(source, proposal, review_client(request, complete))
+        circuit = series_schematic(proposal)
+        visual = execute(circuit, chat=chat, trace=trace)
+        # Heading review may regenerate the graphic. Project the readings only
+        # after that review, with the replacement bound to the original load ID.
+        change = proposal["args"].get("change")
+        if change is not None:
+            target = circuit["args"]["loads"][change["index"]]
+            change = dict(target=target, ohms=change["ohms"])
+        visual["_series"] = (language.split("-")[0].lower(), change)
+        return visual
     return result
 
 
@@ -751,7 +763,12 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
         if "graphic" in result:
             from .response_review import display_graph
             result["graphic"] = display_graph(result["graphic"], source)
-            if chat and request.get("json_object"):
+            if "_series" in result:
+                from ..subjects.science import series_preview
+                result["graphic"] = series_preview(result["graphic"], *result.pop("_series"))
+                if chat:
+                    result["answer"] = result["graphic"]["series"]["explanation"]
+            elif chat and request.get("json_object"):
                 result["answer"] = result["graphic"]["graph"]["title"]
         elif "title" in result:
             result["title"] = rules.display_text(source, result["title"])

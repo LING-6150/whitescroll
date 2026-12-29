@@ -65,6 +65,8 @@ Worksheets · [Classical physics](docs/lean-operations.md#classical-physics-经�
 
 Run `python -B -m src.mcp tools` to list the tools without a model. Direct calls validate your arguments and skip the model’s interpretation. To edit a shared section, enable **Allow MCP edits** and read `wb_get_scene` before each edit. For `wb_move_group`, send the current `revision`, a non-link `target`, `dx` and `dy`. Dependents follow by default. Use `members` for additional objects only and omit links.
 
+For a series circuit, call `solve_science` with `{"op":"series_dc","title":"Compare currents","args":{"volts":12,"ohms":[4,4],"change":{"index":1,"ohms":8}}}`. The index counts from zero along the path. In a visual plan or board chat response, `graphic.series` can include the original `steps`, an `explanation` in English or Chinese and the matching `change`, `after` readings and `proposed` graphic. The replacement refers to a specific load ID. Rendering either graph leaves the other intact.
+
 For example, call `render_geometry` with the following arguments to mark the altitude without revealing the areas. See [the measurement examples](docs/mcp.md#gauges-and-partitions) for other display choices.
 
 ```json

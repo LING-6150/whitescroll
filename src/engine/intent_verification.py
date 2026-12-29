@@ -761,8 +761,12 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
             instructions += (
                 " The selected presentation is a circuit schematic. The renderer draws the supply "
                 "and resistors in the given order. It labels the supply voltage and each resistor's "
-                "current, resistance and voltage drop. Only these readings appear. Reject any "
-                "missing requested result, extra named component or conflicting topology.")
+                "current, resistance and voltage drop. It shows total resistance and explains "
+                "the shared current using the supply voltage and total resistance. With change, it "
+                "also shows the proposed circuit and explains the inverse change in current. "
+                "Check the original order and the exact zero-based replacement index. Reject "
+                "ambiguous targets such as an indistinguishable resistance shared by several "
+                "components, missing changes, extra components and conflicting topology.")
         if outputs:
             data["availableOutputs"] = outputs
             instructions += " The renderer shows working only for the selected outputs."
@@ -1137,8 +1141,9 @@ def schematic_requested(source, complete, trace=None):
         'Is a circuit diagram, wiring drawing or schematic explicitly requested? '
         'Return {"support":"explicit"} if requested, {"support":"absent"} if only a calculation '
         'or explanation is requested. Electrical quantities alone do not require a drawing. '
-        'If the requested drawing requires other components, a comparison, named parts or '
-        'unspecified topology, return {"status":"unclear"}.')
+        'A comparison of one series resistor replacement can show both circuits. '
+        'If the requested drawing requires other components, unsupported changes, named parts '
+        'or unspecified topology, return {"status":"unclear"}.')
     return _presentation_choice(prompt, dict(request=source), complete, "support",
                                 ["explicit", "absent"], trace) == "explicit"
 

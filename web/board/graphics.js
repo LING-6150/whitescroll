@@ -47,13 +47,38 @@ function sourceText(graph){
   }).join(',\n')+'\n}';
 }
 
-export function openGraphic({source,prompt,prepared,responseReview,save}){
+// The renderer emits one node per declaration, in graph.nodes order. Check
+// every saved label and wire against a fresh render before using this order.
+export function matchesCircuit(items,marks){
+  const expected=boardObjects(marks);
+  if(items.length!==expected.length)return false;
+  const ids=new Map(expected.map((o,i)=>[o.id,items[i]?.id]));
+  return expected.every((o,i)=>{
+    const item=items[i];
+    if(!item||item.type!==o.type)return false;
+    if(o.type==='node')return item.symbol===o.symbol&&item.text===o.text;
+    if(o.type==='link')return item.a===ids.get(o.a)&&item.b===ids.get(o.b)&&
+      item.wire===o.wire&&item.arrow===o.arrow;
+    return true;
+  });
+}
+
+export function openGraphic({source,prompt,prepared,responseReview,save,readOnly=false}){
   const $=id=>document.getElementById(id);
   const dialog=$('graphicDialog'),form=$('graphicForm'),instruction=$('graphicInstruction'),data=$('graphicData');
   const apply=$('applyGraphic'),status=$('graphicStatus'),preview=$('graphicPreview'),image=preview.querySelector('img');
   const headers={'X-Whitescroll-Provider':'local',...modelHeaders()};
   const provider=headers['X-Whitescroll-Provider'];
   let result,pending;
+  const panel=prepared?.series,zh=panel?.language==='zh';
+  function showInputs(){
+    $('seriesPanel').hidden=true;
+    $('graphicInputs').hidden=$('previewGraphic').hidden=false;
+    $('graphicHeading').textContent='Chart or graph';
+    $('cancelGraphic').textContent='Cancel';
+    apply.hidden=false;
+  }
+  showInputs();
   function reviewStatus(review){
     const checks=[];
     if(review?.confirmedLoops){
@@ -129,7 +154,7 @@ export function openGraphic({source,prompt,prepared,responseReview,save}){
     }
   }
   form.oninput=reset;
-  form.onsubmit=e=>{e.preventDefault();render();};
+  form.onsubmit=e=>{e.preventDefault();if(!readOnly&&$('seriesPanel').hidden)render();};
   for(const button of form.querySelectorAll('[data-example]'))button.onclick=()=>{
     data.value=sourceText(examples[button.dataset.example]);
     render();
@@ -139,10 +164,10 @@ export function openGraphic({source,prompt,prepared,responseReview,save}){
     pending?.abort();busy(false);image.removeAttribute('src');
   };
   apply.onclick=()=>{
-    if(!result)return;
+    if(!result||readOnly)return;
     const objects=boardObjects(result.marks);
     dialog.close();
-    save(result.graph,objects);
+    save(result.graph,objects,$('seriesPanel').hidden?null:panel.language);
   };
   reset();dialog.showModal();
   if(prepared){
@@ -153,5 +178,45 @@ export function openGraphic({source,prompt,prepared,responseReview,save}){
     picture(result.svg,result.graph.title);
     status.textContent=reviewStatus(responseReview);
     apply.disabled=false;
+    if(panel){
+      const views=$('seriesViews'),readings=$('seriesReadings');
+      const names=zh?['原电路','更换后']:['Original','Proposed'];
+      const options=panel.proposed?[prepared,panel.proposed]:[prepared];
+      const heading=zh?'串联电路':'Series circuit';
+      $('graphicInputs').hidden=$('previewGraphic').hidden=true;
+      $('seriesPanel').hidden=false;
+      $('graphicHeading').textContent=heading;
+      views.setAttribute('aria-label',heading);
+      $('seriesReason').textContent=panel.explanation;
+      $('cancelGraphic').textContent=zh?'关闭':'Close';
+      $('editSeries').hidden=apply.hidden=readOnly;
+      apply.disabled=readOnly;
+      status.textContent=readOnly?(zh?'仅供比较，原图保持不变。':'Preview only. Your board stays unchanged.'):'';
+      function select(i){
+        result=options[i];
+        data.value=sourceText(result.graph);
+        picture(result.svg,result.graph.title+' · '+names[i]);
+        Array.from(views.children).forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+        readings.replaceChildren(...(i?panel.after:panel.steps).map(line=>{
+          const row=document.createElement('div');
+          row.textContent=line;return row;
+        }));
+        apply.textContent=zh?'添加'+names[i]+'到白板':'Add '+names[i].toLowerCase()+' to board';
+      }
+      views.replaceChildren(...options.map((_,i)=>{
+        const button=document.createElement('button');
+        button.type='button';button.textContent=names[i];button.onclick=()=>select(i);
+        return button;
+      }));
+      views.hidden=options.length===1;
+      $('editSeries').onclick=()=>{
+        showInputs();apply.textContent='Add to board';
+        status.textContent=reviewStatus(responseReview);data.focus();
+      };
+      select(0);
+      if(readOnly)$('cancelGraphic').focus();
+      else if(options.length>1)views.firstChild.focus();
+      else apply.focus();
+    }
   }else if(source)render();
 }

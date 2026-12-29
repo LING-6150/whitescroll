@@ -784,6 +784,8 @@ function section(page,budget){
     // The graph editor uses the section name after a rename. Do not
     // publish a previous title retained in its original source data.
     result.graphic={graph:graphData(graph,result.name),ids:mapped};
+    if(page.graphic.seriesLanguage!==undefined)
+      result.graphic.seriesLanguage=choice(page.graphic.seriesLanguage,['en','zh']);
   }
   return result;
 }

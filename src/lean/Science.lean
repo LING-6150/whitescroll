@@ -53,6 +53,13 @@ theorem series_drop_scale (i r₁ r₂ k : R) (h : r₂ = k * r₁) :
   simp only [product, ringOps]
   grind
 
+-- At a fixed supply, replacing the total resistance rescales the current
+-- by the old total times the inverse of the new one.
+theorem series_current_scale (s r₁ inv₁ inv₂ : R) (h : r₁ * inv₁ = 1) :
+    product ringOps s inv₂ = product ringOps s inv₁ * product ringOps r₁ inv₂ := by
+  simp only [product, ringOps]
+  grind
+
 theorem voltage_sum (s r₁ r₂ inv : R) (h : (r₁ + r₂) * inv = 1) :
     let i := product ringOps s inv
     product ringOps i r₁ + product ringOps i r₂ = s := by

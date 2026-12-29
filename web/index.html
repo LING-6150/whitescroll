@@ -309,7 +309,13 @@
     <form id="graphicForm">
       <h2 id="graphicHeading">Chart or graph</h2>
       <div class="graphicColumns">
-        <div>
+        <section id="seriesPanel" hidden>
+          <div id="seriesViews" role="group"></div>
+          <div id="seriesReadings" aria-live="polite"></div>
+          <p id="seriesReason"></p>
+          <button type="button" id="editSeries">Edit graph data</button>
+        </section>
+        <div id="graphicInputs">
           <label for="graphicInstruction">Instruction</label>
           <textarea id="graphicInstruction" rows="2" maxlength="600" placeholder="Draw a green bar chart of apples 8, pears 3 and plums 6."></textarea>
           <div class="graphExamples">

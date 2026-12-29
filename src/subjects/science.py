@@ -121,6 +121,58 @@ def output_slots(proposal, result):
     return {f"out{i+1}": dict(name=name, unit=unit) for i,(name,unit) in enumerate(entries)}
 
 
+def series_preview(graphic, language, change=None):
+    """Project a checked single path into reversible, read-only circuit views.
+
+    The ordered load IDs also index the worksheet. Keep a replacement bound to
+    one ID even if other components have identical ratings or the nodes move.
+    """
+    from ..mcp_tools import TOOLS
+    graph = graphic["graph"]
+    require(language in ("en","zh"), "Series explanations support English and Chinese.")
+    require("circuit" in graph, "Select a rated series circuit.")
+    circuit = graph["circuit"]
+    ids = series_path(dict(circuit, routes=graph["paths"], blocked=graph.get("blocked",[])))
+    require(1 <= len(ids) <= 6 and all(circuit["components"][k] == "resistor" for k in ids),
+            "Use one closed path with a supply voltage and one to six rated resistors.")
+    labels = {n["id"]: n["label"] for n in graph["nodes"]}
+    ratings = circuit["ohms"]
+    volts = quantity("volts", circuit["volts"])
+    values = [quantity("ohms", ratings[k]) for k in ids]
+    names = [labels[k] for k in ids]
+    zh = language == "zh"
+    total = sum(values)
+    voltage = display(volts)
+    if change is None:
+        result = series_result(volts, values, names)
+        reason = (f"串联时电流处处相同。电阻相加得 {display(total)} Ω，用电源电压 {voltage} V 除以总电阻就得到电流。" if zh else
+                  f"The same current flows through every resistor. Add the resistances to get {display(total)} Ω, "
+                  f"then divide the supply voltage of {voltage} V by that total.")
+        panel = dict(language=language, steps=result["steps"], explanation=reason)
+    else:
+        fields(change, "target ohms")
+        key = change["target"]
+        require(key in ids, "Select one resistor on this circuit.")
+        i = ids.index(key)
+        new = quantity("ohms",change["ohms"])
+        result = series_result(volts, values, names, dict(index=i,ohms=change["ohms"]))
+        updated = dict(circuit, ohms={**ratings, key:change["ohms"]})
+        proposed = TOOLS["render_graphic"].call(dict(graph=dict(graph, circuit=updated)))
+        other = total - values[i] + new
+        # Science.Physics.series_current_scale. Use exact factors even when
+        # the diagram needs a rounded current to fit a component label.
+        r = rules.product(other, 1/total)
+        factor = rules.product(total, 1/other)
+        reason = (f"电源电压保持 {voltage} V。串联电阻相加，总电阻变为原来的 {r} 倍。"
+                  f"由 I = U / ΣR，电流变为原来的 {factor} 倍。" if zh else
+                  f"The supply stays at {voltage} V. The resistances add in series. "
+                  f"Total resistance is now {r} times its original value, "
+                  f"so I = U / ΣR gives {factor} times the original current.")
+        panel = dict(language=language, steps=result["before"], explanation=reason,
+                     change=change, proposed=proposed, after=result["steps"])
+    return dict(graphic, series=panel)
+
+
 def series_schematic(proposal):
     """Project already validated ordered series inputs onto the normal circuit tool."""
     args = proposal["args"]

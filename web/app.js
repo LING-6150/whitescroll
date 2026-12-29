@@ -1428,10 +1428,13 @@ function contextMenu(e){
   const unit=o.layout==='completeSquare'?'line':'card';
   const replay=selected.size===1&&(card||answer)?row('replay',card?'Replay '+unit:'Replay answer','replay'):'';
   popup({left:e.clientX,top:e.clientY,bottom:e.clientY},replay+heading+
+    (!demo&&selected.size===1&&o.symbol==='resistor'&&current().graphic?.ids.includes(o.id)?
+      row('compareResistance',current().graphic.seriesLanguage==='zh'?'比较电阻变化…':'Compare resistance…','edit'):'')+
     (selected.size===1&&o.type==='vector'?row('ungroup','Ungroup illustration','auto'):'')+
     (selected.size===1?row('lock',o.locked?'Unlock object':'Lock position','check',!!o.locked):'')+
     row('repair','Repair selection','auto')+
     row('copy','Duplicate','copy')+row('remove','Delete','trash'),id=>{
+      if(id==='compareResistance')return compareResistance(o);
       if(id==='lock'||id==='repair'){
         try{
           if(id==='lock')boardCall('wb_relate',{target:o.id,relation:'locked',enabled:!o.locked});
@@ -1526,14 +1529,41 @@ $('title').onclick=()=>{
 };
 $('minus').onclick=()=>zoom(camera.z/1.2);$('plus').onclick=()=>zoom(camera.z*1.2);
 $('scale').onclick=()=>zoom(1);$('fit').onclick=()=>fitPage(true);
+function compareResistance(o){
+  const origin=current(),{graph,ids,seriesLanguage:language='en'}=origin.graphic;
+  const zh=language==='zh',items=ids.map(find);
+  const nodes=items.filter(item=>item?.type==='node');
+  const part=graph.nodes?.[nodes.indexOf(o)];
+  const stale=zh?'图中元件已变动，请先重新预览电路。':'The circuit changed. Preview its graph data again first.';
+  if(!part||nodes.length!==graph.nodes.length||graph.circuit?.components[part.id]!=='resistor')
+    return toast(stale);
+  const old=graph.circuit.ohms?.[part.id];
+  if(old===undefined)return toast(zh?'请提供电阻值。':'A rated resistor is required.');
+  edit((zh?'比较电阻变化 · ':'Compare resistance · ')+part.label+' (Ω)',String(old),undefined,async raw=>{
+    const ohms=Number(raw);
+    if(!Number.isFinite(ohms)||ohms<=0)return toast(zh?'请输入正电阻值。':'Enter a positive resistance in ohms.');
+    try{
+      const editor=await import('./board/graphics.js');
+      const res=await apiFetch('/api/graphic',{method:'POST',headers:{'Content-Type':'application/json',...modelHeaders()},
+        body:JSON.stringify({graph,series:{target:part.id,ohms,language}})});
+      const prepared=await res.json();
+      if(!res.ok||!prepared.series?.proposed)throw Error(prepared.error||'Could not compare these circuits.');
+      if(current()!==origin||drag||document.querySelector('dialog[open]')||!editor.matchesCircuit(ids.map(find),prepared.marks))
+        return toast(stale);
+      editor.openGraphic({prepared,prompt:'',readOnly:true});
+    }catch(error){toast(error.message);}
+  });
+  $('value').previousElementSibling.textContent=zh?'新阻值 (Ω)':'New resistance (Ω)';
+}
+
 async function graphicEditor(previous,prompt='',prepared,responseReview){
   const origin=current();
   let editor;
   try{editor=await import('./board/graphics.js');}
   catch{return toast('Restart Whitescroll to load the graph editor.');}
   const source=previous?{...previous.graph,title:origin.name}:null;
-  editor.openGraphic({source,prompt,prepared,responseReview,save:(graph,items)=>{
-    const graphic={graph,ids:items.map(o=>o.id)};
+  editor.openGraphic({source,prompt,prepared,responseReview,save:(graph,items,language)=>{
+    const graphic={graph,ids:items.map(o=>o.id),...(language?{seriesLanguage:language}:{})};
     $('chat').hidden=true;
     if(previous&&current().id===origin.id){
       const keep=objects().filter(o=>!previous.ids.includes(o.id)&&!previous.ids.includes(o.a)&&!previous.ids.includes(o.b)&&!previous.ids.includes(o.screen));
