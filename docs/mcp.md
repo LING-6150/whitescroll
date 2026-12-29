@@ -234,6 +234,8 @@ For parallel branches, call `solve_science` with these arguments. The branch cur
 
 For `measure_study`, set `op` to `study_reading`. Include the original `study` and a `target` in `args`. Omit both `open` and `value` to read the current result. Supply a new numeric `value` for a comparison with `before` readings and a `preview`. Each preview cue gives the spoken text and cumulative drawing count in `strokes`. Set `language` to `en` (default) or `zh`.
 
+For a circuit switch, send `"open": true` to disconnect it or `"open": false` to close it. Leave out `value`. The preview changes only the selected switch and leaves the original study intact. Circuit and flow previews fit up to eight stages with up to three nodes per row, subject to the caption and graph checks. Count stages along the longest path, including terminals and junctions. Ordered workflows retain their six-stage limit.
+
 Measured worksheets can carry an ordered `outputs` list alongside `version`, `op` and `args`. Copy it unchanged from the page. For example, this call changes the initial velocity and compares final velocities only.
 
 ```json

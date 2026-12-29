@@ -5,6 +5,7 @@ from ..subjects import circuits, library, science, trajectories
 from ..drawing import graphics
 from ..drawing.figures import annotation, fields, fmt, mark, number, passage, require, secant, secant_data, text
 from ..lean.runtime import toward
+from ..lean.generated import geometry_rules
 from ..lean import guards
 from ..engine.operations import network
 from ..planner import clean, encode
@@ -55,8 +56,12 @@ def _paths(op, args, count):
     labels = {o["id"]: o["label"] for o in graph["nodes"]}
     if "circuit" in graph:
         labels = circuits.for_graph(graph).labels
-    require(len(ranks) <= 6 and all(len(group) <= 3 for group in ranks),
-            "Use up to six stages and three branches in a slide.")
+    require(ranks and len(ranks) >= 2, "A flow needs at least two forward stages.")
+    intervals = len(ranks) - 1
+    rows = geometry_rules.path_rows(intervals)
+    require(rows is not None and all(len(group) <= 3 for group in ranks),
+            "Leave room for labels and arrows. Use fewer stages or at most three branches in a slide.")
+    span, height = rows
     limit, bounded = guards.caption_guard(op)
     require(all(SKETCH_REF.fullmatch(k) for k in labels) and bounded(list(args["labels"].values())),
             f"Use short lowercase IDs and labels of at most {limit} characters in a slide.")
@@ -64,7 +69,7 @@ def _paths(op, args, count):
     edges = [(e["source"], e["target"]) for e in graph["edges"]]
     out, visible, ends = [], set(), []
     for i, group in enumerate(ranks):
-        y = 32 + 336*i/(len(ranks)-1)
+        y = (400-span)/2 + span*i/intervals
         for j, key in enumerate(group):
             # Share the available row across branches. Display labels include
             # computed currents, even when the original names are short.
@@ -74,7 +79,7 @@ def _paths(op, args, count):
             require(width > 116 or len(labels[key]) <= 12, "Shorten the parallel branch labels.")
             stopped = key in args.get("blocked", ())
             color = "red" if stopped else "blue"
-            out += [mark("box", color, x-width/2, y-21, width, 42, id=key),
+            out += [mark("box", color, x-width/2, y-height/2, width, height, id=key),
                     text(x, y, ("× " if stopped else "")+labels[key], color, owner=key, cell=width-8)]
         for a,b in edges:
             if b in group:

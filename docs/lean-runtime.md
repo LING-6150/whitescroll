@@ -147,6 +147,8 @@ Hosted Draw and Chat ask a separate model call to read the original operands wit
 
 ## Guard audit
 
+**Measured path diagrams.** `Geometry.row_height_spec` proves when a specified box height fits the preferred size and leaves the required space between successive row centres. `row_capacity` gives the corresponding fit test for a variable centre span. The generated `path_rows` rule preserves the original dimensions for two through six stages. The 400-unit square fits up to eight stages with boxes at least 32 units high and 18 units for connectors. Python derives ranks from the checked graph and retains the three-branch and caption limits. The browser measures the direction of straight links and keeps routed arrowheads within the available lane. Actual font bounds and painted clearance are browser checks.
+
 **Board readability and drag selection.** `Geometry.readable_metrics` characterizes the boundaries for [two read-only warnings](layout-audit.md#review-the-current-view). Lean emits the comparisons in `geometry_rules.py`. The browser measures visible SVG line boxes, font sizes, transforms and the largest pairwise overlap on a scene read. Font hinting and leading can change the measured boxes. The audit treats missing view measurements as unavailable. These thresholds do not gate edits.
 
 `Repair.touches_spec` includes tangent contact with a round stroke. `BoardRepair.lean` emits the squared-distance comparison in `web/board/repair.js`. The browser derives segment distances from the marquee and the same arrowhead geometry, end caps and widths used for painting. The proof covers the comparison. It does not certify SVG measurement, browser hit testing or floating-point distance calculations.

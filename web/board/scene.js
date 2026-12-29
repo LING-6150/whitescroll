@@ -903,6 +903,7 @@ export function linkPath(edge,byId){
   if(edge.wire&&a.symbol&&b.symbol)return circuitWire(edge,a,b);
   const stroke=d=>edge.arrow===false&&!edge.undirected&&edge.via?
     '<g stroke-dasharray="8 7">'+path(d,edge.color,3)+'</g>':path(d,edge.color,3);
+  const studyBoxes=a.entityId&&b.entityId&&a.type==='box'&&b.type==='box';
   const via=waypoints(edge,a,b);
   if(via.length){
     const start=(o,px,py)=>{
@@ -912,7 +913,10 @@ export function linkPath(edge,byId){
     };
     const first=start(a,via[0],via[1]),[x,y]=start(b,via.at(-2),via.at(-1));
     const angle=Math.atan2(y-via.at(-1),x-via.at(-2));
-    const wing=offset=>[x-14*Math.cos(angle+offset),y-14*Math.sin(angle+offset)];
+    // The last horizontal lane is at least six units from the previous
+    // row. Let the wings extend at most two units behind that lane.
+    const head=studyBoxes?Math.min(14,Math.abs(y-via.at(-1))+2):14;
+    const wing=offset=>[x-head*Math.cos(angle+offset),y-head*Math.sin(angle+offset)];
     const arrow=edge.arrow===false?'':'L'+wing(.5).join(' ')+'M'+[x,y,...wing(-.5)].join(' ');
     if(a===b){
       const curve='M'+first.join(' ')+' C'+[...via,x,y].join(' ');
@@ -927,9 +931,21 @@ export function linkPath(edge,byId){
   if(!Number.isFinite(dist)||dist<1)return '';
   dx/=dist;dy/=dist;
   const border=o=>o.layout==='timeline'?21:Math.min(Math.abs(o.w/2/dx),Math.abs(o.h/2/dy))+7;
-  const length=dist-border(a)-border(b);
+  const start=border(a),room=dist-start-border(b);
+  let offset=0;
+  if(studyBoxes){
+    // Project the 10 by 6 arrowhead onto the normal of the receiving
+    // face. A shallow diagonal can put one wing closer than the tip.
+    const u=Math.abs(dx),v=Math.abs(dy);
+    const [normal,side]=b.w*v>=b.h*u?[v,u]:[u,v];
+    const reach=edge.arrow?Math.max(0,6*side-10*normal):0;
+    const extra=Math.max(0,(4+reach)/normal-7);
+    // Retain ten units of shaft and at least four at each end.
+    offset=Math.max(-3,Math.min(extra,(room-10)/2));
+  }
+  const length=room-2*offset;
   if(!Number.isFinite(length)||length<=0)return '';
-  x+=dx*border(a);y+=dy*border(a);
+  x+=dx*(start+offset);y+=dy*(start+offset);
   return '<g transform="translate('+x+' '+y+') rotate('+Math.atan2(dy,dx)*180/Math.PI+')">'+
     stroke('M0 0 H'+length+(edge.arrow?' m-10 -6 10 6 -10 6':''))+'</g>'+
     linkLabel(edge,[x,y,x+dx*length,y+dy*length]);

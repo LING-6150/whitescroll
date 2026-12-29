@@ -124,6 +124,12 @@ def crowded_lines(overlap):
     return (1 < (3 * overlap))
 
 
+def path_rows(intervals):
+    span = min(352, max(336, (50 * intervals)))
+    height = min(42, ((span // intervals) - 18))
+    return (span, height) if height >= 32 else None
+
+
 BAR_OPERANDS = {
     'add': lambda a, b, p, q: (((a == p) and (b == q)) or ((a == q) and (b == p))),
     'subtract': lambda a, b, p, q: ((a == p) and (b == q)),
