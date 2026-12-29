@@ -10,7 +10,7 @@ const narrow=matchMedia('(max-width:820px)'),short=matchMedia('(max-height:500px
   still=matchMedia('(prefers-reduced-motion:reduce)');
 const clamp=(n,low,high)=>Math.min(high,Math.max(low,n));
 const scenes=makeScenes(data);
-const view={narrow:false,width:0,hint:true,guess:null,edge:null,before:null,changed:null};
+const view={narrow:false,width:0,hint:true,guess:null,edge:null,before:null,changed:null,why:false};
 const touched=new Set(); // scenes the visitor has already changed
 let name='eclipse',notice='',showCall=false,writing=false,wasDrawn=true;
 const scene=()=>scenes[name];
@@ -94,7 +94,11 @@ function draw(){
   say.classList.toggle('refused',!drawn);
   message.innerHTML=notice||scene().say(state,view);
   $('#saveFigure').disabled=!drawn;
-  $('#lesson').hidden=name==='eclipse';
+  // The whiteboard has no eclipse lesson, so it opens as usual from there.
+  const taught=name!=='eclipse',lesson=$('#lesson'),board=$('#openBoard');
+  lesson.hidden=!taught;
+  lesson.href=board.href='board.html'+(taught?'#'+name:'');
+  board.textContent=taught?`Open the ${name} lesson`:'Open the whiteboard';
   for(const row of $$('[data-lesson]'))row.classList.toggle('here',row.dataset.lesson===name);
   const {tool}=scene().call(state);
   call.hidden=!showCall;
@@ -139,7 +143,7 @@ function open(next,state){
   stopIntro();
   const same=name===next&&!writing;
   name=next;notice='';linked=null;writing=false;
-  view.guess=view.before=view.changed=null;wasDrawn=true;
+  view.guess=view.before=view.changed=null;view.why=false;wasDrawn=true;
   Object.assign(scene().state,state);
   select(name);
   stage.hidden=links.hidden=sentence.hidden=false;own.hidden=true;
@@ -326,6 +330,12 @@ document.addEventListener('click',({target})=>{
     // The button is gone after the redraw. Return focus to the word it changed.
     sentence.querySelector(`[data-value="${view.changed??'r'}"]`)?.focus({preventScroll:true});
   }
+  if(target.closest('[data-why]')){
+    view.why=!view.why;
+    draw();
+    message.querySelector('[data-why]').focus({preventScroll:true});
+    if(view.why)$('#why').scrollIntoView({block:'nearest'});
+  }
   if(target.closest('[data-run]'))$('#run').scrollIntoView();
 });
 
@@ -417,7 +427,7 @@ for(const button of $$('.command button'))button.onclick=async()=>{
   catch{getSelection().selectAllChildren(code);answer(button,'Selected');}
 };
 // Leave through the whiteboard link with the current figure in this page's address.
-for(const anchor of $$('a[href="board.html"]'))anchor.addEventListener('click',()=>saveLink(true));
+for(const anchor of $$('a[href^="board.html"]'))anchor.addEventListener('click',()=>saveLink(true));
 
 /* Two readings and one rule. The verdicts are saved results of the shared guard. */
 const outputs={'Δx':['displacement','Δx = 10 m'],v:['final velocity','v = −3 m/s']};

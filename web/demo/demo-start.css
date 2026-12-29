@@ -9,6 +9,7 @@
 #askHere #askDirection{background:var(--green);color:white;border-color:var(--green);font-weight:600}
 #askHere #askDirection:hover{background:#056251}
 #demoPredict{display:none}
+[data-opening] body{visibility:hidden}
 #demoSamples{max-width:140px;padding:4px;border:1px solid var(--line);border-radius:8px;color:#056654;background:white}
 [data-example] :is(#askDirection,#send,#prompt,#ask .entry>span,.discuss){display:none}
 [data-example] #ask .entry:has(#storyPlayback[hidden])::before{
