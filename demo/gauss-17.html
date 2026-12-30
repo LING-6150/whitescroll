@@ -1,0 +1,719 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Gauss’s 17-gon · Whitescroll</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light;--ink:#142f30;--muted:#506566;--green:#00745f;--gold:#ba501c;--rule:#dce4df;--paper:#fffef9;--f:'Segoe UI',system-ui,sans-serif;--serif:Georgia,'Times New Roman',serif;font:16px var(--f);color:var(--ink);background:#fff}
+*{box-sizing:border-box}
+body,h1,h2,h3,p,figure{margin:0}
+body{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+button,a,input{font:inherit;color:inherit;touch-action:manipulation}
+button{display:inline-flex;align-items:center;justify-content:center;gap:.56em;border:0;background:none;cursor:pointer;border-radius:10px;line-height:1.15;padding:0 15px;height:42px;white-space:nowrap;font-weight:600;font-size:15px;transition:background .16s,color .16s,box-shadow .16s}
+button:hover:enabled{background:#eaf3ee}
+button:active:enabled{transform:translateY(1px)}
+button:disabled{color:#a3b2af;cursor:default}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #2487c4;outline-offset:4px}
+a{color:var(--green);text-underline-offset:3px}
+svg{display:block;flex:none}
+[hidden]{display:none!important}
+.icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.square{width:42px;padding:0}
+.primary{background:var(--green);color:white;box-shadow:0 2px 3px #163c3412}
+.primary:hover:enabled{background:#005946}
+.outline{border:1px solid #cddbd5;background:#fff}
+header,footer,.brand,.group,.copy,.progress,.footInner,.figbar,.dialogHead,.tabs,.counts{display:flex;align-items:center}
+header,footer{background:white;flex:none;padding:0 clamp(22px,3.6vw,72px)}
+header{justify-content:space-between;height:74px;border-bottom:1px solid var(--rule)}
+.brand{gap:8px;font-weight:700;font-size:21px;letter-spacing:-.85px}
+.brand span{font-weight:500;font-size:15px;letter-spacing:0;color:var(--muted);margin-left:12px;padding-left:19px;border-left:1px solid var(--rule)}
+.group{gap:10px}
+#play{min-width:142px;color:var(--green);border-color:#bcd6cc}
+#play.on{background:#e7f4ee}
+main{flex:auto;display:grid;grid-template-columns:minmax(395px,39fr) 61fr}
+article{background:var(--paper);border-right:1px solid var(--rule);display:flex;align-items:center;justify-content:center;padding:clamp(20px,3vh,58px) clamp(26px,4.25vw,82px);min-width:0}
+.copy{flex-direction:column;align-items:flex-start;width:100%;max-width:530px}
+.eyebrow{display:flex;align-items:center;gap:12px;font-size:12px;line-height:1.25;letter-spacing:.15em;font-weight:700;color:var(--green);text-transform:uppercase;margin-bottom:23px}
+.eyebrow:before{content:"";width:28px;height:2px;background:currentColor}
+h1,h2,h3{font-family:var(--serif);font-weight:400;letter-spacing:-.035em;text-wrap:balance}
+h1{font-size:clamp(40px,4vw,76px);line-height:1.06;margin-bottom:24px}
+.hero h1{font-size:clamp(74px,min(7.65vw,12vh),142px);line-height:.96;letter-spacing:-.048em;margin-left:-.04em;margin-bottom:32px}
+em{font-family:var(--serif);font-size:1.11em;line-height:.9}
+h1 em{color:var(--green);font-size:1.04em}
+.copy p,.more{font-size:clamp(17px,1.36vw,23px);line-height:1.57;text-wrap:pretty;color:#334e4f}
+.copy p+p,.more{margin-top:16px}.equation+p{margin-top:12px}
+.copy p.lead{font-size:clamp(21px,1.68vw,30px);font-family:var(--serif);line-height:1.36;letter-spacing:-.013em;color:var(--ink)}
+.copy .aside{color:var(--muted);font-size:clamp(16px,1.21vw,20px)}
+strong{font-weight:650;color:var(--ink)}
+.hit{color:var(--gold);font-weight:600}
+.equation{font:clamp(24px,2.02vw,36px)/1.28 var(--serif);color:var(--green);margin-top:19px;padding-left:17px;border-left:3px solid #9acabc}
+sup,sub{font-size:.68em;line-height:0}
+.textBtn{color:var(--green);padding:0;font-size:16px;height:34px;margin-top:19px;border-radius:5px}
+.textBtn:hover:enabled{background:none;text-decoration:underline;text-underline-offset:4px}
+figure{position:relative;display:flex;flex-direction:column;min-width:0;background-color:#fcfefd;background-image:radial-gradient(#dfe9e4 .94px,transparent 1.2px);background-position:50% 50%;background-size:23px 23px;padding:0 clamp(15px,2.3vw,45px)}
+.frame{position:relative;flex:1;min-height:390px}
+#board{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
+#board text{paint-order:stroke;stroke:#fcfefd;stroke-width:5px;stroke-linejoin:round;font:italic 25px var(--serif);fill:var(--ink)}
+#board .print{font:600 18px var(--f);font-variant-numeric:tabular-nums}
+#board .countText{font:46px var(--serif)}
+#board .noteText{font:italic 27px var(--serif)}
+#board .green{fill:var(--green)}
+#board .gold{fill:var(--gold)}
+#board .muted{fill:#597372}
+#board .small{font-size:18px}
+.figbar{flex:none;justify-content:space-between;gap:6px;margin-bottom:16px;min-height:38px;color:#526a69}
+.caption{display:flex;align-items:baseline;gap:12px}
+#figNo{font-size:11px;letter-spacing:.1em;font-weight:700;text-transform:uppercase;white-space:nowrap}
+#figTitle{font:italic 17px/1.15 var(--serif)}
+#replay{height:38px;font-size:14px;padding:0 10px}
+#replay svg{width:17px}
+.controls{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:22px}
+.choices button{min-width:55px;border:1px solid #c6d8ce;background:#fff;color:#254946;font-size:17px}
+.choices button[aria-pressed=true]{background:#006e5c;color:white;border-color:#006e5c}
+#feedback{font-size:clamp(16px,1.15vw,19px);line-height:1.5;min-height:4.25em;color:var(--muted);margin-top:14px}
+#feedback:empty{min-height:0}
+#stride{width:100%;margin-top:17px;max-width:375px;accent-color:var(--green);cursor:pointer}
+#stride input{width:100%;margin:0;height:28px;display:block;cursor:pointer}
+.counts{justify-content:space-between;font-size:14px;line-height:1.4;color:var(--muted);font-variant-numeric:tabular-nums}
+footer{height:88px;border-top:1px solid var(--rule)}
+.footInner{width:100%;gap:clamp(15px,2vw,34px)}
+#step{font-size:15px;letter-spacing:.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+#step span{color:#697b7c}
+#next{min-width:142px;height:46px;font-size:16px}
+.progress{flex:1;gap:4px}
+.progress button{position:relative;height:44px;flex:1;min-width:0;padding:0;border-radius:0}
+.progress button:hover:enabled{background:none}
+.progress button:before{content:"";border-radius:2px;background:#dce6e1;height:5px;width:100%;transition:background .15s}
+.progress .past:before{background:#85b9ad}
+.progress [aria-current=step]:before{background:var(--green)}
+.progress button:hover:before{background:#329f8e}
+.progress button:hover:after,.progress button:focus-visible:after{content:attr(aria-label);position:absolute;bottom:44px;background:var(--ink);color:white;font-size:13px;line-height:1.4;padding:7px 11px;border-radius:7px;z-index:1}
+.progress button:first-child:after{left:0}
+.progress button:last-child:after{right:0}
+dialog{color:var(--ink);width:min(705px,93vw);max-height:86dvh;padding:0;border-radius:19px;border:1px solid var(--rule);box-shadow:0 30px 100px #132e3140}
+dialog::backdrop{background:#0e292d5e;backdrop-filter:blur(3px)}
+.sticky{position:sticky;top:0;background:#fff;border-bottom:1px solid var(--rule);padding:18px 28px 0}
+.dialogHead{justify-content:space-between;margin-bottom:9px}
+h2{font-size:33px}
+.tabs{gap:20px}
+.tabs button{height:44px;padding:0;border-radius:0;border-bottom:3px solid transparent;font-size:14px}
+.tabs button:hover:enabled{background:none;color:var(--green)}
+.tabs [aria-pressed=true]{color:var(--green);border-color:var(--green)}
+.notesBody{padding:4px 30px 30px;line-height:1.58;overflow-wrap:anywhere}
+.notesBody h3{font-size:26px;letter-spacing:-.025em;margin:20px 0 7px}
+.notesBody p+p,.notesBody li+li{margin-top:12px}
+.notesBody ul,.notesBody ol{padding-left:20px}
+.notesBody .eq{background:#f1f7f3;padding:12px 16px;color:#075b4c;border-radius:8px;font:20px/1.47 var(--serif)}
+.draw{stroke-dasharray:1;stroke-dashoffset:1;animation:trace .85s ease-in-out var(--wait,0s) forwards}
+.appear{animation:fade .45s ease var(--wait,0s) both}
+@keyframes trace{to{stroke-dashoffset:0}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@media(min-width:901px) and (max-height:760px){
+header{height:60px}footer{height:68px}article{padding-block:24px}.figbar{margin-bottom:6px}
+.eyebrow{margin-bottom:15px}h1,.hero h1{margin-bottom:19px}.hero h1{font-size:clamp(65px,10vh,83px)}
+.copy p{font-size:17px}.copy .aside{font-size:16px}.copy p.lead{font-size:21px}.equation{margin-top:16px}
+.controls{margin-top:14px}#feedback{margin-top:9px}.frame{min-height:325px}
+}
+@media(min-width:901px) and (max-height:700px){
+article{padding-block:13px}.textBtn{margin-top:9px}#feedback{min-height:3em}.copy p{line-height:1.44}
+}
+@media(max-width:900px){
+header,footer{padding:0 18px;height:62px}header{gap:6px}
+main{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+figure{grid-row:1;padding:0 18px;border-bottom:1px solid var(--rule)}
+.frame{min-height:0;height:min(61vw,42dvh);flex:auto}
+.figbar{margin-bottom:4px;min-height:32px}
+#figTitle{font-size:16px}
+article{padding:25px 7vw 26px;border-right:none;align-items:flex-start}
+.copy{max-width:670px}
+.eyebrow{margin-bottom:12px;font-size:11px}
+.hero h1,h1{font-size:clamp(34px,6.8vw,52px);line-height:1.04;margin-bottom:13px;letter-spacing:-.045em}
+h1 br{display:none}
+.copy p,.copy .aside,.copy p.lead{font:17px/1.45 var(--f)}
+.copy p+p,.equation,.equation+p,.controls,.textBtn,#feedback,#stride{margin-top:11px}
+.equation{font-size:24px}.brand span{display:none}
+#feedback{min-height:0;font-size:16px}
+footer{position:sticky;bottom:0;height:68px}
+#next{min-width:121px;height:41px;font-size:15px}
+}
+@media(max-width:570px){
+body[data-lesson="1"] .copy,body[data-lesson="9"] .copy{margin-block:-4px}body[data-lesson="1"] .textBtn,body[data-lesson="9"] .textBtn{margin-top:5px}
+header,footer{padding:0 13px}header{height:57px}.brand{font-size:18px;gap:4px}.brand svg{width:25px}
+#play{min-width:0;font-size:14px;height:37px;padding:0 12px}.group{gap:5px}.square,#notes,#replay{height:37px;width:37px;padding:0}
+#full,#notes span,#replay span{display:none}
+#figTitle{font-size:15px}.caption{gap:9px}#figNo{font-size:10px}
+figure{padding:0 10px}.figbar{padding:0 6px;margin:-7px 0 1px}
+.frame{height:min(76vw,40dvh)}
+#board text{font-size:32px}#board .noteText{font-size:31px}#board .print{font-size:24px}
+article{padding:19px 22px 23px}
+.eyebrow{font-size:10px;gap:8px;margin-bottom:9px}.eyebrow:before{width:21px}
+.hero h1,h1{font-size:clamp(29px,8.3vw,41px);margin-bottom:12px}
+.copy p,.copy .aside,.copy p.lead,#feedback{font-size:16px;line-height:1.42}
+#board .small{font-size:25px}
+body[data-lesson="8"] .frame,body[data-lesson="1"] .frame{height:min(70vw,34dvh)}
+.footInner{gap:11px}#step{font-size:13px}.progress{gap:2px}.progress button:before{height:4px}
+#next{min-width:88px;font-size:14px;padding:0 11px}.progress button:hover:after,.progress button:focus-visible:after{display:none}
+.controls{gap:6px}.choices button{min-width:47px}
+.sticky{padding:12px 17px 0}.tabs{gap:14px}.tabs button{font-size:13px}.notesBody{padding:0 18px 20px}
+}
+@media(max-width:570px) and (max-height:810px){
+body[data-lesson="8"] .frame,body[data-lesson="9"] .frame,body[data-lesson="1"] .frame{height:min(68vw,30dvh)}
+body[data-lesson="1"] .copy p,body[data-lesson="9"] .copy p,body[data-lesson="8"] .copy p{font-size:15px}
+}
+body[data-lesson="8"] #art .draw{animation-duration:.35s}
+.swing{animation:sweep .54s ease-in-out both}
+@keyframes sweep{from{transform:rotate(30deg)}65%{transform:rotate(-30deg)}to{transform:rotate(0)}}
+.finished{animation:putAway .42s .67s both}
+@keyframes putAway{to{opacity:0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}.draw{stroke-dashoffset:0}.finished{opacity:0}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+      <path fill="#079078" d="M2 7l8-3v16l-4 7-4-2zM12 8l8-4v16l-8 8z"/>
+      <path fill="#19b295" d="M22 8l8-4v16l-8 8z"/>
+      <path fill="#056654" d="M2 25l8-7 2 1v9zm10 3 8-10 2 1v9z"/>
+    </svg>Whitescroll<span>Geometry</span>
+  </div>
+  <div class="group">
+    <button id="notes" aria-label="Lesson notes" aria-haspopup="dialog" title="Lesson notes"><svg class="icon" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg><span>Lesson notes</span></button>
+    <button id="play" class="outline"></button>
+    <button id="full" class="square" title="Full screen" aria-label="Full screen"><svg class="icon" viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m8 0h4v-4"/></svg></button>
+  </div>
+</header>
+<main>
+  <article>
+    <div class="copy">
+      <div id="kicker" class="eyebrow"></div>
+      <h1 id="title" aria-live="polite"></h1>
+      <div id="bodyText"></div>
+      <div id="controls" class="controls" role="group" hidden></div>
+      <div id="stride" hidden>
+        <input id="moves" type="range" min="1" max="17" step="1" value="1" aria-label="Sides drawn">
+        <div class="counts"><span id="moveCount"></span><span>17 sides</span></div>
+      </div>
+      <p id="feedback" aria-live="polite" hidden></p>
+      <button id="more" class="textBtn" hidden></button>
+    </div>
+  </article>
+  <figure>
+    <div class="frame">
+      <svg xmlns="http://www.w3.org/2000/svg" id="board" role="img" viewBox="0 0 800 620" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <linearGradient id="wash" x1="0" x2=".85" y1="0" y2="1">
+            <stop stop-color="#e3f4ec" stop-opacity=".48"/><stop offset="1" stop-color="#8dd8c1" stop-opacity=".55"/>
+          </linearGradient>
+          <linearGradient id="metal">
+            <stop stop-color="#839899"/><stop offset=".32" stop-color="#f4f6ed"/><stop offset=".58" stop-color="#c6d2cc"/><stop offset="1" stop-color="#597476"/>
+          </linearGradient>
+          <linearGradient id="brass">
+            <stop stop-color="#aa6b34"/><stop offset=".29" stop-color="#ffe3a5"/><stop offset=".62" stop-color="#d9a259"/><stop offset="1" stop-color="#936036"/>
+          </linearGradient>
+          <radialGradient id="cap" cx=".34" cy=".25" r=".8">
+            <stop stop-color="#ffe6a9"/><stop offset=".7" stop-color="#e3a551"/><stop offset="1" stop-color="#b27436"/>
+          </radialGradient>
+          <filter id="shadow" x="-45%" y="-35%" width="210%" height="190%" color-interpolation-filters="sRGB">
+            <feDropShadow dx="3" dy="5" stdDeviation="3.3" flood-color="#183332" flood-opacity=".22"/>
+          </filter>
+          <marker id="arrow" markerWidth="10" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M1 1L8 4.5 1 8" stroke="#ba501c" fill="none" stroke-width="1.45" stroke-linecap="round"/></marker>
+        </defs>
+        <g id="art" stroke-linecap="round" stroke-linejoin="round"></g>
+      </svg>
+    </div>
+    <figcaption class="figbar">
+      <span class="caption"><span id="figNo"></span><span id="figTitle"></span></span>
+      <button id="replay" title="Replay drawing" aria-label="Replay drawing"><svg class="icon" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.4 7M3 4v7h7"/></svg><span>Replay drawing</span></button>
+    </figcaption>
+  </figure>
+</main>
+<footer><div class="footInner">
+  <button id="back" class="square outline" title="Previous step" aria-label="Previous step"><svg class="icon" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+  <div id="step"></div>
+  <nav id="timeline" class="progress" aria-label="Lesson steps"></nav>
+  <button id="next" class="primary"></button>
+</div></footer>
+<dialog id="details" aria-labelledby="noteTitle">
+  <div class="sticky">
+    <div class="dialogHead">
+      <h2 id="noteTitle">Lesson notes</h2>
+      <button class="square" id="close" aria-label="Close notes"><svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+    </div>
+    <div class="tabs" role="group" aria-label="Note sections">
+      <button>Gauss’s idea</button><button>The geometry</button><button>Sources</button>
+    </div>
+  </div>
+  <div class="notesBody">
+    <section>
+      <h3>Which polygons can we construct?</h3>
+      <p>Start with a circle and its center. A compass draws circles. An unmarked straightedge draws lines through pairs of known points. Each intersection gives another point you can use.</p>
+      <p>The <strong>Gauss–Wantzel theorem</strong> gives a test for every regular polygon with at least three sides. Remove all factors of 2 from the side count. What remains must be 1 or a product of distinct Fermat primes.</p>
+      <p>A Fermat prime is prime and has the form 2<sup>2<sup>m</sup></sup> + 1 for a nonnegative integer <em>m</em>. For <em>m</em> = 2 we get 2<sup>4</sup> + 1 = 17. Gauss showed that this pattern suffices. Wantzel proved the converse.</p>
+      <h3>How can a compass take a square root?</h3>
+      <p>Lay segments of lengths 1 and <em>t</em> end to end. Draw a semicircle on their combined length as diameter. Raise a perpendicular from the join. Similar right triangles give its height <em>h</em> as a geometric mean.</p>
+      <svg viewBox="0 0 420 155" style="width:100%;max-width:420px;margin:15px auto" role="img" aria-label="A semicircle over adjacent segments 1 and t, with height h at their join.">
+        <g stroke-linecap="round" fill="none" stroke-width="2">
+          <path d="M87 125a123 123 0 0 1 246 0Z" stroke="#087966"/>
+          <path d="M87 125L151 17.074L333 125" stroke="#739b91"/>
+          <path d="M151 17.074V125m0-10h10v10" stroke="#ba501c" />
+        </g>
+        <g text-anchor="middle" font-family="Georgia,serif" font-size="20" fill="#142f30"><text x="119" y="147">1</text><text x="242" y="147" font-style="italic">t</text><text x="166" y="80" fill="#ba501c" font-style="italic">h</text><text x="379" y="86">h² = t</text></g>
+      </svg>
+      <p>The usual constructions for arithmetic and this one for square roots let us solve quadratic equations with real roots. Gauss found a way to reduce the 17-gon to a sequence of such equations.</p>
+      <h3>The first split</h3>
+      <p>Number the vertices 0 to 16, starting at the right. Treat them as complex numbers on the unit circle. Repeatedly multiply the index by 3, reducing modulo 17. This visits all 16 nonzero indices before returning to 1.</p>
+      <p class="eq">1, 3, 9, 10, 13, 5, 15, 11,<br>16, 14, 8, 7, 4, 12, 2, 6</p>
+      <p>Take alternating entries to get two groups of eight. Let their sums be <em>a</em> and <em>b</em>. Together they add to −1 because all 17 points sum to zero and vertex 0 is 1.</p>
+      <p>Multiplying the sums adds the indices modulo 17. Each nonzero index occurs four times and zero never occurs. Thus <em>ab</em> = −4. The two sums are the roots of a quadratic.</p>
+      <p class="eq">z² + z − 4 = 0<br>a, b = (−1 ± √17) / 2</p>
+      <p>Continue taking alternate entries within each group. The sums of the smaller groups again solve quadratics. Eventually a pair of mirror images gives twice the horizontal coordinate of a vertex.</p>
+      <button class="textBtn" data-section="1">See why the drawing works →</button>
+    </section>
+    <section hidden>
+      <h3>Why vertices 3 and 5?</h3>
+      <p>Here is the connection between Gauss’s groups and H. W. Richmond’s construction. Set the radius to 1, put A at (1, 0), and let θ be one seventeenth of a turn. Write <em>x</em><sub>k</sub> = 2 cos(<em>k</em>θ). A pair of mirror vertices with indices <em>k</em> and 17 − <em>k</em> has sum <em>x</em><sub>k</sub>.</p>
+      <h3>1. Split the two groups again</h3>
+      <p class="eq">a = x₁ + x₂ + x₄ + x₈ = (−1 + √17) / 2<br>b = x₃ + x₅ + x₆ + x₇ = (−1 − √17) / 2</p>
+      <p>The positive root belongs to <em>a</em> since x₁ and x₂ both exceed 1, x₄ is positive and x₈ is greater than −2. Now set <em>c</em> = x₃ + x₅ and <em>d</em> = x₂ + x₈. Expand with the identity <em>x</em><sub>i</sub><em>x</em><sub>j</sub> = <em>x</em><sub>i+j</sub> + <em>x</em><sub>i−j</sub>, reducing indices by symmetry and periodicity.</p>
+      <p class="eq">c (x₆ + x₇) = −1 &nbsp; ⇒ &nbsp; c² − bc − 1 = 0<br>d (x₁ + x₄) = −1 &nbsp; ⇒ &nbsp; d² − ad − 1 = 0</p>
+      <p>Here <em>c</em> = 4 cos(4θ) cos(θ) is positive and <em>d</em> = x₃x₅ is negative. This selects one root of each equation.</p>
+      <h3>2. Read the same numbers from the rays</h3>
+      <p>Let α = ∠OJA, so tan α = 4. Measure horizontal coordinates from O, positive toward A. The coordinates of E and F are <em>u</em>/4 and <em>v</em>/4.</p>
+      <p class="eq">u = tan(α/4)<br>v = tan(α/4 − 45°)</p>
+      <p>The right triangle OJA gives cot(α/2) = (√17 + 1)/4 and tan(α/2) = (√17 − 1)/4. Apply tan² <em>t</em> + 2 cot(2<em>t</em>) tan <em>t</em> − 1 = 0 to the two angles above. The resulting equations are exactly those for <em>c</em> and <em>d</em>. The signs match, so <em>u</em> = <em>c</em> and <em>v</em> = <em>d</em>.</p>
+      <h3>3. Let the circles solve the last quadratic</h3>
+      <p>On the semicircle with diameter FA, OK² = OF · OA = −<em>d</em>/4. The circle centered at E through K therefore meets the horizontal line at coordinates <em>t</em> satisfying</p>
+      <p class="eq">(t − c/4)² = (c/4)² − d/4<br>4t² − 2ct + d = 0<br>(2t − x₃)(2t − x₅) = 0.</p>
+      <p>So X is at cos(3θ) and Y is at cos(5θ). Perpendiculars reach vertices 3 and 5 on the upper semicircle. The internal angle bisector reaches vertex 4. This explains why P₃P₄ is exactly the side we need.</p>
+    </section>
+    <section hidden>
+      <h3>Further reading</h3>
+      <ul>
+        <li><a href="https://mathworld.wolfram.com/Heptadecagon.html" target="_blank" rel="noopener noreferrer">Eric Weisstein, <i>Heptadecagon</i></a> covers the theorem, the 1796 discovery and Richmond’s geometric construction.</li>
+        <li><a href="https://sites.lsa.umich.edu/speyer/wp-content/uploads/sites/1332/2024/08/17gonPROMYS.pdf" target="_blank" rel="noopener noreferrer">University of Michigan, <i>Constructing the 17-gon</i></a> gives the equations for the sums of roots of unity.</li>
+        <li><a href="https://www.mathpages.com/home/kmath487.htm" target="_blank" rel="noopener noreferrer">MathPages, <i>Constructing the Heptadecagon</i></a> describes the two perpendiculars and the angle bisector used here.</li>
+      </ul>
+      <h3>Using the lesson</h3>
+      <p>Use the arrow keys or the progress bar to change steps. Press Space to play or pause when no button has focus. In the compass step, drag the slider to inspect any side.</p>
+      <p>The drawing uses the two bisectors, the 45° turn and the circle intersections to calculate a side. The degree reading is a check. Screen coordinates use floating-point arithmetic. All drawings work offline.</p>
+    </section>
+  </div>
+</dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const icon = path => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">'+path+'</svg>';
+const right=icon('<path d="M4 12h16m-7-7 7 7-7 7"/>');
+const playIcon=icon('<path d="M6 4.5v15l13-7.5Z" fill="currentColor" stroke-width="1.1"/>');
+const pauseIcon=icon('<path d="M8 5v14M16 5v14" stroke-width="4"/>');
+const pad = x => String(x).padStart(2,'0');
+
+// All geometry is in unit-circle coordinates. The construction uses no input angle for a side.
+// A projected ray from J meets the diameter at J.y times its horizontal/vertical ratio.
+const O=[0,0], A=[1,0], B=[0,1], J=[0,1/4];
+const halfRatio = (dx,dy) => dx/(Math.hypot(dx,dy)+dy);
+const h = halfRatio(A[0],J[1]), u = halfRatio(h,1);
+const H=[J[1]*h,0], E=[J[1]*u,0], F=[J[1]*(u-1)/(u+1),0];
+const center = [(A[0]+F[0])/2,0], radius=A[0]-center[0];
+const K=[0,Math.sqrt(radius**2-center[0]**2)];
+const distance = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1]);
+const reach=distance(E,K), X=[E[0]+reach,0], Y=[E[0]-reach,0];
+const lift=([x]) => [x,Math.sqrt(1-x*x)];
+const normalized=([x,y])=>[x/Math.hypot(x,y),y/Math.hypot(x,y)];
+const third=lift(X), fifth=lift(Y);
+const fourth=normalized([third[0]+fifth[0],third[1]+fifth[1]]);
+const chord=distance(third,fourth);
+// Equal chords on a circle give equal rotations. The positive sine selects the forward intersection.
+const cosStep=1-chord*chord/2, sinStep=Math.sqrt(1-cosStep*cosStep);
+const advance=([x,y])=>normalized([cosStep*x-sinStep*y,sinStep*x+cosStep*y]);
+const path=[third];
+for(let i=0;i<17;i++)path.push(advance(path.at(-1)));
+const point=i=>path[(i-3+17)%17];
+const vertices=Array.from({length:17},(_,i)=>point(i));
+const degrees=Math.atan2(sinStep,cosStep)*180/Math.PI;
+const lessons=[
+  ['Constructible polygons','Gauss’s <br><em>17-gon</em>',
+    '<p class="lead">Can you divide a circle into 17 equal parts with just a compass and an unmarked straightedge?</p><p class="aside">In 1796, Carl Friedrich Gauss proved you can. The trick is to find the exact length of <strong>one side</strong>.</p>',
+    'A regular heptadecagon','A brass compass spans one highlighted side of a regular polygon with 17 equal sides.'],
+  ['Gauss’s idea','Why 17?',
+    '<p>17 is a <strong>Fermat prime</strong>.</p><div class="equation">17 = 2<sup>2²</sup> + 1 = 16 + 1</div><p>Set vertex 0 aside. Gauss split the other points into groups whose sums solve quadratics. These need only arithmetic and square roots.</p>',
+    'One path through Gauss’s groups','Numbered vertices with the selected group highlighted in green.'],
+  ['Richmond’s construction · 1 of 6','Quarter a radius',
+    '<p>Start with a circle centered at O. Draw a horizontal diameter ending at A on the right. Construct the perpendicular radius OB.</p><p>Bisect OB. Then bisect the half next to O to locate <strong>J</strong>.</p><div class="equation">OJ = ¼ OB</div>',
+    'The starting circle','J lies one quarter of the way from the center O to the top B. A is the right endpoint of the diameter.'],
+  ['Richmond’s construction · 2 of 6','Bisect twice',
+    '<p>Join J to A. Bisect the angle between JO and JA. Now bisect the smaller angle beside JO.</p><p>The second bisector meets the diameter at <strong>E</strong>.</p><div class="equation">∠OJE = ¼ ∠OJA</div>',
+    'Two angle bisectors · close-up','The first bisector of angle OJA is dashed. The orange ray JE halves the angle again on the side nearest O.'],
+  ['Richmond’s construction · 3 of 6','Make a 45° turn',
+    '<p>At J, draw a perpendicular to JE on the side toward O. Bisect that right angle to get a new ray.</p><p>Mark <strong>F</strong> where the ray meets the diameter, to the left of O.</p><div class="equation">∠FJE = 45°</div>',
+    'The second ray · close-up','JF bisects the right angle between JE and its perpendicular. F is to the left of O.'],
+  ['Richmond’s construction · 4 of 6','Draw two arcs',
+    '<p>Find the midpoint of FA. With that center, draw a <strong>semicircle</strong> from A to F. It meets the vertical radius at K.</p><p>Now place the compass at E. Open it to K and draw the <span class="hit">second arc</span>. Mark its two ends on the diameter, X and Y.</p><div class="equation">EX = EK = EY</div>',
+    'Two semicircles · close-up','The semicircle on FA crosses the vertical radius at K. An arc centered at E passes through K and meets the diameter at X and Y.'],
+  ['Richmond’s construction · 5 of 6','Find two vertices',
+    '<p>Draw perpendiculars through X and Y. Follow them up to the original circle.</p><p>Count A as vertex 0. The two new points are exactly <strong>three</strong> and <strong>five</strong> steps around the circle. Call them P₃ and P₅.</p><p class="aside">How could you find the vertex in between?</p>',
+    'Two steps apart','Vertical lines through X and Y meet the circle at P₃ and P₅ respectively.'],
+  ['Richmond’s construction · 6 of 6','Get one side',
+    '<p>Bisect ∠P₃OP₅. Its bisector meets the circle at <strong>P₄</strong>, halfway along the short arc.</p><p>The straight segment <span class="hit">P₃P₄</span> is one side. Set the compass to that width.</p><div class="equation">360° / 17 ≈ '+degrees.toFixed(3)+'°</div><p class="aside">The angle is a check. We never had to measure it.</p>',
+    'The missing vertex','The central angle from P₃ to P₅ is split into equal halves. The chord from P₃ to P₄ is one side.'],
+  ['Your turn','Walk the compass',
+    '<p>Keep the opening fixed. Move the needle to the newest vertex and mark the next intersection on the circle.</p><p>Equal chords cut off equal arcs. Where will the 17th step land?</p>',
+    'Copying the chord','Each compass step adds one more equal side to the polygon.'],
+  ['Gauss–Wantzel theorem','Which others work?',
+    '<p>Remove all factors of 2 from the side count. What remains must be <strong>1</strong> or a product of <strong>distinct Fermat primes</strong> such as 3, 5 and 17.</p><p>Try another side count.</p>',
+    'Comparing regular polygons','Regular polygons drawn for comparison. The text explains which ones can be constructed exactly.']
+];
+
+// Presentation helpers. The same unit geometry drives the full view and the magnified drawings.
+const ink='#1c4142', green='#00745f', pale='#84b4a8', guide='#799994', gold='#ba501c';
+let ox,oy,R;
+function view(x=400,y=318,scale=248){ox=x;oy=y;R=scale}
+const map=([x,y])=>[ox+x*R,oy-y*R];
+const plus=([x,y],[dx,dy])=>[x+dx,y+dy];
+const times=([x,y],f)=>[x*f,y*f];
+const vec=(a,b)=>[b[0]-a[0],b[1]-a[1]];
+const coords=pts=>pts.map(p=>map(p).join(',')).join(' ');
+const trace=d=>d==null?'':'pathLength="1" class="draw" style="--wait:'+d+'s"';
+const appear=(s,d)=>d==null?s:'<g class="appear" style="--wait:'+d+'s">'+s+'</g>';
+function lines(pts,color=ink,w=2,d=null,extra=''){
+  return '<polyline points="'+coords(pts)+'" fill="none" stroke="'+color+'" stroke-width="'+w+'" '+trace(d)+' '+extra+'/>';
+}
+const line=(a,b,...opts)=>lines([a,b],...opts);
+const dash=(a,b,c=guide,w=1.8)=>line(a,b,c,w,null,'stroke-dasharray="6 7"');
+function fill(pts,color){return '<polygon points="'+coords(pts)+'" fill="'+color+'"/>'}
+function disk([x,y],r,bg,edge='none',w=1,extra=''){
+  return '<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+bg+'" stroke="'+edge+'" stroke-width="'+w+'" '+extra+'/>';
+}
+const circle=(c=O,r=1,color=ink,w=2,d=null)=>disk(map(c),r*R,'none',color,w,trace(d));
+const dot=(p,c=ink,r=5)=>disk(map(p),r,c,'#fff',1.9);
+const ring=(p,c=green,r=5)=>disk(map(p),r,'#fff',c,2.6);
+const txt=([x,y],t,cl='',align='middle')=>'<text x="'+x+'" y="'+y+'" class="'+cl+'" text-anchor="'+align+'" dominant-baseline="central">'+t+'</text>';
+const label=(p,t,dx,dy,cl='')=>txt(plus(map(p),[dx,dy]),t,cl);
+const mark=(p,t,dx,dy,c=ink,d=null)=>appear(dot(p,c,5.7)+label(p,t,dx,dy,c==gold?'gold':c==green?'green':''),d);
+function arc(c,r,p,q,color,w=2.4,d=null){
+  return '<path d="M'+map(p)+' A'+[r*R,r*R,0,0,0,...map(q)].join(' ')+'" stroke="'+color+'" fill="none" stroke-width="'+w+'" '+trace(d)+'/>';
+}
+function angle(c,a,b,r,color,w=2.3,d=null){
+  return arc(c,r,plus(c,times(normalized(vec(c,a)),r)),plus(c,times(normalized(vec(c,b)),r)),color,w,d);
+}
+const rightAngle=(c,a,b,size=14)=>{
+  const l=times(normalized(vec(c,a)),size/R), r=times(normalized(vec(c,b)),size/R);
+  return lines([plus(c,l),plus(plus(c,l),r),plus(c,r)],guide,1.7);
+};
+const axis=(left=-1,right=1,top=1,bottom=0)=>line([left,0],[right,0],guide,1.8)+line([0,bottom],[0,top],guide,1.8);
+const spokes=pts=>pts.map(p=>line(O,p,'#99c4b7',1.1)).join('');
+const poly=(pts,c=green,w=3.6,d=null)=>lines([...pts,pts[0]],c,w,d);
+function instrument(a,b,inward=false){
+  // The pivot is on the outward perpendicular bisector, so both feet touch the chord endpoints.
+  const [x,y]=map(a),[xx,yy]=map(b),dx=x-xx,dy=y-yy;
+  const width=Math.hypot(dx,dy),tilt=Math.atan2(dy,dx)*180/Math.PI;
+  const spread=Math.atan2(50,207)*180/Math.PI,L=Math.hypot(50,207);
+  let s='<g filter="url(#shadow)"><g transform="translate('+[(x+xx)/2,(y+yy)/2]+') rotate('+tilt+') scale('+width/100+','+(inward?-1:1)*width/100+') translate(0,-207)" stroke="#2c4444" stroke-width="1.65">';
+  s+='<rect x="-7.6" y="-48" width="15.2" height="39" rx="4" fill="url(#brass)"/><rect x="-9" y="-22" width="18" height="7" rx="2" fill="url(#metal)"/>';
+  for(let i=-4;i<6;i+=3)s+='<path d="M'+i+' -44v17" stroke="#785027" stroke-width=".95"/>';
+  s+='<path d="M-37 88H37" stroke-width="5"/><path d="M-37 87H37" stroke="#b5c7c4" stroke-width="1.8"/><rect x="-4.5" y="72" width="9" height="32" rx="3" fill="url(#brass)"/>';
+  for(let i=75;i<104;i+=3)s+='<path d="M-3 '+i+'h6" stroke="#845d30" stroke-width=".9"/>';
+  for(const sign of [-1,1]){
+    s+='<g transform="rotate('+(-sign*spread)+')">';
+    s+='<path d="M-9 -3L-7.4 146 -5.9 168 6 168 8 145 9 -3Z" fill="url(#metal)"/><path d="M-4 23L-3 129" stroke="#fff" stroke-width="2"/><path d="M5 23L4 134" stroke="#3d5e60" stroke-width="1.4"/>';
+    s+='<path d="M-5 170V199L0 '+L+' 5 199V170Z" fill="'+(sign==1?'url(#metal)':'#24423f')+'"/>';
+    s+='<rect x="-8.5" y="147" width="17" height="37" rx="3" fill="url(#brass)"/><path d="M-8 154H8m-16 24H8" stroke="#835d32" stroke-width="1.2"/>';
+    s+=disk([0,165],4,'#395757','#f1c380',1.2)+disk([0,90.5],5.8,'url(#cap)',ink,1.4)+'</g>';
+  }
+  s+=disk([0,0],22,'#274848',ink,1.6)+disk([0,0],18,'url(#cap)','#ffdb91',1.2)+disk([0,0],10,'url(#metal)',ink,1.6)+disk([0,0],6,'#2b4645')+'<path d="M-3 2 3-2" stroke="#e1eae5" stroke-width="1.5"/></g></g>';
+  return s;
+}
+function cover(){
+  view(325,322,238);
+  const a=point(1),b=point(2);
+  const mid=times(plus(a,b),.5),p=map(mid);
+  let s=circle(O,1,guide,1.8)+fill(vertices,'url(#wash)')+spokes(vertices);
+  s+=fill([O,a,b],'#fbd9a5')+line(O,a,gold,2)+line(O,b,gold,2)+angle(O,a,b,.27,gold,2);
+  s+=poly(vertices,green,4,0)+appear(vertices.map(p=>ring(p,green,5.4)).join(''),.25);
+  s+=mark(O,'O',-17,21)+line(a,b,gold,6,.65);
+  s+=appear('<path d="M690 318 Q646 211 '+[p[0]+11,p[1]+2]+'" fill="none" stroke="'+gold+'" stroke-width="1.9" marker-end="url(#arrow)"/>'+txt([689,345],'one side','gold noteText'),1.15);
+  s+=appear(dot(a,gold,7)+dot(b,gold,7)+instrument(a,b),.9);
+  return s;
+}
+const cycle=[1];
+while(cycle.length<16)cycle.push(cycle.at(-1)*3%17);
+const subsets=[cycle,cycle.filter((_,i)=>i%2===1),cycle.filter((_,i)=>i%4===1),cycle.filter((_,i)=>i%8===1)];
+function grouping(level){
+  view(400,310,232);
+  const ids=subsets[level],prev=subsets[level-1]||[];
+  let s=circle(O,1,pale,2);
+  s+=line([-1.07,0],[1.07,0],'#c3d5ce',1.4);
+  if(level>=2) for(const i of ids.filter(i=>i<9))s+=dash(point(i),point(17-i),pale);
+  vertices.forEach((p,i)=>{
+    const chosen=ids.includes(i),alt=prev.includes(i)&&!chosen;
+    const c=chosen?green:alt?gold:guide;
+    s+=appear((chosen?dot(p,c,10):ring(p,c,alt?8:5))+label(times(p,1.16),i,0,0,'print '+(chosen?'green':alt?'gold':'muted')),chosen?.03*ids.indexOf(i):0);
+  });
+  s+=disk(map(O),69,'#fcfefd','#d7e6de',1.6);
+  s+=txt([400,294],ids.length,'countText green')+txt([400,337],'points','print muted');
+  return s;
+}
+function startCircle(){
+  view(400,317,251);
+  let s=circle(O,1,ink,2.4,0)+line([-1,0],A,guide,2,.4)+line(O,B,green,3,.6);
+  s+=appear(rightAngle(O,A,B,20)+mark(A,'A',26,0)+mark(B,'B',0,-27)+mark(O,'O',-20,21),.55);
+  for(let k=1;k<4;k++){
+    const y=k/4;
+    s+=line([-.032,y],[.032,y],ink,2.1,k==2?.85:1.3);
+  }
+  s+=appear(label([0,.5],'½',-28,0,'muted'),1)+line(O,J,gold,5,1.2)+mark(J,'J',-24,-1,gold,1.5);
+  s+=appear(lines([[.12,0],[.15,0],[.15,.25],[.12,.25]],gold,1.7)+label([.15,.125],'¼',26,0,'gold'),1.6);
+  return s;
+}
+function zoom(step){
+  view(309,451,875);
+  const rayEnd=[.50,J[1]*(1-.5)], perpendicular=[-.3,J[1]-.3*u];
+  let s=axis(-.34,.53,.48,-.07);
+  s+=line(J,rayEnd,ink,2.2)+label(rayEnd,'to A →',-39,-39,'muted small');
+  s+=mark(O,'O',0,25)+mark(J,'J',-20,-19);
+  if(step===3){
+    s+=fill([J,O,E],'#ffdaa493')+angle(J,O,rayEnd,.083,ink);
+    s+=appear(dash(J,H,green,2.3)+ring(H,green,4.2)+label(H,'first bisector',57,30,'green small'),.48);
+    s+=angle(J,O,H,.118,green,2.2,.48)+line(J,E,gold,3.5,1.1)+angle(J,O,E,.166,gold,2.7,1.1)+mark(E,'E',0,27,gold,1.5);
+  }else{
+    s+=line(J,E,green,2.6)+mark(E,'E',3,27,green);
+    s+=appear(dash(J,perpendicular,guide,2)+rightAngle(J,E,perpendicular,22),.25);
+    s+=appear(fill([J,F,E],'#ffd1986b'),.8)+line(J,F,gold,3.6,.8)+angle(J,F,E,.117,gold,2.8,.95);
+    s+=appear(label(J,'45°',-17,143,'gold')+mark(F,'F',0,27,gold),1.3);
+  }
+  return s+dot(J,ink,5.7);
+}
+function twoArcs(){
+  view(230,462,505);
+  let s=axis(-.397,1.055,.85,-.1)+circle(O,1,'#b0cbc3',2);
+  s+=mark(A,'A',17,25)+mark(O,'O',-9,27)+mark(F,'F',0,27)+mark(E,'E',6,27,green);
+  s+=line(F,A,ink,2.2)+arc(center,radius,A,F,green,3.6,.1);
+  s+=mark(K,'K',-24,-22,green,.8)+line(E,K,gold,2.5,.95);
+  s+=arc(E,reach,X,Y,gold,3.7,1.5)+mark(X,'X',0,27,gold,2.1)+mark(Y,'Y',0,27,gold,2.1);
+  return s+dot(E,green,5.7);
+}
+function project(){
+  view();
+  let s=circle()+axis()+arc(center,radius,A,F,'#adccc2',2)+arc(E,reach,X,Y,pale,2);
+  s+=mark(A,'A',26,0)+mark(O,'O',0,26);
+  for(const [p,q,name,idx,k] of [[X,third,'X','P₃',0],[Y,fifth,'Y','P₅',.5]]){
+    s+=mark(p,name,0,26,green)+line(p,q,green,2.8,k)+rightAngle(p,A,q);
+    s+=mark(q,idx,idx==='P₃'?17:-13,-27,gold,k+.55);
+  }
+  s+=arc(O,1,third,fifth,gold,4.7,1.15);
+  return s;
+}
+function bisect(){
+  view();
+  let s=circle()+dash(O,A)+mark(A,'A',26,0);
+  s+=fill([O,third,fifth],'#d6eee5')+fill([O,third,fourth],'#ffdeb1');
+  s+=line(O,third,ink,2.3)+line(O,fifth,ink,2.3)+line(O,fourth,green,3.4,.35);
+  s+=angle(O,third,fourth,.34,gold,2.6,.42)+angle(O,fourth,fifth,.34,green,2.6,.42);
+  s+=line(third,fourth,gold,5.8,1.04)+line(fourth,fifth,green,3,1.2);
+  s+=mark(O,'O',0,25)+mark(third,'P₃',17,-26,gold)+mark(fifth,'P₅',-11,-27,green)+mark(fourth,'P₄',1,-28,gold,.9);
+  s+=appear('<path d="M683 137 Q584 3 475 73" fill="none" stroke="'+gold+'" stroke-width="1.9" marker-end="url(#arrow)"/>'+txt([688,163],'one side','noteText gold'),1.54);
+  return s;
+}
+function walk(n,animate=true){
+  view(400,310,229);
+  const points=path.slice(0,n+1),a=points.at(-2),b=points.at(-1);
+  const s0=normalized(vec(a,b)),normal=[-s0[1],s0[0]];
+  const wing=sign=>plus(a,times(plus(times(s0,Math.sqrt(.75)),times(normal,.5*sign)),chord));
+  let s=circle(O,1,guide,1.9);
+  if(n===17)s+=fill(vertices,'url(#wash)')+spokes(vertices);
+  else s+=fill([O,...points],'#c9eddf88')+dash(O,third)+dash(O,b);
+  s+=lines(points.slice(0,-1),green,4.2);
+  if(n<17||animate)s+='<g class="'+(n===17?'finished':'')+'">'+arc(a,chord,wing(-1),wing(1),gold,2.4,animate?0:null)+'</g>';
+  s+=line(a,b,gold,5,animate?.21:null);
+  s+=points.slice(0,-1).map(p=>ring(p,green,5.2)).join('')+dot(a,gold,6.3)+appear(dot(b,gold,7.3),animate?.32:null);
+  s+=label(third,'P₃',6,-46,'green');
+  if(animate||n<17){
+    const origin=map(a).map(k=>k+'px').join(' ');
+    s+='<g class="'+(n===17?'finished':'')+'"><g class="'+(animate?'swing':'')+'" style="transform-origin:'+origin+'">'+instrument(a,b,true)+'</g></g>';
+  }
+  return s;
+}
+// These are reference drawings, including examples that cannot be constructed with the two tools.
+const examples=[
+  [34,'<strong>Yes.</strong> 34 = 2 × 17. Bisect all 17 central angles. Each orange point splits one old arc into two equal arcs.'],
+  [7,'<strong>No.</strong> 7 is prime, but 7 − 1 = 6 is not a power of 2. So 7 is not a Fermat prime.'],
+  [9,'<strong>No.</strong> 9 = 3 × 3. The Fermat prime 3 appears twice. The factors must be distinct.'],
+  [15,'<strong>Yes.</strong> 15 = 3 × 5. These are two different Fermat primes.'],
+  [16,'<strong>Yes.</strong> Removing four factors of 2 leaves 1. Start with a square and bisect the central angles twice.']
+];
+function comparison(n){
+  view(400,312,242);
+  const ref=Array.from({length:n},(_,i)=>[Math.cos(2*Math.PI*i/n),Math.sin(2*Math.PI*i/n)]);
+  const doubling=n===2*vertices.length;
+  const pts=doubling?vertices.flatMap((p,i)=>[p,normalized(plus(p,vertices[(i+1)%vertices.length]))]):ref;
+  const color=doubling?green:ink;
+  let s=circle(O,1,guide,1.6)+fill(pts,'url(#wash)');
+  if(doubling)s+=spokes(vertices)+poly(vertices,pale,1.5);
+  s+=poly(pts,color,3,0)+pts.map((p,i)=>appear(doubling&&i%2?dot(p,gold,6.3):ring(p,color,5.5),i*.027)).join('');
+  s+=disk(map(O),71,'#fcfefd','#c2dbd2',1.4)+label(O,n,0,-12,'countText')+label(O,'sides',0,25,'print muted');
+  return s;
+}
+let index=0,playing=false,elapsed=0,sub=0,motion=null,lastTime=0,frameId=0;
+const durations=[8,19,11,10,10,13,11,10,18,17];
+const groupCaptions=[
+  'Choose 8 to split the 16 points in half.',
+  'Both sums solve z² + z − 4 = 0. Choose 4 to split the green group.',
+  'Two mirror pairs remain. Choose 2 to isolate one pair.',
+  'Points 3 and 14 are reflections. Their sum gives twice the x-coordinate of point 3.'
+];
+const slides=[cover,()=>grouping(sub),startCircle,()=>zoom(3),()=>zoom(4),twoArcs,project,bisect,animate=>walk(sub,animate),()=>comparison(examples[sub][0])];
+function renderArt(animate=true){
+  $('art').innerHTML=slides[index](animate);
+  $('board').setAttribute('aria-label',lessons[index][4]+(index===8?' '+sub+' of 17 sides drawn.':''));
+  $('figNo').textContent='Fig. '+pad(index+1);
+  $('figTitle').textContent=lessons[index][3];
+}
+const buttons=(items,selected)=>items.map((item,i)=>'<button aria-pressed="'+(i===selected)+'" data-choice="'+i+'">'+item+'</button>').join('');
+function updatePanel(){
+  const group=index===1,compare=index===9,stepping=index===8;
+  $('controls').hidden=$('feedback').hidden=!(group||compare||stepping);
+  $('stride').hidden=!stepping;
+  $('controls').classList.toggle('choices',group||compare);
+  if(group||compare){
+    const labels=group?subsets.map(s=>s.length):examples.map(([n])=>n);
+    if($('controls').dataset.page!==String(index)){
+      $('controls').innerHTML=buttons(labels,sub);
+      $('controls').dataset.page=String(index);
+    }
+    Array.from($('controls').children).forEach((b,i)=>b.setAttribute('aria-pressed',i===sub));
+    $('controls').setAttribute('aria-label',group?'Points in highlighted group':'Number of sides');
+    $('feedback').innerHTML=group?groupCaptions[sub]:examples[sub][1];
+  }else if(stepping){
+    if($('controls').dataset.page!==String(index)){
+      $('controls').innerHTML='<button id="stepOnce" class="primary">One step '+right+'</button><button id="sweep" class="outline"></button>';
+      $('controls').dataset.page=String(index);
+    }
+    $('controls').setAttribute('aria-label','Compass controls');
+    $('moves').value=sub;
+    $('moveCount').textContent=sub+' drawn';
+    $('stepOnce').disabled=sub===17;
+    $('sweep').innerHTML=motion||playing?pauseIcon+'Pause':playIcon+(sub===17?'Repeat':'Draw all');
+    $('feedback').innerHTML=sub===17?'<strong>Back at P₃.</strong> The 17th side closes the polygon. All 17 sides have the same length.':'The orange arc marks the next vertex.';
+  }
+}
+function changeSub(value,animate=true){
+  sub=value;renderArt(animate);updatePanel();
+}
+function show(n){
+  index=n;sub=n===8?1:0;elapsed=0;document.body.dataset.lesson=n;
+  const [part,heading,body]=lessons[index];
+  document.querySelector('.copy').classList.toggle('hero',index===0);
+  $('kicker').textContent=part;
+  $('title').innerHTML=heading;
+  $('bodyText').innerHTML=body;
+  const notes={1:'How the groups work',6:'Why vertices 3 and 5?',9:'Read the theorem'};
+  $('more').hidden=!notes[index];
+  if(notes[index])$('more').innerHTML=notes[index]+right;
+  $('step').innerHTML=pad(index+1)+' <span>/ '+pad(lessons.length)+'</span>';
+  $('back').disabled=index===0;
+  $('next').innerHTML=(index===0?'Begin':index===9?'Restart':'Next')+right;
+  Array.from($('timeline').children).forEach((b,k)=>{
+    b.classList.toggle('past',k<n);
+    if(k===n)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');
+  });
+  updatePanel();renderArt();
+  window.scrollTo(0,0);
+}
+function setPlaying(on){
+  clearInterval(motion);motion=null;cancelAnimationFrame(frameId);
+  playing=on;
+  $('play').classList.toggle('on',on);
+  $('play').innerHTML=on?pauseIcon+'Pause lesson':playIcon+'Play lesson';
+  if(index===8)updatePanel();
+  if(on){lastTime=performance.now();frameId=requestAnimationFrame(tick)}
+}
+function stop(){
+  setPlaying(false);
+}
+function go(n){stop();show(n)}
+function tick(time){
+  if(!playing)return;
+  elapsed+=Math.min(Math.max(0,time-lastTime),400)/1000;
+  lastTime=time;
+  if(elapsed>=durations[index]){
+    if(index===lessons.length-1){stop();elapsed=0;return}
+    show(index+1);
+  }else{
+    if(index===1&&sub<3&&elapsed>=4.5*(sub+1))changeSub(sub+1);
+    if(index===8&&sub<17&&elapsed>=1.8+.79*(sub-1))changeSub(sub+1);
+    if(index===9){
+      const sample=elapsed<5?1:elapsed<10?2:0;
+      if(sub!==sample)changeSub(sample);
+    }
+  }
+  frameId=requestAnimationFrame(tick);
+}
+function toggle(){
+  if(playing){stop();return}
+  if(index===8&&elapsed===0)elapsed=(sub-1)*.79;
+  if(index===9&&sub>2)show(9);
+  setPlaying(true);
+}
+$('controls').onclick=e=>{
+  const b=e.target.closest('button');
+  if(!b)return;
+  const running=motion||playing;
+  stop();elapsed=0;
+  if(b.dataset.choice!==undefined)changeSub(Number(b.dataset.choice));
+  else if(b.id==='stepOnce')changeSub(Math.min(17,sub+1));
+  else if(b.id==='sweep'&&!running){
+    if(sub===17)changeSub(1);
+    motion=setInterval(()=>{
+      changeSub(sub+1);
+      if(sub===17)stop();
+    },680);
+    updatePanel();
+  }
+};
+$('moves').oninput=e=>{const n=e.target.valueAsNumber;stop();changeSub(n,false)};
+$('timeline').innerHTML=['The challenge','Why 17?','Quarter a radius','Bisect twice','Turn 45°','Two arcs','Find vertices','One side','Walk the compass','Compare polygons'].map((t,i)=>'<button aria-label="'+pad(i+1)+' · '+t+'"></button>').join('');
+Array.from($('timeline').children).forEach((b,i)=>b.onclick=()=>go(i));
+$('back').onclick=()=>go(index-1);
+$('next').onclick=()=>go((index+1)%lessons.length);
+$('replay').onclick=()=>go(index);
+$('play').onclick=toggle;
+const tabs=Array.from(document.querySelectorAll('.tabs button'));
+function openNotes(i){
+  stop();
+  const modal=$('details');
+  tabs.forEach((b,j)=>b.setAttribute('aria-pressed',i===j));
+  document.querySelectorAll('.notesBody section').forEach((s,j)=>s.hidden=i!==j);
+  if(!modal.open)modal.showModal();
+  modal.scrollTop=0;
+}
+tabs.forEach((b,i)=>b.onclick=()=>openNotes(i));
+$('close').onclick=()=>$('details').close();
+$('notes').onclick=()=>openNotes(0);
+$('more').onclick=()=>openNotes(index===6?1:0);
+document.querySelector('[data-section]').onclick=()=>{openNotes(1);tabs[1].focus()};
+$('full').hidden=!document.fullscreenEnabled;
+$('full').onclick=async()=>{
+  if(document.fullscreenElement)await document.exitFullscreen();
+  else await document.documentElement.requestFullscreen();
+};
+document.addEventListener('fullscreenchange',()=>{
+  const t=document.fullscreenElement?'Exit full screen':'Full screen';
+  $('full').title=t;$('full').setAttribute('aria-label',t);
+});
+document.addEventListener('keydown',e=>{
+  if($('details').open||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input'))return;
+  if(e.key==='ArrowRight'&&index<lessons.length-1)go(index+1);
+  else if(e.key==='ArrowLeft'&&index>0)go(index-1);
+  else if(e.code==='Space'&&!e.target.closest('button'))toggle();
+  else return;
+  e.preventDefault();
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+go(0);
+</script>
+</body>
+</html>
