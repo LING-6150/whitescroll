@@ -4,11 +4,11 @@ from ..engine import occurrences, spatial, text_verification
 from ..engine.confirmation import supplied_literals
 from ..engine.operations import MAX_MARKS
 from ..lean import guards, linear
-from ..planner import encode, obj
+from ..planner import VISUAL_CARDS, encode, obj
 from ..subjects import calculations, logic, optics
 from .core import Tool, sequence, text
 from .visual import (
-    CAST, CROSSINGS, INCLINE, RATE_TRACE, REFRACTION,
+    CAST, CATEGORY_PLOT, CROSSINGS, INCLINE, RATE_TRACE, REFRACTION,
     BARS, BAR_DISPLAY, COMPUTED_BARS, COPY_ENDPOINT, COPY_FIELDS, CURVE, DIMENSION_READINGS, INTERVALS,
     GUIDE, GUIDES, INTERCEPTS, LEVEL_BARS, LITERAL, LOCATION, LOGIC, MIRROR_LINE, OPERAND, PIE, TRAPEZOID_DISPLAY,
     MEASURED_POLYGONS, PLANE_PATHS, POLYGON, POSITION, RANGES, REFERENCE_NOTES, ROUTES, SCATTER, SPAN_STYLE,
@@ -195,7 +195,13 @@ SERIES_READING = dict(traces=sequence({"anyOf":[RATE_TRACE,
     obj(name=text(guards.SERIES_NAME_LIMIT),initial=OPERAND,rate=OPERAND,target=OPERAND),
     obj(name=text(guards.SERIES_NAME_LIMIT),samples=sequence(obj(x=OPERAND,y=OPERAND),2,16))]},1,3),
     intersection=CROSSINGS,evidence=text(1024))
+CARD_ITEMS = VISUAL_CARDS["properties"]["items"]
 OPERAND_READING = obj(reading={"anyOf":[
+    obj(itemCount={"anyOf":[{"type":"integer","minimum":CARD_ITEMS["minItems"],
+                             "maximum":CARD_ITEMS["maxItems"]},{"type":"null"}]}, evidence=text(1024)),
+    obj(exchanges=sequence(obj(sender=text(16),recipient=text(16),content=text(96)),
+                           1,figures.MAX_MESSAGES), evidence=text(1024)),
+    obj(categoryPlot=CATEGORY_PLOT, evidence=text(1024)),
     obj(plotMeasure=PLOT_MEASURE, evidence=text(1024)),
     obj(studyAction={"enum":["change","read","explain","unsupported"], "type":"string"},
         editsRequested=sequence(obj(target=text(8), literal=text(48)), 0, 8), evidence=text(1024)),
@@ -237,6 +243,8 @@ CATEGORY_ROW = {"anyOf":[obj(id=CATEGORY_ID,category=text(36)),
     *(obj(id=CATEGORY_ID, **{field:{"type":"string","enum":list(labels)}})
       for field, labels in guards.VOCABULARIES.items())]}
 COMPONENT_READING = obj(reading={"anyOf":[obj(at=text(4)),
+    obj(cardCuts=sequence(obj(row={"type":"integer","minimum":1,"maximum":CARD_ITEMS["maxItems"]},
+                              label=text(80),detail=text(210)), 0, CARD_ITEMS["maxItems"])),
     obj(requestedMark=obj(include={"type":"boolean"}, evidence=text(256))),
     obj(shadowScene=obj(lightOrder=sequence(text(optics.LABEL_LIMIT), 3, 3),
                         surface={"type":"string", "enum":list(optics.SURFACES)},
@@ -405,6 +413,11 @@ def reading_tool(description, schema, *, contract=None, relations=None):
                 if (not row["evidence"].strip() if row["support"] == "explicit" else row["evidence"] != ""):
                     raise ValueError("Only confirmed self-loops require a verbatim excerpt.")
         elif schema is COMPONENT_READING:
+            if "cardCuts" in data and data["cardCuts"]:
+                rows = data["cardCuts"]
+                if (not guards.distinct([str(row["row"]) for row in rows])
+                        or any(not row[k].strip() for row in rows for k in ("label", "detail"))):
+                    raise ValueError("Give each selected row once with a nonempty topic and detail.")
             if "captionRoles" in data:
                 rows = data["captionRoles"]
                 if (not guards.distinct([str(r["mark"]) for r in rows]) or
@@ -600,6 +613,12 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             fields = [row["field"] for row in data["quantities"]]
             if not all(name.strip() for name in fields) or not guards.distinct(fields):
                 raise ValueError("Give each named input once.")
+        elif schema is OPERAND_READING and "categoryPlot" in data:
+            figures.categorical_rows(data["categoryPlot"])
+        elif schema is OPERAND_READING and "exchanges" in data:
+            for message in data["exchanges"]:
+                if not guards.distinct([message["sender"],message["recipient"]]):
+                    raise ValueError("Messages need distinct endpoints.")
         elif schema is OPERAND_READING and "plotMeasure" in data:
             from ..engine.plot_units import validate_measure
             validate_measure(data["plotMeasure"])
@@ -667,7 +686,7 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             figures.shares(dict(groups=[[r["name"],r["part"],r["total"]] for r in data["groups"]]))
         elif "segments" in data:
             figures.piecewise(dict(segments=figures.step_segments(data)))
-        elif schema is not OPERAND_READING or "switchState" not in data:
+        elif schema is not OPERAND_READING or not ("switchState" in data or "itemCount" in data):
             raise ValueError("Unrecognized reading.")
         return args
     return Tool(description, contract, contract, validate)

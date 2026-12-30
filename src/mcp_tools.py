@@ -340,6 +340,7 @@ def verification_contract(name, component=None):
         return reading_tool(description + " or status unclear.", STATEMENT_READING,
                             contract=obj(reading={"anyOf":[*choices, UNCLEAR]}))
     elif name == OPERANDS_TOOL and component in (
+            "itemCount", "exchanges", "categoryPlot",
             "chartType", "readings", "plotMeasure", "quantities", "outputs", "switchState", "studyAction",
             "traces", "turnsOnly", "segments", "rightAngle", "intervals", "curve", "translations", "incline", "refraction", "cast",
             "cuts", "steps", "boundary"):
@@ -421,11 +422,11 @@ TOOLS = {
     RELATIONS_TOOL: _relations,
     NETWORK_TOOL: reading_tool("Check the directed edges of a network, required junctions, decision outcomes "
                                 "and any requested key. Use an empty caption for each plain edge.", NETWORK_READING, relations=_relations),
-    OPERANDS_TOOL: reading_tool("Check an independent reading of a polygon boundary, right angles, labeled sides, rectangular corner cuts or measured steps, bar values and changes, pie sectors, scatter samples and guides, chart form, plot subjects and measurement scales, motion, part/total pairs, interval bars, "
+    OPERANDS_TOOL: reading_tool("Check an independent reading of a requested list size, a sequence of messages, categorical traces, polygon boundary, right angles, labeled sides, rectangular corner cuts or measured steps, bar values and changes, pie sectors, scatter samples and guides, chart form, plot subjects and measurement scales, motion, part/total pairs, interval bars, "
                                  "steps, curves, line coefficients and intercept names, per-category arithmetic, "
                                  "guides, reflections, translations, scale readings, named numeric formula inputs, "
                                  "requested output symbols, study input edits, switch positions, inclined planes, refraction, point shadows or region dimensions. Include a verbatim excerpt.", OPERAND_READING),
-    COMPONENT_TOOL: reading_tool("Validate a proposed clarification, heading, caption roles, explanation citations, shadow geometry, coordinate axis, evidence component, link direction, assessments of visible subjects, categories by occurrence ID, a pair of junction names and roles, or an insertion. "
+    COMPONENT_TOOL: reading_tool("Validate a proposed clarification, compound list entry, heading, caption roles, explanation citations, shadow geometry, coordinate axis, evidence component, link direction, assessments of visible subjects, categories by occurrence ID, a pair of junction names and roles, or an insertion. "
                                   "Return unclear when indeterminate.", COMPONENT_READING),
     "render_algebra": Tool("Mark where a line crosses either coordinate axis, including vertical x=c (a=1,b=0) "
                            "or horizontal y=c (a=0,b=1). Use intercepts with a*x+b*y=c. "
@@ -449,7 +450,11 @@ TOOLS = {
                         "with position and label (empty for unnamed). Keep supports out of anchors. Use interval for a union of intervals and rays on one number line. "
                         "Use plane for a quadratic together with affine lines, Cartesian paths and named constructions, projection "
                         "only for distance from a specified point to a line, series for measured lines and "
-                        "crossings. For series use signed rate phases with durations for changing rates, "
+                        "crossings. For line charts over named categories use series with categories, yLabel "
+                        "and lines of {name,values}, one value per category in order. "
+                        "Categories are names only. For numeric measurements on a single line, "
+                        "including unit conversions on either axis, choose render_plot with chart. "
+                        "For numeric series use signed rate phases with durations for changing rates, "
                         "intersection false for vertex labels including pauses, turnsOnly true to mark "
                         "only changes of slope on one trace. Use intersection {level:number} only for "
                         "requested crossings of a horizontal level by one trace, "
@@ -476,7 +481,10 @@ TOOLS = {
                       "(smaller, larger or unspecified). Use geometry only for complete measurements.",
                       shadow_schema(), obj(title=text(110), drawing=SKETCH), render_shadow),
     RELATIONSHIP_TOOL: Tool("Render relationships locally. Use network for dependencies, arbitrary pairings, "
-                            "multiple inlets or outlets, labeled links or cycles. For transport with distinct endpoints "
+                            "multiple inlets or outlets, labeled links or cycles. Show a return for a new decision "
+                            "by separating review, decision and outcomes. A self-loop means an explicitly unchanged "
+                            "state. Chronological messages belong to compose_board sequence. "
+                            "For transport with distinct endpoints "
                             "give every immediate directed link once, sharing junction IDs. For plain connections without arrows "
                             "use network with directed:false. Use nodeMark for requested sources, sinks, "
                             "direct neighbors, minimum-hop paths or ordered waypoints. Use "
@@ -493,7 +501,8 @@ TOOLS = {
                             relationship_schema(), graphics.OUTPUT, render_relationships),
     "render_plot": Tool("Draw a chart, wave, function, rotary example or measured vectors. " + BAR_FORMS + " "
                         "For per-category arithmetic use render_derived_chart. For linear intercepts use render_algebra. "
-                        "Line charts join samples. For jumps between constant levels with endpoint "
+                        "Line charts join numeric samples. For axis conversions use the original numeric "
+                        "pairs with the target units on xLabel and yLabel. Omit unnamed axes. For jumps between constant levels with endpoint "
                         "membership use render_geometry with piecewise. Use chart with "
                         "change to compare adjacent increases or decreases. For a chart plus percentage change "
                         "use chart with change:{kind:'percent',unit:''} and the original data in one call. "
@@ -544,7 +553,11 @@ TOOLS = {
                       calculation_schema(), optional(obj(answer=STRING,
                           steps=sequence(STRING,1,calculations.MAX_STEPS)), drawing=ARRAY_DRAWING),
                       calculations.calculate),
-    "compose_board": Tool("Compose a sequence, annotation, image proposal or free sketch. " + MARK_OWNERS + " "
+    "compose_board": Tool("Compose a sequence, annotation, image proposal or free sketch. "
+                          "For ordered messages use sequence with 2–5 actors, then [senderIndex,recipientIndex,text] "
+                          "in chronological order with zero-based indices. "
+                          "Give independent marks in one semantic color group identical role labels. "
+                          + MARK_OWNERS + " "
                           "Use one matching icon per subject when available. For attached captions use "
                           "label COLOR ownerID cx cy text. For strokes use text COLOR cx cy content. "
                           "Put a requested short explanation in the title, at most 110 characters. "
@@ -556,7 +569,8 @@ TOOLS = {
                           "For measurements or calculations use a dedicated tool.",
                           composition_schema(), {"type":"object", "oneOf":[obj(title=text(110),drawing=SKETCH),
                           obj(image={"const":True})]}, compose_board),
-    "compose_cards": Tool("Compose a summary or list of non-calculation cards in Draw.",
+    "compose_cards": Tool("Compose a summary or list of non-calculation cards in Draw. "
+                          "Each item is a two-string array [label,detail] covering one topic. Do not combine separate entries.",
                           cards_schema(), VISUAL_CARDS, compose_cards),
     "request_clarification": Tool("Ask one short question when the original task needs a missing fact. "
                                   "Use op clarify and args.question. Leave the board unchanged.",

@@ -921,6 +921,12 @@ def split_span_boundaries(args, *, verified=False):
 
 def local_defaults(op, args):
     """Normalize model drafts using only explicit operands."""
+    if op == "chart" and isinstance(args, dict):
+        # An empty draft caption declares no label. Leave other literals intact,
+        # including whitespace, for normal schema and independent axis checks.
+        for field in ("xLabel", "yLabel"):
+            if args.get(field) == "":
+                del args[field]
     if op == "sketch" and isinstance(args, dict) and isinstance(args.get("commands"), list):
         from ..drawing.drawing_commands import PAIR, PAIRED_COMMAND, sketch_stroke
         import re
@@ -1099,8 +1105,13 @@ def generated_requirements(op, args, source):
                     if isinstance(part, dict) and "insert" in part:
                         require("between" in part, "Specify original neighbors for each insertion.")
         if isinstance(args.get("spans"), list):
-            for span in args["spans"]:
-                require(isinstance(span, dict) and "exact" in span, "Declare the exact text of each span.")
+            spans = args["spans"]
+            if any(not isinstance(span, dict) or "exact" not in span for span in spans):
+                # A source or endpoint failure prevented bind_spans from deriving
+                # the literals. Show the actual failure to the component reader.
+                from ..drawing.figures import passage
+                passage(dict(lines=args["lines"], spans=spans, pointers=[]), check_marks=False)
+                raise InvalidFigure("Declare the exact text of each span.")
 
 
 def _preserved_paths(old, new):
@@ -1494,9 +1505,17 @@ def annotation_gaps(gaps, args, prefix, *, generated=False):
                              "The two original IDs immediately before and after the supplied word. "
                              "Use ^ or $ only if no original word is on that side.")
                     continue
+            # Character positions disambiguate repeated glyphs without assigning
+            # any role or boundary. Avoid giving the reader an unbounded table.
+            source = line.get("source")
+            positions = ""
+            if generated and isinstance(source, str) and 0 < len(source) <= 256:
+                positions = " Original characters in order " + encode(list(source)).decode()
             gaps.add((*prefix,"lines",i,"parts"),
                      "Cover the source exactly once, preserving punctuation and referenced IDs. "
-                     "Use {id,text} for original fragments. Keep supplied words as {id,insert,between,copyFrom}.")
+                     "Keep nested spans in a single partition. Copy each delimiter literally. "
+                     "Use {id,text} for original fragments. Keep supplied words as "
+                     "{id,insert,between,copyFrom}." + positions)
         else:
             if generated:
                 for j, part in enumerate(line["parts"]):

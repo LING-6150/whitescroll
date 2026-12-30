@@ -351,7 +351,80 @@ def _crossings(first, second):
     return sorted(hits)
 
 
+# Each point consumes a dot and a numeric label. Seven columns and three
+# series, including axes and legend, stay within the shared 64-mark budget.
+MAX_CATEGORIES = 7
+MAX_TRACES = 3
+
+
+def categorical_rows(args):
+    fields(args, "categories lines yLabel")
+    categories = [verbatim(c, 16) for c in array(args["categories"], 2, MAX_CATEGORIES)]
+    require(guards.distinct(categories), "Use a distinct name for every column.")
+    title = verbatim(args["yLabel"], 24, True)
+    rows = []
+    for row in array(args["lines"], 1, MAX_TRACES):
+        fields(row, "name values")
+        values = array(row["values"], len(categories), len(categories))
+        rows.append((verbatim(row["name"], guards.SERIES_NAME_LIMIT), tuple(map(number, values))))
+    require(guards.distinct([name for name, _ in rows]), "Use distinct series names.")
+    return categories, rows, title
+
+
+def categorical_series(args):
+    categories, rows, axis = categorical_rows(args)
+    values = [v for _, trace in rows for v in trace]
+    low, high = min(values), max(values)
+    if low == high:
+        low, high = low-1, high+1
+    step = Fraction(660, len(categories)-1)
+    xs = [135+i*step for i in range(len(categories))]
+
+    def height(v):
+        return rules.affine(292, -178, (v-low)/(high-low))
+
+    out = [mark("arrow", "ink", 96, 338, 864, 338),
+           mark("arrow", "ink", 96, 338, 96, 68)]
+    if axis:
+        out.append(text(109, 30, axis, cell=190))
+    for v in (low, high):
+        out.append(text(42, height(v), rational_label(v), cell=78))
+    for x, name in zip(xs, categories):
+        out.append(text(x, 369, name, cell=min(172, int(step)-10)))
+
+    wires = [((96,338),(864,338)), ((96,338),(96,68))]
+    points = {}
+    for i, (name, ys) in enumerate(rows):
+        color = PALETTE[i]
+        start = 221+220*i
+        out.extend([line(color, start, 30, start+26, 30), text(start+116, 30, name, color, cell=168)])
+        trace = [(x, height(y)) for x, y in zip(xs, ys)]
+        wires.extend(zip(trace, trace[1:]))
+        out.append(line(color, *(v for point in trace for v in point)))
+        for x, v in zip(xs, ys):
+            points.setdefault((x, v), []).append(color)
+
+    # One exact label at a shared value, with a separate ring for every owner.
+    captions, groups = [], []
+    for (x, v), colors in points.items():
+        y = height(v)
+        for i, color in enumerate(colors):
+            out.append(mark("circle", color, x, y, 5+i*4))
+        label = rational_label(v)
+        captions.append((colors[0] if len(colors)==1 else "ink", label))
+        positions = [(x+dx,y+dy) for dx in (0,25,-25,46,-46) for dy in (-30,30,-47,47,-64,64)]
+        groups.append((positions, min(78, len(label)*10+5)))
+    occupied = [(450,30,432,17), (450,369,432,18), (42,114,40,16), (42,292,40,16)]
+    start = len(occupied)
+    geometry.reserve_group(groups, wires, occupied)
+    for (color, label), (x,y,width,_) in zip(captions, occupied[start:], strict=True):
+        out.append(text(x,y,label,color,cell=2*width))
+    return out, ""
+
+
 def series(args):
+    if "categories" in args:
+        return categorical_series(args)
     fields(args, "lines", "intersection units turnsOnly")
     points = [series_points(row) for row in array(args["lines"], 1, 3)]
     turns_only = args.get("turnsOnly", False)
@@ -574,19 +647,42 @@ def projection(args):
             text(*p(-54, -42), desc), text(*p(137, -48), f"{axis}={fmt(v)}")], desc+" · "+fmt(distance)
 
 
-def sequence(args):
+# The 900 × 400 drawing has room for five lifelines and five message rows.
+MAX_ACTORS = 5
+MAX_MESSAGES = 5
+
+
+def sequence_rows(args):
     fields(args, "actors messages")
-    actors = array(args["actors"], 2, 2)
-    messages = array(args["messages"], 1, 5)
+    actors = [verbatim(name, 16) for name in array(args["actors"], 2, MAX_ACTORS)]
+    require(guards.distinct(actors), "Give each participant a distinct name.")
+    rows = []
+    for message in array(args["messages"], 1, MAX_MESSAGES):
+        row = array(message, 2 if len(actors) == 2 else 3, 3)
+        sender = index(row[0], len(actors))
+        # Only a two-party exchange has a unique implicit recipient.
+        recipient = 1-sender if len(row) == 2 else index(row[1], len(actors))
+        require(sender != recipient, "A message must reach a different participant.")
+        rows.append((sender, recipient, verbatim(row[-1], 22)))
+    return actors, rows
+
+
+def sequence(args):
+    actors, rows = sequence_rows(args)
+    margin = 160 if len(actors) == 2 else 90
+    step = (900-2*margin)/(len(actors)-1)
+    positions = [margin+i*step for i in range(len(actors))]
     out = []
-    for x, name in zip([160, 740], actors):
-        out.extend([text(x, 30, clean(name, 16)), line("ink", x, 61, x, 382)])
-    for i, row in enumerate(messages):
-        sender, label = array(row, 2, 2)
-        a, b = [(160, 740), (740, 160)][index(sender, 2)]
+    for x, name in zip(positions, actors):
+        out.extend([text(x, 30, name, cell=min(2*margin, step)-12),
+                    line("ink", x, 61, x, 382)])
+    for i, (sender, recipient, label) in enumerate(rows):
+        a, b = positions[sender], positions[recipient]
         y = 105+i*67
+        # Keep each label in the gap beside its sender, clear of intervening lifelines.
+        center = a + (step/2 if b > a else -step/2)
         out.extend([mark("arrow", PALETTE[sender], a, y, b, y),
-                    text(450, y-24, clean(label, 22), PALETTE[sender])])
+                    text(center, y-24, label, PALETTE[sender], cell=min(480, step-16))])
     return out, ""
 
 
@@ -626,7 +722,8 @@ def _source_parts(source, tokens, indices, row):
             leading = ""
         explicit = trailing + leading
         require(source.startswith(body, start) and
-                (explicit == separator or previous is not None and not explicit), error)
+                (explicit == separator or previous is not None and not explicit),
+                f"Check part {i+1} at source character {start+1}. {error}")
         split = start-len(leading)
         if previous is not None:
             # A separator omitted from both fragments can fit on the next cell
@@ -813,8 +910,18 @@ def _annotation_colors(data, *, token_pointers):
                     continue
                 endpoint, = owners
             incident[endpoint].add(i)
-    spans = [arrows[next(iter(edges))] if len(edges) == 1 else independent[i % len(independent)]
+    # Keep pointer ownership for connected spans. For independent marks the
+    # semantic role, never the text of the selected token, determines the ink.
+    roles = list(dict.fromkeys(label for (_,_,label), edges in zip(data.spans, incident) if not edges))
+    inks = {role: independent[i % len(independent)] for i,role in enumerate(roles)}
+    spans = [arrows[next(iter(edges))] if len(edges) == 1 else
+             independent[i % len(independent)] if edges else inks[data.spans[i][2]]
              for i, edges in enumerate(incident)]
+    # Larger ungrouped passages may reuse colors. Do not falsely encode groups
+    # if a repeated role needs more distinct colors than the free palette.
+    groups = [(row[2], color) for row, color, edges in zip(data.spans, spans, incident) if not edges]
+    if len(roles) < len(groups):
+        require(guards.colors(groups), "Separate the marked roles into fewer color groups.")
     return spans, arrows
 
 

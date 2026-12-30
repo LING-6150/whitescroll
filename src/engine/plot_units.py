@@ -23,9 +23,14 @@ reference null. Copy the exact horizontal quantity name as subject, excluding th
 Only units stated for this axis apply. Never infer a unit from the name of a quantity."""
 
 FIELDS = """
-Return reading with plotMeasure and a verbatim evidence excerpt. In plotMeasure give:
-subject: copy only the head noun naming what is counted or measured, or "" if
-absent. Exclude determiners, quantity words, modifiers and the category names.
+Return reading with plotMeasure and evidence. For evidence copy one short continuous
+excerpt containing the FIRST original reading on this axis. Never join separate excerpts.
+subject: copy the first explicit quantity name for this axis from the original data.
+Preserve its exact spelling and case. Otherwise give the head noun naming what is
+counted or measured. Use "" if absent or identified only by axis position or by
+generic words for readings, numbers or coordinates. Never borrow the other axis's subject.
+Exclude determiners, quantity words and category names. Ignore other axes. If both
+axes change scale, give only this axis's original readings and target.
 values: the original numbers on this axis in order. Keep reference separate.
 scale: select exactly one form.
 * {"role":"bare"} for unlabeled numbers, including counts with a topic alone.
@@ -34,8 +39,10 @@ to an amount (including a guide) or explicitly requested as a suffix.
 * {"role":"measure","target":...,"basis":...,"inputUnits":[...]} for measurements.
 Give the original unit symbol once for a shared input scale. For mixed scales supply
 one input unit per value in the same order, then the reference unit if present.
-target is the exact requested display symbol or the shared unit. For basis copy a
-continuous phrase containing that unit and an amount or the display instruction.
+target is the exact requested display symbol or the shared unit. For basis copy the
+shortest continuous phrase naming the target for this axis, including the display
+instruction or a single amount with its unit. For a shared instruction copy it whole,
+including other symbols between its words. Preserve capitalization and punctuation.
 An instruction to label values alone requires no suffix. Never use a topic as
 evidence of a suffix. Never convert or calculate. For mixed
 scales without an explicit output unit or ambiguous quantities use status unclear."""
@@ -191,6 +198,10 @@ def annotate(args, requested, reported_units, reread, alias, evidence, *, source
         if (index == 0 and "points" in args and role == "bare" and claim
                 and not guards.quoted(source, claim)):
             claim = subject
+        # A count axis may name the quantity while each amount carries its suffix.
+        if (index == 0 and "points" in args and role == "count" and claim
+                and guards.plot_unit("bare", subject, "", "", claim)):
+            claim = target
         # Resolve a descriptive caption before validating its canonical unit.
         # A known input symbol is never reinterpreted as an alias.
         if (role == "measure" and claim and claim != target and claim not in units

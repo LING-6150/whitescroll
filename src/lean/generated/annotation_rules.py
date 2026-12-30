@@ -21,5 +21,9 @@ def bar_binding(names, order, links):
         for owner, ref in links))
 
 
+def colors(marks):
+    return all((left == right) == (a == b) for left, a in marks for right, b in marks)
+
+
 def plot_unit(role, subject, src, target, proposed):
     return ((role == 'bare' and ((src == '' and target == '') and (proposed == '' or proposed == subject))) or ((src != '' and target != '') and (((role == 'count' and src == target) or (role == 'measure' and (src == target or (WORKSHEET_SCALES.get(src, ('',))[0] != '' and WORKSHEET_SCALES.get(src, ('',))[0] == WORKSHEET_SCALES.get(target, ('',))[0])))) and (proposed == '' or (proposed == src or proposed == target)))))

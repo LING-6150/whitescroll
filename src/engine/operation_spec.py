@@ -267,7 +267,9 @@ Keep junctions in physical order. A merge may precede a split.
 For many-to-many associations give each distinct entity one ID and each pair one link.
 Shared endpoints keep their original IDs. Independent pairs have no travel order.
 In a decision workflow connect every state. Put outcomes on links and do not repeat them as spare nodes.
-Only for an explicitly unchanged state, declare stays:[{node,event,evidence}] and add
+For a new decision after a return, the decision and the preceding step are distinct nodes.
+Show the path back and the connection to the next decision. Repeating a process is not staying
+in one state. Only for an explicitly unchanged state, declare stays:[{node,event,evidence}] and add
 [node,node,event]. Copy the SAME event string verbatim into both places. Copy evidence verbatim
 from the request describing that unchanged state. Do not add an incoming edge for its starting condition.
 For a repeated command, use the state already active immediately before this occurrence as its source.
@@ -350,7 +352,9 @@ quantity (including shortest duration), max for largest, none if no highlight is
     "chart": """plain bar, line or unlabeled scatter chart. """ + BAR_FORMS + """
 Use pie for pie charts and scatter
 for named points or guides. args: type bar/line/scatter, points as [x,y] pairs, optional xLabel, yLabel, color,
-showValues. Copy measurements exactly. For named categories, including ordinal names, copy
+showValues. For an axis without a label, omit the optional field. Use xLabel and yLabel
+for the requested horizontal and vertical units. Supply original coordinates even when
+changing scales. For named categories, including ordinal names, copy
 each full original label as x. Never replace names with index numbers. Use numeric x for
 actual numerical coordinates. To also show the percent change from first to last,
 use change:{kind:"percent",unit:""} on the same chart. This includes the signed
@@ -434,7 +438,11 @@ in one original unit, or unit "" for unitless ranges. Copy both endpoints and th
 verbatim, including its exact capitalization. Preserve order of mention unless otherwise specified.
 Set overlap true only to show the span common to all bars and its length. Never calculate it.
 Use series for crossings of plotted lines.""",
-    "series": """shared axes. args: lines as array of {name,points:[[x,y],...]}, one to three series
+    "series": """shared axes. For named categorical lines use ONLY categories (2–7 distinct labels),
+yLabel (exact vertical quantity phrase or ""), and lines (1–3 objects {name,values}).
+Keep every name and value in source order. Each trace provides one value per category.
+All point values are displayed automatically. Never replace categories with positions.
+For numeric coordinates use lines as array of {name,points:[[x,y],...]}, one to three series
 with increasing x. Give every trace a nonempty subject or quantity name of at most """ +
               str(SERIES_NAME_LIMIT) + """ characters from the request. For observations give a single points list per trace.
 Keep a stop horizontal. For uniform motion with unsigned speed toward
@@ -457,7 +465,8 @@ If a continuous domain is specified, first copy it as domain [low,high,includeLo
 positive magnitude. For a pause use hold with distance 0. Only when the input already gives signed
 offsets may you supply changes (array of signed numbers) instead of moves.""",
     "inset": """rectangular interior and its area after a uniform border on all four sides.
-args: width, height, margin (inward distance per side), unit (standard length symbol or "").""",
+args: width (original length), height (original breadth), margin (inward distance per side),
+unit (standard length symbol or ""). Keep both OUTER dimensions. Never subtract the border yourself.""",
     "polygon": MEASURED_OUTLINE + """
 
 For a named convex polygon, including triangles, with right angles and side annotations:
@@ -489,8 +498,11 @@ Never invent an origin or point. For an axis crossing use intercepts. args: poin
 (copy the left side of the line equation: y for horizontal y=value, x for vertical x=value),
 value (number on the right side), name (copy given point's name exactly).
 Only use optional footName for a separately named foot. Compute no coordinates.""",
-    "sequence": """time downward between two participants. args: actors [name,name],
-messages array of [sender index 0 or 1,short message] in time order.""",
+    "sequence": """chronological exchanges on vertical lifelines, time downward. args: actors
+(2–5 distinct participant names) and messages (1–5 rows). Use [senderIndex,recipientIndex,content]
+per transmission. Indices start at 0. Give each participant just one column even when messages
+return to them. Preserve every direction, forwarded payload and literal reply. Keep each caption
+within 22 characters. Only with two participants may [senderIndex,content] omit the recipient.""",
     "annotate": """label, bracket or connect words in a passage, including labels below words. args has lines, spans, pointers and optional requirements.
 Declare requested counts in requirements {spans, pointers}. Count the requested marks before writing them.
 lines: one or two {source,parts} objects. Select each complete source sentence from the user
@@ -542,6 +554,8 @@ Speaker identity is an endpoint, not an additional bracket unless the user asks 
 Every speaker field requires an actual entry in pointers from that speaker to the opening mark.
 Keep opening and closing marks separate from adjacent punctuation in the part list.
 For each speaker's quotation, set start to the opening quote and end to the closing quote.
+Nested brackets share ONE partition. Use each source character only once and reuse the
+interior IDs in all enclosing ranges. Copy each delimiter verbatim in a part by itself.
 Mark each quoted range exactly once. Match each compared unit in each version to its own role,
 including the complete unchanged part, and link counterparts directly.
 For a single sentence with a missing word give ONE line only. Keep the source untouched. In its
@@ -555,6 +569,8 @@ to [] for an ellipsis. Always give both neighbors of the gap, using $ only after
 direction independently of copyFrom. When asked to link one occurrence to another, use the
 first as the tail and the second as the head. Keep supplied words out of source.
 spans: {start,label} or {start,end,label}. Select ONLY inclusive boundary IDs for original text.
+For independent marks, repeat the identical role label for the same meaning, use a distinct
+label for each different meaning. Roles share one color. Do not add pointers for color grouping.
 For a plain mark without a requested caption or classification set showLabel:false. Its
 internal label is the exact marked text if short, otherwise a brief description. Never use the
 name of the shape for that label. For marked roles, requested captions or classifications keep
@@ -572,7 +588,9 @@ Preserve requested labels verbatim. Otherwise use the shortest standard name for
 of the marked text itself in its sentence. For grammar, prefer a single part of speech
 for a word and a syntactic function for a phrase. Never invent a compound term to indicate
 position in a larger unit. For comparisons reuse a label across versions for the same role.
-For quotations identify the actual speaker of each marked utterance in its caption.
+When attributing a quotation, use its speaker's name as the internal label. The arrow
+already shows who spoke. Set showLabel:false unless a separate written
+caption is requested. Use style "bracket" for an unspecified shape.
 pointers: array of {from,to} using exact part IDs. A single arrow to a phrase has one
 pointer ending on the ID of the whole phrase. When asked to link one word to another,
 point from the first named word to the second, even for a grammatical dependency.
@@ -668,7 +686,8 @@ OPERATIONS.update({
     for op, entry in LIBRARY.items()
 })
 
-NETWORK_SCOPE = """A network shows named entities and their connections. Names identify nodes,
+NETWORK_SCOPE = """Use sequence for messages ordered in time between participants.
+A network shows named entities and their connections. Names identify nodes,
 even when the user asks for an informal diagram. All links must be representable as
 arrows (two opposite arrows for a two-way link) or all as undirected lines.
 Use a spatial drawing for explicit freehand strokes, custom shapes, exact placement
@@ -692,6 +711,12 @@ named triangles and polygons (polygon for labeled sides or right angles).
 For measured rectilinear outlines, including concave plans, call render_geometry
 with op polygon. Use the uncut width and height with corner cuts, or directed
 perimeter steps. The renderer derives every missing length and draws it to scale.
+Use compose_board with op sequence for messages on a time axis. An ordered exchange
+needs an arrow per message, even if the participants also form a cycle.
+For a named line or multiple lines over categories use render_geometry series with
+categories, lines:[{name,values}], yLabel. Use chart for individual numeric observations
+and unit conversions. Supply original numbers and use the requested display units as labels.
+Use projection for the shortest perpendicular from a point to an axis-parallel line.
 Use series for a quantity changing continuously over time, including turns, pauses
 and repeated crossings of a fixed level. Turns are already labeled without any
 intersection request. Preserve every action along each branch
@@ -774,7 +799,14 @@ complete role phrase. Never use branch positions as contact labels.
 
 CARDS = """Draw mode. Use compose_cards for cards: summaries and lists. args: layout
 (flow/map/table/spotlight/timeline/cycle/compare/recall), items (2–6 pairs [label,detail],
-compare exactly two, cycle at least three), optional art and icons (one library ID per pair or "-")."""
+compare exactly two, cycle at least three), optional art and icons (one library ID per pair or "-").
+For a list of a requested size, emit exactly one pair per requested item. Count the
+pairs before submitting. Each pair represents ONE distinct item. Neither the label nor
+its detail may introduce a second independent item. Put the heading only in title.
+For qualitative comparisons,
+describe defining properties on comparable terms. Omit unsolicited examples and
+calculation shortcuts. Include the conditions needed for each claim to hold across
+the stated range. Leave requested calculations to the appropriate tool."""
 CLARIFY = """If a necessary fact is missing, use request_clarification with op "clarify" and
 args {"question":"..."} instead of making a drawing or guessing. Ask one short question in
 the user's language about the missing fact. Do not ask about optional styling. If the user

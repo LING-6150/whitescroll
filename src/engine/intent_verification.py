@@ -90,6 +90,9 @@ steps leading into a decision as well as the labeled outcomes. A cycle can trave
 existing edge again. Do not list a second copy of that
 edge for the next traversal. Always use node IDs. Use "" for an unlabeled edge. Use the supplied eventNames
 only as vocabulary where supported in the language of the request. For an ordered walk use its consecutive leg numbers as strings.
+If ordered is true, every traversal is a separate links row, with the source and
+destination IDs in traversal direction and a string label containing the leg number.
+Return actual IDs from nodes, not their captions. A return to a node reuses its ID.
 For a single kind of association shared by all pairs, use "" throughout unless the user
 requires edge captions. If individual edges must be distinguished, copy their matching
 eventNames as captions and leave the others empty. Keep all distinct relation types, conditions and directions.
@@ -115,6 +118,8 @@ _DATA_PLOTS = {
     "chart": ("points", ("change",)),
 }
 _HINT = {
+    "cards": "Give the requested number of distinct entries.",
+    "sequence": "Identify the sender, recipient and content for each message in order.",
     "shadow": "Identify the light source, blocker, receiver and shadow regions.",
     "intercepts": "Give the line equation and the requested axis crossings.",
     "projection": "Give the original point and line for the perpendicular.",
@@ -157,8 +162,8 @@ def scope(op, args):
     if op == "shadow" and "geometry" not in args:
         return op
     if op in measurements.READERS or op in _DATA_PLOTS or op in (
-            "sketch", "attachments", "plane", "polygon", "series", "piecewise", "interval", "incline", "refraction", "logic", "routes",
-            "computed_bars", "intercepts", "projection"):
+            "sequence", "sketch", "attachments", "plane", "polygon", "series", "piecewise", "interval", "incline", "refraction", "logic", "routes",
+            "cards", "computed_bars", "intercepts", "projection"):
         return op
     if op == "network" and args.get("directed", True) and (args.get("stays") or (
             "ordered" not in args["checks"] and ("return" in args["checks"] or not args.get("legend"))
@@ -510,6 +515,10 @@ def clarified_read(kind, instructions, data, complete, *, clarification, evidenc
     silent = component == "flowDisplay" and first.get("flowDisplay") == "unspecified"
     bad_quote = invalid_citation or (quote_source is not None and "evidence" in first and not silent
                                     and not guards.quoted(quote_source, first["evidence"]))
+    if component == "plotMeasure" and "plotMeasure" in first and quote_source is not None:
+        basis = first["plotMeasure"]["scale"].get("basis")
+        if basis:
+            bad_quote = bad_quote or not guards.quoted(quote_source, basis)
     if component == "flowOwnership" and "evidence" in first:
         bad_quote = bad_quote or not guards.quoted(first["evidence"], data["term"])
     uncertain = "status" in first and guards.uncertain_reading(list(first), [first["status"]])
@@ -519,14 +528,23 @@ def clarified_read(kind, instructions, data, complete, *, clarification, evidenc
         evidence.setdefault("clarifications", []).append(contract.get("component") or kind)
     fresh = read(instructions + "\n" + clarification +
                  " Keep the original contract. If still uncertain return a reading with status unclear.")
+    if bad_quote and component == "itemCount" and not same_facts(
+            [first.get("itemCount")], [fresh.get("itemCount")]):
+        raise GraphError("Clarifying the citation changed the requested list size.")
     if bad_quote and component in flow_fields:
         keys = flow_fields[component]
         if not guards.ordered_rows([first[k] for k in keys], [fresh.get(k, "") for k in keys]):
             raise GraphError("Clarifying the citation changed the flow decision.")
     if bad_quote and (kind in ("bars", "chart") or
-                      component in ("intervals", "translations", "curve", "traces", "turnsOnly")):
+                      component in ("intervals", "translations", "curve", "traces", "turnsOnly",
+                                    "exchanges", "categoryPlot")):
         # A new citation cannot authorize a change to any geometric operand.
         def operands(reading):
+            if component == "plotMeasure" and "plotMeasure" in reading:
+                from .plot_units import validate_measure
+                # Compare exact axis facts, including each input unit. Both
+                # citation fields may change, with fresh excerpts checked on extraction.
+                return [validate_measure(reading["plotMeasure"])]
             return [{k: v for k, v in reading.items() if k != "evidence"}]
         if not agree(operands(first), operands(fresh), [], [], []):
             raise GraphError("Clarifying the citation changed the geometry.")
@@ -3189,6 +3207,146 @@ def verify_series_marks(args, source, complete, evidence):
     return fixed, "args.intersection"
 
 
+def _card_prefixes(items, cuts, source):
+    """Project only whole, anchored first topics. Keep original order and row count."""
+    rows = [list(pair) for pair in items]
+    if cuts and not guards.distinct([str(c["row"]) for c in cuts]):
+        raise GraphError("Select each compound list entry only once.")
+    for cut in cuts:
+        i = cut["row"]-1
+        if not 0 <= i < len(rows):
+            raise GraphError("Select a visible list entry.")
+        pair = rows[i]
+        keep = [cut["label"], cut["detail"]]
+        # Only exact prefixes of BOTH fields can form a single standalone
+        # entry. A verbatim user-supplied field is never eligible for removal.
+        if (any(not sub.strip() or sub != sub.strip() or len(sub) >= len(full)
+                or guards.quoted(source, full) for full, sub in zip(pair, keep))
+                or not guards.ordered_rows([s[:len(k)] for s,k in zip(pair, keep)], keep)):
+            raise GraphError("An extra topic cannot be removed without rewriting this card.")
+        rows[i] = keep
+    if not guards.distinct([label for label,_ in rows]):
+        raise GraphError("The list needs distinct entries.")
+    return rows
+
+
+def _verify_cards(args, source, complete, evidence):
+    """Bind an explicit list size independently of the generated heading and rows."""
+    from ..mcp_tools import OPERANDS_TOOL
+    reading = clarified_read("cards",
+        "Give itemCount, the explicit number of top-level entries requested in the output "
+        "list, or null if the request does not prescribe an exact list size. For an explicit "
+        "count outside the supported range return status unclear. Ignore numbers "
+        "in the subject matter and counts inside each entry. Quote the phrase specifying "
+        "the size as evidence, or a short verbatim excerpt of the task if unspecified.",
+        dict(request=source), complete, verification_tool=OPERANDS_TOOL,
+        component="itemCount", evidence=evidence, quote_source=source,
+        clarification="Use only the requested number of entries. Copy a continuous excerpt.")
+    if "itemCount" not in reading or not guards.quoted(source, reading["evidence"]):
+        raise GraphError("Could not confirm the requested list size.")
+    requested = reading["itemCount"]
+    actual = len(args["items"])
+    if requested is not None and not same_facts([requested], [actual]):
+        raise GraphError("The number of cards differs from the requested list size.")
+    evidence["itemCount"] = requested
+    if requested is None:
+        return None, ("cards", actual)
+
+    def inspect(items):
+        # Readers see the original, unmodified rows. Never feed back a proposed
+        # split, allow a new example or use a caption as the source of the count.
+        reply = _read("cards",
+            "Check the requested list against the supplied rows. Give cardCuts:[] when "
+            "each row has one distinct topic. Examples and synonyms of one concept stay "
+            "together. Keep any explicitly requested grouping. For a row that bundles "
+            "unrelated topics, identify its FIRST complete topic with {row,label,detail}. "
+            "row is one-based. Copy exact nonempty prefixes of BOTH strings that stand "
+            "alone together. Exclude the separator and additional topic. Preserve spelling "
+            "and punctuation. Never paraphrase. If the entries overlap, a cut would change "
+            "meaning, or no such prefixes exist, return status unclear.",
+            dict(request=source, rows=items), complete, component="cardCuts", evidence=evidence)
+        return _card_prefixes(items, reply["cardCuts"], source)
+
+    def facts(items):
+        return [[i, *row] for i,row in enumerate(items)]
+
+    wanted = inspect(args["items"])
+    fixed = confirm_facts("card topics", args, facts(wanted),
+        project=lambda data: facts(data["items"]),
+        protected=lambda data: [len(data["items"]), {k:v for k,v in data.items() if k!="items"}],
+        reread=lambda: facts(inspect(args["items"])),
+        revise=lambda data: dict(data, items=wanted), evidence=evidence)
+    if fixed is not args and inspect(fixed["items"]) != fixed["items"]:
+        raise GraphError("The revised list still contains combined entries.")
+    return (None if fixed is args else fixed), ("cards", actual)
+
+
+def _verify_messages(args, source, complete, evidence):
+    from ..drawing.figures import sequence_rows
+    from ..mcp_tools import OPERANDS_TOOL
+
+    actors, messages = sequence_rows(args)
+    reading = clarified_read("sequence",
+        "Read the exchanges in chronological order, including every separate transmission. "
+        "Each row gives sender and recipient as names copied exactly from the request, plus "
+        "content, a short description of the payload in the original language. Resolve pronouns "
+        "and forwarded content. Keep quoted messages verbatim. Use status unclear if ambiguous. "
+        + _GEOMETRY_EXCERPT, dict(request=source), complete, verification_tool=OPERANDS_TOOL,
+        component="exchanges", quote_source=source, evidence=evidence,
+        clarification="List each message once with explicit names, including any return messages.")
+    rows = reading.get("exchanges", [])
+    expected = [(r["sender"], r["recipient"]) for r in rows]
+    actual = [(actors[a], actors[b]) for a,b,_ in messages]
+    if (not guards.quoted(source, reading.get("evidence", ""))
+            or not guards.same_rows(actors, sorted({n for pair in expected for n in pair}))
+            or not all(guards.quoted(source, name) for name in actors)
+            or not guards.ordered_rows([n for pair in expected for n in pair],
+                                       [n for pair in actual for n in pair])):
+        raise GraphError("Check the participants, message order and direction of every exchange.")
+
+    def assess(context, shared):
+        return _read("sequence", _SUBJECTS + """
+For each transmission, match its content, preserving quoted text. A short description of
+an unquoted message may paraphrase it. A forwarded payload may be repeated.""",
+            dict(request=source, **context), complete, component="assessments", evidence=evidence)
+
+    # Literal matches already have a unique position in the confirmed exchange.
+    # Exclude them from the name bank for paraphrases of a repeated payload.
+    pending = [dict(kind="message", **row, shown=label)
+               for row,(_,_,label) in zip(rows,messages,strict=True) if row["content"] != label]
+    if pending:
+        confirm_subjects(pending, assess, evidence)
+    return "sequence", len(rows)
+
+
+def _verify_categories(args, source, complete, evidence):
+    from ..drawing.figures import categorical_rows
+    from ..mcp_tools import OPERANDS_TOOL
+
+    reading = clarified_read("series",
+        "Read the categorical line chart as categoryPlot. Copy categories in display order, "
+        "yLabel as the exact named vertical quantity or an empty string, and lines in order "
+        "of mention with each original name and its values in that same category order. "
+        "Point labels are included. Count units describe values, not calculations. "
+        "Use status unclear for unknown values, unsupported marks or calculations. "
+        "For evidence copy one short continuous phrase containing data. " + _GEOMETRY_EXCERPT,
+        dict(request=source), complete, verification_tool=OPERANDS_TOOL,
+        component="categoryPlot", quote_source=source, evidence=evidence,
+        clarification="Keep all category labels, all series and their original values.")
+    if "categoryPlot" not in reading or not guards.quoted(source, reading["evidence"]):
+        raise GraphError("Cannot confirm the measurements for these categories.")
+    categories, rows, axis = categorical_rows(args)
+    names, observed, title = categorical_rows(reading["categoryPlot"])
+    if (not all(guards.quoted(source, s) for s in categories+[n for n,_ in rows] if s)
+            or (axis and not guards.quoted(source, axis))
+            or not guards.ordered_rows([axis, *categories], [title, *names])
+            or not guards.ordered_rows([n for n,_ in rows], [n for n,_ in observed])
+            or not guards.ordered_rows([str(v) for _,ys in rows for v in ys],
+                                       [str(v) for _,ys in observed for v in ys])):
+        raise GraphError("The categories, series names or ordered readings disagree.")
+    return "series", len(categories)*len(rows)
+
+
 def _verify_series(args, source, complete, evidence):
     """Bind each named line to independently read samples or a signed rate."""
     from ..mcp_tools import OPERANDS_TOOL
@@ -3293,6 +3451,8 @@ def _verify_dimensions(kind, args, source, complete, evidence):
     instructions = ("Choose the requested figure independently. Put the original argument fields "
                     "directly inside reading with evidence, an exact excerpt of the request. "
                     "Keep side order, measurement units and given values. Never compute results. "
+                    "For an inset use the original outer dimensions in source order and a single "
+                    "margin. Preserve the standard unit symbol. Never return inner dimensions. "
                     "For unsupported requirements or missing measurements use status unclear.\n"
                     "For bases divided by perpendiculars identify the LONGER base in the request "
                     "first. Set longer to upper, lower or equal according to its position. "
@@ -4025,8 +4185,11 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
 
     def measure(horizontal=False):
         axis = plot_units.HORIZONTAL if horizontal else plot_units.INSTRUCTIONS
-        result = _read(kind, axis + plot_units.FIELDS, dict(request=source), complete,
-                       verification_tool=OPERANDS_TOOL, component="plotMeasure", evidence=evidence)
+        result = clarified_read(kind, axis + plot_units.FIELDS + " " + _GEOMETRY_EXCERPT,
+            dict(request=source), complete, verification_tool=OPERANDS_TOOL,
+            component="plotMeasure", evidence=evidence, quote_source=source,
+            clarification=axis + " Separate the subject from the input and output units. "
+                          "Always copy the values before conversion. " + _GEOMETRY_EXCERPT)
         return plot_units.extract(source, result)
 
     def bind(data):
@@ -4518,6 +4681,9 @@ For each bracket first solve the relationship the user wants marked. If the name
 encode an order, derive that order from the entire passage, including tense and
 connectives. Events need not occur in the order in which they are mentioned.
 For grammatical roles classify the marked fragment in its own context.
+For an attributed quotation labeled with its speaker's name, identify who spoke those
+words from the complete passage. The correct name belongs to the speaker OUTSIDE the
+quotation. The marked utterance itself need not contain the name.
 Read each proposed term literally as a whole. Its head word determines
 the classification. Never confuse a label for an entire unit with one for an
 individual member or with the function of a neighboring member."""
@@ -4561,6 +4727,9 @@ def _brackets(args):
         start, stop = cells[first], cells[last].stop
         subjects.append(dict(line=start.line, first=start.start+1, last=stop,
                              marked=lines[start.line][start.start:stop], shown=caption))
+    for subject, span in zip(subjects, args["spans"], strict=True):
+        if isinstance(span, dict) and "speaker" in span:
+            subject["kind"] = "quotation"
     return subjects, lines
 
 
@@ -4661,6 +4830,9 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
                      'what to mark, box, connect or underline needs no printed label. Use false for '
                      'these marks even when other marks require captions. Separate notes are '
                      'already displayed. Require an additional caption only if requested. '
+                     'A connection to a speaker identifies the author of the marked quotation. '
+                     'For attribution by links alone use showLabel:false on each quotation, '
+                     'including nested quotations. Use true only for separately requested text. '
                      + _MARK_STYLE, dict(request=source, **context), complete, component="styles", evidence=evidence)
 
     def direction(data, value=None):
@@ -4740,6 +4912,12 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
                 comparison = kind, spatial.check_stations(args, read())
         elif kind in measurements.READERS:
             fixed, comparison = _verify_dimensions(kind, args, source, complete, evidence)
+        elif kind == "cards":
+            fixed, comparison = _verify_cards(args, source, complete, evidence)
+        elif kind == "sequence":
+            comparison = _verify_messages(args, source, complete, evidence)
+        elif kind == "series" and "categories" in args:
+            comparison = _verify_categories(args, source, complete, evidence)
         elif kind == "series":
             fixed, comparison = _verify_series(args, source, complete, evidence)
         elif kind == "interval":

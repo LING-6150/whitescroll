@@ -152,6 +152,33 @@ theorem conversion_requires_measure (role subject src target proposed : String)
   · simp [changed] at named
     exact named
 
+-- When a channel encodes a partition, equal roles must have equal colors
+-- and distinct roles must remain visually distinguishable. The host chooses
+-- the available palette after reserving colors for explicit links.
+def palette {R B : Type} (pairs : R → ((String × String) → (String × String) → B) → B)
+    (equiv : String → String → String → String → B) (marks : R) : B :=
+  pairs marks fun a b => equiv a.1 b.1 a.2 b.2
+
+def colors := palette
+  (fun (marks : List (String × String)) test =>
+    marks.all fun a => marks.all fun b => test a b)
+  (fun a b c d => (a == b) == (c == d))
+
+theorem colors_spec (marks : List (String × String)) :
+    colors marks = true ↔
+      ∀ a ∈ marks, ∀ b ∈ marks, (a.1 = b.1 ↔ a.2 = b.2) := by
+  have eqv (a b c d : String) :
+      ((a == b) == (c == d)) = true ↔ (a = b ↔ c = d) := by
+    rw [beq_iff_eq, Bool.eq_iff_iff]
+    simp only [beq_iff_eq]
+  simp only [colors, palette, List.all_eq_true, eqv]
+
+def portableColors := palette
+  (fun (rows : String) test =>
+    "all(" ++ test ("left","a") ("right","b") ++
+    " for left, a in " ++ rows ++ " for right, b in " ++ rows ++ ")")
+  (fun x y c d => "(" ++ x ++ " == " ++ y ++ ") == (" ++ c ++ " == " ++ d ++ ")")
+
 def python : String :=
   let fields := vocabularies.map fun (key, names) =>
     "    '" ++ key ++ "': ('" ++ String.intercalate "', '" names ++ "'),"
@@ -161,6 +188,7 @@ def python : String :=
   "def classified(scheme, rows):\n    return " ++ classify portable "scheme" "rows" ++ "\n\n\n" ++
   "def bar_binding(names, order, links):\n    return " ++
     binding portableBindings "names" "order" "links" ++ "\n\n\n" ++
+  "def colors(marks):\n    return " ++ portableColors "marks" ++ "\n\n\n" ++
   "def plot_unit(role, subject, src, target, proposed):\n    return " ++
     plotUnit portable (fun u => "WORKSHEET_SCALES.get(" ++ u ++ ", ('',))[0]")
       "role" "subject" "src" "target" "proposed" ++ "\n"

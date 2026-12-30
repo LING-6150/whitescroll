@@ -142,6 +142,8 @@ SPAN_STYLE = {"type":"string", "enum":list(figures.SPAN_STYLES)}
 
 
 def composition_schema():
+    actor = {"type":"integer", "minimum":0, "maximum":figures.MAX_ACTORS-1}
+    message = {"oneOf":[row({"enum":[0,1]}, text(22)), row(actor, actor, text(22))]}
     idx = {"type": "integer", "minimum": 0, "maximum": 31}
     pointer = sequence(sequence(idx, 2, 2), 0, 4)
     labels = obj(tokens=sequence(text(32), 1, 32), spans=sequence(row(idx, idx, text(18)), 1, 10))
@@ -177,8 +179,8 @@ def composition_schema():
                "required": [*labels["required"],k]} for k in ("pointers","links")]
     return operation_schema(dict(
         image=obj(),
-        sequence=obj(actors=sequence(text(16), 2, 2),
-                     messages=sequence(row({"enum":[0,1]}, text(22)), 1, 5)),
+        sequence=obj(actors=sequence(text(16), 2, figures.MAX_ACTORS),
+                     messages=sequence(message, 1, figures.MAX_MESSAGES)),
         annotate={"oneOf":[passage, *legacy, obj(copy=COPY_PLAN)]},
         sketch=obj(commands=sequence(text(12+8*MAX_LINE_POINTS), 1, MAX_MARKS))))
 
@@ -241,6 +243,11 @@ def relationship_schema():
 
 
 OPERAND = {"type":"number","minimum":-1000000,"maximum":1000000}
+CATEGORY_PLOT = obj(
+    categories=sequence(text(16),2,figures.MAX_CATEGORIES),
+    lines=sequence(obj(name=text(guards.SERIES_NAME_LIMIT),
+                       values=sequence(OPERAND,2,figures.MAX_CATEGORIES)),1,figures.MAX_TRACES),
+    yLabel=text(24,0))
 # Up to 15 durations produce the same 16 endpoints as an explicit trace.
 RATE_TRACE = obj(name=text(guards.SERIES_NAME_LIMIT), initial=OPERAND,
                  phases=sequence(obj(duration={**OPERAND,"exclusiveMinimum":0},rate=OPERAND),1,15))
@@ -374,7 +381,9 @@ def geometry_schema():
             obj(anchors=sequence(station,1,5), supports=sequence(
                 obj(position=ratio,label={**text(16,0),"description":"Exact name or empty for unnamed."}),
                 0,constructions.MAX_SUPPORTS))]},
-        series=optional(obj(lines=sequence(line,1,3)),units=units,intersection=CROSSINGS,turnsOnly=switch),
+        series={"oneOf":[CATEGORY_PLOT,
+                         optional(obj(lines=sequence(line,1,figures.MAX_TRACES)),units=units,
+                                  intersection=CROSSINGS,turnsOnly=switch)]},
         ranges=obj(**RANGES),
         piecewise=optional(obj(segments=sequence(row(n,n,n,switch,switch),1,5)),
                            units=units,domain=row(n,n,switch,switch)),

@@ -53,8 +53,8 @@ def _fields(proposal):
             yield ("args", "items", i, 0), label, 80
             yield ("args", "items", i, 1), detail, 210
     elif op == "sequence":
-        for i, (_, message) in enumerate(args["messages"]):
-            yield ("args", "messages", i, 1), message, 48
+        for i, row in enumerate(args["messages"]):
+            yield ("args", "messages", i, len(row)-1), row[-1], 22
     elif op == "shadow":
         for key in ("source", "blocker", "receiver", "umbra", "penumbra"):
             if isinstance(args.get(key), str):

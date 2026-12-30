@@ -137,7 +137,29 @@ Check for a JSON-RPC `error` or `result.isError` before using a reply. Successfu
 
 ## Tool contracts
 
+### Diagram arguments
+
+For chronological exchanges call `compose_board` with `op: "sequence"`. Supply `actors` with two to five distinct names of up to 16 characters. Supply one to five `messages` in time order. Each row is `[senderIndex, recipientIndex, content]`. Indices start at zero, the two participants must differ and content can contain up to 22 characters. Two-party sequences also accept `[senderIndex, content]`. The board places each message below its predecessor. Repeated exchanges keep their own arrows.
+
+For a line chart over named categories call `render_geometry` with `op: "series"`. The categorical form has exactly three arguments.
+
+| Field | Meaning |
+| --- | --- |
+| `categories` | Two to seven distinct horizontal labels in display order, up to 16 characters each. |
+| `lines` | One to three objects with a distinct `name` and a `values` array containing one original number per category. |
+| `yLabel` | The vertical quantity as written, up to 24 characters. Use an empty string for an unnamed axis. |
+
+Each line has a separate color. Coincident readings share a numeric label and have a ring for each line. The category and trace limits fit the 64-mark drawing budget. Numeric samples, phases, rates and intersection requests use the existing numeric form.
+
+The independent `validate_operands` contract accepts `reading.exchanges` with named `sender`, `recipient` and `content` fields on each row, or `reading.categoryPlot` with the categorical form above. Each reading requires verbatim `evidence`. Automatic Draw and board Chat confirm these facts against the original request.
+
+For automatically generated card lists, `validate_operands` accepts `reading.itemCount` with verbatim `evidence`. Use an integer from two to six for an exact number of requested entries or `null` if unspecified. The verifier checks the requested size against the number of label and detail pairs. The heading does not count as an entry.
+
+The component reader accepts `reading.cardCuts` for a generated list with a specified size. Each row gives a one-based `row` and exact `label` and `detail` prefixes for the first complete topic. Use an empty list for single-topic entries. A split needs two independent readings of the original rows, unchanged order and a fresh review of the result. The app rejects changed text, missing rows and ambiguous splits. Explicit tool calls keep their supplied card text.
+
 ### Text annotations
+
+Independent marks with the same role label share a color. Keep distinct roles separate even if their source text is identical. Each explicit pointer reserves a color before independent roles are assigned. A span owned by one pointer uses that pointer’s color. Repeated independent roles must fit the remaining palette of up to five colors.
 
 Use `compose_board` with `op` set to `annotate`. In `args.lines`, give each original sentence its own `source` and ordered `parts`. Use one line for a sentence or two to compare versions. Give each part a unique ID across both lines. Start with a lowercase letter and use up to seven more lowercase letters or digits.
 

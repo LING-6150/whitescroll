@@ -154,6 +154,8 @@ def dispatch (subject op : String) (args : List Json) : Result := do
   | "language", "bar_binding", [names, order, links] =>
     return toJson (Annotation.binding Annotation.bindings (← fromJson? names)
       (← fromJson? order) (← fromJson? links))
+  | "language", "colors", [marks] =>
+    return toJson (Annotation.colors (← fromJson? marks))
   | "language", "plot_unit", [role, topic, src, target, proposed] =>
     return toJson (Annotation.plotUnit Annotation.native Annotation.family
       (← role.getStr?) (← topic.getStr?) (← src.getStr?) (← target.getStr?) (← proposed.getStr?))

@@ -26,6 +26,7 @@ caption_groups = Rule("guard", ids.caption_groups, 5)
 VOCABULARIES = annotation_rules.VOCABULARIES
 classified = Rule("language", annotation_rules.classified, 2)
 bar_binding = Rule("language", annotation_rules.bar_binding, 3)
+colors = Rule("language", annotation_rules.colors, 1)
 plot_unit = Rule("language", annotation_rules.plot_unit, 5)
 plot_series = Rule("guard", ids.plot_series, 3)
 same_ids = Rule("guard", ids.same_ids, 2)

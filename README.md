@@ -68,7 +68,7 @@ python -B -m src.mcp tools
 
 Direct calls validate the arguments you supply. If automatic planning returns a clarification, show the question and include the answer in the next call. For shared board edits, enable **Allow MCP edits**, read `wb_get_scene` before each edit and send the current revision.
 
-[Tool calls and schemas](docs/mcp.md#tools-and-resources) · [Edit a shared section](docs/mcp.md#editing-a-shared-section) · [Development checks](docs/guide.md#development-and-checks) · [Design and measurements](RESEARCH.md)
+[Diagram arguments](docs/mcp.md#diagram-arguments) · [Tool calls and schemas](docs/mcp.md#tools-and-resources) · [Edit a shared section](docs/mcp.md#editing-a-shared-section) · [Development checks](docs/guide.md#development-and-checks) · [Design and measurements](RESEARCH.md)
 
 ## License
 
