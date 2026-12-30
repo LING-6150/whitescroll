@@ -97,6 +97,9 @@ CLAIM_FIELD = {
                        "Return true or false. Negation is already part of the statement."),
 }
 SCOPE = """
+This reading checks only the marks on the supplied sentences. Treat a quoted reference
+to a word in a sentence as a location in that sentence. The illustrated set, its size,
+states and truth values have a separate check and need no character IDs.
 When marking negation scope, select the complete proposition governed by the negator, including
 its quantifier and predicate, excluding the negator itself. Omit sentence-final punctuation.
 Only include ranges the request explicitly asks to mark. Displaying a statement or illustrating

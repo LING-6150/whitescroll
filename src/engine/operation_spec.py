@@ -406,6 +406,9 @@ and paths. List only the requested segments, including each edge of a transforme
 Omit paths for unconnected points.
 Optional construct list of {kind,name,refs} defining new named points. refs are existing names in order:
 midpoint [A,B], foot [point,A,B] onto line AB, intersection [A,B,C,D] of lines AB and CD.
+Use foot when two specified points define the supporting line. If the line is given by
+a fixed coordinate and the task is a point-to-line perpendicular, choose projection.
+Never invent two points to stand in for a line equation.
 These constructions draw their supporting segments. A midpoint already draws the whole
 parent segment. Do not split that segment into paths through the midpoint.
 For movement by a displacement use {kind:"translation",name,refs:[original],delta:[dx,dy]}.
@@ -494,6 +497,8 @@ and zero start for a vessel. Supply no derived conversions. All ticks and the le
     "shares": """aligned fraction bars. args: groups (array of [label,part,total] triples).
 Use a short string label and the original two numeric counts in that order. Never precompute percentages.""",
     "projection": """perpendicular from a supplied point to a horizontal or vertical line.
+Draws the given point and line, the segment to the computed foot, its coordinates, the
+distance and a right angle. Use this single operation for any combination of these marks.
 Never invent an origin or point. For an axis crossing use intercepts. args: point [x,y], axis
 (copy the left side of the line equation: y for horizontal y=value, x for vertical x=value),
 value (number on the right side), name (copy given point's name exactly).
@@ -716,7 +721,9 @@ needs an arrow per message, even if the participants also form a cycle.
 For a named line or multiple lines over categories use render_geometry series with
 categories, lines:[{name,values}], yLabel. Use chart for individual numeric observations
 and unit conversions. Supply original numbers and use the requested display units as labels.
-Use projection for the shortest perpendicular from a point to an axis-parallel line.
+Use projection for the perpendicular from a point to a line specified by x=value or
+y=value. The operation draws the foot, distance and right angle. Use plane with a
+foot construction when the line is defined by two given points.
 Use series for a quantity changing continuously over time, including turns, pauses
 and repeated crossings of a fixed level. Turns are already labeled without any
 intersection request. Preserve every action along each branch

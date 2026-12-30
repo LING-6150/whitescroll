@@ -68,8 +68,9 @@ Mark the requested units, excluding unrelated adjacent punctuation.
 For a discontinuous unit whose individual members need marks, give each member
 its own span and role. Keep intervening material outside both spans.
 For a lexical verb exclude aspect particles even without a space. For a phrase include
-all its modifiers and determiners. In a comparison distinguish and mark the corresponding
-units in BOTH versions with their applicable roles. For every requested correspondence
+all its modifiers and determiners. When asked to align corresponding units across versions,
+mark each unit in both versions with its applicable role. Comparing meanings alone does
+not request corresponding marks. For every requested correspondence
 include its own link, even when the two occurrences also have brackets with matching labels.
 Link actual word occurrences, not
 the longer surrounding clauses, unless the clauses themselves are to be connected.
