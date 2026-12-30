@@ -228,6 +228,10 @@ def ordered_rows(observed, expected):
     return observed == expected
 
 
+def plot_series(observed, source, displayed):
+    return (observed == source or observed == displayed)
+
+
 def same_rows(observed, expected):
     return (len(set(expected)) == len(expected) and (len(set(observed)) == len(observed) and (set(expected) <= set(observed) and set(observed) <= set(expected))))
 

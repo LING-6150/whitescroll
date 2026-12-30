@@ -1285,6 +1285,16 @@ def check_repair(op, before, after, fields):
                             "Keep each supplied word, its location and its original reference.")
 
 
+def _supplied(value, spec):
+    """Keep explicit nulls in the nullable forms of the shared MCP schemas.
+
+    Call only for a present key or array slot. Absence and an unanswered
+    completion request are never evidence for choosing the null alternative.
+    """
+    return (value is not None or spec.get("type") == "null"
+            or {"type": "null"} in spec.get("anyOf", ()))
+
+
 def _missing_fields(gaps, schema, value, path):
     """Descend only through declared schema properties and positional array items."""
     if isinstance(value,dict):
@@ -1295,7 +1305,7 @@ def _missing_fields(gaps, schema, value, path):
                 return
             schema = choices[0]
         for name,spec in schema.get("properties",{}).items():
-            if name in value and value[name] is not None:
+            if name in value and _supplied(value[name], spec):
                 _missing_fields(gaps, spec, value[name], (*path,name))
             elif name in schema.get("required",()):
                 gaps.add((*path,name),spec)
@@ -1305,7 +1315,7 @@ def _missing_fields(gaps, schema, value, path):
             spec = fixed[i] if i<len(fixed) else schema.get("items")
             if not isinstance(spec,dict):
                 continue
-            if i>=len(value) or value[i] is None:
+            if i >= len(value) or not _supplied(value[i], spec):
                 gaps.add((*path,i),spec)
             else:
                 _missing_fields(gaps,spec,value[i],(*path,i))

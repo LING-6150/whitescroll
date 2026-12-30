@@ -11,7 +11,7 @@ from .planner import (
     CLARIFICATIONS, INPUT, PORT, SCHEMA, STRING, VISUAL_CARDS, clean, encode, normalize, obj, validate, verbatim, visual_cards,
 )
 from .engine import text_verification
-from .engine.operation_spec import FLOW_NAMES, MARK_OWNERS, NETWORK_SCOPE, REFERENCE_SCOPE
+from .engine.operation_spec import BAR_FORMS, FLOW_NAMES, MARK_OWNERS, NETWORK_SCOPE, OPERATIONS, REFERENCE_SCOPE
 from .lean import guards, linear
 from .engine.operations import (
     MAX_MARKS, compose_board, compose_cards, compose_reply, request_clarification, render_geometry, render_plot,
@@ -340,7 +340,7 @@ def verification_contract(name, component=None):
         return reading_tool(description + " or status unclear.", STATEMENT_READING,
                             contract=obj(reading={"anyOf":[*choices, UNCLEAR]}))
     elif name == OPERANDS_TOOL and component in (
-            "chartType", "readings", "quantities", "outputs", "switchState", "studyAction",
+            "chartType", "readings", "plotMeasure", "quantities", "outputs", "switchState", "studyAction",
             "traces", "turnsOnly", "segments", "rightAngle", "intervals", "curve", "translations", "incline", "refraction", "cast",
             "cuts", "steps", "boundary"):
         schema = OPERAND_READING
@@ -421,7 +421,7 @@ TOOLS = {
     RELATIONS_TOOL: _relations,
     NETWORK_TOOL: reading_tool("Check the directed edges of a network, required junctions, decision outcomes "
                                 "and any requested key. Use an empty caption for each plain edge.", NETWORK_READING, relations=_relations),
-    OPERANDS_TOOL: reading_tool("Check an independent reading of a polygon boundary, right angles, labeled sides, rectangular corner cuts or measured steps, bar values and changes, pie sectors, scatter samples and guides, chart form, motion, part/total pairs, interval bars, "
+    OPERANDS_TOOL: reading_tool("Check an independent reading of a polygon boundary, right angles, labeled sides, rectangular corner cuts or measured steps, bar values and changes, pie sectors, scatter samples and guides, chart form, plot subjects and measurement scales, motion, part/total pairs, interval bars, "
                                  "steps, curves, line coefficients and intercept names, per-category arithmetic, "
                                  "guides, reflections, translations, scale readings, named numeric formula inputs, "
                                  "requested output symbols, study input edits, switch positions, inclined planes, refraction, point shadows or region dimensions. Include a verbatim excerpt.", OPERAND_READING),
@@ -432,19 +432,12 @@ TOOLS = {
                            "For y=m*x+k set a=-m, b=1, c=k. Give xName and yName, empty for omitted axes. "
                            "Set drawLine true only if requested. The tool solves for and verifies each point.",
                            operation_schema(dict(intercepts=obj(**INTERCEPTS))), CHECKED, render_algebra),
-    "render_derived_chart": Tool("Draw bars from a separate pair of source operands for each category. "
-                                 "Independent starting values belong in separate rows, even for identical operations. "
-                                 "Use computed_bars only with two supplied operands per bar. Use render_plot to compare "
-                                 "direct readings. Do not invent operands. Each row in source order has name, operation, "
-                                 "left and right operands. Copy just the category name without quantities or units. "
-                                 "Put rate first for multiply. Give the result unit or "
-                                 "empty string, orientation (default vertical), highlight (default none). "
-                                 "The tool calculates and checks the values. Never precompute them.",
+    "render_derived_chart": Tool("Use computed_bars for a " + OPERATIONS["computed_bars"],
                                  operation_schema(dict(computed_bars=obj(**COMPUTED_BARS))), CHECKED, render_derived_chart),
     GEOMETRY_TOOL: Tool("Use incline for a sliding block force diagram (angle from horizontal), refraction "
                         "for light at a horizontal boundary (angle to normal, n1 and medium1 on incident side). "
                         "For axis intercepts use render_algebra. For per-category arithmetic use render_derived_chart. "
-                        "Use bars for direct readings, reference lines, consecutive changes or extrema. Pass "
+                        + BAR_FORMS + " Use bars for consecutive changes. Pass "
                         "original readings and the initial value for differences, null for direct values. "
                         "Use initial and signed changes only for one running total where each result becomes the "
                         "next starting value. Include the initial label. "
@@ -498,7 +491,7 @@ TOOLS = {
                             "components and blocked open switch IDs. "
                             "Omit ohms and volts for unrated parts. No inference or board changes.",
                             relationship_schema(), graphics.OUTPUT, render_relationships),
-    "render_plot": Tool("Draw a chart, wave, function, rotary example or measured vectors. "
+    "render_plot": Tool("Draw a chart, wave, function, rotary example or measured vectors. " + BAR_FORMS + " "
                         "For per-category arithmetic use render_derived_chart. For linear intercepts use render_algebra. "
                         "Line charts join samples. For jumps between constant levels with endpoint "
                         "membership use render_geometry with piecewise. Use chart with "

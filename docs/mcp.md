@@ -40,6 +40,10 @@ Use `tools/list` to discover the [tools and their schemas](https://modelcontextp
 
 | Tool | Use |
 | --- | --- |
+| `request_clarification` | [Validate a clarification question](#planning-and-freehand-sketches) without changing the board. |
+
+| `render_derived_chart` | [Calculate bar heights](#category-references) from given values and references to other categories. |
+
 | `plan_diagram` | Supply a `prompt` and optional `layout` and `context`. With auto layout, `visuals: true` allows a card plan, an editable `title` and `drawing`, a validated `graphic` or an `image: true` suggestion. Auto cards can include an optional `art` ID and a parallel `icons` array of library IDs or `-`. The default remains cards. |
 | `validate_diagram` | Pass the diagram's `layout`, `title` and `items` directly. Works offline. |
 | `plan_outline` | Supply `topic` and `level` for ten headings in `outline`. The topic limit is 600 Unicode code points across outline, lesson and tutor calls. Preserve the full text, including whitespace, across calls. |
@@ -226,6 +230,8 @@ Both DC operations take a positive voltage and an ordered array of resistances. 
 
 For `series_dc`, supply `ohms` as an array. Optionally include `"change":{"index":0,"ohms":8}` in `args` to compare the circuit with an 8 Ω first resistor. Guided lessons use a `circuit` study with component IDs for this case.
 
+The index starts at zero along the path. In a visual plan or board chat response, `graphic.series` can include the original `steps`, an `explanation` in English or Chinese and the matching `change`, `after` readings and `proposed` graphic. The replacement refers to a specific load ID. Rendering either graph leaves the other intact.
+
 For parallel branches, call `solve_science` with these arguments. The branch currents are 3 A, 2 A and 2 A in order, giving 7 A at the source.
 
 ```json
@@ -267,6 +273,16 @@ For comparisons with a prediction, `trend` gives exact strings in `before` and `
 The [Lean specification](../src/lean/Science.lean) checks algebraic identities used by these calculations. Run `python -B -m src.lean check` at the repository root to check the proofs and compare the generated Python rules with the specification. The model still chooses the operation and supplies the quantities. Check that the inputs match the question.
 
 ### Arithmetic and plots
+
+`validate_operands` accepts a `plotMeasure` reading alongside verbatim `evidence`. Supply the literal `subject` or an empty string, ordered numeric `values`, a numeric `reference` or null, and one `scale` object. Include an initial level first when supplied. Keep the reference out of the values.
+
+| Scale role | Additional fields |
+| --- | --- |
+| `bare` | None. The chart topic alone does not supply a unit. |
+| `count` | `target` and a verbatim `basis` for a count label attached to a quantity or explicitly requested. |
+| `measure` | `target`, a verbatim `basis` for that unit, and `inputUnits` with a single shared symbol or one symbol for each value followed by the reference symbol if present. |
+
+Automatic planning checks requested conversions using exact multiplicative scales. Mixed units require an explicit target. For numeric line and scatter charts, each axis has its own reading, input symbols and target. Direct renderer calls use the caller's numbers in the supplied display scale.
 
 For `calculate`, set `op` to `calculate` and supply a title and one to eight entries in `args.steps`. Each step contains `kind`, `left` and `right`. Use `add`, `subtract`, `multiply`, `divide`, `percent` (left percent of right) or `power` (integer exponents from −12 to 12). An operand is a number within ±10¹² or a previous result such as `"r1"`. An optional `args.unit` labels the final result without converting units. The tool rejects division by zero, forward references and excessively large results. It shows nonterminating values as fractions.
 
@@ -323,6 +339,12 @@ In a plane, use `construct` to define up to four additional points. A midpoint t
 
 [Geometry.lean](../src/lean/Geometry.lean) proves identities for planar projections, crossings, circle contact, affine scales, subdivisions and inset area. It also checks interval endpoint semantics. It generates [geometry_rules.py](../src/lean/generated/geometry_rules.py), used by [the shared constructions](../src/subjects/geometry.py), the measured figures and the shadow renderer. Python resolves names, checks bounds and chooses a scale. Line constructions use rational arithmetic before rendering. The proofs cover the arithmetic identities under their stated assumptions. They do not certify the model's interpretation, the readability of labels or the browser output.
 
+For a number line with a gap, pass both intervals to `render_geometry`.
+
+```json
+{"op":"interval","title":"Solution set","args":{"intervals":[{"upper":-3,"includeUpper":false},{"lower":1,"includeLower":true,"upper":5,"includeUpper":false}]}}
+```
+
 ### Geometric constraints
 
 Use `render_geometry` with `op: "attachments"` for a horizontal beam. Supply one to five hanging chains of one to three labels each. A support has its own position and an exact label, with `""` for an unnamed support. The single labeled `pivot` form remains valid when `supports` is absent. A 680-unit rail fits up to eight stations, including at least one chain. Leave 94 units between neighboring centers for the 80-unit minimum label width and 14 units of clearance.
@@ -367,7 +389,13 @@ For a **point light**, give `surface` as `screen`, the four labels and a `projec
 {"op":"shadow","title":"Card shadow","args":{"source":"Lamp","blocker":"Card","receiver":"Wall","umbra":"Shadow","surface":"screen","projection":{"lightSide":"right","language":"en","measurements":[]}}}
 ```
 
-For a [measured projection](../README.md#reuse-from-an-mcp-client), put one object in `measurements` with `sourceHeight`, `blockerBottom`, `blockerTop`, `screenHeight`, `sourceDistance`, `receiverDistance` and `unit`. All heights share the baseline at the foot of the screen. Both distances are positive horizontal separations from the vertical blocker. Each ray through an edge of height *b* reaches height *b + (b − sourceHeight) × receiverDistance / sourceDistance*. Both hits must fit on the screen. Hatching shows the shadow and the key gives its length and endpoint heights. This form excludes `penumbra`, `receiverSize` and `geometry`.
+For a measured projection, put one object in `measurements` with `sourceHeight`, `blockerBottom`, `blockerTop`, `screenHeight`, `sourceDistance`, `receiverDistance` and `unit`. All heights share the baseline at the foot of the screen. Both distances are positive horizontal separations from the vertical blocker. Each ray through an edge of height *b* reaches height *b + (b − sourceHeight) × receiverDistance / sourceDistance*. Both hits must fit on the screen. Hatching shows the shadow and the key gives its length and endpoint heights. This form excludes `penumbra`, `receiverSize` and `geometry`.
+
+In this example the rays reach the screen at 2 and 8 cm.
+
+```json
+{"op":"shadow","title":"Shadow on a screen","args":{"surface":"screen","source":"Lamp","blocker":"Card","receiver":"Screen","umbra":"Shadow","projection":{"lightSide":"left","language":"en","measurements":[{"sourceHeight":5,"blockerBottom":3,"blockerTop":7,"screenHeight":10,"sourceDistance":8,"receiverDistance":4,"unit":"cm"}]}}}
+```
 
 #### Extended light sources
 
@@ -434,6 +462,8 @@ Preview checks the position against the full board. Apply rechecks the selection
 Placement and repair accept a `{x,y,w,h}` canvas, defaulting to 1050 × 640 at the origin. Their clearance checks include timeline circles and stems, plus horizontal or vertical timeline connections with two fixed endpoints. Other links and explicit containment pairs are excluded from rectangle checks. Existing overlaps between fixed objects are left alone. The four boolean safeguards in the repair example are always on. A positive repair `gap` adds clearance around movable objects. Optional `minFontSize` allows a movable card to grow in height using Chrome's SVG measurements. The bounded repair search tries translations at conflicting edges, preferring smaller total Manhattan displacement. It can fail to find a feasible solution and gives no global optimality guarantee.
 
 Failed validation leaves the page unchanged. For placement failures with `isError: true`, inspect `details.code` when present. A `blocked` result includes `blockers` with the IDs in the way. An `out_of_bounds` result reports the canvas `edge` and `overflow` in board units. `locked` identifies the object to unlock or exclude. A `search_limit` means repair stopped with candidates left to check. Try fewer movable objects. A `no_placement` means repair exhausted its candidates.
+
+For a [read-only layout check](layout-audit.md), capture the scene at the zoom you want to review. When available, `render.view` includes the smallest visible font size in CSS pixels and the overlap between lines within each object.
 
 ## Worked examples
 
@@ -530,6 +560,10 @@ Use up to two notes, one per referring occurrence. Each end must identify a none
 For `render_geometry` with `op` set to `series`, use ordered samples or give a start, signed rate and destination for each constant-rate trace. Set `intersection` to mark a crossing. Keep the intended endpoints in the input. For `piecewise`, each segment is `[low, high, value, includeLow, includeHigh]`. A full `domain` requires exactly one adjacent segment to own each shared endpoint. Omit the domain when the graph contains gaps.
 
 For `render_geometry` with `op` set to `bars`, give `orientation` as `horizontal` (default) or `vertical`. The optional `guide` uses the same units and scale as the bars. For example, `{"value":4.5,"label":"Limit","pattern":"dashed"}` draws a dashed line at 4.5. Use `solid` for an unbroken line. The guide has its own value and never counts as a reading. Include both fields in `validate_operands` when either is requested, with `guide` set to `null` for a chart without a reference.
+
+The planner and independent reader state the direction explicitly. They choose vertical bars unless the request calls for horizontal bars or a vertical guide. A direct `bars` call that omits `orientation` keeps the horizontal default.
+
+When interpreting a request, the planner uses a dashed guide unless the user asks for a solid one. It leaves the caption empty unless the user specifies one. The renderer adds the value and shared unit. Direct callers supply the pattern and label explicitly.
 
 ```json
 {"reading":{"directive":"标出最后一个字","lines":[{"literal":"「出发  吧？！」","wrapped":true}]}}
@@ -855,6 +889,12 @@ Read `whitescroll://schema/statement` and send each review as a separate `valida
 Return `{"reading":{"status":"unclear"}}` when uncertain. A schema-valid reading alone cannot authorize an edit. See the [guard audit](lean-runtime.md#guard-audit) for binding and counting rules and [claim reviews](#claim-reviews) for factual and scope checks.
 
 ### Networks and routes
+
+For connections between named entities, use `render_relationships` with editable links. A source reader can submit `{"reading":{"status":"network"}}` to `validate_sources`. Automatic Draw and board Chat confirm this interpretation independently before replacing a proposed sketch. A direct call to `compose_board` keeps the requested sketch.
+
+```json
+{"op":"network","title":"Dependencies","args":{"labels":{"a":"Design","b":"Build","c":"Review"},"directed":true,"links":[["a","b"],["b","c"]],"checks":[]}}
+```
 
 Use explicit graph fields for offline styles. A text instruction uses the selected model, including when a graph is supplied. Only the instruction goes to the model.
 
@@ -1343,7 +1383,7 @@ For named axis cuts, including a vertical line, call `render_algebra` with its c
 {"op":"intercepts","title":"Axis crossings","args":{"a":4,"b":3,"c":2,"xName":"U","yName":"V","drawLine":true}}
 ```
 
-This returns U (0.5, 0) and V (0, 2/3). For a comparison that needs arithmetic per category, call `render_derived_chart` with one pair of source operands per row.
+This returns U (0.5, 0) and V (0, 2/3). For a comparison that needs arithmetic in one or more categories, call `render_derived_chart`.
 
 ```json
 {"op":"computed_bars","title":"Water used","args":{"rows":[{"name":"East","operation":"multiply","left":1.5,"right":4},{"name":"West","operation":"multiply","left":2,"right":5}],"unit":"L","orientation":"horizontal","highlight":"max"}}
@@ -1352,6 +1392,22 @@ This returns U (0.5, 0) and V (0, 2/3). For a comparison that needs arithmetic p
 This produces 6 L and 10 L. Choose `add`, `subtract`, `multiply`, `divide` or `percent` (left × right / 100). Use 1–8 distinct categories, a single unit or `""`, horizontal or vertical bars, and `none`, `min` or `max` for highlighting. For supplied measurements or a running series, use `render_geometry` with `bars`.
 
 Both calls return an editable drawing, an exact answer and a `verification` object with the rule, count and backend. Only `native` means that Lean ran for this call. The `generated` backend runs the exported rules locally. An independent reader can send the same argument fields plus a literal `evidence` excerpt under `reading` to `validate_operands`. Read its schema at `whitescroll://schema/operands`.
+
+### Category references
+
+Use `{name,value}` for a given height and `{name,operation,left,right}` for a calculation. Either operand can be a source number or `{"ref":"name"}`. A reference identifies exactly one bar in the same request. Names are case-sensitive and may contain up to 16 characters. Unknown names, duplicate declarations, cycles and division by zero fail the entire request.
+
+For a unit fraction of another category, use `divide` with that category on the left and the denominator on the right. Preserve decimal multipliers with `multiply` and percentage operands with `percent`.
+
+```json
+{"op":"computed_bars","title":"Distance","args":{"rows":[{"name":"Combined","operation":"add","left":{"ref":"Outbound"},"right":{"ref":"Return"}},{"name":"Return","operation":"subtract","left":{"ref":"Outbound"},"right":3},{"name":"Outbound","value":10}],"unit":"km","orientation":"vertical","highlight":"max"}}
+```
+
+The order on the board is Combined 17 km, Return 7 km and Outbound 10 km. The calculation starts at Outbound. Give the common display unit once and supply all measurements at the same scale.
+
+### Vectors and measured drawings
+
+For a vector drawing, supply the origin, length, angle and color of each arrow.
 
 ```json
 {"op":"vectors","title":"Displacement","args":{"arrows":[{"origin":[180,260],"length":120,"angle":45,"color":"blue"}]}}
@@ -1374,6 +1430,14 @@ For an aligned shadow diagram, call `render_shadow` with the labels in light ord
 ### Planning and freehand sketches
 
 For free-form requests, `plan_diagram` preserves the original prompt and `ask_tutor` preserves the original question, including whitespace. Set `visuals` to `true` for automatic drawings and also set `board` to `true` for tutor drawings. Each fresh DeepSeek proposal must use one native function call. Other model adapters pass a structured operation to the same local MCP tool registry.
+
+When an automatic drawing or board question needs a missing fact, `plan_diagram` and `ask_tutor` can return just `{"clarification":"Which gate is closed?"}`. Show the question without editing the board. To continue, repeat the original call with `visuals: true` and append each question and user answer to `clarifications` in order. Draw requires automatic layout and Chat requires `board: true` without a selection. Clients can send up to four exchanges, with 160 characters per question and 600 per answer.
+
+```json
+{"prompt":"Draw two parallel pipes. One of the two gates is closed. Show the open route.","layout":"auto","visuals":true,"clarifications":[{"question":"Which gate is closed?","answer":"The upper gate is closed."}]}
+```
+
+The shared `request_clarification` command accepts `{"op":"clarify","title":"Pipe diagram","args":{"question":"Which gate is closed?"}}`. A direct call validates the question and returns it in `clarification`. Only the automatic planner checks whether information is missing from the source.
 
 DeepSeek tool streams use an idle timeout of 30 seconds by default, capped at half of `model_api.timeout_seconds`. Set `model_api.tool_idle_seconds` to tune this limit. A timeout or connection reset can trigger one fresh inference while the adapter is still collecting tool arguments. It discards incomplete arguments and never retries a returned result or an HTTP rejection.
 

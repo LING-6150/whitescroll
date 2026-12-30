@@ -131,6 +131,25 @@ length, at most one per axis. Use only supplied positive numbers in a single uni
 diagonals, crossings, touching or extra annotations."""
 
 
+BAR_UNIT = """Inspect the amounts, including any reference value. Copy a shared measurement
+unit, counted noun or classifier attached to an amount, even if it occurs only on the
+reference line. Preserve the original spelling and singular or plural form. If all
+counts are bare numbers, use "" unless the user explicitly requests a suffix. Never
+infer a count unit solely from the subject of the chart. For a requested scale conversion
+in an automatic plan, copy every original number unchanged, including the guide. Give
+the requested output symbol in unit. The verifier checks the original scales."""
+
+BAR_FORMS = """For direct bar heights, choose bars when there is a stated unit (including
+a count unit), orientation, guide or highlight. For bars,
+always give orientation and guide. Use vertical unless the user asks for horizontal
+bars or a vertical guide. With no guide use null. Use chart
+for plain unitless totals. For percentage change or largest rise or fall between
+observations, use chart with change and keep the unit on yLabel. For a requested
+conversion in an automatic plan, keep the original numbers and give the requested
+display unit in unit (bars) or yLabel (chart). Never preconvert the data in a plan.
+A subject alone is no suffix. For independent bars include initial null.
+A direct rendering call takes one display scale."""
+
 OPERATIONS = {
     "linear_theorem": """formalize or prove a universally quantified linear equality or inequality.
 Call formalize_linear. Supply only domain, variables, assumptions and conclusion in args.
@@ -287,42 +306,49 @@ args: samples (1–8 {name,x,y} in source order with exact names and numbers), x
 Use axis y for a horizontal line, x for vertical. select is lt, le, eq, ge, gt or none,
 comparing the fixed coordinate with the threshold. Use none for a line without a selection.
 Do not list matching points yourself. Repeated x or y values are allowed.""",
-    "computed_bars": """bar chart with an independent calculation for each named category.
-Both operands must be supported for each bar. Never pad direct readings with a neutral
-operand. A comparison BETWEEN directly supplied totals belongs to chart, not an operation
-inside each bar.
-args: rows in requested order, unit (verbatim result unit or ""), orientation (vertical unless horizontal
-is requested), highlight (none unless min or max is requested). Each row has name copied verbatim,
-operation (add, subtract, multiply, divide or percent), left and right. Use just the category name,
-excluding quantities and units unless explicitly part of the name. Copy both source operands.
-Use rate as left and quantity as right for products. Percent means left times right divided by 100.
-Never supply totals. Omit no categories. Use bars for running levels or a shared initial baseline.""",
+    "computed_bars": """bar chart where any height needs arithmetic or depends on another bar.
+A unit conversion alone uses bars. Never supply a conversion factor as a bar operand.
+args: rows in display order, unit (verbatim result unit or ""), orientation (default vertical),
+highlight (none unless min or max is requested). Include every given and derived category.
+Copy just the category name verbatim. Use {name,value} for a supplied height and
+{name,operation,left,right} for one calculation. Each operand is a source number or
+{"ref":"exact category name"}. Always reference a named base, even if its height is given
+or its row comes later. Follow chains without cycles. Never precompute a height.
+Use add for an increase, subtract for a decrease, with the base left and amount right.
+Use divide for a ratio. For a unit fraction of another bar, divide that bar by the
+denominator. Preserve an explicit decimal multiplier with multiply and an explicit
+percentage with percent (base left, percentage right). For rate times quantity, use
+multiply with rate left. Use bars for running levels.""",
     "intercepts": """named axis crossings of a straight line. args: a,b,c for a*x+b*y=c, xName, yName,
 drawLine. This includes a vertical or horizontal line crossing the other axis. For y=m*x+k
 use a=-m,b=1,c=k. Give the requested labels verbatim. Use X or Y for a
 requested but unnamed crossing and "" for an omitted crossing. Set drawLine true only if drawing
 the line itself is requested. Never calculate coordinates.""",
     "bars": """vertical or horizontal bars with units, highlights and optional reference lines.
-Use computed_bars whenever each category has its own operands, including separate starting values.
+Use computed_bars if any category requires arithmetic or refers to another category's height.
+Changing display units alone uses bars with the original numbers.
+""" + BAR_UNIT + """
 For running totals starting with an original amount use initial and changes IN PLACE OF
 readings. Supply 1–7 signed changes in event order. A loss is negative, a gain positive.
 Do not compute levels. Include the initial stage and every following stage in labels,
 copying each full stage name verbatim in the requested order. Use [] for unnamed stages.
 For direct values or differences between given observations use readings instead.
 args: readings (1–8 original numbers in order), initial (number or null), labels (array),
-unit (exact shared unit, "" if absent), highlight (min, max or none), orientation (horizontal
-or vertical, default horizontal), guide (null or {value,label,pattern}). A target is a guide
-across the bars on their shared scale. Copy its value and requested label verbatim ("" if unnamed).
-Use pattern dashed or solid. A horizontal reference line requires vertical bars and vice versa.
+unit (exact shared unit, "" if absent), highlight (min, max or none). Always include
+orientation (vertical unless horizontal bars or a vertical guide are requested) and
+guide (null or {value,label,pattern}). A target is a guide
+across the bars on their shared scale. Copy its value. Set label to "" unless the user
+explicitly requests a caption, then copy that caption verbatim. The line's role is not
+a caption. Value and unit appear automatically. Use dashed unless solid is requested.
+A horizontal reference line requires vertical bars and vice versa.
 Never put the reference in readings. For changes from successive
 cumulative measurements supply the stated initial reading separately and ALL later readings,
 never precomputed differences. Require an explicit starting value for changes. For independent
 amounts set initial to null. Use [] for unnamed or sequentially numbered items starting at 1,
 otherwise copy one distinct short label per reading. Select min for the smallest displayed
 quantity (including shortest duration), max for largest, none if no highlight is requested.""",
-    "chart": """plain bar, line or unlabeled scatter chart. Use bars for specified orientation,
-reference lines on bar charts, changes or highlighted
-extrema in bar charts. Use pie for pie charts and scatter
+    "chart": """plain bar, line or unlabeled scatter chart. """ + BAR_FORMS + """
+Use pie for pie charts and scatter
 for named points or guides. args: type bar/line/scatter, points as [x,y] pairs, optional xLabel, yLabel, color,
 showValues. Copy measurements exactly. For named categories, including ordinal names, copy
 each full original label as x. Never replace names with index numbers. Use numeric x for
@@ -701,8 +727,9 @@ Repeating the same approach after a retry does not create a merge.
 Reuse those IDs on every branch. If render_relationships is available, call it once with the operation
 object for network, routes, logic, circuit or flow. For shadow call render_shadow when available. For plane, attachments,
 bars, pie, scatter, series, ranges, piecewise, interval, incline, refraction, displacement, shares, inset, polygon, trapezoid, gauge or projection call render_geometry when available.
-For linear axis crossings call render_algebra with intercepts. For bars requiring per-category
-calculations call render_derived_chart with computed_bars. Always supply original operands.
+For linear axis crossings call render_algebra with intercepts. If any bar depends on another
+or requires arithmetic, call render_derived_chart with computed_bars. Give all literal and
+derived rows together, using {"ref":"category name"} for a dependency, even in a chain.
 For chart, wave, square, rotary, vectors and secant call render_plot. For arithmetic, number words
 and rectangular grids with a count use calculate with the requested format.
 For a linear proof or theorem translation use formalize_linear. Never supply proof code.

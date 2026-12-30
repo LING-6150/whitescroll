@@ -503,6 +503,15 @@ export function ordered_rows(observed, expected) {
 
 /**
  * @param {readonly string[]} observed
+ * @param {readonly string[]} source
+ * @param {readonly string[]} displayed
+ */
+export function plot_series(observed, source, displayed) {
+  return (observed.length === source.length && observed.every((x, i) => x === source[i]) || observed.length === displayed.length && observed.every((x, i) => x === displayed[i]));
+}
+
+/**
+ * @param {readonly string[]} observed
  * @param {readonly string[]} expected
  */
 export function same_rows(observed, expected) {

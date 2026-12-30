@@ -3,7 +3,7 @@ from ..drawing import constraints, constructions, data_plots, figures, graphics,
 from ..drawing.locations import MAX_NOTES
 from ..drawing.plots import MAX_LINE_POINTS
 from ..engine import text_verification
-from ..engine.operation_spec import OUTPUT_UNIT
+from ..engine.operation_spec import BAR_UNIT, OUTPUT_UNIT
 from ..engine.operations import MAX_MARKS
 from ..lean import guards, runtime
 from ..lessons.classroom import INKS
@@ -280,8 +280,7 @@ BARS = dict(initial={"anyOf":[OPERAND,{"type":"null"}],
             labels={**sequence(text(16),0,runtime.MAX_BARS),
                     "description":"Use [] for numbered or unnamed items. Never generate names from a "
                                   "shared noun and index. Otherwise copy exact individual names."},
-            unit={**text(12,0),"description":"Copy the full original unit verbatim, without abbreviation "
-                                             "or conversion. Use an empty string for counts."},
+            unit={**text(12,0),"description":BAR_UNIT},
             highlight={"type":"string","enum":list(runtime.BAR_CHOICES)})
 LEVEL_BARS = {k:BARS[k] for k in ("unit","highlight")}
 LEVEL_BARS.update(initial={**OPERAND,"description":"Stated level before any change. Display this stage first."},
@@ -289,8 +288,12 @@ LEVEL_BARS.update(initial={**OPERAND,"description":"Stated level before any chan
                        "description":"Signed increments in order. Decreases are negative. Never supply computed totals."},
               labels={**sequence(text(16),0,runtime.MAX_BARS),
                       "description":"Exact stage names including the initial stage, or [] to number every stage."})
-BAR_DISPLAY = dict(orientation={"type":"string","enum":list(data_plots.BAR_AXES)},
-                   guide={"anyOf":[obj(value=OPERAND, label=text(16,0),
+BAR_DISPLAY = dict(orientation={"type":"string","enum":list(data_plots.BAR_AXES),
+                               "description":"Always specify the bar direction in a model reading. "
+                                             "Use vertical unless horizontal bars or a vertical guide are requested."},
+                   guide={"description":"Use null for no line. Default to dashed and an empty label. "
+                                        "Copy any explicitly requested caption. The value and unit render automatically.",
+                          "anyOf":[obj(value=OPERAND, label=text(16,0),
                                         pattern={"type":"string","enum":list(data_plots.LINE_PATTERNS)}),
                                    {"type":"null"}]})
 PIE = dict(total=AMOUNT, unit=text(12,0), parts=sequence(obj(name=text(16),value=AMOUNT),2,len(figures.PALETTE)))
@@ -300,8 +303,12 @@ SCATTER = dict(samples=sequence(obj(name=text(16),x=OPERAND,y=OPERAND),1,8),
                                {"type":"null"}]})
 INTERCEPTS = dict(a=OPERAND, b=OPERAND, c=OPERAND, xName=text(8,0), yName=text(8,0),
                   drawLine={"type":"boolean"})
-COMPUTED_BARS = dict(rows=sequence(obj(name=text(16), operation={"type":"string","enum":list(runtime.BAR_OPERATIONS)},
-                                       left=OPERAND, right=OPERAND), 1, runtime.MAX_BARS),
+BAR_OPERAND = {"anyOf":[OPERAND, obj(ref=text(16))],
+               "description":"A source number or a reference to another bar by its exact name."}
+BAR_ROW = {"anyOf":[obj(name=text(16), value=OPERAND),
+                    obj(name=text(16), operation={"type":"string","enum":list(runtime.BAR_OPERATIONS)},
+                        left=BAR_OPERAND, right=BAR_OPERAND)]}
+COMPUTED_BARS = dict(rows=sequence(BAR_ROW, 1, runtime.MAX_BARS),
                      unit=text(12,0), orientation=BAR_DISPLAY["orientation"], highlight=BARS["highlight"])
 BOUND = {"anyOf":[OPERAND, text(5,4)]}
 RANGES = dict(bars=sequence(obj(name=text(16),start=BOUND,end=BOUND),2,6),

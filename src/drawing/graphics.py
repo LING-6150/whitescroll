@@ -41,7 +41,8 @@ POINT = {"type": "array", "minItems": 2, "maxItems": 2,
          "prefixItems": [{"oneOf": [NUMBER, _text(32)]}, NUMBER]}
 NO_CHANGE = {"kind":"none", "unit":""}
 CHANGE = {**obj(kind={"type":"string","enum":["none","rise","fall","percent"]},unit={**_text(12),"minLength":0}),
-          "description":"Use percent for percent change from the first to last reading with unit empty. "
+          "description":"Without a requested comparison use kind none and unit empty. "
+                        "Use percent for percent change from the first to last reading with unit empty. "
                         "Use rise or fall for the largest adjacent increase or decrease. "
                         "Copy a requested unit literally or use an empty string. No answer or computed value."}
 CHART = _graph(["points"], type={"type": "string", "enum": list(CHARTS)},

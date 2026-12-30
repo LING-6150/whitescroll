@@ -182,12 +182,21 @@ TRANSLATIONS = sequence(obj(original=text(8),image=text(8),start=sequence(OPERAN
 CHART_READING = dict(chartType={"type":"string","enum":[*graphics.CHARTS,"unspecified"]},
                      points=sequence(obj(x={"anyOf":[graphics.NUMBER,text(32)]}, y=graphics.NUMBER),
                                      1,graphics.MAX_POINTS), evidence=text(1024))
+PLOT_LABEL = dict(target=text(12), basis=text(512))
+PLOT_MEASURE = obj(subject=text(96,0), values=sequence(graphics.NUMBER,1,graphics.MAX_POINTS),
+                   reference={"anyOf":[graphics.NUMBER,{"type":"null"}]},
+                   scale={"anyOf":[
+                       obj(role={"type":"string","enum":["bare"]}),
+                       obj(role={"type":"string","enum":["count"]}, **PLOT_LABEL),
+                       obj(role={"type":"string","enum":["measure"]}, **PLOT_LABEL,
+                           inputUnits=sequence(text(12),1,graphics.MAX_POINTS+1))]})
 NAMED_INPUTS = dict(quantities=sequence(obj(field=text(80), value=OPERAND), 1, 32), evidence=text(1024))
 SERIES_READING = dict(traces=sequence({"anyOf":[RATE_TRACE,
     obj(name=text(guards.SERIES_NAME_LIMIT),initial=OPERAND,rate=OPERAND,target=OPERAND),
     obj(name=text(guards.SERIES_NAME_LIMIT),samples=sequence(obj(x=OPERAND,y=OPERAND),2,16))]},1,3),
     intersection=CROSSINGS,evidence=text(1024))
 OPERAND_READING = obj(reading={"anyOf":[
+    obj(plotMeasure=PLOT_MEASURE, evidence=text(1024)),
     obj(studyAction={"enum":["change","read","explain","unsupported"], "type":"string"},
         editsRequested=sequence(obj(target=text(8), literal=text(48)), 0, 8), evidence=text(1024)),
     obj(switchState={"enum":["open","closed","read","explain"], "type":"string"}, evidence=text(1024)),
@@ -591,6 +600,9 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             fields = [row["field"] for row in data["quantities"]]
             if not all(name.strip() for name in fields) or not guards.distinct(fields):
                 raise ValueError("Give each named input once.")
+        elif schema is OPERAND_READING and "plotMeasure" in data:
+            from ..engine.plot_units import validate_measure
+            validate_measure(data["plotMeasure"])
         elif schema is OPERAND_READING and "rows" in data:
             data_plots.computed_values({k:data[k] for k in COMPUTED_BARS})
         elif schema is OPERAND_READING and "xName" in data:

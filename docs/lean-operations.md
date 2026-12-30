@@ -55,7 +55,7 @@ Use the **`op`** column to find a tool call. The [registry](../src/mcp_tools.py)
 | `op` | MCP | What Lean covers | Lean 核验范围 |
 | --- | --- | --- | --- |
 | `chart` | `render_plot` | Requested sample and interval calculations, tick spacing and changes. Percentage change from zero is undefined. | 按需核算样本、区间、刻度步长与变化量。起始值为零时百分比变化无定义。 |
-| `computed_bars` | `render_derived_chart` | Check each bar against its operand pair and arithmetic equation | 逐根核对源操作数、算式与柱高 |
+| `computed_bars` | `render_derived_chart` | Bind literal and referenced heights, check dependency order and arithmetic | 绑定原始数值与类别引用，核对依赖顺序、算式与柱高 |
 | `bars` | `render_geometry` | Levels, differences and selected minima or maxima | 数值、差值与选中的最小值或最大值 |
 | `pie` | `render_geometry` | Sector totals and the remaining amount | 各扇区的合计与剩余量 |
 | `scatter` | `render_geometry` | Selection on either side of a reference value, including boundary rules | 参考值两侧的选点条件及是否包含边界 |

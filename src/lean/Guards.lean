@@ -262,6 +262,11 @@ def compareRows (o : Ops L B) (observed expected : L) (ordered : Bool) : B :=
   if ordered then o.equal observed expected
   else sameRows o observed expected
 
+-- After each conversion is checked, a single plot may supply the whole
+-- original series or its whole projection. Never select a scale per value.
+def plotSeries (o : Ops L B) (observed source displayed : L) : B :=
+  o.either (o.equal observed source) (o.equal observed displayed)
+
 def noSwitch (o : Ops L B) (nodes typed roles : L) : B :=
   o.both (sameIds o nodes typed) (o.subset roles o.nonSwitch)
 
@@ -667,6 +672,11 @@ theorem no_reverse_duplicate {forward reverse requirements : Ids}
   have h := ((simple_edges_spec ..).mp valid).1
   exact fun back => (List.nodup_append.mp h).2.2 edge present edge back rfl
 
+theorem plot_series_spec (observed source displayed : Ids) :
+    plotSeries native observed source displayed = true ↔
+      observed = source ∨ observed = displayed := by
+  simp [plotSeries, native]
+
 theorem compare_rows_spec (observed expected : Ids) (ordered : Bool) :
     compareRows native observed expected ordered = true ↔
       if ordered then observed = expected
@@ -801,6 +811,8 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
     fun | [f,r,c] => some (simpleEdges o f r c) | _ => none⟩,
   ⟨"ordered_rows", ["observed", "expected"],
     fun | [a,b] => some (compareRows o a b true) | _ => none⟩,
+  ⟨"plot_series", ["observed", "source", "displayed"],
+    fun | [v,s,d] => some (plotSeries o v s d) | _ => none⟩,
   ⟨"same_rows", ["observed", "expected"],
     fun | [a,b] => some (sameRows o a b) | _ => none⟩,
   ⟨"loads", ["devices", "declared", "rated"],

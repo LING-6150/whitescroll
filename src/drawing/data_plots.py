@@ -1,5 +1,6 @@
 """Editable data plots on the shared drawing surface."""
 from fractions import Fraction
+from graphlib import CycleError, TopologicalSorter
 from math import ceil, cos, dist, sin, tau
 
 from ..lean import guards, runtime as rules
@@ -89,14 +90,65 @@ def bars(args):
     return _bars(args, initial, readings)
 
 
+def bar_annotation(row):
+    """Tag literals and category occurrences before resolving any values."""
+    def operand(item):
+        if isinstance(item, dict):
+            fields(item, "ref")
+            return ("ref", verbatim(item["ref"], 16))
+        return ("number", number(item))
+
+    if isinstance(row, dict) and "value" in row:
+        fields(row, "name value")
+        return "value", (("number", number(row["value"])),)
+    fields(row, "name operation left right")
+    require(row["operation"] in rules.BAR_OPERATIONS, "Choose a supported bar calculation.")
+    return row["operation"], (operand(row["left"]), operand(row["right"]))
+
+
+def same_bar_annotation(draft, reading):
+    """Compare operand identities, even when different references give equal heights."""
+    op, before = bar_annotation(draft)
+    other, after = bar_annotation(reading)
+    if op != other:
+        return False
+    if op == "value":
+        return before == after
+    # Intern exact tagged operands together. Geometry.barOperands only uses
+    # equality and permits a swap for addition and multiplication alone.
+    symbols = before + after
+    return rules.same_bar_operands(op, *(symbols.index(s) for s in symbols))
+
+
 def computed_values(args):
     fields(args, "rows unit orientation highlight")
     _unit(args)
-    _named(args["rows"], "operation left right", 1, rules.MAX_BARS)
     require(args["orientation"] in BAR_AXES, "Choose the bar direction.")
     require(args["highlight"] in rules.BAR_CHOICES, "Choose min, max or none.")
-    return [rules.checked_bar(row["operation"], number(row["left"]), number(row["right"]))
-            for row in args["rows"]]
+    names, links, formulas = [], [], {}
+    graph = TopologicalSorter()
+    for row in array(args["rows"], 1, rules.MAX_BARS):
+        op, operands = bar_annotation(row)
+        name = verbatim(row["name"], 16)
+        names.append(name)
+        formulas[name] = op, operands
+        refs = [value for kind, value in operands if kind == "ref"]
+        links.extend((name, ref) for ref in refs)
+        graph.add(name, *refs)
+    try:
+        order = list(graph.static_order())
+    except CycleError:
+        order = []
+    # The sort is a proposed execution order only. Lean checks exact coverage
+    # (including duplicates and unknown names) and every dependency edge.
+    require(guards.bar_binding(names, order, links),
+            "Give each bar a distinct name and reference only defined bars without cycles.")
+    values = {}
+    for name in order:
+        op, operands = formulas[name]
+        parts = [values[x] if kind == "ref" else x for kind, x in operands]
+        values[name] = parts[0] if op == "value" else rules.checked_bar(op, *parts)
+    return [values[name] for name in names]
 
 
 def computed_bars(args):

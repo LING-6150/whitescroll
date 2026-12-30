@@ -523,7 +523,8 @@ def clarified_read(kind, instructions, data, complete, *, clarification, evidenc
         keys = flow_fields[component]
         if not guards.ordered_rows([first[k] for k in keys], [fresh.get(k, "") for k in keys]):
             raise GraphError("Clarifying the citation changed the flow decision.")
-    if bad_quote and component in ("intervals", "translations", "curve", "traces", "turnsOnly"):
+    if bad_quote and (kind in ("bars", "chart") or
+                      component in ("intervals", "translations", "curve", "traces", "turnsOnly")):
         # A new citation cannot authorize a change to any geometric operand.
         def operands(reading):
             return [{k: v for k, v in reading.items() if k != "evidence"}]
@@ -3520,14 +3521,14 @@ For multiple axes, implicit labels, omitted values or ambiguity use status uncle
 def _clarify_percentage_chart(args, reading, source, complete, evidence):
     """Disambiguate a comparison of readings from one derived percentage bar."""
     from fractions import Fraction
-    from ..mcp_tools import OPERANDS_TOOL
     if (args["type"] != "bar" or args.get("change", {}).get("kind") != "percent"
             or len(reading["rows"]) != 1 or reading["orientation"] != "vertical"
             or reading["highlight"] != "none"):
         return reading
     row, = reading["rows"]
     points = args["points"]
-    if (row["operation"] != "percent" or len(points) < 2
+    if (row.get("operation") != "percent" or len(points) < 2
+            or any(isinstance(row[key], dict) for key in ("left", "right"))
             or row["name"] not in (points[0][0], points[-1][0])
             or not guards.quoted(source, row["name"])):
         return reading
@@ -3540,27 +3541,40 @@ def _clarify_percentage_chart(args, reading, source, complete, evidence):
     unit = reading["unit"]
     if unit and not (guards.quoted(source, unit) and guards.quoted(args.get("yLabel", ""), unit)):
         raise GraphError("The chart must retain the original unit on its value axis.")
+    return _confirm_bar_comparison(args, source, complete, evidence)
+
+
+def _confirm_bar_comparison(args, source, complete, evidence, *, original=None):
+    """Two blind readings must preserve the original series and identify the same comparison."""
+    from ..mcp_tools import OPERANDS_TOOL
 
     def read(extra):
         result = _read("chart", """Distinguish a chart of original amounts from a chart
 of calculated amounts. Return status unclear for a derived bar (including one amount
-as a percentage of another), a reference line, horizontal bars or uncertain intent.
-Only for a vertical bar chart displaying the ORIGINAL amounts with a separate percentage
-change, give chartType, points in order, change, categorySpan and verbatim evidence.
-Use one point per category, an empty categorySpan for individual names and change
-{kind:"percent",unit:""}. Never supply an answer. """ + extra,
+as a percentage of another), a reference line, horizontal bars, highlighted extrema,
+unsupported comparisons or uncertain intent. For an ordinary chart of the original
+observations give chartType, points in order, change, categorySpan and verbatim evidence.
+Give one point per observation. Use categorySpan "" whenever the categories are each
+named, including a comparison from one named category to another. Only when intermediate
+names must be expanded from a stated sequence, copy the exact span from its first
+through its last label. Choose change independently. For percentage change
+from first to last use {kind:"percent",unit:""}. For the largest consecutive increase
+or decrease use kind rise or fall with the original unit. Without a comparison use
+{kind:"none",unit:""}. Never supply a calculated answer. """ + extra,
             dict(request=source), complete, verification_tool=OPERANDS_TOOL,
             component="chartType", evidence=evidence)
-        if (result.get("chartType") != "bar" or result["change"] != args["change"]
+        if (result.get("chartType") != "bar" or result.get("change") != args["change"]
                 or not guards.quoted(source, result["evidence"])):
-            raise GraphError("The source does not confirm the percentage chart.")
+            raise GraphError("The source does not confirm the bar chart comparison.")
+        if original is not None and not agree([original["points"]], [result["points"]], [], [], []):
+            raise GraphError("The original ordered points must stay the same during clarification.")
         return result
 
     first = read("Check which quantities set the bar heights.")
     second = read("Check whether the user expects original data and a separate comparison.")
     fields = ("chartType", "points", "change", "categorySpan")
     if not agree([[first[k] for k in fields]], [[second[k] for k in fields]], [], [], []):
-        raise GraphError("The independent percentage chart readings disagree.")
+        raise GraphError("The independent bar chart readings disagree.")
     if evidence is not None:
         evidence["comparisonReadings"] = 2
     return first
@@ -3587,8 +3601,9 @@ def _confirm_unit_name(kind, source, draft, requested, complete, evidence):
     """Check spelling equivalence only after two readings agree on the literal unit."""
     if not draft or not requested:
         raise GraphError("A measurement unit cannot be added or removed.")
-    if draft in rules.UNITS and requested in rules.UNITS:
-        if not guards.same_ids(list(map(str, rules.UNITS[draft])), list(map(str, rules.UNITS[requested]))):
+    scales = rules.WORKSHEET_SCALES
+    if draft in scales and requested in scales:
+        if not guards.same_ids(list(map(str, scales[draft])), list(map(str, scales[requested]))):
             raise GraphError("The measurement dimension and scale must stay the same.")
         return
 
@@ -3664,6 +3679,8 @@ def _direct_bar_comparison(args, source, complete, evidence):
         raise GraphError("The proposed unit must be supplied in the request.")
     heights = computed_values(args)
     for row, height in zip(args["rows"], heights, strict=True):
+        if "value" in row or any(isinstance(row[key], dict) for key in ("left", "right")):
+            raise GraphError("A category annotation needs an independent reading of its source.")
         operands = [str(Fraction(str(row[key]))) for key in ("left", "right")]
         if not guards.selection(operands, [str(height)]):
             raise GraphError("A calculated height cannot stand in for a supplied reading.")
@@ -3698,18 +3715,21 @@ a guide, another comparison or any other type of chart, return status unclear.""
 
 def _verify_calculated(kind, args, source, complete, evidence):
     """Compare source operands, independently of the rendered results."""
+    from ..drawing.data_plots import same_bar_annotation
     from ..drawing.figures import number
     from ..mcp_tools import OPERANDS_TOOL
     from .operation_spec import OPERATIONS
     if kind == "computed_bars":
-        instructions = """Read the original request independently. Does each bar compare a quantity
-derived from two inputs? If so, return rows, unit, orientation, highlight and verbatim evidence
-directly in reading. For a sum copy the two addends. For a difference use subtract with the
+        instructions = """Read the original request independently. If any height needs a calculation,
+annotate all categories as rows, including given values. Return rows, unit, orientation,
+highlight and verbatim evidence directly in reading. Bind each reference to the exact
+category that supplies the operand, never its computed value. Keep separate even equal
+quantities. For a sum copy the two addends. For a difference use subtract with the
 starting amount and the amount removed, or the positive contribution and the magnitude of the
 negative contribution. Preserve subtraction order even when the result will be negative.
 For a ratio use divide with the numerator then denominator. For a product copy both factors.
 Do not solve the calculations. An omitted unit means "". Return status unclear for bars whose
-final values are given directly, running sequences, other visual forms, missing inputs or
+final values are ALL given directly, running sequences, other visual forms, missing inputs or
 unsupported requirements.
 """ + OPERATIONS["computed_bars"]
     else:
@@ -3746,10 +3766,11 @@ requirements that the form cannot represent. Choose one form without op, title o
             for draft, row in zip(args["rows"], data["rows"]):
                 if not guards.quoted(source, row["name"]):
                     raise GraphError("Copy each category name verbatim.")
-                if not rules.same_bar_operands(draft["operation"], number(draft["left"]),
-                        number(draft["right"]), number(row["left"]), number(row["right"])):
+                if not same_bar_annotation(draft, row):
                     raise GraphError("The bar operands differ from the request.")
-                row.update(left=draft["left"], right=draft["right"])
+                # Project only an approved operand permutation and equivalent
+                # numeric spellings. Never overwrite the independently read name.
+                row.update({k:v for k,v in draft.items() if k != "name"})
         return data
 
     def inputs(data):
@@ -3757,7 +3778,7 @@ requirements that the form cannot represent. Choose one form without op, title o
             return [[data[k] for k in ("a","b","c","xName","yName")]]
         # Protect the row index and every source-bound name. A nonliteral draft
         # caption can only be replaced after two independent readings agree.
-        return [[i, r["operation"], r["left"], r["right"],
+        return [[i, {k:v for k,v in r.items() if k != "name"},
                  r["name"] if guards.quoted(source, args["rows"][i]["name"]) else None]
                 for i, r in enumerate(data["rows"])]
 
@@ -3791,28 +3812,32 @@ def _verify_data_plot(kind, args, source, complete, evidence):
     from ..drawing.graphics import chart_points, NO_CHANGE
     from ..drawing.figures import bounds, number
     from .operation_spec import OPERATIONS
+    from . import plot_units
 
     instructions = """Identify the requested visual form without seeing the proposed diagram.
 Return one reading. Include evidence copied verbatim from the request. Copy data names
 exactly in requested order or order of mention. Preserve all units. Do not calculate results.
-When comparing two or more original totals, keep one point per total, even if a single
-percentage change is also requested. Use chartType, points, change and categorySpan for that.
+For percentage change or the largest rise or fall between original totals, keep one
+point per total. Use chartType, points, change and categorySpan for that comparison.
 The percent comparison includes the signed difference as a step. Use it also when both
 are requested or the user asks if a rate exists at a zero baseline. Retain the zero.
 A percentage CHANGE between totals is not the percent operation on a derived bar.
-Only for a separate calculation INSIDE each category return rows of {name,operation,left,right},
-unit, orientation and highlight with the source operands. Never substitute computed readings or points.
+If any bar requires arithmetic, use rows of {name,value} for stated amounts and
+{name,operation,left,right} for calculations. Use {"ref":"category name"} for another
+bar as an operand. Return unit, orientation and highlight. Never substitute computed points.
 For a pie chart use parts, total and unit. For an interval bar comparison use bars, unit and overlap.
-For bars with an orientation, measurement unit, reference line, consecutive changes or highlighted
-extrema use readings, initial, labels, unit, highlight, orientation and guide. For running levels
+For direct bars with an orientation, stated unit (including a count unit), reference line,
+consecutive changes or highlighted extrema use readings, initial, labels, unit, highlight,
+orientation and guide. For running levels
 from signed events use changes in place of readings, with the initial stage first in labels. Include the exact
-requested reference value and lettering, and its solid or dashed pattern. Omit orientation and
-guide together only when neither is specified.
+requested reference value and lettering, and its solid or dashed pattern. Always include
+orientation and guide for bars, using null if there is no guide.
 For scatter with named points or a requested reference line use samples, xLabel, yLabel and
 guide. Copy each axis name as a verbatim phrase from the request, or "" for an unnamed axis.
 Use the following argument fields directly inside reading alongside evidence, without op or args.
-For line charts or plain charts return chartType (bar, line, scatter or unspecified),
-points, change, categorySpan and evidence. Each point is {x,y} with x the exact category
+For lines, plain scatter plots, plain unitless bars or an unspecified chart type return
+chartType (bar, line, scatter or unspecified), points, change, categorySpan and evidence.
+Each point is {x,y} with x the exact category
 string or numeric coordinate and y the original ordinate. For the largest increase or
 decrease between adjacent samples give change as {kind:"rise" or "fall",unit} with the
 literal unit or "". For a percentage increase, decrease or change from first to last
@@ -3826,8 +3851,22 @@ For incompatible requirements, ambiguous data or any other form return status un
 """ + "\n".join(OPERATIONS[k] for k in _DATA_PLOTS if k != "chart")
 
     key, display = _DATA_PLOTS[kind]
+    # Keep all values in their original scales through the independent
+    # geometry, order and display checks. Bind the value axis separately.
+    reported_units = []
+    if kind in ("bars", "chart"):
+        display = tuple(field for field in display if field != "unit")
+        instructions += plot_units.ORIGINALS
     if kind == "bars" and "changes" in args:
         key = "changes"
+    if kind == "bars" and key == "readings":
+        instructions = """Read the request independently. Can a single bar series show the
+requested observations or changes from a baseline? Return status unclear for another
+chart type, an extra comparison, derived categories, a sequence of signed increments,
+incompatible dimensions or ambiguous data. Return readings, initial, labels, unit, highlight,
+orientation, guide and verbatim evidence directly in reading. Check the unit on each
+amount including any reference line before deciding whether a unit is absent.
+""" + OPERATIONS["bars"] + plot_units.ORIGINALS
 
     def names(data):
         if kind == "bars":
@@ -3875,6 +3914,8 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
     def read():
         data = clarified_read(kind, instructions, dict(request=source), complete,
             verification_tool=OPERANDS_TOOL, evidence=evidence,
+            component="chartType" if kind == "chart" and args["type"] == "line" else None,
+            quote_source=source if kind in ("bars", "chart") else None,
             clarification="Check which values are actually plotted and which are comparisons. "
                           "Retain all original units and marks. A comparison may be undefined "
                           "without making the original readings ambiguous.")
@@ -3884,46 +3925,40 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
             raise GraphError("The source excerpt must be copied verbatim.")
         if kind == "chart" and "rows" in data:
             data = _clarify_percentage_chart(args, data, source, complete, evidence)
-        # A chart can display the same unit once on its value axis. Only
-        # reconcile direct bars and keep all the existing guide and order checks.
-        if (kind == "chart" and args["type"] == "bar" and "readings" in data
-                and data["unit"] and args.get("yLabel")):
-            unit = data["unit"]
-            if not guards.quoted(source, unit):
+        # A plain point series carries neither a unit nor a bar direction.
+        # Establish the missing marks independently before comparing the display.
+        if kind == "bars" and key == "readings" and data.get("chartType") == "bar":
+            plain = _plain_bar_form(kind, data)
+            if "readings" not in plain:
+                raise GraphError("A plain series cannot replace a requested comparison.")
+            data = _read(kind, instructions, dict(request=source), complete,
+                         verification_tool=OPERANDS_TOOL, component="readings", evidence=evidence)
+            if ("readings" not in data or not guards.quoted(source, data["evidence"])
+                    or not guards.ordered_rows(plain["labels"], data["labels"])
+                    or not agree(inputs(plain), inputs(data), [], [], [])):
+                raise GraphError("The named bars and their original amounts must agree.")
+        if kind in ("bars", "chart") and ("readings" in data or "changes" in data):
+            if data["unit"] and not guards.quoted(source, data["unit"]):
                 raise GraphError("The measurement unit needs an exact source reference.")
-            if args["yLabel"] != unit:
-                _confirm_unit_name(kind, source, args["yLabel"], unit, complete, evidence)
-            data = dict(data, unit="")
-            if evidence is not None:
-                evidence["unitOnAxis"] = unit
-        plain_chart = data.get("chartType") == "bar"
+            reported_units.append(data["unit"])
+            if kind == "chart" and args["type"] == "bar":
+                # Preserve the unit claim even when the chart encodes it on the axis.
+                data = dict(data, unit="")
         data = _plain_bar_form(kind, data)
-        # The plain chart schema has no measurement field. Its absence is
-        # inconclusive. Ask for the original readings without showing the draft.
-        if (kind == "bars" and plain_chart and "readings" in data and key == "readings"
-                and args["unit"] and args["initial"] is None):
-            measured = _read(kind, """Read the original named bar heights and their common
-measurement unit. Use readings, labels, initial null, unit, orientation, highlight, guide
-and verbatim evidence. Copy the unit exactly. If none is supplied use an empty unit.
-For a derived quantity, extra comparison, or uncertain form return status unclear.""",
-                dict(request=source), complete, verification_tool=OPERANDS_TOOL,
-                component="readings", evidence=evidence)
-            if ("readings" not in measured or measured["initial"] is not None
-                    or measured["unit"] != args["unit"] or not guards.quoted(source, measured["evidence"])
-                    or not guards.ordered_rows(data["labels"], measured["labels"])
-                    or not guards.ordered_rows(inputs(data)[1:], inputs(measured)[1:])):
-                raise GraphError("The named bars, values and measurement unit must agree.")
-            data = measured
-            evidence["confirmedUnit"] = measured["unit"]
         if key not in data:
             raise GraphError("The proposed chart does not match the requested form and marks.")
         span = ""
         if kind == "chart":
             if not guards.selection([args["type"],"unspecified"], [data["chartType"]]):
                 raise GraphError("The requested and proposed chart types differ.")
-            span = data.get("categorySpan","")
             if "change" in args and "change" not in data:
-                raise GraphError("The reader omitted the requested chart comparison.")
+                # Direct bars and legacy points have no comparison slot. Absence
+                # is inconclusive. An explicit change (including none) never enters here.
+                if (args["type"] != "bar" or data["chartType"] != "bar"
+                        or args["change"]["kind"] == "none"):
+                    raise GraphError("The reader omitted the requested chart comparison.")
+                data = _confirm_bar_comparison(args, source, complete, evidence, original=data)
+            span = data.get("categorySpan","")
             change = data.get("change",NO_CHANGE)
             if change["unit"] and not guards.quoted(source,change["unit"]):
                 raise GraphError("Copy the original change unit.")
@@ -3949,9 +3984,6 @@ For a derived quantity, extra comparison, or uncertain form return status unclea
             guide = data.get("guide")
             if guide and guide["label"] and not guards.quoted(source, guide["label"]):
                 raise GraphError("Copy the reference label exactly.")
-            existing = args.get("guide")
-            if existing and (not guide or number(existing["value"]) != number(guide["value"])):
-                raise GraphError("The bar chart reference value differs from the request.")
         if kind == "scatter" and args["guide"] is not None:
             old, new = args["guide"], data["guide"]
             if not new or old["axis"] != new["axis"] or number(old["value"]) != number(new["value"]):
@@ -3991,13 +4023,50 @@ For a derived quantity, extra comparison, or uncertain form return status unclea
                 row[0 if kind == "chart" else "name"] = name
         return data
 
+    def measure(horizontal=False):
+        axis = plot_units.HORIZONTAL if horizontal else plot_units.INSTRUCTIONS
+        result = _read(kind, axis + plot_units.FIELDS, dict(request=source), complete,
+                       verification_tool=OPERANDS_TOOL, component="plotMeasure", evidence=evidence)
+        return plot_units.extract(source, result)
+
+    def bind(data):
+        if not annotation:
+            return data
+        data = plot_units.originals(data, annotation, evidence)
+        if horizontal:
+            data = plot_units.originals(data, horizontal, evidence, horizontal=True)
+        if kind == "bars" and args.get("guide"):
+            guide = data.get("guide")
+            if not guide or number(args["guide"]["value"]) != number(guide["value"]):
+                raise GraphError("The bar chart reference value differs from the request.")
+        return data
+
+    original = args
     reading = read()
+    annotation = measure() if kind in ("bars", "chart") else None
+    horizontal = None
+    if annotation:
+        args = plot_units.originals(args, annotation, evidence)
+        if (kind == "chart" and args["type"] in ("line", "scatter")
+                and not isinstance(args["points"][0][0], str) and not names(reading)):
+            horizontal = measure(True)
+            args = plot_units.originals(args, horizontal, evidence, horizontal=True)
+        reading = bind(reading)
     replace_slots = slots is not None and positional_labels(names(reading))
     if replace_slots and evidence is not None:
         evidence["categoryPositions"] = len(slots)
     fixed = confirm_display(kind,args,reading,protected=inputs,
-        choices=choices,reread=read,revise=revise,evidence=evidence)
-    return (None if fixed is args else fixed), (kind,len(args[key]))
+        choices=choices,reread=lambda: bind(read()),revise=revise,evidence=evidence)
+    if annotation:
+        def alias(shown, unit):
+            _confirm_unit_name(kind, source, shown, unit, complete, evidence)
+
+        fixed = plot_units.annotate(fixed, annotation, reported_units, measure, alias, evidence,
+                                    source=source)
+        if horizontal:
+            fixed = plot_units.annotate(fixed, horizontal, [], lambda: measure(True), alias, evidence,
+                                        horizontal=True, source=source)
+    return (None if fixed == original else fixed), (kind,len(args[key]))
 
 
 def _verify_polygon(args, source, complete, evidence):

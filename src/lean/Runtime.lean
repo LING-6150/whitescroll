@@ -151,6 +151,12 @@ def dispatch (subject op : String) (args : List Json) : Result := do
   match subject, op, args with
   | "language", "classified", [scheme, rows] =>
     return toJson (Annotation.classified (← scheme.getStr?) (← fromJson? rows))
+  | "language", "bar_binding", [names, order, links] =>
+    return toJson (Annotation.binding Annotation.bindings (← fromJson? names)
+      (← fromJson? order) (← fromJson? links))
+  | "language", "plot_unit", [role, topic, src, target, proposed] =>
+    return toJson (Annotation.plotUnit Annotation.native Annotation.family
+      (← role.getStr?) (← topic.getStr?) (← src.getStr?) (← target.getStr?) (← proposed.getStr?))
   | "logic", "signal", [name, values] =>
     return toJson (← Gates.run (← name.getStr?) (← fromJson? values))
   | "guard", name, rows =>
