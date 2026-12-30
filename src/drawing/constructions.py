@@ -35,6 +35,7 @@ def construct(points, items):
             value = transform(args[0],kind,item[TRANSFORMS[kind]])
         elif kind == "midpoint":
             a, b = args
+            require(not runtime.aligned(*a,*b), "A midpoint needs a nonzero segment.")
             value = geometry.at(a, geometry.delta(a,b), Fraction(1,2))
             lines.append((a,b))
         elif kind == "intersection":
@@ -50,7 +51,6 @@ def construct(points, items):
             lines.extend([(min(a,b,value),max(a,b,value)),(p,value)])
             angles.append((p,value,a if value != a else b))
             lengths.append(f"|{refs[0]}{name}| = {fmt(hypot(*geometry.delta(p,value)))}")
-        require(value not in points.values(), "Use one name for each distinct position.")
         require(max(map(abs,value)) <= 1000000, "Construction exceeds the coordinate range.")
         points[name] = value
     return lines, angles, lengths
@@ -237,8 +237,8 @@ def quadratic(curve):
 def path_segments(paths, points, *, supporting=()):
     """Return undirected edges beyond the strokes already drawn by construct.
 
-    The reading schema supplies only names. When projecting onto a validated
-    plane each position has exactly one name, including constructed points.
+    The reading schema supplies only names. Once coordinates are available,
+    reject an edge whose two named vertices occupy the same position.
     Only an exact endpoint pair duplicates a stroke, never a partial overlap.
     """
     drawn = {tuple(sorted(pair)) for pair in supporting}
@@ -248,6 +248,8 @@ def path_segments(paths, points, *, supporting=()):
         require(all(isinstance(k,str) and k in points for k in ids), "Path endpoints need named points.")
         for a,b in zip(ids,ids[1:]):
             require(a != b, "Consecutive vertices must be distinct.")
+            if isinstance(points, dict):
+                require(not runtime.aligned(*points[a], *points[b]), "A segment must have nonzero length.")
             if not drawn or tuple(sorted((points[a],points[b]))) not in drawn:
                 edges.append(tuple(sorted((a,b))))
     return list(dict.fromkeys(edges))
@@ -276,14 +278,29 @@ def axis_points(args):
     return cuts
 
 
+def _point_labels(points):
+    """Only the final display groups names. References retain their exact coordinates."""
+    positions = []
+    for name, point in points.items():
+        for coords, names in positions:
+            if runtime.aligned(*coords, *point):
+                names.append(name)
+                break
+        else:
+            positions.append((point, [name]))
+    result = {}
+    for coords, names in positions:
+        caption = ", ".join(names)
+        require(caption not in result, "Use unambiguous point names in the coordinate labels.")
+        result[caption] = coords
+    return result
+
 def intercepts(args):
     cuts = axis_points(args)
-    labels = {}
     facts = []
     for name, point in cuts.items():
-        labels.setdefault(point, []).append(name)
         facts.append(f"{name} ({rational_label(point[0])}, {rational_label(point[1])})")
-    points = {", ".join(names): point for point, names in labels.items()}
+    points = _point_labels(cuts)
     equation = tuple(number(args[k]) for k in "abc") if args["drawLine"] else None
     drawing, _ = _coordinate_drawing(points, [], [], [], [], "0", equation=equation, both_axes=True)
     return drawing, ", ".join(facts)
@@ -316,7 +333,6 @@ def plane(args):
     raw = args["points"]
     require(isinstance(raw,dict) and 1 <= len(raw) <= 8, "Supply 1–8 named points.")
     points = {verbatim(k,8): tuple(map(number,array(v,2,2))) for k,v in raw.items()}
-    require(len(set(points.values())) == len(points), "Use one name per position.")
     segments, angles, lengths = construct(points,args.get("construct",[]))
     require(len(points) <= 8, "Show at most eight points including constructed points.")
     origin = verbatim(args.get("origin","0"), 8)
@@ -325,7 +341,7 @@ def plane(args):
     segments.extend((points[a],points[b]) for a,b in edges)
     segments = list(dict.fromkeys(tuple(sorted(pair)) for pair in segments))
     require(len(segments) <= 12, "Show at most twelve distinct segments.")
-    return _coordinate_drawing(points, segments, angles, lengths, guides, origin)
+    return _coordinate_drawing(_point_labels(points), segments, angles, lengths, guides, origin)
 
 
 def _coordinate_drawing(points, segments, angles, lengths, guides, origin, *, equation=None, both_axes=False):
@@ -451,6 +467,7 @@ def _coordinate_drawing(points, segments, angles, lengths, guides, origin, *, eq
         # Expand the reserved name into a full coordinate pair when there is
         # room. Leave the other points' reservations and scale margins intact.
         caption=f"{name} ({display(p[0])}, {display(p[1])})"
+        require(len(caption) <= 48, "Shorten point names to fit the complete coordinate label.")
         width=14*len(caption)+6
         if width <= 206:
             free=occupied.copy()

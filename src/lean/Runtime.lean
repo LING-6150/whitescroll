@@ -166,6 +166,9 @@ def dispatch (subject op : String) (args : List Json) : Result := do
   | "geometry", "unit_scale", [x, p, y, q] =>
     return toJson (Geometry.unitScale plane order 0
       (← rational x) (← rational p) (← rational y) (← rational q))
+  | "geometry", "open_join", [a, b, hi, lo] =>
+    return toJson (Geometry.openJoin order Bool.not
+      (← rational a) (← rational b) (← hi.getBool?) (← lo.getBool?))
   | "geometry", "contains", [a, b, l, r, x] =>
     return toJson (Geometry.contains order
       (← rational a) (← rational b) (← l.getBool?) (← r.getBool?) (← rational x))

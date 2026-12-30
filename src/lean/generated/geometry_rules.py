@@ -277,6 +277,10 @@ def residual(b, c, m, k):
     return (b - m), (c - k)
 
 
+def open_join(a, b, hi, lo):
+    return ((a == b) and ((not hi) and (not lo)))
+
+
 def endpoint_gap(left, right, span, width, gap):
     return ((left < right) and (((gap * span) < ((right - left) * width)) or ((gap * span) == ((right - left) * width))))
 

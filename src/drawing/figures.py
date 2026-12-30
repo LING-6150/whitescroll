@@ -189,6 +189,11 @@ def _line_width(rows):
 
 
 def interval_rows(args):
+    """Preserve every component and both flags for independent verification."""
+    return _interval_layout(args)[0]
+
+
+def _interval_layout(args):
     """Canonical spatial order, with an absent bound only on the outside of a ray."""
     require(isinstance(args,dict), "Give a number-line object.")
     if "intervals" in args:
@@ -208,29 +213,36 @@ def interval_rows(args):
     rows.sort(key=lambda pair: (pair[0] is not None, pair[0] and pair[0][0]))
     require(all(a[1] and b[0] for a,b in zip(rows,rows[1:])),
             "An unbounded end must face out of the number line.")
-    ends = [end for row in rows for end in row if end is not None]
+    ends, shared = [], set()
+    for i,(lower,upper) in enumerate(rows):
+        if lower is not None:
+            if i and rules.open_join(ends[-1][0], lower[0], ends[-1][1], lower[1]):
+                shared.add(i)
+            else:
+                ends.append(lower)
+        if upper is not None:
+            ends.append(upper)
     span = ends[-1][0]-ends[0][0]
     for (l,_),(r,_) in zip(ends,ends[1:]):
         gap = max(44, 9*(len(exact(l))+len(exact(r)))+12)
         require(rules.endpoint_gap(l,r,span,_line_width(rows),gap),
                 "Use increasing, separate intervals with room for each endpoint label.")
-    return rows
+    return rows, ends, shared
 
 
 def interval(args):
-    rows = interval_rows(args)
+    rows, ends, shared = _interval_layout(args)
     width = _line_width(rows)
-    ends = [end for row in rows for end in row if end is not None]
     low,high = ends[0][0],ends[-1][0]
     def project(x):
         return 450 if low == high else 450-width//2+width*(x-low)/(high-low)
 
     out, labels = [], []
     previous = 64
-    for lower,upper in rows:
+    for i,(lower,upper) in enumerate(rows):
         start = project(lower[0]) if lower else None
         finish = project(upper[0]) if upper else None
-        if lower:
+        if lower and i not in shared:
             out.append(line("ink",previous,214,start-12,214))
         if upper:
             previous = finish+12

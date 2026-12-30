@@ -269,6 +269,21 @@ theorem spansApart_spec (l r a b gap : Int) (lr : l ≤ r) (ab : a ≤ b) (pos :
     have right := h l b (by omega) lr ab (by omega)
     omega
 
+-- Adjacent components may meet at a puncture. The excluded point belongs
+-- to neither interval and must get exactly one hollow mark.
+def openJoin {A B} (ord : Order A B) (neg : B → B) (a b : A) (hi lo : B) :=
+  ord.both (ord.eq a b) (ord.both (neg hi) (neg lo))
+
+theorem openJoin_spec (a b : Int) (hi lo : Bool) :
+    openJoin intOrder Bool.not a b hi lo = true ↔ a = b ∧ hi = false ∧ lo = false := by
+  simp [openJoin, intOrder]
+
+theorem openJoin_missing (l a b r : Int) (left hi lo right : Bool)
+    (separate : openJoin intOrder Bool.not a b hi lo = true) :
+    contains intOrder l a left hi a = false ∧ contains intOrder b r lo right a = false := by
+  obtain ⟨rfl, rfl, rfl⟩ := (openJoin_spec a b hi lo).mp separate
+  simp [contains, intOrder]
+
 -- Check increasing number-line endpoints and the space between their
 -- labels in a common projection, before dividing by the positive span.
 def endpointGap {A B} (o : Ops A) (ord : Order A B) (l r span width gap : A) :=
@@ -813,6 +828,8 @@ def python : String :=
   "    return [(v, v == target) for v in values]" ++
   "\n\n\ndef residual(b, c, m, k):\n    return " ++
     (residual o "b" "c" "m" "k").1 ++ ", " ++ (residual o "b" "c" "m" "k").2 ++
+  "\n\n\ndef open_join(a, b, hi, lo):\n    return " ++
+    openJoin ord (fun x => "(not " ++ x ++ ")") "a" "b" "hi" "lo" ++
   "\n\n\ndef endpoint_gap(left, right, span, width, gap):\n    return " ++
     endpointGap o ord "left" "right" "span" "width" "gap" ++
   "\n\n\ndef contains(lo, hi, left, right, x):\n    return " ++
