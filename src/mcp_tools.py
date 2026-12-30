@@ -20,7 +20,7 @@ from .engine.operations import (
     render_algebra, render_derived_chart, render_relationships, render_shadow, validate_drawing,
 )
 from .drawing import board, constraints, graphics
-from .subjects import calculations, circuits, library, science
+from .subjects import calculations, circuits, library, science, theorems
 from .mcp.core import Tool, operation_schema, optional, sequence, text
 from .mcp.visual import (
     ARRAY_DRAWING, CHECKED, COMPUTED_BARS, DEVIATIONS, INTERCEPTS, LIBRARY_RESULT, MEASURED, PYTHON_RESULT, READING, SKETCH,
@@ -259,7 +259,7 @@ CALCULATION_TOOLS = ("calculate", "solve_science", "lean_library", "python_libra
 BOARD_CALCULATIONS = {"board_calculation":"calculation", "board_outputs":"multiple_results"}
 SHARED_TOOLS = (RELATIONSHIP_TOOL, SHADOW_TOOL, GEOMETRY_TOOL, "render_plot",
                 "render_algebra", "render_derived_chart",
-                *CALCULATION_TOOLS, "formalize_linear", "compose_board")
+                *CALCULATION_TOOLS, "formalize_linear", "explain_theorem", "compose_board")
 VISUAL_TOOLS = (*SHARED_TOOLS, "compose_cards", "compose_reply", "request_clarification", "measure_study")
 
 
@@ -415,11 +415,27 @@ TOOLS = {
                                "relations, or an independent reading of hanging chains and supports. "
                                "Use one-based mark numbers and zero for an absent label or connector.",
                                SKETCH_READING),
-    STATEMENT_TOOL: reading_tool("Validate an independent linear theorem reading or a review of a "
+    STATEMENT_TOOL: reading_tool("Validate a mathematical explanation review, a linear theorem reading or a review of a "
                                   "calculation's goal, givens, conditions, units and requested output symbols. "
                                   "Use resultUnit for a missing label or requestedFormat for a presentation dispute "
                                   "(unavailable if no listed format fits). Include an exact "
                                   "excerpt of the request or return unclear.", STATEMENT_READING),
+    "explain_theorem": Tool(
+        "Explain a theorem, an open conjecture or what follows from given mathematical premises. "
+        "Give the statement, intuition, example, limits and an informal proof sketch, progress "
+        "or conditional deduction. Never use for a formal "
+        "proof or calculation. Returns six board cards and an expanded tutor answer.",
+        operation_schema({theorems.OP: {"oneOf": [
+            obj(status={"type": "string", "enum": [status]},
+                language={"type": "string", "enum": list(theorems.LABELS)},
+                **{key: text(210) for key in theorems.PROSE},
+                **{section: sequence(obj(idea=text(theorems.IDEA_LIMIT), why=text(theorems.WHY_LIMIT)),
+                                     2, theorems.MAX_STEPS)})
+            for status, section in theorems.OUTLINES.items()
+        ]}}),
+        obj(status={"type": "string", "enum": list(theorems.OUTLINES)},
+            verified={"type": "boolean", "const": False}, board=SCHEMA, answer=text(2500)),
+        theorems.explain),
     "formalize_linear": Tool("Compile a universal linear theorem to Lean 4. Use linear_theorem with "
                              "integer coefficient arrays in variable order and a final constant. "
                              "Provide all assumptions and one conclusion. Never supply Lean code. "

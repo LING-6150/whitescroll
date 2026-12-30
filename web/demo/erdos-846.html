@@ -1,0 +1,749 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>No three in a line · Erdős 846 · Whitescroll</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light;--ink:#142f30;--muted:#506566;--green:#00745f;--gold:#ba501c;--rule:#dce4df;--paper:#fffef9;--f:'Segoe UI',system-ui,sans-serif;--serif:Georgia,'Times New Roman',serif;font:16px var(--f);color:var(--ink);background:#fff}
+*{box-sizing:border-box}
+body,h1,h2,h3,p,figure{margin:0}
+body{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+button,a,input{font:inherit;color:inherit;touch-action:manipulation}
+button{display:inline-flex;align-items:center;justify-content:center;gap:.56em;border:0;background:none;cursor:pointer;border-radius:10px;line-height:1.15;padding:0 15px;height:42px;white-space:nowrap;font-weight:600;font-size:15px;transition:background .16s,color .16s,box-shadow .16s}
+button:hover:enabled{background:#eaf3ee}
+button:active:enabled{transform:translateY(1px)}
+button:disabled{color:#a3b2af;cursor:default}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #2487c4;outline-offset:4px}
+a{color:var(--green);text-underline-offset:3px}
+svg{display:block;flex:none}
+[hidden]{display:none!important}
+.icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.square{width:42px;padding:0}
+.primary{background:var(--green);color:white;box-shadow:0 2px 3px #163c3412}
+.primary:hover:enabled{background:#005946}
+.outline{border:1px solid #cddbd5;background:#fff}
+header,footer,.brand,.group,.copy,.progress,.footInner,.figbar,.dialogHead,.tabs{display:flex;align-items:center}
+header,footer{background:white;flex:none;padding:0 clamp(22px,3.6vw,72px)}
+header{justify-content:space-between;height:74px;border-bottom:1px solid var(--rule)}
+.brand{gap:8px;font-weight:700;font-size:21px;letter-spacing:-.85px}
+.brand span{font-weight:500;font-size:15px;letter-spacing:0;color:var(--muted);margin-left:12px;padding-left:19px;border-left:1px solid var(--rule)}
+.group{gap:10px}
+#play{min-width:142px;color:var(--green);border-color:#bcd6cc}
+#play.on{background:#e7f4ee}
+main{flex:auto;display:grid;grid-template-columns:minmax(395px,39fr) 61fr}
+article{background:var(--paper);border-right:1px solid var(--rule);display:flex;align-items:center;justify-content:center;padding:clamp(20px,3vh,58px) clamp(26px,4.25vw,82px);min-width:0}
+.copy{flex-direction:column;align-items:flex-start;width:100%;max-width:530px}
+.eyebrow{display:flex;align-items:center;gap:12px;font-size:12px;line-height:1.25;letter-spacing:.15em;font-weight:700;color:var(--green);text-transform:uppercase;margin-bottom:23px}
+.eyebrow:before{content:"";width:28px;height:2px;background:currentColor}
+h1,h2,h3{font-family:var(--serif);font-weight:400;letter-spacing:-.035em;text-wrap:balance}
+h1{font-size:clamp(40px,4vw,76px);line-height:1.06;margin-bottom:24px}
+.hero h1{font-size:clamp(74px,min(7.65vw,12vh),142px);line-height:.96;letter-spacing:-.048em;margin-left:-.04em;margin-bottom:32px}
+em{font-family:var(--serif);font-size:1.11em;line-height:.9}
+h1 em{color:var(--green);font-size:1.04em}
+.copy p,.more{font-size:clamp(17px,1.36vw,23px);line-height:1.57;text-wrap:pretty;color:#334e4f}
+.copy p+p,.more{margin-top:16px}.equation+p{margin-top:12px}
+.copy p.lead{font-size:clamp(21px,1.68vw,30px);font-family:var(--serif);line-height:1.36;letter-spacing:-.013em;color:var(--ink)}
+.copy .aside{color:var(--muted);font-size:clamp(16px,1.21vw,20px)}
+strong{font-weight:650;color:var(--ink)}
+.hit{color:var(--gold);font-weight:600}
+.equation{font:clamp(24px,2.02vw,36px)/1.28 var(--serif);color:var(--green);margin-top:19px;padding-left:17px;border-left:3px solid #9acabc}
+sup,sub{font-size:.68em;line-height:0}
+.textBtn{color:var(--green);padding:0;font-size:16px;height:34px;margin-top:19px;border-radius:5px}
+.textBtn:hover:enabled{background:none;text-decoration:underline;text-underline-offset:4px}
+figure{position:relative;display:flex;flex-direction:column;min-width:0;background-color:#fcfefd;background-image:radial-gradient(#dfe9e4 .94px,transparent 1.2px);background-position:50% 50%;background-size:23px 23px;padding:0 clamp(15px,2.3vw,45px)}
+.frame{position:relative;flex:1;min-height:390px}
+#board{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
+#board text{paint-order:stroke;stroke:#fcfefd;stroke-width:5px;stroke-linejoin:round;font:italic 25px var(--serif);fill:var(--ink)}
+#board .print{font:600 18px var(--f);font-variant-numeric:tabular-nums}
+#board .countText{font:46px var(--serif)}
+#board .noteText{font:italic 27px var(--serif)}
+#board .green{fill:var(--green)}
+#board .gold{fill:var(--gold)}
+#board .muted{fill:#597372}
+#board .small{font-size:18px}
+.figbar{flex:none;justify-content:space-between;gap:6px;margin-bottom:16px;min-height:38px;color:#526a69}
+.caption{display:flex;align-items:baseline;gap:12px}
+#figNo{font-size:11px;letter-spacing:.1em;font-weight:700;text-transform:uppercase;white-space:nowrap}
+#figTitle{font:italic 17px/1.15 var(--serif)}
+#replay{height:38px;font-size:14px;padding:0 10px}
+#replay svg{width:17px}
+.controls{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:22px}
+#feedback{font-size:clamp(16px,1.15vw,19px);line-height:1.5;min-height:4.25em;color:var(--muted);margin-top:14px}
+#feedback:empty{min-height:0}
+footer{height:88px;border-top:1px solid var(--rule)}
+.footInner{width:100%;gap:clamp(15px,2vw,34px)}
+#step{font-size:15px;letter-spacing:.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+#step span{color:#697b7c}
+#next{min-width:142px;height:46px;font-size:16px}
+.progress{flex:1;gap:4px}
+.progress button{position:relative;height:44px;flex:1;min-width:0;padding:0;border-radius:0}
+.progress button:hover:enabled{background:none}
+.progress button:before{content:"";border-radius:2px;background:#dce6e1;height:5px;width:100%;transition:background .15s}
+.progress .past:before{background:#85b9ad}
+.progress [aria-current=step]:before{background:var(--green)}
+.progress button:hover:before{background:#329f8e}
+.progress button:hover:after,.progress button:focus-visible:after{content:attr(aria-label);position:absolute;bottom:44px;background:var(--ink);color:white;font-size:13px;line-height:1.4;padding:7px 11px;border-radius:7px;z-index:1}
+.progress button:first-child:after{left:0}
+.progress button:last-child:after{right:0}
+dialog{color:var(--ink);width:min(705px,93vw);max-height:86dvh;padding:0;border-radius:19px;border:1px solid var(--rule);box-shadow:0 30px 100px #132e3140}
+dialog::backdrop{background:#0e292d5e;backdrop-filter:blur(3px)}
+.sticky{position:sticky;top:0;background:#fff;border-bottom:1px solid var(--rule);padding:18px 28px 0}
+.dialogHead{justify-content:space-between;margin-bottom:9px}
+h2{font-size:33px}
+.tabs{gap:20px}
+.tabs button{height:44px;padding:0;border-radius:0;border-bottom:3px solid transparent;font-size:14px}
+.tabs button:hover:enabled{background:none;color:var(--green)}
+.tabs [aria-pressed=true]{color:var(--green);border-color:var(--green)}
+.notesBody{padding:4px 30px 30px;line-height:1.58;overflow-wrap:anywhere}
+.notesBody h3{font-size:26px;letter-spacing:-.025em;margin:20px 0 7px}
+.notesBody p+p,.notesBody li+li{margin-top:12px}
+.notesBody ul,.notesBody ol{padding-left:20px}
+.notesBody .eq{background:#f1f7f3;padding:12px 16px;color:#075b4c;border-radius:8px;font:20px/1.47 var(--serif)}
+.draw{stroke-dasharray:1;stroke-dashoffset:1;animation:trace .85s ease-in-out var(--wait,0s) forwards}
+.appear{animation:fade .45s ease var(--wait,0s) both}
+@keyframes trace{to{stroke-dashoffset:0}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@media(min-width:901px) and (max-height:760px){
+header{height:60px}footer{height:68px}article{padding-block:24px}.figbar{margin-bottom:6px}
+.eyebrow{margin-bottom:15px}h1,.hero h1{margin-bottom:19px}.hero h1{font-size:clamp(65px,10vh,83px)}
+.copy p{font-size:17px}.copy .aside{font-size:16px}.copy p.lead{font-size:21px}.equation{margin-top:16px}
+.controls{margin-top:14px}#feedback{margin-top:9px}.frame{min-height:325px}
+}
+@media(min-width:901px) and (max-height:700px){
+article{padding-block:13px}.textBtn{margin-top:9px}#feedback{min-height:3em}.copy p{line-height:1.44}
+}
+@media(max-width:900px){
+header,footer{padding:0 18px;height:62px}header{gap:6px}
+main{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+figure{grid-row:1;padding:0 18px;border-bottom:1px solid var(--rule)}
+.frame{min-height:0;height:min(61vw,42dvh);flex:auto}
+.figbar{margin-bottom:4px;min-height:32px}
+#figTitle{font-size:16px}
+article{padding:25px 7vw 26px;border-right:none;align-items:flex-start}
+.copy{max-width:670px}
+.eyebrow{margin-bottom:12px;font-size:11px}
+.hero h1,h1{font-size:clamp(34px,6.8vw,52px);line-height:1.04;margin-bottom:13px;letter-spacing:-.045em}
+h1 br{display:none}
+.copy p,.copy .aside,.copy p.lead{font:17px/1.45 var(--f)}
+.copy p+p,.equation,.equation+p,.controls,.textBtn,#feedback{margin-top:11px}
+.equation{font-size:24px}.brand span{display:none}
+#feedback{min-height:0;font-size:16px}
+footer{position:sticky;bottom:0;height:68px}
+#next{min-width:121px;height:41px;font-size:15px}
+}
+@media(max-width:570px){
+header,footer{padding:0 13px}header{height:57px}.brand{font-size:18px;gap:4px}.brand svg{width:25px}
+#play{min-width:0;font-size:14px;height:37px;padding:0 12px}.group{gap:5px}.square,#notes,#replay{height:37px;width:37px;padding:0}
+#full,#notes span,#replay span{display:none}
+#figTitle{font-size:15px}.caption{gap:9px}#figNo{font-size:10px}
+figure{padding:0 10px}.figbar{padding:0 6px;margin:-7px 0 1px}
+.frame{height:min(76vw,40dvh)}
+#board text{font-size:32px}#board .noteText{font-size:31px}
+article{padding:19px 22px 23px}
+.eyebrow{font-size:10px;gap:8px;margin-bottom:9px}.eyebrow:before{width:21px}
+.hero h1,h1{font-size:clamp(29px,8.3vw,41px);margin-bottom:12px}
+.copy p,.copy .aside,.copy p.lead,#feedback{font-size:16px;line-height:1.42}
+#board .small{font-size:25px}
+.footInner{gap:11px}#step{font-size:13px}.progress{gap:2px}.progress button:before{height:4px}
+#next{min-width:88px;font-size:14px;padding:0 11px}.progress button:hover:after,.progress button:focus-visible:after{display:none}
+.controls{gap:6px}.sticky{padding:12px 17px 0}.tabs{gap:14px}.tabs button{font-size:13px}.notesBody{padding:0 18px 20px}
+}
+#board [role=button]{cursor:pointer;outline:none;touch-action:manipulation}
+#board [role=button]:is(:hover,:focus-visible) .focusRing{stroke:#1978ae;stroke-width:4}
+#board .letter{stroke:none;font:600 24px var(--f);fill:white}
+#board .number{font:42px var(--serif)}
+#board .big{font:italic 38px var(--serif)}
+#board .print{letter-spacing:.03em;font-size:21px}
+.controls .outline{color:var(--green);min-height:42px;height:auto;white-space:normal;text-align:left}
+#controls .answer{width:100%;justify-content:flex-start}
+#controls button[aria-pressed=true]{background:#e2f4ec;border-color:var(--green);color:#005946}
+#controls:has(.range){width:100%}
+#controls .range{width:100%;accent-color:var(--green);height:34px}
+#feedback strong{color:var(--green)}
+#feedback .warn{color:var(--gold)}
+#feedback{min-height:3.1em}
+button svg{pointer-events:none}
+#board .dot{stroke:#fcfefd;stroke-width:4}
+#board .edge{fill:none;stroke-linecap:round}
+.progress [aria-current=step]::after{white-space:nowrap}
+@media(max-width:570px){
+  .frame{height:min(69vw,36dvh)}
+  #board .print{font-size:26px}
+  #board .letter{font-size:29px}
+  #feedback{min-height:0}
+  .copy .aside{font-size:15px}
+  .copy .textBtn{margin-top:5px}
+  .copy p+p,.controls,.equation{margin-top:9px}
+  .controls .range{height:26px}
+  .controls .outline{font-size:14px;padding:0 12px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}.draw{stroke-dashoffset:0}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+      <path fill="#079078" d="M2 7l8-3v16l-4 7-4-2zM12 8l8-4v16l-8 8z"/>
+      <path fill="#19b295" d="M22 8l8-4v16l-8 8z"/>
+      <path fill="#056654" d="M2 25l8-7 2 1v9zm10 3 8-10 2 1v9z"/>
+    </svg>Whitescroll<span>Combinatorics</span>
+  </div>
+  <div class="group">
+    <button id="notes" aria-label="Lesson notes" aria-haspopup="dialog" title="Lesson notes"><svg class="icon" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg><span>Lesson notes</span></button>
+    <button id="play" class="outline"></button>
+    <button id="full" class="square" title="Full screen" aria-label="Full screen"><svg class="icon" viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m8 0h4v-4"/></svg></button>
+  </div>
+</header>
+<main>
+  <article>
+    <div class="copy">
+      <div id="kicker" class="eyebrow"></div>
+      <h1 id="title" aria-live="polite"></h1>
+      <div id="bodyText"></div>
+      <div id="controls" class="controls" role="group" hidden></div>
+      <p id="feedback" aria-live="polite" hidden></p>
+      <button id="more" class="textBtn" hidden></button>
+    </div>
+  </article>
+  <figure>
+    <div class="frame">
+      <svg xmlns="http://www.w3.org/2000/svg" id="board" role="group" aria-labelledby="figTitle" aria-describedby="description" viewBox="0 0 800 620" preserveAspectRatio="xMidYMid meet">
+        <desc id="description"></desc>
+        <g id="art" stroke-linecap="round" stroke-linejoin="round"></g>
+      </svg>
+    </div>
+    <figcaption class="figbar">
+      <span class="caption"><span id="figNo"></span><span id="figTitle"></span></span>
+      <button id="replay" title="Replay drawing" aria-label="Replay drawing"><svg class="icon" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.4 7M3 4v7h7"/></svg><span>Replay drawing</span></button>
+    </figcaption>
+  </figure>
+</main>
+<footer><div class="footInner">
+  <button id="back" class="square outline" title="Previous step" aria-label="Previous step"><svg class="icon" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+  <div id="step"></div>
+  <nav id="timeline" class="progress" aria-label="Lesson steps"></nav>
+  <button id="next" class="primary"></button>
+</div></footer>
+<dialog id="details" aria-labelledby="noteTitle">
+  <div class="sticky">
+    <div class="dialogHead">
+      <h2 id="noteTitle">Lesson notes</h2>
+      <button class="square" id="close" aria-label="Close notes"><svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+    </div>
+    <div class="tabs" role="group" aria-label="Note sections">
+      <button>Geometry</button><button>Coloring</button><button>Sources</button>
+    </div>
+  </div>
+  <div class="notesBody">
+    <section>
+      <h3>The counterexample</h3>
+      <p>There is an infinite set of points in the plane with two properties. From every finite sample of <em>n</em> points we can select at least ⌈<em>n</em>/2⌉ with no three collinear. Yet for every finite coloring of the whole set, some three collinear points share a color. This answers Erdős problem 846 in the negative.</p>
+      <h3>Build a point for every edge</h3>
+      <p>Start with countably many vertices and join every distinct pair. Label the vertices with algebraically independent real numbers. This means no nonzero polynomial with rational coefficients in finitely many distinct labels evaluates to zero.</p>
+      <p>Such labels exist. After any finite number of choices, the field generated over the rationals is countable. Only countably many real numbers solve nonzero polynomial equations over that field. Choose the next label outside this set and continue.</p>
+      <p>Send the edge joining labels <em>a</em> and <em>b</em> to the point</p>
+      <p class="eq">P(a, b) = (a + b, a² + ab + b²).</p>
+      <p>Distinct edges have distinct first coordinates. Equality of two different pair sums would give a forbidden linear relation among the labels.</p>
+      <h3>Why a triangle gives a line</h3>
+      <p>The slope from P(a, b) to P(a, c) is</p>
+      <p class="eq">[a(c − b) + c² − b²] / (c − b) = a + b + c.</p>
+      <p>The slope from P(a, b) to P(b, c) is the same by symmetry. All three points lie on a line.</p>
+      <h3>Why there are no extra lines of three</h3>
+      <p>Take three distinct edges that do not form a triangle. At least one endpoint occurs only once. Otherwise six edge ends would be spread over at most three vertices, and three distinct edges on those vertices would form a triangle.</p>
+      <p>Call that endpoint’s label <em>t</em> and its neighbor’s label <em>a</em>. The two other points determine a nonvertical line <em>y = mx + q</em>, with coefficients in the field generated by the other labels. If P(a, t) lay on this line, then</p>
+      <p class="eq">t² + (a − m)t + a² − ma − q = 0.</p>
+      <p>This is a genuine quadratic in <em>t</em>. Clearing denominators would give a nonzero polynomial relation among the labels, which algebraic independence forbids. This proves both directions of the correspondence.</p>
+    </section>
+    <section hidden>
+      <h3>Choosing half of a finite sample</h3>
+      <p>Translate the <em>n</em> points to their <em>n</em> edges. Put each incident vertex on the left or right by independent fair coin flips. Each edge crosses with probability ½. Adding the crossing probabilities gives an average of <em>n</em>/2 edges. Some split attains at least that average. The empty sample is immediate.</p>
+      <p>Keep only the crossing edges. In a triangle at least two vertices are on the same side, so at least one edge is discarded. The remaining graph has no triangle. The geometry argument now guarantees that the corresponding points contain no collinear triple.</p>
+      <h3>Why every finite palette fails</h3>
+      <p>Suppose a finite palette colors all the points. Give each edge its point’s color. Pick a vertex and keep an infinite set of neighbors joined to it by edges of one color. Such a set exists because a finite union of finite sets would be finite.</p>
+      <p>Repeat inside the retained set. Each chosen vertex has edges of a single recorded color to all later chosen vertices. With <em>r</em> colors, two of the first <em>r</em> + 1 chosen vertices have the same recorded color. Those two and any later vertex form a triangle in that color. Its points are collinear.</p>
+      <p>This is the triangle case of the infinite Ramsey theorem. A cover by finitely many sets with no three collinear would also give a coloring, by assigning each point to one covering set that contains it. The monochromatic triple rules this out.</p>
+      <h3>Why repeated halving is consistent</h3>
+      <p>On a finite sample, give the retained half one fresh color, remove it and repeat. The number of rounds needed by this method can grow with the sample size. The theorem rules out any single finite palette on the whole infinite set.</p>
+    </section>
+    <section hidden>
+      <h3>Who checked what?</h3>
+      <p>Tsoukalas and colleagues report that their experts checked the formal statements against the original Erdős questions. AlphaProof Nexus produced formal proofs checked by Lean. Their construction for problem 846 uses rapidly growing labels.</p>
+      <p>For the same theorem, Moe Putterman, Mehtaab Sawhney and Gregory Valiant describe working through an independently generated proof and revising it for clarity. This lesson follows their algebraically independent labels. It explains the converse using the endpoint that occurs once.</p>
+      <ul>
+        <li><a href="https://www.science.org/doi/10.1126/science.aej2213" target="_blank" rel="noopener noreferrer">Tsoukalas et al., Science 394 (2026), 234–239</a>. See also <a href="https://arxiv.org/pdf/2605.22763#page=40" target="_blank" rel="noopener noreferrer">the authors’ full text, pp. 40–42</a>, and §3 on statement review.</li>
+        <li><a href="https://cdn.openai.com/infinite-sets/main_single_clean3.pdf" target="_blank" rel="noopener noreferrer">Putterman, Sawhney and Valiant, On Infinite Sets with No 3 on a Line</a>. See Theorem 1.1, §1.1 and the proof of Claim 2.1.</li>
+        <li><a href="https://github.com/google-deepmind/alphaproof-nexus-results/blob/main/APNOutputs/ErdosProblems/erdos_846.lean" target="_blank" rel="noopener noreferrer">The research team’s Lean proof for problem 846</a>.</li>
+      </ul>
+      <h3>What the drawings show</h3>
+      <p>The ten-point puzzle uses the finite labels −3, −2, 0, 2, 3. A perspective transformation preserves straight lines and spreads out the dots. The puzzle checks collinearity in the original integer coordinates. Its ten triples illustrate the correspondence. The infinite result needs the argument in the other tabs.</p>
+      <p>The lesson runs offline. It neither runs Lean nor sends answers to a model. The research links open online. Use the arrow keys to change steps or Space to play and pause. On a diagram, use Tab and Enter to make a choice.</p>
+    </section>
+  </div>
+</dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const icon = path => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">'+path+'</svg>';
+const right=icon('<path d="M4 12h16m-7-7 7 7-7 7"/>');
+const playIcon=icon('<path d="M6 4.5v15l13-7.5Z" fill="currentColor" stroke-width="1.1"/>');
+const pauseIcon=icon('<path d="M8 5v14M16 5v14" stroke-width="4"/>');
+const pad = x => String(x).padStart(2,'0');
+
+// Each point is indexed by one unordered pair. Test the finite model in its
+// original integer coordinates, before projecting it into the display.
+const ink='#153e3e', jade='#007762', orange='#be4c18', blue='#315eb0', light='#aac7c0';
+const paper='#fcfefd', names='ABCDEF';
+const range=n=>Array.from({length:n},(_,i)=>i);
+const pairs=n=>range(n).flatMap(i=>range(i).map(j=>[j,i]));
+const triples=n=>range(n).flatMap(k=>pairs(k).map(([i,j])=>[i,j,k]));
+const labels=[-3,-2,0,2,3];
+const edges=pairs(labels.length);
+const points=edges.map(([i,j])=>{
+  const a=labels[i],b=labels[j];
+  return [a+b,a*a+a*b+b*b];
+});
+const collinear=triples(points.length).filter(([i,j,k])=>{
+  const [[a,b],[c,d],[e,f]]=[points[i],points[j],points[k]];
+  return (c-a)*(f-b)===(d-b)*(e-a);
+});
+const onSide=(mask,i)=>Boolean(mask&(1<<i));
+const crossing=mask=>edges.flatMap(([a,b],i)=>onSide(mask,a)!==onSide(mask,b)?[i]:[]);
+const cutSizes=range(1<<labels.length).map(mask=>crossing(mask).length);
+const exampleMask=cutSizes.indexOf(Math.max(...cutSizes));
+function project([x,y]){
+  const d=1+(y-4)/9;
+  return [x/d/2,1-2*(y-4)/d/(15/(1+15/9))];
+}
+const positions=(cx,cy,w,h)=>points.map(project).map(([x,y])=>[cx+x*w,cy+y*h]);
+const ring=(n,x,y,r)=>range(n).map(i=>{
+  const a=i*2*Math.PI/n;
+  return [x+r*Math.sin(a),y-r*Math.cos(a)];
+});
+const mix=([x,y],[a,b],t)=>[x+(a-x)*t,y+(b-y)*t];
+let playing=false,index=0,elapsed=0,frame,lastTime,animate=true;
+let chosen,highlight,offset,partition,redEdges,quiz;
+
+function trace(wait){
+  return animate?' pathLength="1" class="draw" style="--wait:'+wait+'s"':'';
+}
+function path(points,color,width=3,wait=0){
+  return '<path d="M'+points.join('L')+'" fill="none" stroke="'+color+'" stroke-width="'+width+'"'+trace(wait)+'/>';
+}
+function dot([x,y],r,fill,stroke=paper,width=3,extra=''){
+  return '<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+width+'" '+extra+'/>';
+}
+function label([x,y],text,cls='print',color=ink){
+  return '<text x="'+x+'" y="'+y+'" dy=".34em" text-anchor="middle" class="'+cls+'" style="fill:'+color+'">'+text+'</text>';
+}
+function fade(content,delay=0){
+  return animate?'<g class="appear" style="--wait:'+delay+'s">'+content+'</g>':content;
+}
+function target(id,where,title,pressed,content,r=41){
+  return '<g role="button" tabindex="0" data-node="'+id+'" aria-label="'+title+'" aria-pressed="'+pressed+'">'+
+    dot(where,r,'transparent','none',0)+dot(where,r-7,'none','none',0,'class="focusRing"')+content+'</g>';
+}
+function stamp(p,name,color,r=25){
+  return dot(p,r,color)+label(p,name,'letter',paper);
+}
+function tripleLine(coords,ids,tint,width,delay=0){
+  const pts=ids.map(i=>coords[i]).sort(([x,y],[u,v])=>x-u||y-v);
+  return path([mix(pts[0],pts[2],-.09),mix(pts[0],pts[2],1.09)],tint,width,delay);
+}
+function pointBoard(cover){
+  const pos=positions(400,300,272,210);
+  const conflicts=collinear.filter(row=>row.every(i=>chosen.has(i)));
+  const marked=cover?[collinear.find(row=>row.includes(0)&&row.includes(6))]:conflicts;
+  const lines=collinear.map((row,i)=>tripleLine(pos,row,cover?'#68ac9e':'#c3dbd5',cover?3.5:2.6,i*.095)).join('');
+  const alerts=marked.map(row=>tripleLine(pos,row,orange,6,1.06)).join('');
+  const dots=pos.map((p,i)=>{
+    const selected=chosen.has(i),bad=marked.some(row=>row.includes(i));
+    const color=bad?orange:cover||selected?jade:paper;
+    if(cover)return fade(dot(p,25,paper,'#c5e6da',2)+dot(p,16,color),.1+i*.065);
+    const button=dot(p,24,color,selected?paper:jade,4)+label(p,i+1,'letter',selected?paper:jade);
+    return target(i,p,'Point '+(i+1),selected,button,43);
+  }).join('');
+  if(!cover){
+    const count=chosen.size+' of '+points.length+' selected. ';
+    const required=Math.ceil(points.length/2);
+    feedback(count+(conflicts.length?'<span class="warn">Points '+conflicts[0].map(i=>i+1).join(', ')+
+      ' share a line. Remove one of them.</span>':chosen.size>=required?
+      '<strong>You kept at least half without a triple.</strong>':'No three in a line yet.'));
+  }
+  return lines+alerts+dots;
+}
+function correspondence(){
+  const v=[[206,155],[62,425],[350,425]], p=[[474,400],[617,293],[760,186]];
+  const colors=[blue,orange,jade];
+  let svg=label([206,56],'Three edges')+label([617,56],'Three points');
+  svg+=path([mix(p[0],p[2],-.09),mix(p[0],p[2],1.09)],light,4,.45);
+  for(const [i,[a,b]] of pairs(3).entries()){
+    const tint=colors[i],selected=i===highlight,mid=mix(v[a],v[b],.5);
+    const name=names[a]+names[b];
+    const tx=mid[0]+[-36,36,0][i],ty=mid[1]+[0,0,45][i];
+    svg+=path([v[a],v[b]],tint,selected?10:4,.12*i)+label([tx,ty],name,'print',tint);
+    svg+=fade(dot(p[i],selected?22:13,tint)+label([p[i][0],p[i][1]+51],name,'print',tint),.6+.15*i);
+  }
+  v.forEach((pt,i)=>{svg+=stamp(pt,names[i],ink)});
+  svg+=label([400,550],'Same slope on both segments','big',jade);
+  return svg;
+}
+function parabola(){
+  // Fix a = 0 for this picture. The other two points define y = 4.
+  const at=t=>[400+78*t,521-44*t*t];
+  const fixed=[-2,2].map(at),q=at(offset/10);
+  const hit=fixed.some(p=>p[0]===q[0]);
+  feedback('t = '+(offset/10).toFixed(1)+'  ·  '+(hit?'<strong>The curve meets the line here.</strong>':
+    'Move the slider until the dot reaches the line.'));
+  return label([400,55],'A moving edge point')+
+    path(range(121).map(i=>at((i-60)/20)),jade,5)+
+    path([[78,345],[722,345]],blue,4,.25)+label([680,305],'y = 4','big',blue)+
+    label([536,524],'y = t²','big',jade)+
+    fixed.map(p=>dot(p,14,paper,blue,4)).join('')+
+    label([244,397],'−2','print',blue)+label([556,397],'2','print',blue)+
+    dot(q,17,orange)+label([q[0],q[1]-45],'P(0, t)','print',orange);
+}
+function cut(){
+  const keep=crossing(partition),v=ring(labels.length,201,306,151),p=positions(606,306,152,131);
+  let svg=label([201,58],'Split the vertices')+label([606,58],'Keep the points');
+  for(const row of collinear)svg+=tripleLine(p,row,'#d1e1dd',2.2);
+  edges.forEach(([a,b],i)=>{
+    if(!keep.includes(i))svg+=path([v[a],v[b]],'#cddbd8',2.5);
+    svg+=dot(p[i],13,keep.includes(i)?jade:paper,keep.includes(i)?paper:light,3);
+  });
+  keep.forEach((i,j)=>{const [a,b]=edges[i];svg+=path([v[a],v[b]],jade,5,j*.09)});
+  v.forEach((where,i)=>{
+    const side=onSide(partition,i);
+    const tint=side?blue:orange;
+    const badge=side?dot(where,25,tint):'<rect x="'+(where[0]-24)+'" y="'+(where[1]-24)+'" width="48" height="48" rx="8" fill="'+tint+'" stroke="white" stroke-width="3"/>';
+    svg+=target(i,where,'Vertex '+names[i]+', change side',side,badge+label(where,names[i],'letter',paper),48);
+  });
+  const count=keep.length;
+  feedback('<strong>'+count+' of '+edges.length+' edges cross.</strong> '+(2*count>=edges.length?
+    'This split keeps at least half.':'Try moving another vertex to the smaller group.'));
+  return svg+label([400,544],count+' crossing edges   →   '+count+' points','big',jade);
+}
+function average(){
+  const heights=Array.from(new Set(cutSizes)).sort((a,b)=>a-b);
+  const mean=cutSizes.reduce((s,k)=>s+k,0)/cutSizes.length;
+  let svg=label([400,48],'Crossing edges per split');
+  const base=492,dy=358/Math.max(...heights,mean),w=640/cutSizes.length;
+  cutSizes.forEach((count,i)=>{
+    const x=80+(i+.5)*w,y=base-dy*count;
+    svg+=fade(count?'<rect x="'+(x-w*.36)+'" y="'+y+'" width="'+w*.72+'" height="'+(base-y)+'" rx="4" fill="'+(count>=mean?jade:'#92c9ba')+'"/>':dot([x,base],5,ink),i*.033);
+  });
+  svg+=path([[76,base],[725,base]],ink,2);
+  for(const n of heights)svg+=label([46,base-dy*n],n);
+  const y=base-dy*mean;
+  return svg+path([[75,y],[725,y]],orange,4,.94)+label([620,97],'Average = '+mean,'print',orange)+
+    label([400,553],'All '+cutSizes.length+' assignments of five vertices','print');
+}
+// A red pentagon with blue diagonals has no one-color triangle.
+// The middle vertex adds five freely switchable edges to that coloring.
+const rim=5;
+function red(i,j){
+  if(j===rim)return onSide(redEdges,i);
+  return j-i===1||j-i===rim-1;
+}
+function witnesses(){
+  return triples(rim+1).filter(([a,b,c])=>red(a,b)===red(a,c)&&red(a,c)===red(b,c));
+}
+function coloring(){
+  const v=[...ring(rim,400,303,245),[400,303]];
+  const triangles=witnesses(),first=triangles[0];
+  let svg='';
+  if(first)svg+='<polygon points="'+first.map(i=>v[i]).join(' ')+'" fill="'+(red(first[0],first[1])?orange:blue)+'" opacity=".13"/>';
+  pairs(v.length).forEach(([i,j],k)=>{
+    const tint=red(i,j)?'#b0362e':blue;
+    const marked=first?.includes(i)&&first.includes(j);
+    svg+=path([v[i],v[j]],marked?tint:red(i,j)?'#d67f77':'#8caadb',marked?9:3,.036*k);
+  });
+  v.forEach((p,i)=>{svg+=stamp(p,names[i],ink,26)});
+  for(let i=0;i<rim;i++){
+    const p=mix(v[rim],v[i],.68),hot=red(i,rim);
+    svg+=target(i,p,'Edge '+names[i]+names[rim]+(hot?', red':', blue')+', change color',hot,
+      stamp(p,hot?'R':'B',hot?'#b0362e':blue,24),45);
+  }
+  if(first){
+    const name=first.map(i=>names[i]).join('');
+    const color=red(first[0],first[1])?'red':'blue';
+    feedback('<strong>'+name+' is all '+color+'.</strong> '+(triangles.length===1?'It is the only one-color triangle.':
+      'There are '+triangles.length+' one-color triangles in total.'));
+  }else feedback('There is no one-color triangle.');
+  return svg+label([400,579],'Tap R or B to switch an edge');
+}
+function ramsey(){
+  // Outgoing edges to later vertices use the color recorded at their start.
+  const colors=[jade,orange,blue,jade,orange];
+  const v=colors.map((_,i)=>[92+154*i,390]);
+  const pair=colors.findIndex((c,j)=>colors.indexOf(c)<j);
+  const early=colors.indexOf(colors[pair]),later=pair+1;
+  const tri=[early,pair,later];
+  let svg=label([400,64],'One recorded color per vertex');
+  for(const [i,j] of pairs(v.length)){
+    const start=v[i][0],end=v[j][0],hit=tri.includes(i)&&tri.includes(j);
+    const d='M'+start+' 390 A'+(end-start)/2+' '+(60*(j-i))+' 0 0 1 '+end+' 390';
+    svg+='<path d="'+d+'" fill="none" stroke="'+colors[i]+'" stroke-width="'+(hit?7:3)+'" opacity="'+(hit?1:.32)+'"'+trace(.48*i)+'/>';
+  }
+  v.forEach((p,i)=>{svg+=fade(stamp(p,names[i],colors[i],29),i*.4)});
+  return svg+fade(label([400,504],tri.map(i=>names[i]).join('  ·  ')+'   form a triangle','big',jade),1.5)+
+    label([400,565],'Edges run from earlier to later vertices');
+}
+function summary(){
+  const p=positions(400,283,264,194);
+  const keep=crossing(exampleMask);
+  const linked=collinear.find(row=>row.filter(i=>keep.includes(i)).length===2);
+  return collinear.map((row,i)=>tripleLine(p,row,'#b4d4c9',3,i*.06)).join('')+
+    tripleLine(p,linked,orange,5,.8)+p.map((q,i)=>fade(dot(q,20,keep.includes(i)?jade:paper,jade,4),.1*i)).join('')+
+    label([400,558],'No line contains three green points','print',jade);
+}
+
+const button=(id,title)=>'<button id="'+id+'" class="outline">'+title+'</button>';
+const lessons=[
+  {
+    part:'Erdős problem 846',title:'No three <br>in a <em>line</em>',
+    copy:'<p class="lead">Imagine an infinite set of points. From every finite sample you can keep at least half with no three on a line.</p><p>Can you color the whole set with finitely many colors so that no three points on a line share a color?</p>',
+    caption:'Ten points and ten lines',description:'Ten points in a symmetrical arrangement. Three orange points lie on the same line.',
+    art:()=>pointBoard(true),time:10
+  },
+  {
+    part:'The puzzle',title:'Can you keep <em>five?</em>',
+    copy:'<p>Choose at least five of the ten points. If three of your choices lie on one straight line, that line turns orange.</p><p class="aside">Tap a point again to remove it. A crossing without a dot does not count.</p>',
+    caption:'A finite sample',description:'Ten selectable points. The count and the first conflicting triple appear beside the drawing.',
+    controls:button('hint','Show a solution')+button('clear','Clear'),
+    art:()=>pointBoard(false),time:14
+  },
+  {
+    part:'An unexpected connection',title:'Turn edges into <em>points</em>',
+    copy:'<p>Join every pair of vertices in an infinite graph. Give the vertices distinct real labels. An edge with labels <em>a</em> and <em>b</em> becomes one point.</p>'+
+      '<div class="equation">P(a, b) = (a + b, a² + ab + b²)</div>'+
+      '<p>For a triangle with labels <em>a, b, c</em>, both slopes between successive points equal <strong>a + b + c</strong>. The points line up.</p>',
+    caption:'A triangle becomes a line',description:'The three sides AB, AC and BC become three points on a line, with matching colors.',
+    controls:['AB','AC','BC'].map((s,i)=>button('edge'+i,s)).join(''),
+    art:correspondence,more:'Check the slopes',note:0,time:16
+  },
+  {
+    part:'The reverse direction',title:'Rule out <em>extra lines</em>',
+    copy:'<p>If three edges form no triangle, one endpoint occurs just once. Vary its label <em>t</em>. One point traces a parabola. The others fix a line.</p>'+
+      '<p>At most two values of <em>t</em> hit the line. Algebraically independent labels avoid these roots of equations built from the other labels.</p>',
+    caption:'A line tests a moving point',description:'The point with coordinates t and t squared moves along a parabola. It meets the line y equals four at minus two and two.',
+    controls:'<input id="parameter" aria-label="Label t in tenths" class="range" type="range" min="-30" max="30" step="1" value="0">',
+    art:parabola,more:'Why the choice works',note:0,time:17
+  },
+  {
+    part:'A finite sample',title:'Keep the <em>crossing edges</em>',
+    copy:'<p>Tap any vertex to switch its group. Keep edges between groups. Their points turn green.</p>'+
+      '<p>In any triangle, two vertices share a group. Their edge drops out. So no three green points line up.</p>',
+    caption:'Two groups, no surviving triangle',description:'Toggle any of five graph vertices to change its group. The corresponding retained points appear on the right.',
+    controls:button('split','Try another split'),art:cut,time:15
+  },
+  {
+    part:'The guarantee',title:'Why at least <em>half?</em>',
+    copy:'<p>For any sample of <em>n</em> points, flip a fair coin independently for each vertex in its graph. Each edge has a one-half chance of crossing.</p>'+
+      '<div class="equation">Average kept = n / 2</div>'+
+      '<p>Some split must reach the average or beat it. That gives a subset of at least half the points with no three on a line.</p>',
+    caption:'The five-vertex example',description:'For five vertices, two assignments keep zero edges, ten keep four, and twenty keep six. The average is five.',
+    more:'Read the counting proof',note:1,art:average,time:14
+  },
+  {
+    part:'A coloring challenge',title:'Can two colors <em>work?</em>',
+    copy:'<p>The outer five vertices have no one-color triangle. Now add F. Tap R or B to try to break every one-color triangle.</p>'+
+      '<p class="aside">At least three edges from F share a color. Either two of their outer endpoints are joined in that color, or all three outer links have the other color.</p>',
+    caption:'Five vertices become six',description:'The pentagon is red and its diagonals blue. Choose the colors of the five edges from the center. A thick triangle marks a conflict.',
+    controls:button('invert','Flip all five edges'),art:coloring,time:18
+  },
+  {
+    part:'Ramsey’s argument',title:'Any finite palette <em>fails</em>',
+    copy:'<p>Give each edge the color of its point. With finitely many colors, any vertex has infinitely many neighbors linked to it in one color. Record that color and repeat within those neighbors.</p>'+
+      '<p>Two vertices must record the same color. They form a triangle of that color with any later vertex. Its three points line up.</p>',
+    caption:'A repeated color forces a triangle',description:'A and D both have green edges to every later vertex. AD, AE and DE make a green triangle.',
+    more:'Why the process continues',note:1,art:ramsey,time:17
+  },
+  {
+    part:'The theorem',title:'Half survives. <em>No finite palette suffices.</em>',
+    copy:'<p>Here you can keep at least half of every finite sample. Yet every finite coloring of the whole set puts three same-color points on a line.</p>'+
+      '<p><strong>Why can’t repeated halving guarantee a fixed palette?</strong></p>',
+    caption:'A large subset versus a full coloring',description:'Six green points give a valid selection. Every line of three contains at least one unselected point.',
+    controls:button('limit','Larger samples can need more rounds.')+button('reuse','A second batch always breaks the rule.'),
+    more:'Sources and human review',note:2,art:summary,time:17
+  }
+];
+
+// Navigation and interaction share one drawing state. Replacing the SVG
+// after a keyboard action keeps focus on the same logical point or vertex.
+function feedback(html){
+  $('feedback').innerHTML=html;
+  $('feedback').hidden=!html;
+}
+function render(motion=false){
+  animate=motion;
+  const active=document.activeElement.closest('[data-node]')?.dataset.node;
+  const lesson=lessons[index];
+  $('art').innerHTML=lesson.art();
+  if(active!==undefined)$('art').querySelector('[data-node="'+active+'"]')?.focus({preventScroll:true});
+  for(const b of $('controls').querySelectorAll('button')){
+    if(lesson.art===correspondence)b.setAttribute('aria-pressed',b.id==='edge'+highlight);
+    if(lesson.art===summary)b.setAttribute('aria-pressed',b.id===quiz);
+  }
+  if(lesson.art===summary)feedback(quiz==='limit'?
+    '<strong>Exactly.</strong> The fraction stays fixed. The number of colors need not.':
+    quiz==='reuse'?'A second batch gets its own color and can also avoid triples. Think about the number of batches.':'');
+  if($('parameter')){
+    $('parameter').value=offset;
+    $('parameter').setAttribute('aria-valuetext',String(offset/10));
+  }
+}
+function show(n){
+  index=n;elapsed=0;
+  chosen=new Set();highlight=0;offset=0;partition=1;redEdges=5;quiz='';
+  const lesson=lessons[n];
+  document.querySelector('.copy').classList.toggle('hero',n===0);
+  $('kicker').textContent=lesson.part;
+  $('title').innerHTML=lesson.title;
+  $('bodyText').innerHTML=lesson.copy;
+  $('figNo').textContent='Fig. '+pad(n+1);
+  $('figTitle').textContent=lesson.caption;
+  $('description').textContent=lesson.description;
+  $('controls').hidden=!lesson.controls;
+  $('controls').setAttribute('aria-label',lesson.part);
+  $('controls').innerHTML=lesson.controls||'';
+  if(lesson.art===summary)for(const b of $('controls').children)b.classList.add('answer');
+  $('more').hidden=!lesson.more;
+  if(lesson.more)$('more').innerHTML=lesson.more+right;
+  $('step').innerHTML=pad(n+1)+' <span>/ '+pad(lessons.length)+'</span>';
+  $('back').disabled=n===0;
+  $('next').innerHTML=(n===0?'Begin':n===lessons.length-1?'Restart':'Next')+right;
+  Array.from($('timeline').children).forEach((b,k)=>{
+    b.classList.toggle('past',k<n);
+    if(k===n)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');
+  });
+  feedback('');
+  render(true);
+  window.scrollTo(0,0);
+}
+function selectNode(i){
+  stop();
+  const page=lessons[index];
+  if(page.art===cut)partition^=1<<i;
+  else if(page.art===coloring)redEdges^=1<<i;
+  else if(chosen.has(i))chosen.delete(i);
+  else chosen.add(i);
+  render();
+}
+$('art').onclick=e=>{
+  const node=e.target.closest('[data-node]');
+  if(node)selectNode(Number(node.dataset.node));
+};
+$('art').onkeydown=e=>{
+  if((e.key==='Enter'||e.key===' ')&&e.target.hasAttribute('data-node')){
+    e.preventDefault();e.stopPropagation();
+    selectNode(Number(e.target.dataset.node));
+  }
+};
+$('controls').onclick=e=>{
+  const b=e.target.closest('button');
+  if(!b)return;
+  stop();
+  switch(b.id){
+    case 'hint':chosen=new Set(crossing(exampleMask));break;
+    case 'clear':chosen.clear();break;
+    case 'split':partition=partition===exampleMask?1:exampleMask;break;
+    case 'invert':redEdges^=(1<<rim)-1;break;
+    case 'edge0':case 'edge1':case 'edge2':highlight=Number(b.id.at(-1));break;
+    case 'limit':case 'reuse':quiz=b.id;break;
+  }
+  render();
+};
+$('controls').oninput=e=>{
+  if(e.target.id==='parameter'){stop();offset=e.target.valueAsNumber;render()}
+};
+
+// Automatic examples use the same calculations and controls as a manual visit.
+function illustrate(second){
+  switch(lessons[index].art){
+    case correspondence:highlight=Math.floor(second/5)%3;break;
+    case parabola:if(second<2||second>14)return;offset=[0,-10,-20,-25,-20,-10,0,10,20,25,20,10,0][second-2];break;
+    case cut:partition=[1,exampleMask,0,5,exampleMask][Math.floor(second/3)];break;
+    case coloring:redEdges=[5,6,19,13,16,23][Math.floor(second/3)];break;
+    case summary:if(second===12)quiz='limit';else return;break;
+    default:
+      if(!$('hint'))return;
+      if(second===3)chosen=new Set(collinear[0]);
+      else if(second===7)chosen=new Set(crossing(exampleMask));
+      else return;
+  }
+  render();
+}
+function stop(){
+  cancelAnimationFrame(frame);
+  playing=false;
+  $('play').classList.remove('on');
+  $('play').innerHTML=playIcon+'Play lesson';
+}
+function go(n){stop();show(n)}
+function tick(time){
+  if(!playing)return;
+  const before=Math.floor(elapsed);
+  elapsed+=Math.min(Math.max(0,time-lastTime),400)/1000;
+  lastTime=time;
+  if(elapsed>=lessons[index].time){
+    if(index===lessons.length-1){stop();elapsed=0;return}
+    show(index+1);
+  }else if(before!==Math.floor(elapsed))illustrate(Math.floor(elapsed));
+  frame=requestAnimationFrame(tick);
+}
+function toggle(){
+  if(playing)return stop();
+  playing=true;
+  $('play').classList.add('on');
+  $('play').innerHTML=pauseIcon+'Pause lesson';
+  lastTime=performance.now();frame=requestAnimationFrame(tick);
+}
+lessons.forEach(({part},i)=>{
+  const b=document.createElement('button');
+  b.setAttribute('aria-label',pad(i+1)+' · '+part);
+  b.onclick=()=>go(i);
+  $('timeline').append(b);
+});
+$('back').onclick=()=>go(index-1);
+$('next').onclick=()=>go((index+1)%lessons.length);
+$('replay').onclick=()=>go(index);
+$('play').onclick=toggle;
+const tabs=Array.from(document.querySelectorAll('.tabs button'));
+function openNotes(i){
+  stop();
+  const modal=$('details');
+  tabs.forEach((b,j)=>b.setAttribute('aria-pressed',i===j));
+  document.querySelectorAll('.notesBody section').forEach((s,j)=>s.hidden=i!==j);
+  if(!modal.open)modal.showModal();
+  modal.scrollTop=0;
+}
+tabs.forEach((b,i)=>b.onclick=()=>openNotes(i));
+$('close').onclick=()=>$('details').close();
+$('notes').onclick=()=>openNotes(0);
+$('more').onclick=()=>openNotes(lessons[index].note);
+$('full').hidden=!document.fullscreenEnabled;
+$('full').onclick=async()=>{
+  if(document.fullscreenElement)await document.exitFullscreen();
+  else await document.documentElement.requestFullscreen();
+};
+document.addEventListener('fullscreenchange',()=>{
+  const t=document.fullscreenElement?'Exit full screen':'Full screen';
+  $('full').title=t;$('full').setAttribute('aria-label',t);
+});
+document.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||$('details').open||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('input'))return;
+  if(e.key==='ArrowRight'&&index<lessons.length-1)go(index+1);
+  else if(e.key==='ArrowLeft'&&index>0)go(index-1);
+  else if(e.code==='Space'&&!e.target.closest('button'))toggle();
+  else return;
+  e.preventDefault();
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+go(0);
+</script>
+</body>
+</html>

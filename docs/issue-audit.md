@@ -1,5 +1,7 @@
 # Whitescroll issue review, 26 December 2026
 
+See the [30 December closure review](#independent-review-of-the-published-revision) for the latest GitHub decisions and the remaining checks. The tables below record the state at each earlier revision.
+
 ## Independent checks on published main
 
 The issue review used an isolated archive of [56a5249](https://github.com/LING-6150/whitescroll/commit/56a52495cdb34b54b95444b68a7dada793e1ef3f). Independent agent testing is sufficient for issue closure under the approved review criteria. Agents started without development history, recorded their first attempts and kept failures in the results. These checks do not measure human learning or adoption. The local plot, circuit, calculation and sketch changes were outside this archive. GitHub confirmed that #53 and #54 were closed as completed by LING-6150. Issues #1, #45, #46 and #48 remained open.
@@ -963,6 +965,94 @@ The GitHub issue list for [LING-6150/whitescroll](https://github.com/LING-6150/w
 | [#65](https://github.com/LING-6150/whitescroll/issues/65) | Five of six complete problems finished in the serial check. One force lesson retained two pages after its quiz failed review. After aligning the recall instructions it finished all three pages on a separate run. Missing quantities prompted a question. A transport interruption resumed at the failed page with the previous page unchanged. | Keep the separate retry visible. Repeat the frozen set on the integrated revision. |
 | [#48](https://github.com/LING-6150/whitescroll/issues/48) | The two reported Draw omissions passed after export and reimport. The switched-lamp check showed the open lamp off and the conducting lamp on in both views. Import preserved marks and links under fresh IDs. | These are development examples. The broader result-completeness findings and independent paired evaluation remain open. |
 | [#45](https://github.com/LING-6150/whitescroll/issues/45) | The targeted checks cover part of the roadmap. | Keep open pending paired scoring, synchronized playback, selection and first-use evidence for the candidate. |
+
+## Independent review of the published revision
+
+GitHub confirmed that the independent reviewer closed [#79](https://github.com/LING-6150/whitescroll/issues/79) at 18:26:10 UTC and [#78](https://github.com/LING-6150/whitescroll/issues/78) at 18:26:17 UTC on 30 December 2026. Both carry the completed reason. At that point the remaining open issues were #65, #48 and #45. [Two subsequent issues](#sketch-limits-and-perpendicular-constructions) brought the total to five.
+
+On 30 December 2026 an independent reviewer compared [main at b980c8f6](https://github.com/LING-6150/whitescroll/commit/b980c8f661652ba4808900358bced7a734fe698b) with the five outstanding issues. With a session key available, Chrome used `deepseek-flash` at high reasoning effort. The configured output cap was 8,192 tokens. The earlier local checks above describe a different session.
+
+- [#79](https://github.com/LING-6150/whitescroll/issues/79) passed the independent review. Class and Draw showed the same branch readings. The review covered 20 paired renderings, 40 ordered comparisons and older playback.
+- [#78](https://github.com/LING-6150/whitescroll/issues/78) passed both selection questions on the first attempt. Each reply used the selected component and its verified peer. Both left the board unchanged. The reviewer also checked that unrelated context did not supply facts to generation or review.
+- [#65](https://github.com/LING-6150/whitescroll/issues/65) remains open. Six serial, uncached New class submissions each saved the first page, then failed on the second. Both original examples calculated the requested results. The four additional examples covered dilution, deceleration, algebra and molar concentration in English and Chinese. The missing-input control asked for the required quantities. The continuation supplied a structured example but omitted the explicit JSON instruction required by [DeepSeek JSON Output](https://api-docs.deepseek.com/guides/json_mode/). Track any provider fix and rerun separately from the published baseline.
+- [#48](https://github.com/LING-6150/whitescroll/issues/48) and [#45](https://github.com/LING-6150/whitescroll/issues/45) still require independent paired scoring and the calculation and interaction checks. The reviewer confirmed the two reopened drawings and 19 focused relation, slope and occurrence checks.
+
+### Local checks after the provider change
+
+The local adapter supplies an explicit JSON instruction only when it requests DeepSeek JSON output. Native tool calls retain their own contract. In the same serial browser exercise, all six opening calculations were correct and the initial provider-format rejection did not recur. The full-course score remained **0 of 6**. The legacy review message does not identify which comparison failed.
+
+| Subject | DeepSeek Flash pages saved / planned | Stopping point |
+| --- | --- | --- |
+| Kinetic energy | 2 / 4 | Explanation review |
+| Series voltage | 2 / 6 | Incomplete review tool call |
+| Dilution | 3 / 6 | Explanation review. Two pages repeated the same mechanism despite different quizzes. |
+| Uniform deceleration | 1 / 4 | Incomplete review tool call |
+| Linear equation | 1 / 4 | Explanation review |
+| Molar concentration | 1 / 6 | Explanation review |
+
+The missing-data control asked for both missing quantities and published no result. In Draw, all three tested diagrams retained their marks and connections on reimport. IDs were remapped one to one. The source name and its computed caption repeated the voltage on one diagram.
+
+A separate DeepSeek Flash recovery check on the adapter change stopped after two of four pages when the reviewer did not complete its tool call. Resume submitted the identical third-page request and preserved both saved pages. The explanation failed review again. The class remained paused with no unverified page and no automatic retry.
+
+The subsequent local change includes the previous summary as untrusted coverage for the section reviewer and the replacement writer. Across two serial batches on this revision, `gpt-6.2-sol` completed all six courses on the first attempt. Each saved three pages with different quiz questions and used a calculation only on the opening page. The missing-data control asked for both quantities and saved no page. The browser recorded an aborted stream while showing the prompt. The subsequent DeepSeek batch on this revision is recorded below. Resumption after a disagreement remains unverified on this build.
+
+In a separate DeepSeek selection check with the adapter change, six of seven first attempts passed. The equal-resistance comparison initially stopped on a disagreement and passed on one fresh retry. The same control passed on the published revision.
+
+### Independent Draw checks for #48
+
+An independent reviewer specified six prompts before seeing their results. Each ran once on published main and once with only the local adapter change, in randomized order on blank boards. DeepSeek Flash used high reasoning effort and an 8,192-token cap. Both builds passed all six on the first attempt. After export and reimport, all twelve boards preserved object order, fields and references under a one-to-one mapping of object and entity IDs.
+
+The reviewer saw the reopened boards at 1440 × 900 with titles and cards hidden and no build identifiers. The checks covered optional plot marks, force and velocity arrows and selection of a repeated word. The text boards had wide spacing, sometimes separating punctuation from the last word. These six prompts are separate from the subsequent paired Draw and Chat review.
+
+### DeepSeek Flash on the later lesson revision
+
+On 30 December the same six New class prompts ran serially on the local adapter and coverage changes, with the generated rules, high reasoning effort and an 8,192-token output cap. The settings were Beginner and Auto, with SVG only and additional images disabled. Each opening calculated the requested values correctly. **None of the six courses finished.** The missing-input control asked for both quantities without saving an answer.
+
+| Topic | Pages saved / planned | Section that stopped | Elapsed seconds through the stop |
+| --- | --- | --- | --- |
+| Kinetic energy | 1 / 5 | Terms | 39.96 |
+| Series voltage | 1 / 5 | Terms | 46.81 |
+| Dilution | 2 / 3 | Recall | 101.67 |
+| Uniform deceleration | 3 / 6 | Timeline | 143.77 |
+| Linear equation | 3 / 5 | Timeline | 72.50 |
+| Molar concentration | 5 / 6 | Recall | 190.82 |
+
+The browser retained all fifteen completed pages. No saved page reported a cache hit. Only the openings used calculations. The courses had distinct quiz questions within each lesson. One later page repeated the concentration method and introduced a new question about changing the container. All six stops followed a rejected replacement. The error handler in [review_page](../src/lessons/calculation.py) combines a duplicate quiz, a statement conflict and an unexpected calculation request into one message. The visible errors cannot identify which condition applied to each page. Keep #65 open. The shorter plans in the Sol run do not establish that the longer outlines work.
+
+### Paired assessment for #48 and #45
+
+An independent reviewer froze 30 new prompts and their visual criteria before the first submission. Each family included five English and five Chinese requests. On each build, Chrome used both Draw Auto and ordinary Chat on empty boards at 1440 × 900. The hosted model was DeepSeek Flash at high effort with an 8,192-token cap, using generated rules. Order was randomized within each build. The reviewer saw only the criterion and the first drawing, with titles, explanations, provider and build identifiers hidden. The adapter build included only the DeepSeek JSON instruction change.
+
+| Build | Entry | Paths | Plots | Text | Complete | Missing | Median seconds |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Published b980c8f6 | Draw | 10/10 | 10/10 | 8/10 | 28/30 | 2 | 5.86 |
+| Published b980c8f6 | Chat | 10/10 | 10/10 | 7/10 | 27/30 | 3 | 8.50 |
+| Local adapter | Draw | 10/10 | 10/10 | 8/10 | 28/30 | 2 | 6.41 |
+| Local adapter | Chat | 10/10 | 9/10 | 9/10 | 28/30 | 2 | 8.66 |
+
+Both builds met the 27/30 visual threshold in each entry. The reviewer recorded no partial results or hard errors. Eight text requests and one plot produced blank boards after review rejected the submission. All 111 successful responses used native tool transport. These results do not isolate an effect of the JSON instruction. There were no manual retries or reported cache hits. Class backup preserved all 74 public diagrams under ID remapping. The other 37 contained only private tutor content and were omitted as intended.
+
+A separate parser audit exposed a boundary defect. When a wrapped excerpt omits its actual outer delimiters, the parser can treat two unrelated punctuation characters as a pair and strip meaningful text. Four of nine direct controls failed. Two English live checks preserved the requested punctuation. A Chinese check stopped during language review. The parser defect has not been established as the cause of any of the nine blank boards.
+
+In six additional Chat controls on the later local revision, DeepSeek delivered three requests and Sol delivered five. Both showed the correct change with either ordering of the two quantities and returned the two requested motion results with units. Neither returned the median and mean. DeepSeek also withheld the zero-base chart and the chart-only control. Keep #48 and #45 open. The separate 30-question Chat and full-course calculation assessment remains outstanding. Playback, selection and first-use evidence must be evaluated for the release candidate.
+
+The expanded offline diagnostic selection recorded four failures, 29 errors including subtests and one skip across 125 tests. The failures covered two text boundary checks, a lamp-caption expectation and the provider tool list. The errors referenced five missing interfaces in the current checkout. They require separate reconciliation with the local test suite.
+
+### Sketch limits and perpendicular constructions
+
+The later GitHub check found [#80](https://github.com/LING-6150/whitescroll/issues/80) and [#81](https://github.com/LING-6150/whitescroll/issues/81) in addition to #65, #48 and #45. An independent reviewer recommended keeping all five open. The following checks were separate from the paired visual assessment. The original prompts used hosted DeepSeek Flash on published b980c8f6 and GPT-6.2 Sol on the local lesson review revision. Additional controls used DeepSeek with the adapter change.
+
+| Original request | DeepSeek Chat | DeepSeek Draw | Sol Chat | Sol Draw |
+| --- | --- | --- | --- | --- |
+| Piecewise graph with sloping segments | No drawing | No drawing | No drawing | No drawing |
+| Perpendicular to an oblique line given by equation | No drawing | No drawing | No drawing | No drawing |
+| Same construction using two specified points | Correct | Correct | Correct | Correct |
+
+One browser setup for DeepSeek Draw timed out before it submitted the equation. The table counts the subsequent submission. Both models gave the correct foot, distance and right-angle marker on the two-point form.
+
+For #80 the model instructions omit the inclusive radius range from 2 to 200 on the standard canvas. Format checking rejects a radius below the minimum before any targeted correction. The explicit drawing tool also checks edge clearance. The remove-and-restore control reproduced the rejection. A separate constant-level plot worked through both entries, and a small-circle sketch displayed both circles. The original live failures reported incomplete responses or unexpected text. Those events do not identify the failing primitive.
+
+For #81 the plane foot operation requires two source points and projection accepts a fixed coordinate. Neither represents a general oblique line given by equation. Four direct point-pair constructions and all four reversed orders agreed with independent projections, including negative and fractional slopes. Both axis controls passed. The typed tool rejected coincident and missing points. For coincident points, the live Chat dialog asked for two distinct points or a line equation. No construction appeared. The browser harness timed out waiting for a final answer while that dialog was open. The required invariant is identical geometry for equivalent definitions while preserving the original givens and labels.
 
 ## Manual checks for lessons and diagrams
 

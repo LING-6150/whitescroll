@@ -36,6 +36,8 @@ def catalog():
                  "whitescroll://schema/response": ("Response language and self-loop evidence", RESPONSE_READING),
                  "whitescroll://schema/operands": ("Numerical evidence", OPERAND_READING),
                  "whitescroll://schema/linear-theorem": ("Linear theorem input", LINEAR_INPUT),
+                 "whitescroll://schema/theorem-explanation": ("Theorem explanation input",
+                                                               TOOLS["explain_theorem"].input_schema),
                  "whitescroll://schema/statement": ("Independent statement review", STATEMENT_READING),
                  "whitescroll://schema/sketch": ("Sketch objects and spatial relationships", SKETCH_READING),
                  "whitescroll://schema/sources": ("Complete original text excerpts", SOURCE_READING),

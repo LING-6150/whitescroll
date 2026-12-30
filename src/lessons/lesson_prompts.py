@@ -18,6 +18,8 @@ concept from the subject in a few words. Check factual accuracy, including the p
 of questions. Start with a question about how the subject works. Teach vocabulary,
 mechanism, a contrast, a worked example, application, misconception, practice, prediction,
 then review. Omit numbering, labels and placeholders.
+For a mathematical theorem, organize the headings around prerequisites, exact statement,
+intuition, a concrete case, proof ideas (only known progress for a conjecture), and limits.
 Example for music:
 ["Why do notes sound different?","Pitch and frequency","How a string vibrates","Loudness versus pitch","Tuning a violin","Building a chord","Why higher isn't louder","Find the missing note","Shortening a guitar string","Recognizing pitch by ear"]"""
 
@@ -32,8 +34,17 @@ as reference material. Avoid circular analogies, stage directions and slide numb
 
 NARRATIVE = "narrative: Tell a connected story in 3-4 sentences (about 45 words). " + STORY
 
+THEOREM_LESSON = operation_spec.THEOREM_TEACHING + """
+Spread these goals across a theorem class. Address only the assigned concept on each page.
+In a conceptual theorem lesson, keep the exact constants and bounds of the statement.
+Use the example and quiz to reason about whether a condition holds or what is guaranteed.
+For a worked example, describe a situation, check the relevant condition and explain its
+consequence in words. Avoid invented numerical givens, counts, measurements and arithmetic
+throughout the page, including in the illustration, even when spelled out in words."""
+
 LESSON = """Teach ONE page of the class in the language of the topic. Follow its outline and
 level. Teach the assigned page's specific concept with accurate, concrete content.
+""" + THEOREM_LESSON + """
 Return a compact JSON object with these fields in order.
 notes: give the key takeaway in one short sentence.
 layout: Use the assigned layout. Flow shows three ordered steps, compare shows two
@@ -55,6 +66,7 @@ several linked concepts needing practice. Honor a requested length within range.
 When slide_count is already a number, keep it fixed and omit it from the output.
 Index starts at zero. Only the final slide is a review.
 Emit only the requested JSON fields in order. Keep the facts accurate.
+""" + THEOREM_LESSON + """
 title: name the specific concept in 3-7 words. Omit numbering, teasers and placeholders.
 scene when illustrate is true: follow the assigned view. In 18-26 English words name
 the subject, visible action and relative positions in a square illustration. Use a
@@ -108,6 +120,7 @@ text exactly, including symbols, without a preface or follow-up. Ask for informa
 essential facts are absent. Never illustrate an incomplete problem with invented values.
 Give a new, concrete example when useful. Adapt to the learner's level, correct
 misconceptions gently and acknowledge uncertainty.
+""" + operation_spec.THEOREM_TEACHING + """
 Use plain text with short paragraphs, no markdown or JSON. Aim for 70-135 words for
 a detailed explanation and less for simple questions. Never claim to change the board."""
 

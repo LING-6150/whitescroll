@@ -61,6 +61,14 @@ def selection (o : Ops L B) (names selected : L) : B :=
 def boundReferences (o : Ops L B) (declared refs : L) : B :=
   o.both (o.distinct declared) (o.subset refs declared)
 
+-- Each explanation has exactly the outline appropriate to its status.
+-- Deductions from premises do not establish the premises themselves.
+def theoremOutline (o : Ops L B) (status sections ideas : L) : B :=
+  o.both (o.both (o.branches ideas) (o.distinct ideas))
+    (o.either (o.both (o.kind status ["theorem"]) (o.kind sections ["proofSketch"]))
+      (o.either (o.both (o.kind status ["conjecture"]) (o.kind sections ["progress"]))
+                (o.both (o.kind status ["conditional"]) (o.kind sections ["deduction"]))))
+
 -- Each role has one object type. The selected IDs alone do not establish
 -- which of the two objects the placement tool may move.
 def placementText (o : Ops L B) (target : L) : B :=
@@ -433,6 +441,14 @@ theorem bound_references_spec (declared refs : Ids) :
     boundReferences native declared refs = true ↔ declared.Nodup ∧ refs ⊆ declared := by
   simp [boundReferences, native]
 
+theorem theorem_outline_spec (status sectionName : String) (ideas : Ids) :
+    theoremOutline native [status] [sectionName] ideas = true ↔
+      ((∃ idea ∈ ideas, idea ≠ ideas.headD "") ∧ ideas.Nodup) ∧
+        ((status = "theorem" ∧ sectionName = "proofSketch") ∨
+         (status = "conjecture" ∧ sectionName = "progress") ∨
+         (status = "conditional" ∧ sectionName = "deduction")) := by
+  simp [theoremOutline, native]
+
 theorem card_schedule_spec (layout : String) (steps cards : Ids) :
     cardSchedule native [layout] steps cards = true ↔
       (2 ≤ steps.length ∧ steps.length ≤ 6) ∧ (cards.Nodup ∧ cards ⊆ steps) ∧
@@ -771,6 +787,8 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
     fun | [s,d,h] => some (scopedPartition o s d h) | _ => none⟩,
   ⟨"bound_references", ["declared", "refs"],
     fun | [d,r] => some (boundReferences o d r) | _ => none⟩,
+  ⟨"theorem_outline", ["status", "sections", "ideas"],
+    fun | [s,t,i] => some (theoremOutline o s t i) | _ => none⟩,
   ⟨"placement_text", ["target"], fun | [t] => some (placementText o t) | _ => none⟩,
   ⟨"placement_pair", ["target", "reference"],
     fun | [t,a] => some (placementPair o t a) | _ => none⟩,

@@ -4,9 +4,9 @@ WhiteScroll is an interactive AI whiteboard for teaching and learning. Pause a l
 
 [Try online](https://ling-6150.github.io/whitescroll/board.html#friction) · [Try it offline](#try-it-offline) · [Set up the full app](#set-up-the-full-app) · [User guide](docs/guide.md) · [MCP](#reuse-from-an-mcp-client) · [简体中文](README.zh-CN.md)
 
-[![Watch the WhiteScroll trailer showing a student drawing and checking a prediction.](docs/whitescroll-trailer.gif)](https://cdn.jsdelivr.net/gh/LING-6150/whitescroll@main/docs/whitescroll-trailer.mp4)
+[![Predict friction on a ramp, ask about a voltage drop, drag a parabola, construct a regular 17-gon and solve a point puzzle.](docs/whitescroll-trailer.gif)](docs/whitescroll-trailer.mp4)
 
-[Watch the 30-second trailer](https://cdn.jsdelivr.net/gh/LING-6150/whitescroll@main/docs/whitescroll-trailer.mp4) · [Bilingual transcript and demo notes](docs/demo.md#whitescroll-trailer)
+[Watch the 30-second trailer](docs/whitescroll-trailer.mp4) · [Bilingual transcript](docs/demo.md#whitescroll-trailer) · [Geometry](#demo-lesson--gausss-17-gon) · [Modern theorems](#demo-lesson--no-three-in-a-line)
 
 ## Demo lesson — Gauss’s 17-gon
 
@@ -17,6 +17,19 @@ Can you divide a circle into 17 equal parts using only a compass and an unmarked
 [Watch the 19-second preview](docs/gauss-17-preview.gif) · [Get the interactive lesson](web/demo/gauss-17.html)
 
 Download the HTML file and open it in your browser. Select **Play lesson** for the two-minute walkthrough or jump to step 9 to try the compass yourself.
+
+## Demo lesson — No three in a line
+
+Can you choose five of ten points so that no three lie on a line? This puzzle introduces **Erdős problem 846**, one of the results reported in [*Science*](https://www.science.org/doi/10.1126/science.aej2213).
+
+[![Choose five points, turn graph edges into points and switch edge colors to see a new one-color triangle appear.](docs/erdos-846-preview.gif)](docs/erdos-846-preview.gif)
+
+[Watch the 20-second preview](docs/erdos-846-preview.gif) · [Get the interactive lesson](web/demo/erdos-846.html) · [Proof and sources](docs/demo.md#interactive-lessons)
+
+Open the downloaded HTML file in your browser. Try the puzzle in step 2, then switch edge colors in step 7. Open **Lesson notes** to see how one infinite set of points can satisfy both conditions.
+
+- From every finite sample, you can keep at least half the points with no three in a line.
+- Every coloring of the whole set with finitely many colors puts three points of the same color on a line.
 
 ## Try it offline
 
@@ -57,6 +70,20 @@ For supported tasks, a second model call reads the request without seeing the pr
 | [Lessons and board edits](docs/lean-operations.md#shared-checks-共用核验) | Quiz targets, playback order, links and layout constraints. |
 
 Ordinary explanations and numerical estimates carry no formal proof. See the [complete coverage reference](docs/lean-operations.md) and [runtime checks](docs/lean-runtime.md#coverage).
+
+### Why Lean verification matters
+
+An LLM can solve the wrong problem correctly. [Lean rules](docs/lean-runtime.md#guard-audit) help catch mismatches before students see the result.
+
+| Modeling error | Example | Blocked per model |
+| --- | --- | --- |
+| [Unit conversion](docs/deepseek-confirmation-audit.md#final-unit-checks) | Mixing grams and kilograms made [DeepSeek’s heat calculation 1,000× too large](docs/deepseek-confirmation-audit.md#unit-errors-and-final-checks). | `●●●●●●●●●●●` 11/11 |
+| [Inputs and goals](docs/issue-audit.md#follow-up-on-calculation-inputs-26-december-2026) | Changing the given voltage or solving for the wrong quantity | `●●●●●` 5/5 |
+| [Missing steps](docs/deepseek-confirmation-audit.md#results) | Stopping at base area when asked for volume | `●●●●` 4/4 |
+| [Circuit connections](docs/deepseek-confirmation-audit.md#results) | Giving one junction conflicting labels on two branches | `●●●` 3/3 |
+| [Diagram relationships](docs/deepseek-confirmation-audit.md#paired-sketch-review) | Reversing an arrow or swapping two labels | `●●●` 3/3 |
+
+Each dot represents one deliberately flawed draft that WhiteScroll blocked with both DeepSeek Flash and GPT-6.2 Sol. These targeted tests don’t measure how often models make each mistake.
 
 ## Reuse from an MCP client
 

@@ -146,6 +146,15 @@ export function bound_references(declared, refs) {
 }
 
 /**
+ * @param {readonly string[]} status
+ * @param {readonly string[]} sections
+ * @param {readonly string[]} ideas
+ */
+export function theorem_outline(status, sections, ideas) {
+  return ((new Set(ideas).size >= 2 && new Set(ideas).size === ideas.length) && ((status.length === 1 && ["theorem"].includes(status[0]) && sections.length === 1 && ["proofSketch"].includes(sections[0])) || ((status.length === 1 && ["conjecture"].includes(status[0]) && sections.length === 1 && ["progress"].includes(sections[0])) || (status.length === 1 && ["conditional"].includes(status[0]) && sections.length === 1 && ["deduction"].includes(sections[0])))));
+}
+
+/**
  * @param {readonly string[]} target
  */
 export function placement_text(target) {

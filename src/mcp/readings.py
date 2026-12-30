@@ -5,7 +5,7 @@ from ..engine.confirmation import supplied_literals
 from ..engine.operations import MAX_MARKS
 from ..lean import guards, linear
 from ..planner import VISUAL_CARDS, encode, obj
-from ..subjects import calculations, circuits, logic, optics
+from ..subjects import calculations, circuits, logic, optics, theorems
 from .core import Tool, sequence, text
 from .visual import (
     CAST, CATEGORY_PLOT, CROSSINGS, DEVIATIONS, INCLINE, MIRROR, RATE_TRACE, REFRACTION,
@@ -57,6 +57,9 @@ OUTPUT_SYMBOLS = dict(sequence(text(48), 1, 16), description=(
 CALCULATION_REVIEW = dict(goal=REVIEW_AXIS, givens=REVIEW_AXIS, conditions=REVIEW_AXIS,
                           units=REVIEW_AXIS, evidence=text(600))
 STATEMENT_FORMS = {
+    "theoremReview": obj(resultStatus={"type":"string", "enum":list(theorems.OUTLINES)},
+                         language={"type":"string", "enum":list(theorems.LABELS)},
+                         checks=obj(**dict.fromkeys(theorems.REVIEW_AXES, REVIEW_AXIS)), evidence=text(600)),
     "statement": obj(statement=LINEAR_STATEMENT, evidence=text(600)),
     "verdict": obj(**CALCULATION_REVIEW),
     "outputs": obj(outputs=OUTPUT_SYMBOLS, **CALCULATION_REVIEW),

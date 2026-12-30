@@ -2,9 +2,9 @@
 
 [English overview](../README.md#what-gets-checked) · [中文概览](../README.zh-CN.md#白板能核对什么) · [MCP](mcp.md#tools-and-resources) · [Lean runtime 运行时](lean-runtime.md#coverage)
 
-Use the **`op`** column to find a tool call. The [registry](../src/mcp_tools.py) has **173 operation IDs**, including **120 subject worksheets**. The tables describe what each check establishes. Only a successful native proof establishes a new theorem.
+Use the **`op`** column to find a tool call. See the [registry](../src/mcp_tools.py) or `tools/list` for the operations available in your installation. The tables describe what each check establishes. Only a successful native proof establishes a new theorem.
 
-按 **`op`** 列查找工具调用。注册表共有 **173 个操作 ID**，其中 **120 个是学科计算**。各表列明核验范围。只有原生 Lean 成功完成证明，才能确认新的形式化命题。
+按 **`op`** 列查找工具调用。可用操作请查看[注册表](../src/mcp_tools.py)或 `tools/list`。各表列明核验范围。只有原生 Lean 成功完成证明，才能确认新的形式化命题。
 
 | Find a task 查找任务 | What to look for 核验内容 |
 | --- | --- |
@@ -19,6 +19,10 @@ Use the **`op`** column to find a tool call. The [registry](../src/mcp_tools.py)
 **如何看待结果** · Lean 定义的规则可由原生进程或生成的代码执行。请查看[运行后端](lean-runtime.md#choose-a-backend)确认执行方式。即使数值精确，模型也可能读错题。
 
 ## Proofs 证明
+
+For [informal explanations](mcp.md#theorem-explanations), `explain_theorem` accepts `theorem_explanation`. The structural check distinguishes a proof sketch, progress on a conjecture and a deduction from supplied premises. The result always has `verified: false`.
+
+需要[定理讲解](mcp.zh-CN.md#定理讲解)时，使用 `explain_theorem`，操作名为 `theorem_explanation`。结构核验区分定理的证明思路、猜想的已有进展和从给定前提得出的推论。结果始终为 `verified: false`。
 
 | `op` | MCP | What is proved | 证明范围 |
 | --- | --- | --- | --- |

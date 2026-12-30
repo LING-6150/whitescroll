@@ -193,7 +193,40 @@ step per arrow (at most seven). Do not supply destinations as displacements.
 Point: {kind:"point",name,at:[x,y]} for an explicitly named independent point.
 Keep named constructions, disconnected segments and quadratic curves in their own forms."""
 
+THEOREM_STATUS = """Choose the status by the mathematical task. Use conditional when the
+request supplies a result as a premise and asks what it means, implies or leaves undecided.
+This includes interpreting a reported claim without verifying the report. Keep the premise
+explicit, reason from it and leave its truth and provenance unverified. For questions about
+the result itself, use theorem for an established result or conjecture for an open claim
+regardless of its historical name. Never use conditional to evade a request for a proof
+or a status judgment."""
+
+THEOREM_TEACHING = """When teaching a mathematical theorem, specify the objects, quantifiers and
+essential hypotheses before the conclusion. Define unfamiliar symbols in words. Give a concrete
+example and explain the mechanism behind the result at the learner's level. Distinguish an
+illustration from a proof. In a proof sketch name the key intermediate result and say how it
+leads to the conclusion. Explain a limit or what fails without a hypothesis. For an open
+conjecture distinguish known partial results from the unresolved step. Never invent a proof,
+attribution or citation. Acknowledge uncertainty about the statement or its status."""
+
 OPERATIONS = {
+    "theorem_explanation": """explain a theorem, a consequence of supplied premises or an open conjecture.
+Call explain_theorem for an English or Chinese walkthrough, including advanced modern results.
+""" + THEOREM_STATUS + """
+Use a short mathematical name as title. Supply language (en or zh), status,
+and five plain text fields of at most 210 characters each: hypotheses (setting and assumptions),
+conclusion (precise statement), intuition (why plausible), example (illustrative case),
+scope (limits or the exact open gap). Preserve constants, bounds, strict inequalities and
+quantifier dependencies. Explain the example by checking a hypothesis or showing why its
+omission matters. Logical consequences may contain numbers. Omit worked calculations.
+Use readable Unicode notation. Also give exactly one array:
+proofSketch for theorem, progress for conjecture, deduction for conditional.
+For a deduction state the supplied result in hypotheses, then put only its consequences
+in conclusion. Explain the inference, without claiming to prove the premise.
+Provide 2 or 3 ordered objects, each with
+idea (distinct self-contained board step up to 65 characters) and why (up to 240 characters
+explaining the mathematical connection in chat). Do not use for numerical answers, formal proof,
+or if unsure which result is meant. """ + THEOREM_TEACHING,
     "linear_theorem": """formalize or prove a universally quantified linear equality or inequality.
 Call formalize_linear. Supply only domain, variables, assumptions and conclusion in args.
 For a numerical solution of one equation use linear_equation instead. """ + LINEAR_STATEMENT,
@@ -806,7 +839,9 @@ or requires arithmetic, call render_derived_chart with computed_bars. Give all l
 derived rows together, using {"ref":"category name"} for a dependency, even in a chain.
 For chart, wave, square, rotary, vectors and secant call render_plot. For arithmetic, number words
 and rectangular grids with a count use calculate with the requested format.
-For a linear proof or theorem translation use formalize_linear. Never supply proof code.
+For a formal linear proof or translation use formalize_linear. Never supply proof code.
+For a theorem walkthrough or the logical consequences of a supplied mathematical result
+use explain_theorem with op theorem_explanation.
 Use solve_science for amount, molarity, dilution, net_force, kinetic_energy, motion_1d, linear_equation
 and series_dc. Respect field units. Never supply an unstated physical constant.
 For a given ideal supply voltage and only unnamed series resistors with known
@@ -862,7 +897,8 @@ CLARIFY = """If a necessary fact is missing, use request_clarification with op "
 args {"question":"..."} instead of making a drawing or guessing. Ask one short question in
 the user's language about the missing fact. Do not ask about optional styling. If the user
 has supplied the needed details, perform the original task."""
-ANSWER = """Chat mode. For an explanation, discussion or a question with sufficient information choose the operation
+ANSWER = """Chat mode. For a theorem walkthrough use theorem_explanation. For other explanations,
+discussion or a question with sufficient information choose the operation
 "answer". Its MCP tool is compose_reply. Set "op":"answer" inside the call. args: answer (string),
 optional expand (boolean). Use for non-numerical conversation only. For drawing requests use the most
 precise operation above. For a sketch put a requested short explanation in the title.

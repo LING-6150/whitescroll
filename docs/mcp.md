@@ -61,6 +61,7 @@ Use `tools/list` to discover the [tools and their schemas](https://modelcontextp
 | `validate_sketch` | Check numbered sketch references and spatial relations or an ordered set of hanging chains and a pivot. |
 | `validate_sources` | Check complete source passages or identify what carries the requested marks, including network nodes, suspended objects and spatial drawings. |
 | `compose_cards` | Validate Draw cards with a layout and label/detail pairs. |
+| `explain_theorem` | Explain a [theorem, open conjecture or deduction from given premises](#theorem-explanations) in six board cards and a longer answer. |
 | `compose_reply` | Validate a conversational answer or propose a direction change for a ramp. |
 | `render_graphic` | Supply [graph JSON](guide.md#charts-and-directed-graphs) with optional edge labels, paths, blockages and checks for offline SVG and editable marks. Any instruction uses the server's default text model. Pasted graph data stays local. |
 | `generate_illustration` | Supply a `scene` and optional `engine`. `imagegen` sends the scene to OpenAI. `krea2` renders locally. Omitting the engine prefers ImageGen when configured. |
@@ -1088,6 +1089,24 @@ For a color key, set `legend` to `true` and label every link. The renderer assig
 ```json
 {"op":"network","title":"Access","args":{"labels":{"a":"Reader","b":"Record","c":"Log"},"links":[["a","b","reads"],["b","c","updates"]],"checks":[],"legend":true}}
 ```
+
+### Theorem explanations
+
+Automatic Draw and board Chat can choose `explain_theorem` for an informal mathematical walkthrough. A direct client can read `whitescroll://schema/theorem-explanation` and supply `op` equal to `theorem_explanation`, a short `title` (up to 110 characters) and `args`. The tool formats supplied mathematical content locally. It does not look up the theorem.
+
+| Field in `args` | Meaning |
+| --- | --- |
+| `language` | Use `en` or `zh` for the section headings. Write the content in the same language. |
+| `status` | Use `theorem` for an established result, `conjecture` for an open claim or `conditional` to explain what follows from a supplied premise. |
+| `hypotheses`, `conclusion` | Define the objects and conditions, then state exactly what follows or is conjectured. Keep quantifiers and the direction of the implication. |
+| `intuition`, `example`, `scope` | Explain the mechanism, illustrate one case, and identify a limitation or the unresolved gap. Each of the five prose fields allows 210 characters. |
+| Outline | Supply exactly one array. Pair `theorem` with `proofSketch`, `conjecture` with `progress` and `conditional` with `deduction`. Give two or three ordered objects. Each has a distinct `idea` (65 characters) and a `why` (240 characters) explaining the connection. |
+
+For a conditional explanation, put the supplied result and assumptions in `hypotheses`. Put their consequences in `conclusion` and explain how they follow in `deduction`. State any remaining uncertainty in `scope`. This mode leaves the premise unverified. Logical reasoning can involve numerical bounds, inequalities and endpoints. Evaluating operands or solving a numerical instance still requires a calculation tool.
+
+The result includes `status`, `board`, `answer` and `verified: false`. Draw shows the numbered ideas together on one card. Chat includes the reasoning behind each idea. The [structural check](lean-runtime.md#guard-audit) cannot establish the status of a claim or the truth of the prose. For a formal linear implication use `formalize_linear`. For numerical results use a calculation tool.
+
+When the model generates a walkthrough, Whitescroll also requests a separate `validate_statement` reading. Supply `reading.resultStatus`, `reading.language`, an exact request excerpt in `reading.evidence`, and `reading.checks` with `goal`, `statement`, `reasoning`, `example` and `scope`. Each check takes `match`, `mismatch` or `unclear`. All must match and the reviewer must agree on the status and language. A direct `explain_theorem` call skips model review.
 
 ### Linear proofs and calculations
 

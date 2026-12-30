@@ -1,23 +1,40 @@
-# Whitescroll video transcripts
+# Whitescroll lessons and video transcripts
 
 [English guide](guide.md) · [中文试玩指南](../README.zh-CN.md)
 
+## Interactive lessons
+
+Download either HTML file and open it in a browser. The lesson, diagrams and exercises work offline. Choose **Play lesson** for the walkthrough or use the arrow keys to move one step at a time.
+
+### [No three in a line · Erdős problem 846](../web/demo/erdos-846.html)
+
+Can you choose five of ten points without lining up three? [Watch the 20-second preview](erdos-846-preview.gif) or try the puzzle in step 2. Switch vertex groups in step 5, then try to break every single-color triangle in step 7. Open **Lesson notes** for the proof about an infinite point set.
+
+[Tsoukalas and colleagues](https://www.science.org/doi/10.1126/science.aej2213) report a Lean proof. Their [full paper](https://arxiv.org/pdf/2605.22763#page=4) describes expert review of the formal statements. The lesson uses the version of the construction explained by [Putterman, Sawhney and Valiant](https://cdn.openai.com/infinite-sets/main_single_clean3.pdf), who worked through and revised an independently generated proof.
+
+下载上方的英文互动课，离线打开即可。在第 2 步从十个点中选出至少五个，让任意三点都不共线。在第 5 步切换顶点分组，在第 7 步给边换色。打开 **Lesson notes** 查看无限点集的证明和来源。
+
+### [Gauss’s 17-gon](../web/demo/gauss-17.html)
+
+Follow the straightedge and compass construction, then try stepping around the circle in step 9. [Watch the preview](gauss-17-preview.gif).
+
 ## Whitescroll trailer
 
-[Watch the 30-second trailer](https://cdn.jsdelivr.net/gh/LING-6150/whitescroll@main/docs/whitescroll-trailer.mp4) · [Watch the full circuit example](#ai-lesson)
+[Watch the 30-second trailer](whitescroll-trailer.mp4) · [Try the math lessons](#interactive-lessons) · [Watch the full circuit example](#ai-lesson)
 
 | Time | On screen | 画面与操作 |
 | --- | --- | --- |
 | 00:00 | In the built-in ramp lesson, the block slides uphill. Check an uphill guess against the red downhill friction arrow. | 在内置斜面课里，木块沿斜面上滑。试着画一支上坡箭头，点检查后，红箭头指出摩擦力沿斜面向下。 |
 | 00:04 | Select **4 Ω** and ask “Why 4 V here?” The tutor shows 1 A × 4 Ω = 4 V. Choose **Resume** to continue to the 8 Ω resistor. | 点选 **4 Ω**，追问「这里为什么是 4 V？」看完 1 A × 4 Ω = 4 V 的解释，点 **Resume** 继续听 8 Ω 电阻的讲解。 |
 | 00:10 | Drag the vertex in the built-in parabola lesson. Both forms of the equation change. | 在内置抛物线课里拖动顶点，顶点式和一般式同步变化。 |
-| 00:15 | In a preview build, editing the final answer from 0.42 to 0.24 removes **Calculated**. Undo restores the original answer and its mark. | 在预览版中，把最终答案从 0.42 改成 0.24，**Calculated** 标识消失。撤销后，原答案和标识一起恢复。 |
+| 00:15 | In Gauss’s construction, the compass marks equal chords around the circle. The 17th side closes the polygon. | 在高斯的尺规作图课里，用圆规沿圆周依次截取等长的弦。画到第 17 条边时，正十七边形闭合。 |
+| 00:18 | Try the opening puzzle from Erdős problem 846. Points 1, 2 and 3 line up. Remove 1 and add 4, 5 and 8 to keep five points with no three in a line. | 试做 Erdős 第 846 号问题的入门练习。点 1、2、3 共线。去掉点 1，再选点 4、5、8，就能保留五个点，且任意三点都不共线。 |
 | 00:22 | The board moves from photosynthesis to a solar eclipse and a spaceship firing a probe. | 镜头依次展示光合作用、日食和飞船发射探测器的白板。 |
 | 00:26 | Whitescroll. The AI whiteboard that checks its math. | Whitescroll，一块会验算的 AI 白板。 |
 
-The trailer uses music and sound effects without narration. AI responses were recorded in advance and the timing is condensed. The mark refers to the original calculation. Editing removes it even if the new answer is correct.
+The trailer uses music and sound effects without narration. The circuit reply was generated in advance. The edit shortens the interactions and shows close-ups from both offline math lessons. The ten-point puzzle introduces the infinite-set theorem. The proof is in **Lesson notes**.
 
-宣传片配有音乐和音效，无旁白。AI 回答已预先生成，片中压缩了操作和等待时间。标识对应原计算结果，即使手动改出的答案正确，标识也会消失。
+宣传片配有音乐和音效，无旁白。电路课的 AI 回答已预先生成。片中压缩了操作时间，并展示了两节离线数学课的作图特写。十点选五的小题引出无限点集定理，完整证明见 **Lesson notes**。
 
 ## AI lesson
 

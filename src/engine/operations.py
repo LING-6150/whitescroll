@@ -420,6 +420,10 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confir
         trace.update(tool=name, operation=op)
         if "verification" in result:
             trace["calculation"] = result["verification"]
+    if name == "explain_theorem":
+        if trace is not None:
+            trace.update(theoremStatus=result["status"], leanVerified=result["verified"])
+        return dict(answer=result["answer"], expand=False) if chat else result["board"]
     if name == "formalize_linear":
         require(result["verified"], "Native Lean is required to verify this theorem. Configure paths.lean.")
         if trace is not None:
@@ -749,6 +753,33 @@ def _with_clarifications(complete, turns, source):
     return continued
 
 
+def _review_theorem_retry(request, complete, source, trace, title):
+    """Distinguish a requested calculation from one introduced by an example."""
+    from ..mcp_tools import RequiredOperation
+    from .intent_verification import review_client
+    from .operation_spec import operation_detail
+    from .response_review import CalculationRequired, clarify_missing, review, source_decision
+
+    read = review_client(request, complete)
+    decision = source_decision(source, read, trace, theorem=True)
+    if decision["calculation"] == "required":
+        return None
+    if decision["calculation"] == "missing":
+        question = clarify_missing(source, read, trace, verdict="missing")
+        return dict(op="clarify", title=title, args=dict(question=question))
+    op = "theorem_explanation"
+    prompt = operation_detail(op, ART) + """
+The user needs a conceptual explanation. Keep the exact statement, but use a qualitative
+example about how an assumption applies. Avoid invented quantities and worked numerical
+cases. In the reasoning and scope describe logical dependencies without evaluating examples."""
+    fresh = _fresh_proposal(request, complete, source, trace, RequiredOperation(op), [op], prompt)
+    execute(fresh)
+    try:
+        return review(fresh, source, read, trace, can_clarify=True) or fresh
+    except CalculationRequired as exc:
+        raise graphics.GraphError("The new explanation still requires an unsupported calculation.") from exc
+
+
 def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None, selection=None, source=None,
              clarifications=()):
     """Independently check the final proposal before publishing any result."""
@@ -822,7 +853,8 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
                     "The explanation introduced unverified measurements.")
     if proposal["op"] == "clarify" and not source:
         raise graphics.GraphError("Clarification requires an original request.")
-    if source and (request.get("json_object") or proposal["op"] in ("answer", "clarify", "cards", "sketch", "sequence")):
+    if source and (request.get("json_object") or proposal["op"] in
+                   ("answer", "clarify", "cards", "sketch", "sequence", "theorem_explanation")):
         from .response_review import CalculationRequired, review
         try:
             reviewed = review(proposal, source, review_client(request, complete), trace,
@@ -832,14 +864,17 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
             # pass the ordinary checks for its own inputs and intent.
             if corrections or (selection and "target" in selection["selection"]):
                 raise
-            mode = "calculation_text" if selection else "calculation"
-            drawing = hosted and proposal["op"] in ("sketch", "sequence")
-            proposal = calculation_proposal(request, complete, source, trace, mode=mode, board=drawing)
-            if proposal["op"] == "polygon":
-                result = execute(proposal, chat=chat, trace=trace)
-            else:
-                result = confirmed_calculation(proposal, source, request, complete, trace, chat, selection)
-            corrections, reviewed = 1, None
+            reviewed = (_review_theorem_retry(request, complete, source, trace, proposal["title"])
+                        if proposal["op"] == "theorem_explanation" else None)
+            if reviewed is None:
+                mode = "calculation_text" if selection else "calculation"
+                drawing = hosted and proposal["op"] in ("sketch", "sequence")
+                proposal = calculation_proposal(request, complete, source, trace, mode=mode, board=drawing)
+                if proposal["op"] == "polygon":
+                    result = execute(proposal, chat=chat, trace=trace)
+                else:
+                    result = confirmed_calculation(proposal, source, request, complete, trace, chat, selection)
+                corrections = 1
         if reviewed is not None:
             from .completeness import generated_requirements
             generated_requirements(reviewed["op"], reviewed["args"], source)

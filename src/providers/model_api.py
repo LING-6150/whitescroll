@@ -255,6 +255,14 @@ class RemoteModel:
                         description=TOOLS[name].description, parameters=planner_parameters(visual_tools, name)))
                         for name in planner_tools(visual_tools)]
                 elif json_object:
+                    # DeepSeek JSON mode requires an explicit JSON instruction in the
+                    # messages. Supply it even for schemas with no surrounding prose.
+                    instruction = "Return exactly one JSON object matching the requested format."
+                    if messages[0]["role"] == "system":
+                        first = dict(messages[0], content=instruction + "\n" + system)
+                        body["messages"] = [first, *turns]
+                    else:
+                        body["messages"] = [dict(role="system", content=instruction), *messages]
                     body["response_format"] = {"type": "json_object"}
                 if "tools" in body:
                     # Thinking requires auto selection. The stream reader still enforces one native call.

@@ -68,6 +68,10 @@ def bound_references(declared, refs):
     return (len(set(declared)) == len(declared) and set(refs) <= set(declared))
 
 
+def theorem_outline(status, sections, ideas):
+    return ((len(set(ideas)) >= 2 and len(set(ideas)) == len(ideas)) and ((len(status) == 1 and status[0] in ["theorem"] and len(sections) == 1 and sections[0] in ["proofSketch"]) or ((len(status) == 1 and status[0] in ["conjecture"] and len(sections) == 1 and sections[0] in ["progress"]) or (len(status) == 1 and status[0] in ["conditional"] and len(sections) == 1 and sections[0] in ["deduction"]))))
+
+
 def placement_text(target):
     return len(target) == 1 and target[0] in ["text","note"]
 

@@ -18,6 +18,18 @@
 
 续课时，按播放顺序传入 `stepHistory`，保留原始步骤编号和累计笔画数。每条公开提示最多包含 210 个 Unicode 码点。不要传入答案或后续页面。引导式非 SVG 课程还要在 `priorQuestions` 中按顺序提供每个已完成页面的公开测验题。详见[课程历史](mcp.md#lesson-history)。
 
+## 定理讲解
+
+自动绘图和白板聊天可调用 `explain_theorem`。客户端可读取 `whitescroll://schema/theorem-explanation`，提交 `op` 为 `theorem_explanation` 的对象，另附 `title`（最多 110 个字符）和 `args`。工具根据提交的内容排版，不查询定理。
+
+`args` 中的 `language` 选择 `zh` 或 `en`。用 `hypotheses` 说明对象与条件，`conclusion` 陈述结论，`intuition` 解释直观原因，`example` 举例，`scope` 指出适用范围或未解决的问题。每项最多 210 个字符。
+
+已证明的定理用 `status` 值 `theorem` 和 `proofSketch` 数组。未解决的猜想用 `conjecture` 和 `progress` 数组。数组按顺序列出两到三步，每步包含单独的 `idea`（最多 65 个字符，不能重复）和 `why`（最多 240 个字符）。返回的 `board` 含六张卡片，`answer` 展开每一步的理由。结构检查不能核实数学内容或证明状态，结果始终包含 `verified: false`。线性命题的形式化证明请用 `formalize_linear`。
+
+若用户给出了前提并询问可推出什么，使用 `conditional` 和 `deduction` 数组。把给定结果及其条件写入 `hypotheses`，推论写入 `conclusion`，用两到三步解释推理过程，在 `scope` 中说明仍不能确定的内容。这种讲解不核实前提本身。讨论界限、不等式和端点属于逻辑推理，代入具体数值求解仍须调用计算工具。
+
+模型生成讲解后，系统还会调用 `validate_statement` 独立复核。复核者须确认讲解类型和所需语言，并用原文摘录标明依据。目标、命题、推理、例子和适用范围五项都须通过。直接调用 `explain_theorem` 不会触发模型复核。
+
 ## 算术与单位
 
 需要多个结果时，调用 `calculate` 并按顺序填写 [`args.results`](mcp.md#arithmetic-and-plots)。
