@@ -951,3 +951,35 @@ Each 30-case run used 24 development and six independently scored tasks per entr
 The earlier seven submissions per model exercised the reorganized MCP calls. DeepSeek Flash produced six boards and GPT-6.2 Sol produced seven. The DeepSeek balance request supplied final readings where the independent reader found separate arithmetic operands. Validation stopped publication. These counts measure completed requests only. They do not establish that a blinded reviewer accepted the diagrams.
 
 Keep raw requests and screenshots in ignored local storage. For another release run, retain the model ID, revision, settings, viewport, cache status, initial outcome, corrections, retries and elapsed time alongside each masked board.
+
+## Local closure review, 30 December 2026
+
+The GitHub issue list for [LING-6150/whitescroll](https://github.com/LING-6150/whitescroll/issues) contained #79, #78, #65, #48 and #45. Checks below used the working tree based on `7cbb2cd`. The earlier issue table describes an older revision. Changes and results here have not been published. Chrome used Codex Plan `gpt-6.2-sol` with generated rules. The isolated DeepSeek Flash profile reported `key_required`. Report each model separately.
+
+| Issue | Observed locally | Closure decision |
+| --- | --- | --- |
+| [#79](https://github.com/LING-6150/whitescroll/issues/79) | The guided class and Draw agreed on shared voltage and both current readings. The class explained the relationship and hid the quiz answer. Fixed variants covered equal resistance, reordering, changed ratings, playback and older saved data. | Local checks passed. Confirm on the integrated revision. |
+| [#78](https://github.com/LING-6150/whitescroll/issues/78) | Both original selection questions used the selected branch and returned the inverse resistance ratio without requesting the diagram again. The board remained unchanged. Separate checks covered missing data, ambiguity and stale selections. | Local checks passed. Confirm on the integrated revision. |
+| [#65](https://github.com/LING-6150/whitescroll/issues/65) | Five of six complete problems finished in the serial check. One force lesson retained two pages after its quiz failed review. After aligning the recall instructions it finished all three pages on a separate run. Missing quantities prompted a question. A transport interruption resumed at the failed page with the previous page unchanged. | Keep the separate retry visible. Repeat the frozen set on the integrated revision. |
+| [#48](https://github.com/LING-6150/whitescroll/issues/48) | The two reported Draw omissions passed after export and reimport. The switched-lamp check showed the open lamp off and the conducting lamp on in both views. Import preserved marks and links under fresh IDs. | These are development examples. The broader result-completeness findings and independent paired evaluation remain open. |
+| [#45](https://github.com/LING-6150/whitescroll/issues/45) | The targeted checks cover part of the roadmap. | Keep open pending paired scoring, synchronized playback, selection and first-use evidence for the candidate. |
+
+## Manual checks for lessons and diagrams
+
+Use a fresh synthetic board and record the revision, provider, model ID, backend, viewport, cache status, elapsed time and attempt number. Record hard errors even if a later attempt succeeds. Store synthetic inputs, expected results, captures and logs under `tmp/`. Local regression tests belong in `tests/`. Keep credentials and real classes out of the evidence.
+
+| Issue | Exercise | Pass condition |
+| --- | --- | --- |
+| [#79](https://github.com/LING-6150/whitescroll/issues/79) | Compare a closed two-branch circuit in Draw and a guided class. Swap ratings, vary the source, reorder and rename the branches, then make the ratings equal. | Both views show the two junctions, supply, return path and correct branch readings. Explanation starts with shared voltage and applies Ohm’s law. The quiz stays hidden until opened. Equal ratings yield equal current. |
+| #79 playback | Open a series case, a switched circuit and an older saved class at 1440 px and 390 px. Pause, resume, select, export and reopen. | Visible labels remain associated with the same components. Older mark indices still resolve. |
+| [#78](https://github.com/LING-6150/whitescroll/issues/78) | Ask both implicitly and by name about a selected branch. Change the ratings, add a third branch, omit a rating and switch pages. | Both generation and review receive only the current revealed facts. A wrong premise is corrected. Ambiguous peers and missing ratings elicit a specific question. The board stays unchanged. |
+| [#65](https://github.com/LING-6150/whitescroll/issues/65) | Use New class with Beginner, Auto, SVG off and images off. Run the two reported problems and four unseen cases serially across languages, subjects and multi-output tasks. | The opening completes the requested work. Every subsequent page and quiz adds a distinct inference or application. Record each page’s purpose and actual count. |
+| #65 recovery | Dispute only the goal, then dispute a unit or persist in the disagreement. Omit required data. Interrupt a later request and resume. | Only two new complete confirmations can resolve the isolated goal dispute. No unverified quantity is published. Completed pages survive interruption. Resume starts at the failed index. |
+| [#48](https://github.com/LING-6150/whitescroll/issues/48) | Switch a branch or a shared lead. Reverse branch order, change readings and compare with a non-electrical network. Inspect Draw, class playback and reimport. | Only complete paths conduct. Each lamp state, arrow and current agrees with the path. Retain requested resistance labels even at zero current. A generic network acquires no electrical labels. |
+| #48 coordinates and text | Move a secant endpoint, coincide the points, change the function and test a repeated word after wrapping. Verify a requested right-angle mark at the foot of a perpendicular. | Recompute slopes and anchors from the typed operands. Reject an unsupported tangent, a point off its curve or a span bound to the wrong occurrence. Inspect exported and reopened diagrams for visible marks. |
+
+### Release evidence
+
+For [#45](https://github.com/LING-6150/whitescroll/issues/45), freeze ten new cases for each of paths, coordinates and spans before evaluating. Randomize paired baseline and candidate runs on the same model and canvas. Score Draw and Chat independently, masking titles and explanatory cards. Keep failures, timeouts and degraded results in each denominator. Record whether the cause was extraction, computation, rendering or visibility.
+
+The proposed thresholds are 27 of 30 in each entry point, 18 of 20 synchronized explanations and 18 of 20 selection responses. Report contradictory states, wrong values, reversed paths, leaked answers and unrecoverable failures separately. Time the first-use task with an unfamiliar participant. Public examples and development checks cannot establish those release thresholds.

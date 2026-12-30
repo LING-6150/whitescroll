@@ -217,7 +217,10 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                 call = calculation.take_call(raw) if ordinary else None
             except calculation.MissingInputs as missing:
                 call = calculation.check_draft(raw, title, data["topic"], request, complete, trace, missing)
+            if call is not None and calculation.followup(data):
+                raise SlideError("Continue with a new conceptual application instead of repeating the worksheet.")
             computed = call is not None
+            computed_drawing = None
             require_example = detailed or computed
             if remote and not computed:
                 raw, require_example = remote.slide_fields(raw, data)
@@ -253,7 +256,7 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                             if call is not None:
                                 computed = require_example = True
                     if computed:
-                        calculation.bind(raw, call, data, title, request, complete, trace)
+                        computed_drawing = calculation.bind(raw, call, data, title, request, complete, trace)
                 except (ValueError, TypeError, RecursionError) as exc:
                     raise SlideError(str(exc) if isinstance(exc, ValueError) else "Invalid slide components.") from None
                 if data.get("svg"):
@@ -294,6 +297,10 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                     raise SlideError(str(exc)) from None
             else:
                 drawing = slide_drawing(raw.pop("drawing", None)) if data.get("svg") else None
+            if computed_drawing:
+                drawing = computed_drawing
+                for step in steps:
+                    step["strokes"] = len(drawing)
             if groups:
                 drawing = list(chain.from_iterable(groups))
                 raw["items"] = [[label, detail, "-"] for label, detail in cues]

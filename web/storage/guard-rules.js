@@ -477,6 +477,24 @@ export function route_cover(nodes, stops, edges, legs, trips, colors) {
 }
 
 /**
+ * @param {readonly string[]} path
+ * @param {readonly string[]} blocked
+ * @param {readonly string[]} device
+ */
+export function powered_on_path(path, blocked, device) {
+  return (path.every(id => !blocked.includes(id)) && (new Set(device).size === 1 && device.every(id => path.includes(id))));
+}
+
+/**
+ * @param {readonly string[]} starts
+ * @param {readonly string[]} roles
+ * @param {readonly string[]} blocked
+ */
+export function parallel_resistors(starts, roles, blocked) {
+  return (new Set(starts).size >= 2 && (starts.length === roles.length && roles.every(v => v === "resistor") && blocked.every(id => !blocked.includes(id))));
+}
+
+/**
  * @param {readonly string[]} branch
  * @param {readonly string[]} devices
  */

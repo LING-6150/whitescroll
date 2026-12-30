@@ -889,7 +889,7 @@ def _circuit_marks(graph, state):
         key = node["id"]
         ids[key] = i
         symbol = state.symbol(key, graph.get("blocked", ()))
-        color = COLORS["red" if symbol == "open" else graph["color"]]
+        color = COLORS[state.color(key, "red" if symbol == "open" else graph["color"])]
         mark = _text_mark(state.labels[key], *positions[key], 176, 21, color, kind="node", height=110)
         marks.append(dict(mark, symbol=symbol))
     active = _active_edges(graph)
@@ -963,6 +963,9 @@ def _check_links(graph, marks, state=None, marked=None):
     captions = [_node_caption(n, graph, marked) for n in graph["nodes"]]
     if state:
         captions = [state.labels[k] for k in ids]
+        for key, part in zip(ids, parts, strict=True):
+            if state.lamps and key in state.lamps and part["color"] != COLORS[state.color(key, graph["color"])]:
+                raise GraphError(f"The visible state of lamp {key} disagrees with its conducting paths.")
         cells = [m for m in marks if m.get("wire") == "cell"]
         route = graph["paths"][0]
         if (len(cells) != 1 or cells[0].get("arrow", True)

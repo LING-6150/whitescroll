@@ -40,7 +40,60 @@ def _function(args, count):
     return out, schedule, facts
 
 
-def _paths(op, args, count):
+def _parallel(state, args, count):
+    """IEC resistor symbols between two rails, with one owner per component."""
+    branch = state.parallel
+    paths = args["routes"]
+    left, right = paths[0][:state.prefix], paths[0][-state.suffix:][::-1]
+    # Only collapse the leads into rails when nothing electrical is lost.
+    # Keep the full path layout for additional devices or long leads.
+    top = 88
+    pitch = 40
+    start = top + pitch * max(len(left), len(right))
+    gap = (368 - start) / len(paths)
+    if (gap < 68 or not guards.ordered_rows([k for p in paths for k in p[state.prefix:-state.suffix]],
+                                            list(branch.ids))
+            or not all(state.types[k] == "junction" for k in left[1:] + right[1:])):
+        return None
+
+    def wire(a, b, kind):
+        return {"type": "link", "color": "green", "from": a, "to": b,
+                "wire": kind, "arrow": kind != "lead"}
+
+    out = []
+    for rail, x, label_x in ((left, 24, 112), (right, 376, 288)):
+        for i, key in enumerate(rail):
+            y = top + (i+1) * pitch if i else top
+            label = state.labels[key]
+            if key == left[0] and "volts" in args:
+                label += f" · {args['volts']} V"
+            out += [mark("box", "ink", x-4, y-4, 8, 8, id=key),
+                    text(label_x, y if i else top+pitch, label, owner=key, cell=158)]
+            if i:
+                a, b = rail[i-1], key
+                out.append(wire(a, b, "lead") if rail is left else wire(b, a, "lead"))
+    out += [mark("line", "ink", 28, top, 192, top, 192, top-23, 192, top+23),
+            mark("line", "ink", 208, top-12, 208, top+12, 208, top, 372, top)]
+    ends = [len(out)]
+    for i, key in enumerate(branch.ids, 1):
+        y = start + gap*i
+        label = state.labels[key]
+        if key in branch.resistance:
+            label += f" · {args['ohms'][key]} Ω"
+        out += [mark("box", "blue", 168, y-11, 64, 22, id=key),
+                text(200, y-35, label, "blue", owner=key, cell=310),
+                wire(left[-1], key, "out"), wire(key, right[-1], "in")]
+        ends.append(len(out))
+    # Reveal only complete paths. Extra cues introduce the law, compare
+    # readings, or trace the return without exposing the next branch.
+    n = len(paths)
+    intro = 1 + int(count > n+2)
+    slots = min(n, count-intro)
+    schedule = [ends[0]] * intro + [ends[(i*n+slots-1)//slots] for i in range(1, slots+1)]
+    return out, schedule + [ends[-1]] * (count-len(schedule)), ""
+
+
+def _paths(op, args, count, *, legacy=False):
     if op == "workflow":
         fields(args, "labels order")
         order = args["order"]
@@ -54,8 +107,10 @@ def _paths(op, args, count):
         graph = network(op, "Flow", args)["graph"]
     ranks = graphics.layers(graph["nodes"], graph["edges"])
     labels = {o["id"]: o["label"] for o in graph["nodes"]}
+    state = None
     if "circuit" in graph:
-        labels = circuits.for_graph(graph, compact=True).labels
+        state = circuits.for_graph(graph, compact=True)
+        labels = state.labels
     require(ranks and len(ranks) >= 2, "A flow needs at least two forward stages.")
     intervals = len(ranks) - 1
     rows = geometry_rules.path_rows(intervals)
@@ -65,6 +120,10 @@ def _paths(op, args, count):
     limit, bounded = guards.caption_guard(op)
     require(all(SKETCH_REF.fullmatch(k) for k in labels) and bounded(list(args["labels"].values())),
             f"Use short lowercase IDs and labels of at most {limit} characters in a slide.")
+    if state and state.parallel and not legacy:
+        schematic = _parallel(state, args, count)
+        if schematic:
+            return schematic
     active = graphics._active_edges(graph)
     edges = [(e["source"], e["target"]) for e in graph["edges"]]
     out, visible, ends = [], set(), []
@@ -76,9 +135,12 @@ def _paths(op, args, count):
             spacing = 190 if op == "circuit" and len(group) == 2 else 130
             x = 200+(j-(len(group)-1)/2)*spacing
             width = 360 if op in ("workflow","circuit") and len(group) == 1 else spacing-14
-            require(width > 116 or len(labels[key]) <= 12, "Shorten the parallel branch labels.")
+            lamp = state and state.lamps and key in state.lamps
+            require(width > 116 or len(labels[key]) <= (18 if lamp else 12), "Shorten the parallel branch labels.")
             stopped = key in args.get("blocked", ())
             color = "red" if stopped else "blue"
+            if state:
+                color = state.color(key, color)
             out += [mark("box", color, x-width/2, y-height/2, width, height, id=key),
                     text(x, y, ("× " if stopped else "")+labels[key], color, owner=key, cell=width-8)]
         for a,b in edges:
@@ -125,6 +187,11 @@ def playback(value, index, *, boundaries=None):
     require(type(value["version"]) is int and value["version"] == index and index > 0, "Stale lesson snapshot.")
     drawing, schedule, _ = render(value["op"], value["args"], len(boundaries) if boundaries is not None else 2,
                                   outputs=value.get("outputs"))
+    # Older circuit lessons have exactly one box and caption per ID and
+    # one link per edge, with no cell strokes. Check the full old schedule.
+    if boundaries and value["op"] == "circuit" and any(m.get("wire") for m in drawing):
+        if boundaries[-1] == sum(m["type"] != "line" for m in drawing):
+            drawing, schedule, _ = _paths("circuit", value["args"], len(boundaries), legacy=True)
     require(len(drawing) <= 64, "Excessive lesson drawing.")
     if boundaries is not None:
         if value["op"] == "secant":

@@ -120,7 +120,31 @@ def same_bar_annotation(draft, reading):
     return rules.same_bar_operands(op, *(symbols.index(s) for s in symbols))
 
 
+DIFFERENCE_ORDER = ("valueMinusReference", "referenceMinusValue")
+
+
+def deviation_rows(args):
+    """Expand one shared reference into the original ordered operand protocol."""
+    fields(args, "deviations rows unit orientation highlight")
+    comparison = args["deviations"]
+    fields(comparison, "reference order")
+    order = comparison["order"]
+    require(order in DIFFERENCE_ORDER, "Specify the subtraction order.")
+    reference = comparison["reference"]
+    number(reference)
+    rows = []
+    for observation in array(args["rows"], 1, rules.MAX_BARS):
+        fields(observation, "name value")
+        value = observation["value"]
+        number(value)
+        left, right = (value, reference) if order == DIFFERENCE_ORDER[0] else (reference, value)
+        rows.append(dict(name=observation["name"], operation="subtract", left=left, right=right))
+    return dict(rows=rows, unit=args["unit"], orientation=args["orientation"], highlight=args["highlight"])
+
+
 def computed_values(args):
+    if isinstance(args, dict) and "deviations" in args:
+        args = deviation_rows(args)
     fields(args, "rows unit orientation highlight")
     _unit(args)
     require(args["orientation"] in BAR_AXES, "Choose the bar direction.")

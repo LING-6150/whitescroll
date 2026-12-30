@@ -216,6 +216,14 @@ def route_cover(nodes, stops, edges, legs, trips, colors):
     return ((len(set(nodes)) == len(nodes) and (set(stops) <= set(nodes) and set(nodes) <= set(stops))) and ((len(set(edges)) == len(edges) and (set(legs) <= set(edges) and set(edges) <= set(legs))) and (len(set(trips)) == len(trips) and len(set(colors)) == len(colors))))
 
 
+def powered_on_path(path, blocked, device):
+    return (set(path).isdisjoint(blocked) and (len(set(device)) == 1 and set(device) <= set(path)))
+
+
+def parallel_resistors(starts, roles, blocked):
+    return (len(set(starts)) >= 2 and (len(starts) == len(roles) and all(v == "resistor" for v in roles) and set(blocked).isdisjoint(blocked)))
+
+
 def loaded_branch(branch, devices):
     return not (set(branch).isdisjoint(devices))
 

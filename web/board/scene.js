@@ -513,7 +513,7 @@ function routeStudyLinks(objects,width){
   const boxes=objects.filter(o=>o.type==='box'&&o.entityId);
   const nodes=new Map(boxes.map(o=>[o.id,o])),lanes=[];
   for(const link of objects){
-    if(link.type!=='link')continue;
+    if(link.type!=='link'||link.wire)continue;
     const a=nodes.get(link.a),b=nodes.get(link.b);
     if(!a||!b||a.y+a.h>=b.y)continue;
     const across=boxes.filter(o=>o.y>=a.y+a.h&&o.y+o.h<=b.y);
@@ -554,7 +554,12 @@ function sketchParts(strokes,width,scale,entities){
     if(type==='link'){
       const a=subjects.get(stroke.from),b=subjects.get(stroke.to);
       if(!a||!b||a===b)throw Error('Invalid sketch connection.');
-      objects.push({id:uid(),type,a,b,arrow:stroke.arrow!==false,color:tint,editable:true});
+      const link={id:uid(),type,a,b,arrow:stroke.arrow!==false,color:tint,editable:true};
+      if(stroke.wire!==undefined){
+        if(!['out','in','lead'].includes(stroke.wire))throw Error('Invalid study wire.');
+        link.wire=stroke.wire;
+      }
+      objects.push(link);
       continue;
     }
     const p=points.map(n=>n*scale);
@@ -892,7 +897,12 @@ function component(o){
 }
 
 function circuitWire(edge,a,b){
-  let x=a.x+a.w/2,y=a.y+a.h/2+24,u=b.x+b.w/2,v=b.y+b.h/2+24;
+  let x=a.x+a.w/2,y=a.y+a.h/2,u=b.x+b.w/2,v=b.y+b.h/2;
+  if(a.symbol&&b.symbol){
+    y+=24;
+    v+=24;
+  }else if(edge.wire==='out')u=b.x;
+  else if(edge.wire==='in')x=a.x+a.w;
   if(edge.wire==='cell'){
     const m=(x+u)/2,t=Math.min(y,v)-136;
     return path('M'+x+' '+y+' h-100 V'+t+' H'+(m-7)+' M'+(m-7)+' '+(t-24)+' v48 '+
@@ -917,7 +927,8 @@ export function linkPath(edge,byId){
     const p=segment(edge,byId);
     return p?path('M'+p.join(' '),edge.color,3):'';
   }
-  if(edge.wire&&a.symbol&&b.symbol)return circuitWire(edge,a,b);
+  if(edge.wire&&(a.symbol&&b.symbol||a.type==='box'&&b.type==='box'&&edge.wire!=='cell'))
+    return circuitWire(edge,a,b);
   const stroke=d=>edge.arrow===false&&!edge.undirected&&edge.via?
     '<g stroke-dasharray="8 7">'+path(d,edge.color,3)+'</g>':path(d,edge.color,3);
   const studyBoxes=a.entityId&&b.entityId&&a.type==='box'&&b.type==='box';

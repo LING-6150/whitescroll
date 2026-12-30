@@ -1,15 +1,15 @@
 """Schemas and validation for independent readings of a source request."""
-from ..drawing import constructions, data_plots, figures, graphics, measurements, physics, polygons, routes
+from ..drawing import constructions, data_plots, figures, graphics, layers, measurements, physics, polygons, routes
 from ..engine import occurrences, spatial, text_verification
 from ..engine.confirmation import supplied_literals
 from ..engine.operations import MAX_MARKS
 from ..lean import guards, linear
 from ..planner import VISUAL_CARDS, encode, obj
-from ..subjects import calculations, logic, optics
+from ..subjects import calculations, circuits, logic, optics
 from .core import Tool, sequence, text
 from .visual import (
-    CAST, CATEGORY_PLOT, CROSSINGS, INCLINE, RATE_TRACE, REFRACTION,
-    BARS, BAR_DISPLAY, COMPUTED_BARS, COPY_ENDPOINT, COPY_FIELDS, CURVE, DIMENSION_READINGS, INTERVALS,
+    CAST, CATEGORY_PLOT, CROSSINGS, DEVIATIONS, INCLINE, MIRROR, RATE_TRACE, REFRACTION,
+    BARS, BAR_DISPLAY, COMPUTED_BARS, COPY_ENDPOINT, COPY_FIELDS, CURVE, DIMENSION_READINGS, INTERVALS, LAYERS,
     GUIDE, GUIDES, INTERCEPTS, LEVEL_BARS, LITERAL, LOCATION, LOGIC, MIRROR_LINE, OPERAND, PIE, TRAPEZOID_DISPLAY,
     MEASURED_POLYGONS, PLANE_PATHS, POLYGON, POSITION, RANGES, REFERENCE_NOTES, ROUTES, SCATTER, SPAN_STYLE,
 )
@@ -203,11 +203,14 @@ OPERAND_READING = obj(reading={"anyOf":[
                            1,figures.MAX_MESSAGES), evidence=text(1024)),
     obj(categoryPlot=CATEGORY_PLOT, evidence=text(1024)),
     obj(plotMeasure=PLOT_MEASURE, evidence=text(1024)),
+    obj(branchQuestion={"type":"string","enum":[*circuits.BRANCH_READINGS,"explain","unsupported"]},
+        peer=text(8,0), language={"type":"string","enum":["en","zh"]}, evidence=text(1024)),
     obj(studyAction={"enum":["change","read","explain","unsupported"], "type":"string"},
         editsRequested=sequence(obj(target=text(8), literal=text(48)), 0, 8), evidence=text(1024)),
     obj(switchState={"enum":["open","closed","read","explain"], "type":"string"}, evidence=text(1024)),
     obj(**NAMED_INPUTS), obj(outputs=OUTPUT_SYMBOLS, **NAMED_INPUTS),
     obj(**INTERCEPTS, evidence=text(1024)), obj(**COMPUTED_BARS, evidence=text(1024)),
+    obj(**DEVIATIONS, evidence=text(1024)),
     obj(point=sequence(OPERAND,2,2),axis=GUIDE["properties"]["axis"],value=OPERAND,
         name=text(8,0),footName=text(8,0),evidence=text(1024)),
     obj(**POLYGON,evidence=text(1024)),
@@ -219,9 +222,9 @@ OPERAND_READING = obj(reading={"anyOf":[
     obj(**SCATTER,evidence=text(1024)),
     obj(**CHART_READING, change=graphics.CHANGE, categorySpan=text(256,0)), obj(**CHART_READING),
     obj(**RANGES,evidence=text(1024)),
-    obj(curve=CURVE,evidence=text(1024)),
+    obj(curve=CURVE,evidence=text(1024)), obj(**LAYERS, evidence=text(1024)),
     obj(incline=INCLINE,evidence=text(1024)),
-    obj(refraction=REFRACTION,evidence=text(1024)),
+    obj(refraction=REFRACTION,evidence=text(1024)), obj(mirror=MIRROR,evidence=text(1024)),
     obj(cast=CAST,evidence=text(1024)),
     obj(intervals=INTERVALS,evidence=text(1024)),
     obj(**SERIES_READING,turnsOnly={"type":"boolean"}), obj(**SERIES_READING),
@@ -599,6 +602,9 @@ def reading_tool(description, schema, *, contract=None, relations=None):
                 if (label != label.strip() or not label.isprintable() or any(c.isdecimal() for c in label)
                         or not guards.quoted(data["evidence"], label)):
                     raise ValueError("Copy a short result unit without numbers from its exact excerpt.")
+        elif schema is OPERAND_READING and "branchQuestion" in data:
+            if data["peer"] and data["branchQuestion"] != "compare":
+                raise ValueError("Only comparisons can have another branch ID.")
         elif schema is OPERAND_READING and "studyAction" in data:
             edits = data["editsRequested"]
             if not guards.edit_list([data["studyAction"]], [row["target"] for row in edits]):
@@ -623,7 +629,8 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             from ..engine.plot_units import validate_measure
             validate_measure(data["plotMeasure"])
         elif schema is OPERAND_READING and "rows" in data:
-            data_plots.computed_values({k:data[k] for k in COMPUTED_BARS})
+            form = DEVIATIONS if "deviations" in data else COMPUTED_BARS
+            data_plots.computed_values({k:data[k] for k in form})
         elif schema is OPERAND_READING and "xName" in data:
             constructions.axis_points({k:data[k] for k in INTERCEPTS})
         elif schema is OPERAND_READING and "point" in data:
@@ -661,10 +668,14 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             physics.incline(data["incline"])
         elif "refraction" in data:
             physics.refraction(data["refraction"])
+        elif "mirror" in data:
+            physics.refraction(data["mirror"])
         elif "cast" in data:
             physics.footprint(data["cast"]["projection"])
         elif "intervals" in data:
             figures.interval_rows(dict(intervals=data["intervals"]))
+        elif schema is OPERAND_READING and "layers" in data:
+            layers.frame({k:data[k] for k in LAYERS})
         elif "curve" in data:
             constructions.curve_data(data["curve"])
         elif "guides" in data:

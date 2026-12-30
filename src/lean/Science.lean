@@ -46,10 +46,32 @@ def motion {A} (o : Ops A) (u a t half : A) :=
   let v := o.add u (o.mul a t)
   (v, o.mul (o.mul (o.add u v) t) half)
 
+-- A product scales linearly in either operand while the other is fixed.
+theorem product_scale (a b k : R) :
+    product ringOps (k * a) b = k * product ringOps a b ∧
+    product ringOps a (k * b) = k * product ringOps a b := by
+  simp only [product, ringOps]
+  grind
+
+-- At fixed mass, scaling speed scales kinetic energy quadratically.
+theorem energy_speed_scale (m v k half : R) :
+    energy ringOps m (k * v) half = k * k * energy ringOps m v half := by
+  simp only [energy, ringOps]
+  grind
+
 -- All series loads use the same current. Scaling a resistance by a
 -- factor between two positions scales its drop by that same factor.
 theorem series_drop_scale (i r₁ r₂ k : R) (h : r₂ = k * r₁) :
     product ringOps i r₂ = k * product ringOps i r₁ := by
+  simp only [product, ringOps]
+  grind
+
+-- Two conducting branches have the same potential difference, even
+-- when the common leads include a further series load.
+theorem parallel_current_ratio (u r₁ r₂ inv₁ inv₂ : R)
+    (h₁ : r₁ * inv₁ = 1) (h₂ : r₂ * inv₂ = 1) :
+    product ringOps u inv₁ * r₁ = u ∧ product ringOps u inv₂ * r₂ = u ∧
+    product ringOps u inv₁ = product ringOps u inv₂ * product ringOps r₂ inv₁ := by
   simp only [product, ringOps]
   grind
 

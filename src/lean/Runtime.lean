@@ -98,6 +98,12 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
     return toJson (Geometry.countedGrid plane order (fun x => x.den == 1) 0 limit r c n)
   | "geometry", "dot_capacity", [n] =>
     return toJson (Geometry.dotCapacity order (mkRat (Int.ofNat Geometry.dotLimit) 1) n)
+  | "geometry", "line_mark", [a, b, c, x, y] =>
+    return toJson (Geometry.lineMark plane order 0 a b c x y)
+  | "geometry", "directed_step", [x, y, dx, dy, u, v] =>
+    return toJson (Geometry.directedStep plane order 0 x y dx dy u v)
+  | "geometry", "reflected_ray", [t, n, u, v] =>
+    return toJson (Geometry.reflectedRay plane order 0 t n u v)
   | "geometry", "axis_cut", [k, c, t, other] =>
     return toJson (Geometry.axisCut plane order 0 k c t other)
   | "geometry", "same_line", [a, b, c, d, e, f] =>

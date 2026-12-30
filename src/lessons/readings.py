@@ -1,6 +1,7 @@
 """Give each measured lesson cue exactly the marks it reveals."""
 from ..drawing.figures import fmt, number, require, secant_data
-from ..lean import guards
+from ..lean import guards, runtime as rules
+from ..subjects import circuits
 from ..subjects.science import QUANTITIES, series_principle, series_readings
 from ..subjects.library import formulas
 from ..subjects.numerical import WORKSHEETS
@@ -44,16 +45,92 @@ def _curve(state, marks, zh):
     return readings, notes, question, readings[-1][3]
 
 
+def _parallel(args, branches, marks, steps, zh):
+    # Use the same IDs as playback, including when several resistors are
+    # revealed together. Never name a branch before its caption appears.
+    voltage = branches.voltage
+    shared = "各支路连接相同的两个节点，因此电压相同" if zh else "Each branch joins the same two nodes, so all share the same voltage"
+    if voltage is not None:
+        shared += f" ({fmt(voltage)} V)"
+    shared += "。" if zh else "."
+    law = "用 I = V/R 计算每条支路的电流。" if zh else "Use I = V/R for each branch."
+    r = branches.resistance
+    equal = len(r) == len(branches.ids) and all(
+        rules.direction(value, r[branches.ids[0]]) == 0 for value in r.values())
+    if equal:
+        relation = "电阻相同，电流也相同。" if zh else "Equal resistances give equal currents."
+    else:
+        relation = "电压相同时，电阻越小，电流越大。" if zh else "At equal voltage, less resistance means more current."
+    notes = " ".join((shared, law, relation))
+    question = ("若支路电压不变，电阻变为原来的两倍，电流如何变化？" if zh else
+                "If a branch resistance doubles at the same voltage, what happens to its current?")
+    answer = "由 I = V/R 可知，电流减半。" if zh else "The current halves because I = V/R."
+
+    def caption(k):
+        parts = [args["labels"][k]]
+        if k in r:
+            parts.append(f"{args['ohms'][k]} Ω")
+        if k in branches.current:
+            parts.append(f"{fmt(branches.current[k])} A")
+        return " · ".join(parts)
+
+    readings = []
+    start = 0
+    for i, step in enumerate(steps):
+        end = step["strokes"]
+        keys = [m["owner"] for m in marks[start:end] if m.get("owner") in branches.ids]
+        last = i == len(steps)-1
+        if i == 0:
+            label = "共同电压" if zh else "Shared voltage"
+            say = detail = shared
+        elif last or keys:
+            label = ("支路比较" if zh else "Compare branches") if last or len(keys) > 1 else args["labels"][keys[0]]
+            values = " / ".join(map(caption, keys))
+            if last:
+                values = " / ".join(map(caption, branches.ids))
+            detail = values + (("。" if zh else ". ") + relation if last else "")
+            if keys and all(k in branches.current for k in keys):
+                values = (", ".join(f"{args['labels'][k]} ({args['ohms'][k]} Ω)" +
+                                    (f" 为 {fmt(branches.current[k])} A" if zh else
+                                     f" carries {fmt(branches.current[k])} A") for k in keys))
+                say = f"由 I = V/R，{values}。" if zh else f"By I = V/R, {values}."
+            else:
+                say = law
+            if last:
+                say += " " + relation
+            if len(say) > 178:
+                say = law + " " + relation
+        elif any(m.get("owner") in branches.ids for m in marks[:end]):
+            label = "回路" if zh else "Return path"
+            say = detail = ("各支路的电流汇合后回到负极。" if zh else
+                            "The branch currents rejoin and return to the negative terminal.")
+        else:
+            label = "欧姆定律" if zh else "Ohm’s law"
+            say = detail = law
+        readings.append((end, label, say, detail))
+        start = end
+    return readings, notes, question, answer
+
+
 def _circuit(state, marks, zh):
     args = state["args"]
     resistance = args.get("ohms", {})
     series = series_readings(args)
+    lamps = {}
+    if not series and "lamp" in args.get("components", {}).values():
+        lamps = circuits.solve(args, args["routes"], args["labels"], args.get("blocked", []),
+                               compact=True).lamps
     if series:
         total, current, drops = series
         notes = series_principle(zh) + ("各电压降之和等于电源电压。" if zh else
                                         " Their voltage drops add up to the supply voltage.")
         question = "串联电路的总电阻和电流是多少？" if zh else "What are the total resistance and series current?"
         answer = f"ΣR = {fmt(total)} Ω, I = {fmt(current)} A"
+    elif lamps:
+        notes = ("沿电源正极到负极的完整路径检查每个灯泡。开关断开只会切断经过它的路径。" if zh else
+                 "Trace each lamp from positive to negative. An open switch breaks only the paths that pass through it.")
+        question = "哪些灯泡有完整的通路？" if zh else "Which lamps have a complete conducting path?"
+        answer = " / ".join(m["text"] for m in marks if m.get("owner") in lamps)
     else:
         notes = ("从电源沿每条支路检查通断。开路支路中的电流为零。" if zh else
                  "Trace each path from the supply. An open path carries no current.")
@@ -77,7 +154,13 @@ def _circuit(state, marks, zh):
         else:
             if key in resistance:
                 label += f" · {fmt(number(resistance[key]))} Ω"
-            say = f"沿电路观察 {label}。" if zh else f"Trace the path through {label}."
+            if key in lamps:
+                reason = (("有完整通路，灯亮" if lamps[key] else "没有完整通路，灯灭") if zh else
+                          ("The lamp has a complete path and lights." if lamps[key] else
+                           "The lamp stays dark because its path is open."))
+                say = f"{label}。{reason}。" if zh else f"{label}. {reason}"
+            else:
+                say = f"沿电路观察 {label}。" if zh else f"Trace the path through {label}."
         readings.append((i, args["labels"][key], say, label))
     return readings, notes, question, answer
 
@@ -152,7 +235,10 @@ def bind(raw, state, drawing, steps, language, *, reading=None):
     """No model-supplied amounts enter speech, cards, summary or quiz."""
     require(language in ("en", "zh"), "Choose en or zh for measured narration.")
     zh = language == "zh"
-    if state["op"] == "trajectories":
+    parallel = circuits.parallel_readings(state["args"]) if state["op"] == "circuit" else None
+    if parallel:
+        readings, notes, question, answer = _parallel(state["args"], parallel, drawing, steps, zh)
+    elif state["op"] == "trajectories":
         readings, notes, question, answer = _trajectories(drawing, reading, zh)
     else:
         source = _curve if state["op"] == "secant" else _worksheet if state["op"] in QUANTITIES else _circuit
@@ -170,9 +256,13 @@ def bind(raw, state, drawing, steps, language, *, reading=None):
     start = 0
     for i, step in enumerate(steps):
         end = step["strokes"]
-        group = [r for r in readings if start < r[0] <= end]
+        group = [readings[i]] if parallel else [r for r in readings if start < r[0] <= end]
         if group:
             label = group[-1][1]
+            if state["op"] == "circuit" and len(group) > 1:
+                # The cue covers every newly revealed device, even across branches.
+                names = " / ".join(row[1] for row in group)
+                label = names if len(names) <= 40 else ("电路元件" if zh else "Circuit components")
             detail = " · ".join(r[3] for r in group)
             say = " ".join(r[2] for r in group)
             if state["op"] in QUANTITIES:
@@ -197,3 +287,5 @@ def bind(raw, state, drawing, steps, language, *, reading=None):
                question=question, answer=answer)
     if state["op"] == "circuit":
         raw["example"] = " / ".join(r[3] for r in readings)
+        if parallel:
+            raw["example"] = " / ".join(m["text"] for m in drawing if m.get("owner") in parallel.ids)

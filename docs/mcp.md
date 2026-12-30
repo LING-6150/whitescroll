@@ -116,6 +116,10 @@ Clients using [the earlier handshake](https://modelcontextprotocol.io/specificat
 
 ### Lesson history
 
+For an ordinary guided continuation, `generate_lesson` accepts `priorQuestions` alongside `stepHistory`. Use `guided: true` and `sceneVersion: 1` with SVG off. The MCP adapter sets sequential mode. Supply one nonempty public quiz question of at most 250 characters per completed page in order. The length of both arrays must equal the zero-based `index`. Omit the field on the opening page, for SVG lessons and when complete quiz history is unavailable. Keep answers and private notes out of this field.
+
+The opening page carries the requested calculation. With both histories, a later ordinary page develops a new explanation, prediction or application. The recorded questions help detect repetition and cannot authorize additional inputs or results. A rejected section leaves the last completed page intact. Retry the same index with unchanged history. Omitting the field preserves the older per-page contract.
+
 The browser includes every committed guided step from the current class when stable step IDs are available. MCP clients can do the same by supplying `stepHistory` on each continuation. For example, after a first page with two spoken steps and no marks, the next call could use these arguments.
 
 ```json
@@ -229,6 +233,25 @@ The tool returns `steps`, ordered `results` and an `answer`. The example gives 8
 - The operation covers one sequence or one composition per event and their complements. Conditional questions and unions of different compositions require a different calculation. A direct MCP call uses the supplied arguments as written.
 
 ### Science and measured objects
+
+For a resistor in a completed parallel circuit study, call `measure_study` with
+`op` set to `study_reading`, a title and the original `args.study` and
+`args.target`. Set `args.branch` to `current`, `resistance` or `compare`.
+These readings require one typed resistor on each conducting branch and no open
+switches. They accept `language` (`en` or `zh`) and exclude `value` and `open`.
+
+For `compare`, `peer` is the ID of a different resistor in the same parallel
+group. Omit it when the user leaves the comparison implicit. A unique other
+branch is used automatically. With several possibilities the tool asks which
+branch to use. A missing rating prompts a question only when needed. Such
+results have `missingInputs` set to true. Read `answer` for the complete
+response and `steps` for the calculation or the object in question. The
+ratio is the selected current divided by the other current. A series load
+on a shared lead can lower the voltage across the branches.
+
+Guided circuit drawings may include two cell strokes and links with
+`wire` set to `lead`, `out` or `in`. Keep each link’s original `from` and
+`to` IDs and cumulative step boundaries when replaying a page.
 
 For classical mechanics, Einstein relativity, quantum mechanics, mathematics, chemistry and biology, select Auto Draw or ask board Chat for a calculation with the original measurements and units. For example, ask “A clock on a ship moving at 0.6c measures 8 seconds. How much time passes in the lab?” A client can use the [Lean subject library](#lean-subject-library) to make the same calculation directly. The catalogue lists the assumptions and available result quantities.
 
@@ -353,6 +376,16 @@ The same operations work through the local `render_geometry` tool and the automa
 | `shares` | Supply `groups` as rows of `[name,part,total]` for equal-length bars. |
 | `inset` | Give `width`, `height`, a uniform positive `margin` and an optional `unit`. |
 
+To draw several objects on one grid, call `render_geometry` with `op` set to `plane`. Supply `layers` and a Boolean `intersections` in `args`. This form accepts one to four layers. Each has a `kind` and its own operands.
+
+| Kind | Fields | Marks |
+| --- | --- | --- |
+| `line` | Supply `a`, `b`, `c` for `a*x + b*y = c` and an array `marks`. | The equation shares its color with the line. Request `xIntercept`, `yIntercept`, both or neither. Each requested crossing must be unique. |
+| `point` | Supply a unique `name` of up to eight characters and `at` as `[x,y]`. | Names at the same coordinates share a marker. |
+| `route` | Supply `start` as `[x,y]`, `steps` as ordered `[dx,dy]` displacements and `labels` as `all`, `ends` or `none`. | Each nonzero displacement draws an arrow. Positive x points right and positive y points up. |
+
+Set `intersections` to true with at least two lines to mark every isolated pairwise line crossing. Parallel lines have no crossing. The grid accepts up to seven arrows and eight distinct labeled positions in total. Coincident lines, overlapping arrow shafts and arrows covering a line are rejected. Use the separate point construction or curve form for those operations. For an independent reading, pass `layers`, `intersections` and verbatim `evidence` to `validate_operands` under `reading`.
+
 In a plane, use `construct` to define up to four additional points. A midpoint takes two references, a foot takes a point followed by the two points on the line, and an intersection takes two pairs defining lines. Each name must be unique and each reference must already exist. The plane supports eight distinct points in all. The renderer rejects ambiguous intersections, degenerate lines and positions that cannot be distinguished at the drawing scale.
 
 ```json
@@ -392,6 +425,8 @@ Call `render_geometry` with `incline` for a released block sliding up or down a 
 ```json
 {"op":"incline","title":"Sliding down a slope","args":{"angle":36,"rises":"left","motion":"down","rough":true,"velocity":"solid","language":"en"}}
 ```
+
+For reflection from a plane mirror, use `render_geometry` with `op` set to `refraction`. Give `mirror` as `horizontal` or `vertical`, the source quadrant in `incidentFrom`, and `angle` in degrees from the normal (1–89). Supply Booleans `normal` and `angles` to show the normal and angle markings. Use `language` set to `en` or `zh`. This form excludes medium names and refractive indices. For an independent reading, put these arguments under `reading.mirror` and quote the request under `reading.evidence`.
 
 Use `refraction` for a horizontal boundary. The incident quadrant is `upperLeft`, `upperRight`, `lowerLeft` or `lowerRight`. Measure the angle from the normal. Supply the incident medium and its index first, then the other medium and index. Use an empty string for an unnamed medium. The renderer calculates the transmitted angle to two decimal places. Above the critical angle it shows total internal reflection and omits the transmitted ray. The three booleans control the ordinary reflection, normal and angle markings.
 
@@ -984,6 +1019,10 @@ The renderer adds a junction when a common device connects directly to several b
 {"op":"circuit","title":"Parallel branches","args":{"labels":{"p":"Supply","k":"Switch","a":"Lamp","b":"Heater","n":"Return"},"components":{"p":"positive","k":"switch","a":"lamp","b":"resistor","n":"negative"},"routes":[["p","k","a","n"],["p","b","n"]],"blocked":["k"],"loads":["a","b"],"parallel":true,"volts":12,"ohms":{"b":6}}}
 ```
 
+For automatic planning, explicit device order takes priority. Within a branch or shared lead whose series order is unspecified, the planner and reader put switches before loads and preserve mention order within each group. Direct calls keep the supplied order.
+
+In the full schematic the renderer appends `ON` or `OFF` to each lamp name. A lamp is on if at least one complete supply path through that lamp has no open switch. This ideal circuit indication requires no voltage or resistance. Give the original name and switch state as inputs. The renderer keeps the derived state separate from saved component names.
+
 Use `junction` where wires meet and `wire` for an intermediate connection. The returned graph keeps ratings and types under `circuit`. Its `paths` and `edges` describe the external wiring. The separate `cell` mark draws the source. The schematic places the supplied voltage at the positive terminal and each supplied resistance on its load, even when a switch is open. With insufficient ratings, the renderer leaves unknown currents unnumbered. Older graphs without component types retain their general network layout.
 
 ### Gauges and partitions
@@ -1297,7 +1336,7 @@ Call `solve_science` with quantities in the indicated units. Diluting 25 mL of a
 {"op":"dilution","title":"Dilution","args":{"initialMolPerL":0.6,"initialML":25,"finalML":100}}
 ```
 
-Call `measure_study` with the original study and a selected input. Direct MCP clients supply both arguments. In the board UI, the server binds them from the verified selection before invoking the same tool. The planner supplies only the optional change and language. Here changing the velocity of a 3 kg mass from 2 to 4 m/s changes its kinetic energy from 6 to 24 J. The response includes the original readings, proposed calculation, diagram and narration cues. See [science and measured objects](#science-and-measured-objects) for target IDs and units.
+Call `measure_study` with the original study and a selected input. Direct MCP clients supply both arguments. In the board UI, the server binds them from the verified selection before invoking the same tool. The planner supplies the reading or change and language. For a parallel comparison it may also name a peer. Here changing the velocity of a 3 kg mass from 2 to 4 m/s changes its kinetic energy from 6 to 24 J. The response includes the original readings, proposed calculation, diagram and narration cues. See [science and measured objects](#science-and-measured-objects) for target IDs and units.
 
 On a fully revealed lesson diagram, select a measured input and ask Chat to change its value. Write the new value in digits using the displayed unit. A verified replacement opens **Try a new value** with the original and proposed readings, diagram and **Listen** cues. You can enter a different value or close the comparison to return to the unchanged lesson. Asking for the current reading alone leaves the comparison closed.
 
@@ -1344,6 +1383,12 @@ Chat asks a separate model call to identify the action and every replacement fro
 ```json
 {"reading":{"studyAction":"change","editsRequested":[{"target":"v0","literal":"1"}],"evidence":"Set Mira's speed to 1 m/s"}}
 ```
+
+A selected parallel resistor has a separate independent reading with
+`branchQuestion` (`current`, `resistance`, `compare`, `explain` or `unsupported`),
+`language` (`en` or `zh`), `peer` and a verbatim `evidence` excerpt. Only an
+explicitly identified comparison branch supplies a peer ID. Otherwise use
+an empty string in this reading and omit the peer from the measurement call.
 
 Use `read` for a current measurement, `explain` for a qualitative question and `unsupported` for incompatible changes. Each takes an empty list. For `change`, preserve all requested IDs in order and quote every new number without its unit. This tool checks the reading's structure and its excerpts. The host checks the excerpt against the request and the action and IDs against the selection. Only one change to the selected input may reach a preview. A format clarification has one attempt and cannot authorize a change to another input. An explicit `measure_study` call from an MCP client needs no language interpretation.
 
@@ -1412,6 +1457,8 @@ This returns U (0.5, 0) and V (0, 2/3). For a comparison that needs arithmetic i
 ```
 
 This produces 6 L and 10 L. Choose `add`, `subtract`, `multiply`, `divide` or `percent` (left × right / 100). Use 1–8 distinct categories, a single unit or `""`, horizontal or vertical bars, and `none`, `min` or `max` for highlighting. For supplied measurements or a running series, use `render_geometry` with `bars`.
+
+For differences from one shared reference, keep `unit`, `orientation` and `highlight`. Give `rows` of original observations with `name` and `value`. Add a `deviations` object containing the numeric `reference` and `order` set to `valueMinusReference` or `referenceMinusValue`. Keep observations and reference in the same unit. Each result is drawn relative to zero. The independent reading must preserve the row order, original measurements and subtraction direction even when the results are zero.
 
 Both calls return an editable drawing, an exact answer and a `verification` object with the rule, count and backend. Only `native` means that Lean ran for this call. The `generated` backend runs the exported rules locally. An independent reader can send the same argument fields plus a literal `evidence` excerpt under `reading` to `validate_operands`. Read its schema at `whitescroll://schema/operands`.
 

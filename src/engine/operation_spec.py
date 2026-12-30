@@ -150,6 +150,49 @@ display unit in unit (bars) or yLabel (chart). Never preconvert the data in a pl
 A subject alone is no suffix. For independent bars include initial null.
 A direct rendering call takes one display scale."""
 
+CIRCUIT_ORDER = """Honor all specified positions and sequences from positive to negative.
+Only where series order is left free within a branch or shared lead, list switches
+before loads, then preserve mention order within each group. Keep each part on its
+own branch or shared lead. A switch in series with a load implies no order by itself."""
+
+MEDIUM_NAMES = """For medium1 and medium2 copy only the exact material words from
+the request, preserving case, even at the start of a sentence. Exclude index values,
+articles and delimiters. Use an empty string for each unnamed medium."""
+
+GENERAL_BARS = """A unit conversion alone uses bars. Never supply a conversion factor as a bar operand.
+args: rows in display order, unit (verbatim result unit or ""), orientation (default vertical),
+highlight (none unless min or max is requested). Include every given and derived category.
+Copy just the category name verbatim. Use {name,value} for a supplied height and
+{name,operation,left,right} for one calculation. Each operand is a source number or
+{"ref":"exact category name"}. Always reference a named base, even if its height is given
+or its row comes later. Follow chains without cycles. Never precompute a height.
+Use add for an increase, subtract for a decrease, with the base left and amount right.
+Use divide for a ratio. For a unit fraction of another bar, divide that bar by the
+denominator. Preserve an explicit decimal multiplier with multiply and an explicit
+percentage with percent (base left, percentage right). For rate times quantity, use
+multiply with rate left. Use bars for running levels."""
+
+DEVIATION_BARS = """When every bar is a signed difference from ONE shared quantity use
+deviations:{reference:number,order:"valueMinusReference"|"referenceMinusValue"},
+rows:[{name,value}], unit, orientation, highlight. The rows are ONLY the categories
+in requested display order. Keep the original observed value in each row, including
+values equal to the reference. Do not add the reference as a category. Copy the result
+unit verbatim or use "", default orientation vertical and highlight none.
+The tool draws the zero baseline and labels each signed result."""
+
+PLANE_LAYERS = """Use plane with layers for multiple straight lines on the same axes or a directed
+coordinate route. Supply layers (1–4 objects) and intersections (true only to mark
+all pairwise line crossings). Keep every requested object on this one plane.
+Use a short topic title in the request language. Leave all equations and numbers to the renderer.
+Line: {kind:"line",a,b,c,marks} for a*x+b*y=c. For y=m*x+k use a=-m,b=1,c=k.
+marks lists only requested axis cuts, "xIntercept" and/or "yIntercept", or [].
+Each line is labelled by its equation. Never fabricate a quadratic or compute cuts.
+Route: {kind:"route",start:[x,y],steps:[[dx,dy],...],labels:"all"|"ends"|"none"}.
+Give signed displacements in travel order, positive right/east and up/north. Use one
+step per arrow (at most seven). Do not supply destinations as displacements.
+Point: {kind:"point",name,at:[x,y]} for an explicitly named independent point.
+Keep named constructions, disconnected segments and quadratic curves in their own forms."""
+
 OPERATIONS = {
     "linear_theorem": """formalize or prove a universally quantified linear equality or inequality.
 Call formalize_linear. Supply only domain, variables, assumptions and conclusion in args.
@@ -253,6 +296,8 @@ Set components to an ID-to-type object for every part (positive, negative, lamp,
 junction, wire). Only a terminal or junction can split or merge. Supply blocked with only OPEN switch IDs,
 [] when closed. List every lamp and resistor in loads. Optional volts and ohms (load ID to positive
 resistance). Use stable names for components, without changing readings in their names.
+Lamp states come from the complete conducting paths. Omit state suffixes from names.
+""" + CIRCUIT_ORDER + """
 For a measured series of unnamed resistors use series_dc, including requests to draw a diagram
 or compare a replacement. This circuit operation depicts a single state. Do not guess ratings.""",
     "network": """connections between named entities. args: labels (ID to name), links (list of [fromID,toID]
@@ -309,18 +354,9 @@ Use axis y for a horizontal line, x for vertical. select is lt, le, eq, ge, gt o
 comparing the fixed coordinate with the threshold. Use none for a line without a selection.
 Do not list matching points yourself. Repeated x or y values are allowed.""",
     "computed_bars": """bar chart where any height needs arithmetic or depends on another bar.
-A unit conversion alone uses bars. Never supply a conversion factor as a bar operand.
-args: rows in display order, unit (verbatim result unit or ""), orientation (default vertical),
-highlight (none unless min or max is requested). Include every given and derived category.
-Copy just the category name verbatim. Use {name,value} for a supplied height and
-{name,operation,left,right} for one calculation. Each operand is a source number or
-{"ref":"exact category name"}. Always reference a named base, even if its height is given
-or its row comes later. Follow chains without cycles. Never precompute a height.
-Use add for an increase, subtract for a decrease, with the base left and amount right.
-Use divide for a ratio. For a unit fraction of another bar, divide that bar by the
-denominator. Preserve an explicit decimal multiplier with multiply and an explicit
-percentage with percent (base left, percentage right). For rate times quantity, use
-multiply with rate left. Use bars for running levels.""",
+""" + DEVIATION_BARS + """
+For other calculations use the following general form.
+""" + GENERAL_BARS,
     "intercepts": """named axis crossings of a straight line. args: a,b,c for a*x+b*y=c, xName, yName,
 drawLine. This includes a vertical or horizontal line crossing the other axis. For y=m*x+k
 use a=-m,b=1,c=k. Give the requested labels verbatim. Use X or Y for a
@@ -377,11 +413,14 @@ anchor (x coordinate), samples (array of 1–4 x coordinates), tangent (boolean)
 force directions. args: angle (degrees from horizontal, 1–89), rises (left/right, default right),
 motion (up/down the slope), rough (true with kinetic friction, false for smooth), velocity
 (dashed/solid/hidden, default hidden), language (en/zh). No applied force or magnitudes.""",
-    "refraction": """Ray diagram across a horizontal interface, including reflection and total internal
-reflection. args: angle (degrees to normal, 1–89), incidentFrom (upperLeft, upperRight, lowerLeft or
+    "refraction": """For a plane mirror give ONLY mirror (horizontal or vertical), incidentFrom
+(source quadrant), angle (degrees to normal), normal and angles (requested marks as booleans),
+language (en/zh). No transmission or indices. For a ray across a horizontal interface, including
+reflection and total internal reflection, args: angle (degrees to normal, 1–89), incidentFrom (upperLeft, upperRight, lowerLeft or
 lowerRight), n1 and n2 (given refractive indices in travel order), medium1 and medium2 (copy given
 names exactly, empty string if unnamed), reflection, normal and angles (booleans for requested marks),
-language (en/zh). The renderer computes the transmitted angle. Never supply invented indices.""",
+language (en/zh). The renderer computes the transmitted angle. Never supply invented indices.
+""" + MEDIUM_NAMES,
     "interval": """Number line, including unions of intervals and rays. args: intervals, an array of
 1–4 separate intervals ordered left to right. Each has lower and includeLower for a finite
 lower bound, upper and includeUpper for a finite upper bound. Include both pairs for a bounded
@@ -389,7 +428,7 @@ interval. For a ray omit the infinite bound AND its flag. Flags are booleans, tr
 closed endpoint. Keep every component on the same number line. Never replace infinity by a number.
 Give the final solution set. Apply any exclusions before listing components. Check each new
 boundary against all conditions. Write a short topic title in the requested language.""",
-    "plane": """Use one of two Cartesian forms. For a quadratic, including a graph with straight lines,
+    "plane": PLANE_LAYERS + """\nFor a quadratic, including a graph with straight lines,
 args contains only curve {coefficients:[a,b,c], domain:[lower,upper] or "auto", features:[]}
 for ax²+bx+c. Use "auto" when no domain was given. Include curve.lines for one or two
 additional lines y=m*x+k as [{slope:m,intercept:k}]. A horizontal line has slope zero.
@@ -721,6 +760,9 @@ needs an arrow per message, even if the participants also form a cycle.
 For a named line or multiple lines over categories use render_geometry series with
 categories, lines:[{name,values}], yLabel. Use chart for individual numeric observations
 and unit conversions. Supply original numbers and use the requested display units as labels.
+For several equations of straight lines, or movement in two coordinates with arrows,
+use render_geometry plane with layers. For reflection at a mirror use refraction with mirror.
+For signed differences relative to one common baseline choose computed_bars with deviations.
 Use projection for the perpendicular from a point to a line specified by x=value or
 y=value. The operation draws the foot, distance and right angle. Use plane with a
 foot construction when the line is defined by two given points.
@@ -786,9 +828,11 @@ Declare each part ONCE as an object with id (unique short string), label (plain 
 (positive, negative, wire, junction, lamp, resistor or switch). A switch must also have open
 (boolean, true for broken contact, false for conducting). Only loads may include ohms. Omit
 ohms and volts entirely unless the user supplies that particular rating. A symbol or an arrow
-needs no assumed value. Keep names free of readings and polarity signs. Preserve specified device names.
+needs no assumed value. The renderer derives ON or OFF for each lamp from its paths.
+Keep names free of readings, states and polarity signs. Preserve specified device names.
 For otherwise identical unnamed parts, distinguish them by the positions given in the request.
 No separate maps or routes.
+""" + CIRCUIT_ORDER + """
 Partition the components before listing them. Keep positive-to-negative order throughout.
 feed starts with the positive terminal and contains ALL common parts before the split,
 including any shared switch, then the split contact. tail contains the merge contact and

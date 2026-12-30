@@ -153,7 +153,15 @@ Hosted Draw and Chat ask a separate model call to read the original operands wit
 
 ## Guard audit
 
+**Guided lessons.** `Science.Physics.product_scale` and `energy_speed_scale` justify the fixed-factor and squared-speed relationships for the corresponding expressions. `series_drop_scale` assumes a shared current. The host binds a worksheet to its principle, formats the steps and projects the ordered series path from the validated supply and resistances. The model still checks the original goal, quantities, units and requested diagram. Only a quoted goal mismatch with all other checks matching is eligible for clarification. Both fresh complete readings must agree. Any remaining disagreement stops the page.
+
+For ordinary continuations with quiz history, the host normalizes case and whitespace for an exact duplicate check through `Guards.disjoint`. The language reviewer separately assesses the new section against the original topic and public history. A prose conflict allows one new draft with the same structure and full review. Neither Lean nor exact string checks establish semantic novelty. The browser owns persistence and resume position.
+
 **Displayed roles and ordered diagrams.** For independent marks with repeated roles, `Annotation.colors_spec` proves that two marks have the same role exactly when they have the same ink. The host assigns the available colors after reserving pointer colors. It checks index bounds and resolves two-party shorthand only when there is a unique recipient. For generated exchanges the shared ordered-row guard compares the sender and recipient at each position with a blind reading. A separate assessment checks paraphrased payloads. For categorical plots, the same ordered-row guard checks the axis, category order, trace names and exact readings. The host fits text and chooses positions on the drawing canvas. Browser editing and export use the resulting ordinary drawing marks.
+
+**Compound diagrams.** In [Geometry.lean](../src/lean/Geometry.lean), `lineMark_spec` checks point membership on a nondegenerate line. `lineMark_unique` proves uniqueness for two independent equations. `directedStep_spec` binds a nonzero displacement to its endpoints. [The layer reader](../src/drawing/layers.py) normalizes equations using exact fractions and compares each set of marks with its equation. The order of the layers may change. The travel order within a route is fixed. Python computes intersections, checks for overlap, clips lines and places labels. `reflectedRay_spec` and `reflectedRay_length` check reversal of the normal component and preservation of squared length. Python chooses the frame and computes trigonometric coordinates. In automatic refraction diagrams, `Intent.spelling` allows an unquoted medium name to take the original source casing only after a second independent reading confirms it. The incident and transmitted roles are distinct. The confirmation protects both indices, direction, angle, requested markings and language. These are algebraic checks on the supplied components. They do not prove the accuracy of the trigonometric approximation or legibility of a rendered mark.
+
+**Derived labels.** `Guards.poweredOnPath_spec` characterizes a lamp on at least one complete path disjoint from the blocked devices. Python enumerates the validated feed, branch and return paths and checks the result against circuit connectivity. Draw and classroom playback derive lamp labels and colors from the same per-device result. The host verifies projected symbols and colors in Draw. Browser layout and legibility still need visual inspection. For a shared bar reference, Python projects each observation to a subtraction with ordered operands. Existing arithmetic and ordered row checks bind the direction, values, names, units and display choices to the independent reading. The model interprets the intended operation and order. The host formats the results.
 
 **Coincident points and interval boundaries.** `Geometry.aligned_spec` checks exact equality of coordinate pairs before the host groups names for display. It also rejects a requested segment with coincident endpoints. Names stay distinct during construction and independent verification. `Geometry.openJoin_spec` characterizes an excluded point shared by neighboring components. `openJoin_missing` proves that neither interval contains it. The host places one mark there and checks the remaining gaps with `endpointGap`.
 
@@ -669,6 +677,23 @@ For a selected object, the reviewer receives the learner's question separately f
 For a selected Chat calculation, the host captures the selection request ID, registered MCP tool, operation, inputs and exact answer after execution. It serializes the arguments in key order and compares the record against the final proposal and result before delivery. [Guards.result_binding_iff](../src/lean/Guards.lean) proves ordered equality and a nonempty list of distinct input keys. The browser uses the same generated rule for the request, operation, tool and answer. For measurements it also compares the selected study, target and any proposed comparison value or switch state. The host owns the MCP registry and JSON representation. The browser owns the current selection and page, delivery timing and removal of obsolete labels. The label applies only to that answer. An old reply without the record has no calculation label.
 
 When a hosted class closes with a self-test after a diagram, the API first reads the original problem without the previous answers. It can request a calculator, identify missing information or choose a qualitative page. The complete prose of a qualitative page still goes through review. For a calculation, the independent statement reader sees the preceding study only when the step history binds that version. The reader checks the diagram as an untrusted part of the presentation. The review keeps the tool's own worked example.
+
+For independent branches the circuit partition and load checks ensure that each
+branch contains a load. `parallelResistors` checks for distinct branch starts,
+one resistor per branch by total count, and no open switch. The host projects
+those starts and roles in route order. `Science.Physics.parallel_current_ratio`
+proves the inverse resistance ratio for a shared potential difference under
+explicit inverse assumptions. The host supplies positive exact resistances
+and uses the voltage across the parallel group after any shared series drop.
+
+A selected resistor is resolved from verified playback boundaries on a complete
+current page. The host projects names, IDs and readings for that group from
+the typed study. The model reads the action and any explicit peer independently
+of the draft. A corrected action requires a matching fresh reading with the
+original selection and study protected. Lean checks the unique implicit peer,
+authorized IDs, agreement and the final measurement binding. The host handles
+legacy schedules, formatting, and diagram layout. Browser checks cover the
+rendered positions, selection lifetime and visible steps.
 
 For a single closed, fully rated path, Draw, lessons and temporary previews use the same ordered device IDs and exact electrical readings. The host binds the voltage, current and resistance labels to the validated route. The closing statement reader receives those IDs and the explanation after the blind operand check. Lean checks the ordered voltage and resistance inputs separately. [Science.lean](../src/lean/Science.lean) proves `series_drop_scale` for a common current. The school circuit model supplies that assumption. The native or generated arithmetic computes each drop and the host checks the sum against the supply. The proof does not certify the model's interpretation of the question or the readability of rendered text.
 

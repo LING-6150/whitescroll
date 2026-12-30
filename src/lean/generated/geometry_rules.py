@@ -188,6 +188,18 @@ def box_gap(l, r, t, b, x, y, u, v):
     return (((r < x) or (y < l)) or ((b < u) or (v < t)))
 
 
+def line_mark(a, b, c, x, y):
+    return ((((0 < a) or (a < 0)) or ((0 < b) or (b < 0))) and (((a * x) + (b * y)) == c))
+
+
+def directed_step(x, y, dx, dy, u, v):
+    return ((((0 < dx) or (dx < 0)) or ((0 < dy) or (dy < 0))) and (((u - x) == dx) and ((v - y) == dy)))
+
+
+def reflected_ray(t, n, u, v):
+    return (((0 < n) or (n < 0)) and ((t == u) and ((0 - n) == v)))
+
+
 def axis_cut(k, c, t, other):
     return (((0 < k) or (k < 0)) and ((other == 0) and ((k * t) == c)))
 

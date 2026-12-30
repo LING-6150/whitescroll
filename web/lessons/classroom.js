@@ -1086,7 +1086,7 @@ export function classroom(ui) {
         ui.chatMode();
       }
       answer.textContent=text;
-      if(computed){
+      if(computed&&!reply.missingInputs){
         label.dataset.calculated=reply.operation;
         label.textContent='Calculated · '+focus.label;
         const reading=$('objectReading');
@@ -1288,12 +1288,18 @@ export function classroom(ui) {
     // An edit may still be waiting for the debounced shelf write. Read the
     // live pages both at submission and when committing the response.
     const pages=()=>owner===book()?ui.state().pages:owner.state?.pages;
-    const material=()=>({
-      ...storyContext(pages(),index),
-      stepHistory:stepHistory(owner,index,pages()),
-      outline:owner.outline.map((name,i)=>i<index?
-        excerpt(pages().find(p=>p.lesson?.index===i)?.name??name,90):name)
-    });
+    const material=()=>{
+      const history=stepHistory(owner,index,pages());
+      const quizzes=!owner.svgOnly&&history?.length===index&&index
+        ?history.map((_,i)=>pages().find(p=>p.lesson?.index===i)?.lesson?.question):[];
+      return {
+        ...storyContext(pages(),index),
+        stepHistory:history,
+        ...(quizzes.length&&quizzes.every(q=>typeof q==='string'&&q.trim())?{priorQuestions:quizzes}:{}),
+        outline:owner.outline.map((name,i)=>i<index?
+          excerpt(pages().find(p=>p.lesson?.index===i)?.name??name,90):name)
+      };
+    };
     const current=material();
     const request={topic:owner.topic,level:owner.level,index,sequential:true,guided:true,sceneVersion:1,
                    slide_count:owner.slideCount??'auto',images,...current};

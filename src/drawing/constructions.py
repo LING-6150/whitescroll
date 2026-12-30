@@ -3,7 +3,7 @@ from fractions import Fraction
 from math import ceil, floor, hypot, isqrt, log10, sqrt
 
 from ..subjects import geometry
-from . import constraints
+from . import constraints, layers
 from .figures import PALETTE, array, fields, fmt, line, mark, number, quadratic_samples, require, text
 from .figures import flag, rational_label
 from ..lean import guards, runtime
@@ -325,6 +325,11 @@ def _clip_line(equation, left, right, low, high):
 
 
 def plane(args):
+    if isinstance(args, dict) and "layers" in args:
+        scene = layers.frame(args)
+        # A marker can carry several names or only its exact coordinates.
+        points = {p:p for p in scene.names}
+        return _coordinate_drawing(points, [], [], [], [], "0", both_axes=True, scene=scene)
     if isinstance(args,dict) and "curve" in args:
         fields(args,"curve")
         return quadratic(args["curve"])
@@ -344,17 +349,21 @@ def plane(args):
     return _coordinate_drawing(_point_labels(points), segments, angles, lengths, guides, origin)
 
 
-def _coordinate_drawing(points, segments, angles, lengths, guides, origin, *, equation=None, both_axes=False):
+def _coordinate_drawing(points, segments, angles, lengths, guides, origin, *, equation=None, both_axes=False, scene=None):
     display = rational_label if both_axes else fmt
 
     # Use one scale in both directions so a right angle stays a right angle.
-    xs,ys = zip((0,0), *points.values(), *((v,0) if k=="x" else (0,v) for k,v in guides))
+    extent = scene.extent if scene else points.values()
+    xs,ys = zip((0,0), *extent, *((v,0) if k=="x" else (0,v) for k,v in guides))
     span = max((max(xs)-min(xs))/9, (max(ys)-min(ys))/6)
     require(not span or span >= Fraction(1,10**12), "Choose larger units for the axes.")
     base = Fraction(10)**floor(log10(float(span))) if span else Fraction(1)
     step = next(k*base for k in (1,2,5,10,20) if k*base >= span)
     fixed = 9+len(segments)+len(angles)+len(lengths)+3*len(points)+2*len(guides)
     fixed += int(equation is not None)
+    if scene:
+        fixed += 2*len(scene.lines)+len(scene.legs)
+        require(fixed+8 <= 64, "Too many layers for the two margin scales.")
     require(fixed + 2*sum(int(min(a)<0)+int(max(a)>0) for a in (xs,ys)) <= 64,
             "Too many marks for one coordinate plane.")
     while True:
@@ -377,6 +386,36 @@ def _coordinate_drawing(points, segments, angles, lengths, guides, origin, *, eq
     if equation is not None:
         segments = [_clip_line(equation, (xl-1)*step, (xh+1)*step, (yl-1)*step, (yh+1)*step)]
     wires = [(xy(a),xy(b)) for a,b in segments]
+    overlays, captions = [], []
+    if scene:
+        for i,(eq,color) in enumerate(scene.lines):
+            a,b,c = eq
+            pair = _clip_line(eq, (xl-1)*step, (xh+1)*step, (yl-1)*step, (yh+1)*step)
+            require(all(runtime.line_mark(*eq,*p) for p in pair), "Clipping changed the line.")
+            start,end = map(xy,pair)
+            require(hypot(*geometry.delta(start,end)) >= 24, "Insufficient visible line length.")
+            for left,right in wires:
+                # Reject strokes that would be indistinguishable at this zoom.
+                dx,dy = geometry.delta(left,right)
+                length = hypot(dx,dy)
+                require(max(abs(dx*(y-left[1])-dy*(x-left[0])) for x,y in (start,end)) >= 5*length,
+                        "Lines are too close to distinguish at this scale.")
+            wires.append((start,end))
+            key = f"eq{i}"
+            caption = _line_caption(-a/b,c/b) if b else "x = "+rational_label(c/a)
+            require(len(caption) <= 24, "The exact equation is too long to display.")
+            overlays.append(mark("line",color,*start,*end,id=key))
+            captions.append((caption,color,key))
+        for i,(p,q,color) in enumerate(scene.legs):
+            start,end = xy(p),xy(q)
+            delta = geometry.delta(start,end)
+            length = hypot(*delta)
+            require(length >= 32, "A route arrow would be too short to see.")
+            wires.append((start,end))
+            # Leave the arrowhead clear of the destination's point marker.
+            if q in points:
+                end = geometry.at(end,delta,-7/length)
+            overlays.append(mark("arrow",color,*start,*end,id=f"leg{i}"))
     guides_xy = []
     for axis, value in guides:
         x,y = xy((value,value))
@@ -401,7 +440,7 @@ def _coordinate_drawing(points, segments, angles, lengths, guides, origin, *, eq
     # Keep labels adjacent to the vertices even where several lines meet.
     labels={}
     for name,p in points.items():
-        if len(name)>3:
+        if scene or len(name)>3:
             continue
         x,y=xy(p)
         dx,dy=(1 if x>=ox else -1),(-1 if y<=oy else 1)
@@ -441,6 +480,7 @@ def _coordinate_drawing(points, segments, angles, lengths, guides, origin, *, eq
                     out.append(line("ink",ox-5,y,ox+5,y))
     for i, (a,b) in enumerate(guides_xy):
         out.append(dict(line("purple",*a,*b), id=f"g{i}"))
+    out.extend(overlays)
     for a,b in segments:
         out.append(line("blue",*xy(a),*xy(b)))
     for point,foot,other in angles:
@@ -453,20 +493,21 @@ def _coordinate_drawing(points, segments, angles, lengths, guides, origin, *, eq
         u,v=leg(point),leg(other)
         corner=geometry.at(start,u,1)
         out.append(line("red",*corner,*geometry.at(corner,v,1),*geometry.at(start,v,1)))
-    rows=len(points)+len(lengths)+len(guides)
+    rows=len(points)+len(lengths)+len(guides)+len(captions)
     require(rows <= 12, "Separate crowded coordinate labels across figures.")
-    pitch=min(44,370/rows)
+    pitch=min(44,370/max(rows,1))
     placed=[]
     for i,(name,p) in enumerate(points.items()):
         x,y=xy(p)
         require(all(hypot(x-u,y-v)>=14 for u,v in placed), "Distinct points are too close at this scale.")
         placed.append((x,y))
-        color=PALETTE[(i+1)%len(PALETTE)]
+        color=scene.colors[p] if scene else PALETTE[(i+1)%len(PALETTE)]
         key="pt"+str(i)
         out.append(mark("circle",color,x,y,6,id=key))
         # Expand the reserved name into a full coordinate pair when there is
         # room. Leave the other points' reservations and scale margins intact.
-        caption=f"{name} ({display(p[0])}, {display(p[1])})"
+        prefix = ", ".join(scene.names[p]) if scene else name
+        caption = (prefix+" " if prefix else "")+f"({display(p[0])}, {display(p[1])})"
         require(len(caption) <= 48, "Shorten point names to fit the complete coordinate label.")
         width=14*len(caption)+6
         if width <= 206:
@@ -494,6 +535,8 @@ def _coordinate_drawing(points, segments, angles, lengths, guides, origin, *, eq
         row = len(points)+len(lengths)+i
         out.append(label(785,200+(row-(rows-1)/2)*pitch,206,
                          f"{axis} = {fmt(value)}","purple",owner=f"g{i}"))
+    for i,(caption,color,key) in enumerate(captions,len(points)):
+        out.append(label(785,200+(i-(rows-1)/2)*pitch,206,caption,color,owner=key))
     return out, ", ".join(lengths)
 
 

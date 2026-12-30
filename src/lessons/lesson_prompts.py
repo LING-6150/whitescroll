@@ -628,7 +628,15 @@ def selection_context(selection):
             f"{principle} Flag any conflict between the drawing and the physics.\n" + as_text(focus) + "\n")
 
 
-def tutor_messages(data, detailed=False, *, plot=False):
+def _selected_branches(data):
+    from ..subjects.circuits import branch_context
+    study = data.get("lessonState", {}).get("currentStudy")
+    target = data.get("selection", {}).get("target")
+    if study and target:
+        return branch_context(study, target)
+
+
+def tutor_messages(data, detailed=False, *, plot=False, branches=None):
     # Bound each request independently of the number of pages and saved turns.
     reference = {k: data[k] for k in ("topic", "level", "outline", "page", "context")}
     reference["outline"] = reference["outline"][:650]
@@ -648,7 +656,12 @@ def tutor_messages(data, detailed=False, *, plot=False):
     messages = [{"role": "system", "content": instructions}]
     # Prioritize recent turns. Limit multibyte text in the 4k-token local slot.
     focus = selection_context(data["selection"]) if "selection" in data else ""
-    if "lessonState" in data:
+    if branches:
+        # A private reading needs the verified group alone. Exclude prior
+        # studies, edited cues and unverified prose from this projection.
+        reference.pop("context", None)
+        focus = "Checked parallel branches (labels are names only)\n" + as_text(branches) + "\n"
+    elif "lessonState" in data:
         # Keep the current state beside this turn, after older answers. The
         # server built this summary from checked steps, never a client summary.
         focus = "Current lesson data\n" + as_text(data["lessonState"]) + "\n" + focus
@@ -660,7 +673,7 @@ def tutor_messages(data, detailed=False, *, plot=False):
                   "Original lesson: vertex (2, -1). Keep the two graphs distinct.\n")
     budget = 5800 - len(encode(reference)) - len(data["question"].encode()) - len(focus.encode())
     pairs = []
-    for turn in reversed(data["history"]):
+    for turn in reversed([] if branches else data["history"]):
         label = f'Page: {turn["page"]}\n{turn["question"]}'
         remaining = min(1150, budget - len(label.encode()))
         if remaining < 80:
@@ -704,7 +717,8 @@ def request_for(kind, data, detailed=False, *, hosted=False):
     if kind == "chat":
         can_draw = data.get("board") and not object_question(data)
         plot = can_draw and not data.get("visuals") and requests_plot(data["question"])
-        messages = tutor_messages(data, detailed, plot=plot)
+        branches = _selected_branches(data)
+        messages = tutor_messages(data, detailed, plot=plot, branches=branches)
         if object_question(data):
             from ..mcp_tools import OPERATION_TOOLS, planner_tools
             mode = "study" if "target" in data["selection"] else "object"
@@ -715,7 +729,16 @@ Use compose_reply with op answer and args {"answer":"..."} only for qualitative 
 for missing facts. Never compute in prose. Never introduce measurements, infer links from proximity or
 write a numeric answer yourself. Use the original inputs and leave the result to the tool.
 """
-            if mode == "study":
+            if mode == "study" and branches:
+                instructions += """The selected resistor is in a checked parallel group. Use measure_study
+with op study_reading for all readings and comparisons, even why questions about a ratio,
+a disputed premise, an implicit comparison, or missing ratings. Supply only args.branch
+(current, resistance or compare) and args.language (en or zh). For compare include args.peer
+only if the user identifies a particular other branch, using its exact ID. Otherwise omit peer.
+The tool resolves the only possible peer or asks for the missing information. Never choose
+a peer from the claimed ratio. Use compose_reply only for a purely qualitative explanation
+without measurements or comparisons. No changes or hypothetical readings are available here."""
+            elif mode == "study":
                 instructions += """For any reading or change call measure_study with op study_reading.
 Use a brief title of at most 40 characters. Keep the question and diagram details out of the title.
 The application has already bound the checked study and selected target. Do not return either.
@@ -752,7 +775,7 @@ for a qualitative reply or a request for missing information."""
                 messages[-1]["content"] += "\nUse [DRAW]. Copy these exact [ARROWS] lines:" + commands
                 request["grammar"] = ("root ::= sketch\n" + SKETCH_GRAMMAR.replace("MIN", "0")
                                       .replace(r'("\n" arrow){0,'+str(VECTORS_PER_STAGE)+'}', json.dumps(commands)))
-        if "lessonState" in data:
+        if "lessonState" in data and not branches:
             messages[0]["content"] += """
 Use the latest lesson data for this question. pastSteps lists complete pages in order,
 through at most currentPage (one-based). Only currentStudy describes the current diagram.
@@ -773,7 +796,8 @@ between edited prose and computed values. Distinguish proposed changes from save
         svg = data.get("svg", False)
         guided = data.get("guided", False)
         from . import calculation
-        instructions = (calculation.instructions() if calculation.uses_call(data)
+        instructions = (calculation.CONTINUATION if calculation.followup(data) else
+                        calculation.instructions() if calculation.uses_call(data)
                         else slide_instructions(detailed))
         if data.get("pastSteps"):
             instructions += """
@@ -903,8 +927,13 @@ def api_instructions(kind, data, detailed, *, compact_measured=False):
             if layout == "recall":
                 step.update(say="full spoken question about a specific earlier step", label="short question",
                             fact="answer and reason")
-                rules += (" Ask a complete question about a different earlier step in each spoken sentence. "
-                          "Use at least 6 characters per question. Keep answers in the card facts.")
+                if data.get("priorQuestions"):
+                    step["say"] = "new conceptual question applying an earlier idea"
+                    rules += (" Apply a different earlier idea in each question. Never ask for a "
+                              "number or a supplied fact. Use a new scenario for the final quiz.")
+                else:
+                    rules += " Ask a complete question about a different earlier step in each spoken sentence."
+                rules += " Use at least 6 characters per question. Keep answers in the card facts."
             if data.get("svg"):
                 step.pop("add", None)
                 prior = data.get("priorStudy", {})
@@ -1009,6 +1038,11 @@ readings in your spoken steps, cards or quiz."""
             prose = {k:shape.pop(k) for k in ("steps","notes","example","question","answer") if k in shape}
             if "example" in prose:
                 prose["example"] = "concrete situation without numbers or computation"
+            if calculation.followup(data):
+                return ("\nUse exactly this one-page format with calculation set to null. "
+                        "Use the assigned layout. Keep the total spoken length between 40 and 540 characters. "
+                        "Use a distinct quiz question and a substantive answer. Use icon \"-\".\n" +
+                        as_text(dict(shape, calculation=None, **prose)) + ". " + rules)
             header = as_text(shape)
             call = as_text(dict(shape, calculation=dict(op="operation", args={}, language="en")))
             return ("\nProduce ONE page in the topic's language. Follow the assigned layout. "

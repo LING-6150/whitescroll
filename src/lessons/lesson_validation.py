@@ -193,6 +193,14 @@ def normalize_request(kind, data):
     # A guided topic can include verbatim text to annotate, including repeated spaces.
     topic = verbatim if kind == "chat" or (kind == "lesson" and data.get("sceneVersion")) else clean
     base = {"topic": topic(data.get("topic"), 200), "level": data["level"]}
+    if "priorQuestions" in data:
+        questions = data["priorQuestions"]
+        if (kind != "lesson" or data.get("sequential") is not True or data.get("svg")
+                or not isinstance(questions, list) or not questions
+                or len(questions) != data.get("index") or len(questions) >= MAX_SLIDES
+                or not isinstance(data.get("stepHistory"), list) or len(data["stepHistory"]) != len(questions)):
+            raise ValueError("Include one quiz per completed ordinary lesson in order.")
+        base["priorQuestions"] = [clean(question, 250) for question in questions]
     if "lessonIndex" in data and (kind != "chat" or "stepHistory" not in data):
         raise ValueError("A current lesson index requires board chat and its public steps.")
     if "stepHistory" in data and kind != "chat" and (kind != "lesson" or data.get("sequential") is not True):
@@ -229,7 +237,8 @@ def normalize_request(kind, data):
         state = base.get("lessonState", {}).get("currentStudy")
         if not state:
             raise ValueError("Study selection requires the complete current page.")
-        marks = playback(state, state["version"])
+        boundaries = [s["strokes"] for s in data["stepHistory"][-1]["steps"]]
+        marks = playback(state, state["version"], boundaries=boundaries)
         i = base["selection"].pop("markIndex")
         if i >= len(marks):
             raise ValueError("Selected mark is outside the current study.")
@@ -285,6 +294,10 @@ def normalize_request(kind, data):
                     raise ValueError("Step history requires guided scene version 1.")
                 from .lesson_history import summarize
                 base.update(summarize(data["stepHistory"], index, svg, base.get("priorStudy")))
+                if layout == "recall" and base.get("priorQuestions"):
+                    purpose = ("Apply ideas from the opening to a new situation. Ask short conceptual "
+                               "questions about distinct earlier ideas. Give reasons in the card facts. "
+                               "Make the final quiz a different inference from every card and prior quiz.")
             # Keep the opening and previous notes for narrative continuity and older clients.
             opening = clean(data.get("opening", ""), 240, True) if index else ""
             previous = clean(data.get("previous", ""), 220, True) if index else ""

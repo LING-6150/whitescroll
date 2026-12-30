@@ -304,7 +304,7 @@ def measurement_inputs(value):
     require(value["op"] == "study_reading", "Expected a study reading.")
     verbatim(value["title"], 110)
     args = value["args"]
-    fields(args, "study target", "value open language")
+    fields(args, "study target", "value open language branch peer")
     language = args.get("language", "en")
     require(language in ("en","zh"), "Choose en or zh for measured narration.")
     study, target = args["study"], verbatim(args["target"], 8)
@@ -316,6 +316,12 @@ def measurement_inputs(value):
     switch = study["op"] == "circuit" and data.get("components", {}).get(target) == "switch"
     require("value" not in args if switch else "open" not in args,
             "Use open only for a switch and value only for a numeric input.")
+    if "branch" in args or "peer" in args:
+        require(study["op"] == "circuit" and not switch and "value" not in args and
+                args.get("branch") in circuits.BRANCH_READINGS, "Choose a read-only parallel branch measurement.")
+        if "peer" in args:
+            require(args["branch"] == "compare" and verbatim(args["peer"], 8) != target,
+                    "Compare the selected resistor to a different branch.")
     if "value" in args:
         number(args["value"])
     if "open" in args:
@@ -329,6 +335,9 @@ def measure(value):
     study, target, language, switch = measurement_inputs(value)
     snapshot(study, study["version"])
     args, data = value["args"], study["args"]
+    if "branch" in args:
+        return circuits.branch_reading(data, target, args["branch"], args.get("peer"), language == "zh")
+
     def comparison(result, updated):
         from ..lessons.readings import bind
         from ..lessons.study import render

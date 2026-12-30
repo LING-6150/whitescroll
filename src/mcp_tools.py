@@ -11,17 +11,19 @@ from .planner import (
     CLARIFICATIONS, INPUT, PORT, SCHEMA, STRING, VISUAL_CARDS, clean, encode, normalize, obj, validate, verbatim, visual_cards,
 )
 from .engine import text_verification
-from .engine.operation_spec import BAR_FORMS, FLOW_NAMES, MARK_OWNERS, NETWORK_SCOPE, OPERATIONS, REFERENCE_SCOPE
+from .engine.operation_spec import (
+    BAR_FORMS, CIRCUIT_ORDER, FLOW_NAMES, MARK_OWNERS, MEDIUM_NAMES, NETWORK_SCOPE, OPERATIONS, REFERENCE_SCOPE,
+)
 from .lean import guards, linear
 from .engine.operations import (
     MAX_MARKS, compose_board, compose_cards, compose_reply, request_clarification, render_geometry, render_plot,
     render_algebra, render_derived_chart, render_relationships, render_shadow, validate_drawing,
 )
 from .drawing import board, constraints, graphics
-from .subjects import calculations, library, science
+from .subjects import calculations, circuits, library, science
 from .mcp.core import Tool, operation_schema, optional, sequence, text
 from .mcp.visual import (
-    ARRAY_DRAWING, CHECKED, COMPUTED_BARS, INTERCEPTS, LIBRARY_RESULT, MEASURED, PYTHON_RESULT, READING, SKETCH,
+    ARRAY_DRAWING, CHECKED, COMPUTED_BARS, DEVIATIONS, INTERCEPTS, LIBRARY_RESULT, MEASURED, PYTHON_RESULT, READING, SKETCH,
     SCIENCE_RESULT, SKETCH_ID, SKETCH_LINK, VISUAL_GRAPHIC, VISUAL_PLAN, calculation_schema, cards_schema, composition_schema,
     geometry_schema, library_schema, plot_schema, relationship_schema, science_schema, shadow_schema,
 )
@@ -86,6 +88,9 @@ CHAT["if"] = {"required": ["stepHistory"]}
 CHAT["then"] = {"properties": {"board": {"const": True}}}
 LESSON = optional(LESSON, guided={"type": "boolean"}, sceneVersion={"type": "integer", "const": 1},
                   priorStudy=STUDY,
+                  priorQuestions={"type":"array", "items":text(250), "minItems":1, "maxItems":MAX_SLIDES-1,
+                                  "description":"For ordinary guided continuations include one public quiz "
+                                                "question per complete earlier page in stepHistory order."},
                   stepHistory={"type": "array", "items": PAST_PAGE, "maxItems": MAX_SLIDES - 1,
                                "description": "All earlier guided pages in order. Copy step IDs, cumulative strokes, "
                                               "short public cues and any studies. Repeat the last study as priorStudy."})
@@ -102,7 +107,8 @@ PAGE = optional(
     imageCue=obj(first={"type":"integer","minimum":0,"maximum":5}, containsAnswer={"type":"boolean"}),
     steps={"type":"array","minItems":2,"maxItems":6,"items":STEP},
     drawing={"type":"array", "maxItems":MAX_MARKS,
-             "items":{"oneOf":[SLIDE_MARK,optional(SKETCH_LINK,arrow={"type":"boolean"})]},
+             "items":{"oneOf":[SLIDE_MARK,optional(SKETCH_LINK,arrow={"type":"boolean"},
+                                                   wire={"enum":["out","in","lead"]})]},
              "description":"Validated strokes for a 400 by 400 SVG. Local IDs bind labels and links."},
     icons={"type":"array","items":{"type":["string","null"]}})
 REPLY = optional(obj(answer=STRING), expand={"type": "boolean"}, graphic=VISUAL_GRAPHIC,
@@ -340,15 +346,15 @@ def verification_contract(name, component=None):
         return reading_tool(description + " or status unclear.", STATEMENT_READING,
                             contract=obj(reading={"anyOf":[*choices, UNCLEAR]}))
     elif name == OPERANDS_TOOL and component in (
-            "itemCount", "exchanges", "categoryPlot",
-            "chartType", "readings", "plotMeasure", "quantities", "outputs", "switchState", "studyAction",
+            "itemCount", "exchanges", "categoryPlot", "layers", "rows", "deviations", "mirror",
+            "chartType", "readings", "plotMeasure", "quantities", "outputs", "switchState", "studyAction", "branchQuestion",
             "traces", "turnsOnly", "segments", "rightAngle", "intervals", "curve", "translations", "incline", "refraction", "cast",
             "cuts", "steps", "boundary"):
         schema = OPERAND_READING
     elif name == MARKS_TOOL and component in ("characters", "literals"):
         schema = MARK_READING
     elif name == RELATIONS_TOOL and component in (
-            "pairs", "services", "gates", "branches", "flowEnds", "flowTopology", "flowStops", "flowSections",
+            "pairs", "services", "gates", "devicePaths", "branches", "flowEnds", "flowTopology", "flowStops", "flowSections",
             "networkOwners", "flowLinks", "flowOwnership", "flowDisplay", "flowUsage"):
         schema = RELATION_READING
     else:
@@ -367,6 +373,8 @@ def verification_contract(name, component=None):
         selected = [row for row in selected if "calculation" not in row["properties"]]
     elif name == OPERANDS_TOOL and component == "quantities":
         selected = [row for row in selected if "outputs" not in row["properties"]]
+    elif name == OPERANDS_TOOL and component == "rows":
+        selected = [row for row in selected if "deviations" not in row["properties"]]
     elif name == OPERANDS_TOOL and component == "traces":
         # Only an individual trace has a choice of which vertices to mark.
         # Multi-trace readings keep the original closed set of fields.
@@ -374,6 +382,9 @@ def verification_contract(name, component=None):
     elif name == OPERANDS_TOOL and component in ("chartType", "readings"):
         required = "change" if component == "chartType" else "orientation"
         selected = [row for row in selected if required in row["properties"]]
+    elif name == RELATIONS_TOOL and component == "devicePaths":
+        # Keep legacy partial readings available to explicit MCP clients.
+        selected = [row for row in selected if "volts" in row["properties"]]
     elif component == "pairs":
         selected = [row for row in selected if row["properties"].keys() == {"pairs", "directed"}]
     if len(selected) != 1:
@@ -423,7 +434,7 @@ TOOLS = {
     NETWORK_TOOL: reading_tool("Check the directed edges of a network, required junctions, decision outcomes "
                                 "and any requested key. Use an empty caption for each plain edge.", NETWORK_READING, relations=_relations),
     OPERANDS_TOOL: reading_tool("Check an independent reading of a requested list size, a sequence of messages, categorical traces, polygon boundary, right angles, labeled sides, rectangular corner cuts or measured steps, bar values and changes, pie sectors, scatter samples and guides, chart form, plot subjects and measurement scales, motion, part/total pairs, interval bars, "
-                                 "steps, curves, line coefficients and intercept names, per-category arithmetic, "
+                                 "steps, curves, Cartesian layers, line coefficients and intercept names, per-category arithmetic, "
                                  "guides, reflections, translations, scale readings, named numeric formula inputs, "
                                  "requested output symbols, study input edits, switch positions, inclined planes, refraction, point shadows or region dimensions. Include a verbatim excerpt.", OPERAND_READING),
     COMPONENT_TOOL: reading_tool("Validate a proposed clarification, compound list entry, heading, caption roles, explanation citations, shadow geometry, coordinate axis, evidence component, link direction, assessments of visible subjects, categories by occurrence ID, a pair of junction names and roles, or an insertion. "
@@ -434,10 +445,16 @@ TOOLS = {
                            "Set drawLine true only if requested. The tool solves for and verifies each point.",
                            operation_schema(dict(intercepts=obj(**INTERCEPTS))), CHECKED, render_algebra),
     "render_derived_chart": Tool("Use computed_bars for a " + OPERATIONS["computed_bars"],
-                                 operation_schema(dict(computed_bars=obj(**COMPUTED_BARS))), CHECKED, render_derived_chart),
+                                 operation_schema(dict(computed_bars={"oneOf":[obj(**COMPUTED_BARS),obj(**DEVIATIONS)]})), CHECKED, render_derived_chart),
     GEOMETRY_TOOL: Tool("Use incline for a sliding block force diagram (angle from horizontal), refraction "
                         "for light at a horizontal boundary (angle to normal, n1 and medium1 on incident side). "
-                        "For axis intercepts use render_algebra. For per-category arithmetic use render_derived_chart. "
+                        + MEDIUM_NAMES + " "
+                        "Use a short topic title in the request language. Put equations only in the operands. "
+                        "For a plane mirror give mirror (horizontal or vertical), incidentFrom, angle, normal, angles, language only. "
+                        "Use render_algebra for intercepts on one line. For several lines or ordered coordinate "
+                        "movements use plane with layers and intersections. Line layers use a*x+b*y=c and marks "
+                        "(xIntercept and/or yIntercept). Route layers use start, signed steps and labels. "
+                        "For per-category arithmetic use render_derived_chart. "
                         + BAR_FORMS + " Use bars for consecutive changes. Pass "
                         "original readings and the initial value for differences, null for direct values. "
                         "Use initial and signed changes only for one running total where each result becomes the "
@@ -492,7 +509,8 @@ TOOLS = {
                             "logic for Boolean gates with computed wire levels, flow for complete physical paths, "
                             "circuit for one DC supply. " + FLOW_NAMES + " For circuits prefer "
                             "feed, branches and tail. Declare each part once with id, label and role. "
-                            "Specify open on each switch. Branches are ordered arrays of parts. "
+                            "Specify open on each switch. The renderer labels lamp states from complete paths. "
+                            "Branches are ordered arrays of parts. " + CIRCUIT_ORDER + " "
                             "In a single loop put only the positive terminal in feed and the negative "
                             "terminal in tail. Put all loads and switches together in the one branch. "
                             "Alternatively supply complete positive-to-negative routes with labels, "
@@ -500,7 +518,7 @@ TOOLS = {
                             "Omit ohms and volts for unrated parts. No inference or board changes.",
                             relationship_schema(), graphics.OUTPUT, render_relationships),
     "render_plot": Tool("Draw a chart, wave, function, rotary example or measured vectors. " + BAR_FORMS + " "
-                        "For per-category arithmetic use render_derived_chart. For linear intercepts use render_algebra. "
+                        "For per-category arithmetic use render_derived_chart. For intercepts on one line use render_algebra. "
                         "Line charts join numeric samples. For axis conversions use the original numeric "
                         "pairs with the target units on xLabel and yLabel. Omit unnamed axes. For jumps between constant levels with endpoint "
                         "membership use render_geometry with piecewise. Use chart with "
@@ -529,16 +547,19 @@ TOOLS = {
                           "measurements only. Constant acceleration returns named readings for final velocity v "
                           "and displacement Δx. For a replacement use the original series order and zero-based index.",
                           science_schema(), SCIENCE_RESULT, science.solve),
-    "measure_study": Tool("Read a point, series resistor, switch, constant speed or worksheet input. For trajectories "
+    "measure_study": Tool("Read a point, resistor, switch, constant speed or worksheet input. For a conducting "
+                          "parallel resistor use branch current, resistance or compare. Supply peer only for an "
+                          "explicit comparison target, by ID. This is read-only. For trajectories "
                           "use v0 or v1 for the first or second speed, or pair to read both. Supply the original study and "
                           "target unless bound by the UI. Omit value and open for a reading. For a switch change "
                           "set open to true to open or false to close. For a numeric change set only value in the "
                           "displayed unit. The comparison leaves the board unchanged.",
                           operation_schema(dict(study_reading=optional(obj(study=STUDY,target=SKETCH_ID),
                               value={"type":"number","minimum":-1000000,"maximum":1000000},
+                              branch={"type":"string","enum":list(circuits.BRANCH_READINGS)}, peer=SKETCH_ID,
                               open={"type":"boolean"},language={"enum":["en","zh"]})
                               | {"not":{"required":["open","value"]}})),
-                          optional(READING,trend=obj(metric={"enum":["current","secant","tangent","paths","gap"]},
+                          optional(READING,missingInputs={"const":True},trend=obj(metric={"enum":["current","secant","tangent","paths","gap"]},
                               before=STRING, after=STRING, direction={"enum":["lower","same","higher"]}),
                               preview=optional(obj(drawing=PAGE["properties"]["drawing"],
                               cues=sequence(obj(text=text(178),strokes={"type":"integer","minimum":0,"maximum":64}),4,4)),

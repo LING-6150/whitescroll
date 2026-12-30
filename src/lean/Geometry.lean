@@ -340,6 +340,63 @@ theorem swapped_bar_values (a b : R) : a+b = b+a ∧ a*b = b*a := by grind
 def nonzero {A B} (ord : Order A B) (zero x : A) :=
   ord.either (ord.lt zero x) (ord.lt x zero)
 
+-- Bind every coordinate annotation to its own supporting line. Scaling
+-- all coefficients changes neither the line nor its labelled points.
+def lineMark {A B} (o : Ops A) (ord : Order A B) (zero a b c x y : A) :=
+  ord.both (ord.either (nonzero ord zero a) (nonzero ord zero b))
+    (ord.eq (o.add (o.mul a x) (o.mul b y)) c)
+
+theorem lineMark_spec (a b c x y : Int) :
+    lineMark ops intOrder 0 a b c x y = true ↔
+    (a ≠ 0 ∨ b ≠ 0) ∧ a*x+b*y = c := by
+  simp [lineMark, nonzero, ops, intOrder]
+  omega
+
+theorem lineMark_unique (a b c d e f x y u v : Int)
+    (independent : a*e ≠ b*d)
+    (one : lineMark ops intOrder 0 a b c x y = true)
+    (two : lineMark ops intOrder 0 d e f x y = true)
+    (three : lineMark ops intOrder 0 a b c u v = true)
+    (four : lineMark ops intOrder 0 d e f u v = true) : x = u ∧ y = v := by
+  have h := (lineMark_spec ..).mp one
+  have i := (lineMark_spec ..).mp two
+  have j := (lineMark_spec ..).mp three
+  have k := (lineMark_spec ..).mp four
+  have hx : (a*e-b*d)*(x-u) = 0 := by grind
+  have hy : (a*e-b*d)*(y-v) = 0 := by grind
+  have nz : a*e-b*d ≠ 0 := by omega
+  have := (Int.mul_eq_zero.mp hx).resolve_left nz
+  have := (Int.mul_eq_zero.mp hy).resolve_left nz
+  omega
+
+-- A path is an ordered sequence of nonstationary displacements. The
+-- checked difference is oriented. An unordered edge cannot attest to it.
+def directedStep {A B} (o : Ops A) (ord : Order A B) (zero x y dx dy u v : A) :=
+  ord.both (ord.either (nonzero ord zero dx) (nonzero ord zero dy))
+    (aligned ord (o.sub u x) (o.sub v y) dx dy)
+
+theorem directedStep_spec (x y dx dy u v : Int) :
+    directedStep ops intOrder 0 x y dx dy u v = true ↔
+    (dx ≠ 0 ∨ dy ≠ 0) ∧ u = x+dx ∧ v = y+dy := by
+  simp [directedStep, aligned, nonzero, ops, intOrder]
+  omega
+
+-- Tangential travel is preserved and normal travel reversed. Use the
+-- interface frame, so this law applies in every incident quadrant.
+def reflectedRay {A B} (o : Ops A) (ord : Order A B) (zero t n u v : A) :=
+  ord.both (nonzero ord zero n) (aligned ord t (o.sub zero n) u v)
+
+theorem reflectedRay_spec (t n u v : Int) :
+    reflectedRay ops intOrder 0 t n u v = true ↔ n ≠ 0 ∧ u = t ∧ v = -n := by
+  simp [reflectedRay, aligned, nonzero, ops, intOrder]
+  omega
+
+theorem reflectedRay_length (t n u v : Int)
+    (valid : reflectedRay ops intOrder 0 t n u v = true) :
+    u*u+v*v = t*t+n*n := by
+  obtain ⟨_,rfl,rfl⟩ := (reflectedRay_spec ..).mp valid
+  grind
+
 def barChecks {A B} (o : Ops A) (ord : Order A B) (zero hundred a b value : A) :=
   [("add", ord.eq (o.sub value b) a),
    ("subtract", ord.eq (o.add value b) a),
@@ -793,6 +850,12 @@ def python : String :=
   "def axis_turn(a, b):\n    return " ++ axisTurn ord "a" "b" ++ "\n\n\n" ++
   "def box_gap(l, r, t, b, x, y, u, v):\n    return " ++
     boxGap ord "l" "r" "t" "b" "x" "y" "u" "v" ++ "\n\n\n" ++
+  "def line_mark(a, b, c, x, y):\n    return " ++
+    lineMark o ord "0" "a" "b" "c" "x" "y" ++ "\n\n\n" ++
+  "def directed_step(x, y, dx, dy, u, v):\n    return " ++
+    directedStep o ord "0" "x" "y" "dx" "dy" "u" "v" ++ "\n\n\n" ++
+  "def reflected_ray(t, n, u, v):\n    return " ++
+    reflectedRay o ord "0" "t" "n" "u" "v" ++ "\n\n\n" ++
   "def axis_cut(k, c, t, other):\n    return " ++ axisCut o ord "0" "k" "c" "t" "other" ++
   "\n\n\ndef same_line(a, b, c, d, e, f):\n    return " ++
     sameLine o ord "0" "a" "b" "c" "d" "e" "f" ++ "\n\n\n" ++

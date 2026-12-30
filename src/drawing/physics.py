@@ -8,6 +8,7 @@ from . import constraints
 from .figures import array, exact, fields, flag, line, mark, number, rational_label, require, text
 
 SIDES = ("left", "right")
+MIRRORS = ("horizontal", "vertical")
 QUADRANTS = ("upperLeft", "upperRight", "lowerLeft", "lowerRight")
 HEIGHTS = ("sourceHeight", "blockerBottom", "blockerTop", "screenHeight")
 DISTANCES = ("sourceDistance", "receiverDistance")
@@ -91,8 +92,47 @@ def incline(args):
     return drawing, ""
 
 
+def _mirror(args):
+    """The incident quadrant specifies a source position, not a travel vector."""
+    fields(args, "mirror incidentFrom angle normal angles language")
+    angle, theta, zh = _angle(args)
+    quadrant = _choice(args["incidentFrom"], QUADRANTS)
+    horizontal = _choice(args["mirror"], MIRRORS) == "horizontal"
+    sx = 1 if quadrant in ("upperLeft", "lowerLeft") else -1
+    sy = 1 if quadrant in ("upperLeft", "upperRight") else -1
+    tangent, normal = (1, 1j) if horizontal else (1j, 1)
+    t, n = (sx, sy) if horizontal else (sy, sx)
+    t, n = t*sin(theta), n*cos(theta)
+    incident = t*tangent+n*normal
+    reflected = t*tangent-n*normal
+    u, v = ((reflected.real, reflected.imag) if horizontal else
+            (reflected.imag, reflected.real))
+    require(rules.reflected_ray(t, n, u, v), "The reflected direction is inconsistent.")
+    center = 290+200j
+    extent = (259 if horizontal else 173)*tangent
+    out = [mark("line", "ink", *_xy(center-extent), *_xy(center+extent), id="mirror")]
+    if flag(args["normal"]):
+        out.extend(_dashes(center-174*normal, center+174*normal, 21, "ink"))
+    angles = flag(args["angles"])
+    base = -normal if n > 0 else normal
+    for key, color, label, direction, y, radius in (
+            ("incident", "orange", "入射光" if zh else "Incident", -incident, 112, 74),
+            ("reflect", "purple", "反射光" if zh else "Reflected", reflected, 184, 107)):
+        end = center + direction*min(246, 169/max(abs(direction.imag), 0.01))
+        a, b = (end, center) if key == "incident" else (center, end)
+        out.append(_arrow(key, color, a, b))
+        if angles:
+            out.append(_arc(center, radius, base, direction, color))
+            label += "  " + exact(angle) + "°"
+        _key(out, key, color, label, y)
+    _key(out, "mirror", "ink", "平面镜" if zh else "Plane mirror", 256)
+    return out, ""
+
+
 def refraction(args):
     """Incidence and transmission angles are relative to the interface normal."""
+    if isinstance(args, dict) and "mirror" in args:
+        return _mirror(args)
     fields(args, "angle incidentFrom n1 n2 medium1 medium2 reflection normal angles language")
     angle, theta, zh = _angle(args)
     quadrant = _choice(args["incidentFrom"], QUADRANTS)

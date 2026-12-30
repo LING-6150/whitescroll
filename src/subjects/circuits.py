@@ -1,11 +1,13 @@
 """Physical routes, electrical roles and exact currents for one ideal DC supply."""
+from fractions import Fraction
 from typing import NamedTuple
 
 from ..drawing.figures import InvalidFigure, array, fields, flag, fmt, number, require
-from ..lean import guards
+from ..lean import guards, runtime as rules
 from ..planner import verbatim
 
 COMPONENTS = guards.COMPONENTS
+BRANCH_READINGS = ("current", "resistance", "compare")
 INTERIOR = tuple(v for v in COMPONENTS if v not in ("positive", "negative"))
 
 
@@ -15,11 +17,25 @@ def symbol(role, is_blocked):
     return role
 
 
+class Parallel(NamedTuple):
+    ids: tuple[str, ...]
+    voltage: Fraction | None
+    resistance: dict[str, Fraction]
+    current: dict[str, Fraction]
+
+
 class State(NamedTuple):
     labels: dict
     types: dict
     prefix: int
     suffix: int
+    parallel: Parallel | None = None
+    lamps: dict[str, bool] | None = None
+
+    def color(self, key, default):
+        if self.lamps and key in self.lamps:
+            return "green" if self.lamps[key] else "red"
+        return default
 
     def symbol(self, key, blocked):
         return symbol(self.types[key], key in blocked)
@@ -249,6 +265,15 @@ def solve(args, paths, names, blocked, *, compact=False):
         require(guards.loaded_branch(list(ids), loads), "Each branch needs a load. Short circuits are unsupported.")
     active = [ids for ids, live in zip(branches, conducting(paths, blocked), strict=True) if live]
     connected = leads.union(*active) if active else set()
+    # Use the complete path, including any switches on shared leads. Preserve
+    # the source name and keep the derived state out of the saved operands.
+    lamps = {}
+    for key in loads:
+        if types.get(key) == "lamp":
+            on = any(guards.powered_on_path(path, blocked, [key]) for path in paths)
+            require(on == (key in connected), "Lamp state and branch connectivity disagree.")
+            lamps[key] = on
+            labels[key] += " · ON" if on else " · OFF"
     known = volts is not None and connected.intersection(loads) <= resistance.keys()
     rated_series = known and len(active) == len(paths) == 1
     # Use the validated input numbers for ratings, even with no current.
@@ -263,16 +288,31 @@ def solve(args, paths, names, blocked, *, compact=False):
         _, current, drops = measured
         for key, drop in drops.items():
             labels[key] += f" · {fmt(current)} A · {args['ohms'][key]} Ω · {fmt(drop)} V"
-        return State(labels, types, prefix, suffix)
+        return State(labels, types, prefix, suffix, lamps=lamps)
+    # Each path spans the same two junctions. With a series load the
+    # supply rating alone cannot determine the potential between them.
+    voltage = None if leads.intersection(loads) else volts
     current = {}
     if active and known:
         series = sum(resistance.get(k, 0) for k in leads)
         totals = [sum(resistance.get(k,0) for k in ids) for ids in active]
         parallel = 1 / sum(1 / r for r in totals)
         total = volts / (series + parallel)
+        voltage = rules.product(total, parallel)
         current.update({k: total for k in leads})
         for ids, r in zip(active, totals):
-            current.update({k: total*parallel/r for k in ids})
+            branch_current = rules.product(voltage, 1 / r)
+            current.update({k: branch_current for k in ids})
+    readings = None
+    devices = tuple(k for k in flat if k in loads)
+    if types and guards.parallel_resistors([row[0] for row in interiors],
+                                           [types[k] for k in devices], blocked):
+        ratings = {k: resistance[k] for k in devices if k in resistance}
+        # A missing rating on a sibling does not hide a known branch
+        # current at a known voltage.
+        if voltage is not None and not known:
+            current.update({k: rules.product(voltage, 1 / r) for k, r in ratings.items()})
+        readings = Parallel(devices, voltage, ratings, {k: current[k] for k in devices if k in current})
     for k in loads:
         if not active or k not in leads and not any(k in ids for ids in active):
             labels[k] += " · 0 A"
@@ -280,7 +320,89 @@ def solve(args, paths, names, blocked, *, compact=False):
             labels[k] += " · "+fmt(current[k])+" A"
         if k in resistance and not compact:
             labels[k] += f" · {args['ohms'][k]} Ω"
-    return State(labels, types, prefix, suffix)
+    return State(labels, types, prefix, suffix, readings, lamps)
+
+
+def parallel_readings(args):
+    if "components" not in args:
+        return None
+    return solve(args, args["routes"], args["labels"], args.get("blocked", []), compact=True).parallel
+
+
+def branch_context(study, target):
+    """A projection of one completed study. Captions identify components only."""
+    if study["op"] != "circuit":
+        return None
+    args = study["args"]
+    branches = parallel_readings(args)
+    if not branches or target not in branches.ids:
+        return None
+    rows = {}
+    for key in branches.ids:
+        row = rows[key] = dict(label=args["labels"][key])
+        if key in branches.resistance:
+            row["ohms"] = args["ohms"][key]
+        if key in branches.current:
+            row["amperes"] = str(branches.current[key])
+    return dict(selected=target, parallel=rows,
+                sharedVolts=str(branches.voltage) if branches.voltage is not None else None)
+
+
+def branch_reading(args, target, action, peer, zh):
+    """Answer one named reading or compare ordered currents at the same voltage."""
+    branches = parallel_readings(args)
+    require(branches and target in branches.ids, "Select a resistor on a conducting parallel branch.")
+    other = [k for k in branches.ids if k != target]
+    require(peer is None or action == "compare" and guards.selection(other, [peer]),
+            "Choose a different resistor in this parallel group for comparison.")
+    names = args["labels"]
+    label = names[target]
+    if action == "compare" and peer is None:
+        if not guards.one_target(other):
+            choices = " / ".join(names[k] for k in other)
+            return dict(steps=[label], missingInputs=True,
+                        answer=(f"要把 {label} 与哪条支路比较（{choices}）？" if zh else
+                                f"Which branch should I compare with {label} ({choices})?"))
+        peer = other[0]
+
+    r, current, voltage = branches.resistance, branches.current, branches.voltage
+    for key in ([target, peer] if peer else [target]):
+        if key not in r:
+            return dict(steps=[names[key]], missingInputs=True,
+                        answer=(f"{names[key]} 的电阻是多少？" if zh else
+                                f"What is the resistance of {names[key]}?"))
+    if action == "resistance":
+        return dict(steps=[label], answer=f"{label} · R = {args['ohms'][target]} Ω")
+    if action == "current":
+        if voltage is None:
+            return dict(steps=[label], missingInputs=True,
+                        answer=(f"{label} 两端的电压是多少？" if zh else f"What voltage is across {label}?"))
+        return dict(steps=["I = V/R"], answer=f"{label} · I = {fmt(voltage)} V / "
+                    f"{args['ohms'][target]} Ω ≈ {fmt(current[target])} A")
+
+    # U cancels in the ratio, including when a common series resistance
+    # prevents us from computing either absolute current.
+    factor = rules.product(r[peer], 1 / r[target])
+    inverse = rules.product(r[target], 1 / r[peer])
+    a = f"{label} ({args['ohms'][target]} Ω)"
+    b = f"{names[peer]} ({args['ohms'][peer]} Ω)"
+    common = f"{fmt(voltage)} V" if voltage is not None else ("相同电压" if zh else "the same voltage")
+    values = ""
+    if voltage is not None:
+        require(rules.product(current[peer], factor) == current[target], "Inconsistent branch readings.")
+        separator = " 和 " if zh else " versus "
+        values = f" ({fmt(current[target])} A{separator}{fmt(current[peer])} A)"
+    if rules.direction(r[peer], r[target]) == 0:
+        first = f"{a} 和 {b} 的电阻相同，" if zh else f"{a} and {b} have equal resistance,"
+        last = (f"在{common}下由 I = V/R 得到相同的电流{values}。" if zh else
+                f"so at {common}, I = V/R gives equal currents{values}.")
+    else:
+        first = (f"在共同的{common}下，{a} 的电阻是 {b} 的 {inverse} 倍，" if zh else
+                 f"With {common} across both branches, {a} has {inverse}× the resistance of {b},")
+        last = (f"由 I = V/R 可知电流是其 {factor} 倍{values}。" if zh else
+                f"so I = V/R gives it {factor}× the current{values}.")
+    steps = ["I = V/R", f"{args['ohms'][peer]} Ω / {args['ohms'][target]} Ω = {factor}"]
+    return dict(steps=steps, answer=first + ("" if zh else " ") + last)
 
 
 def for_graph(graph, *, compact=False):

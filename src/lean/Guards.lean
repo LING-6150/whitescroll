@@ -251,6 +251,17 @@ def routeCover (o : Ops L B) (nodes stops edges legs trips colors : L) : B :=
 def loadedBranch (o : Ops L B) (branch devices : L) : B :=
   o.negate (o.apart branch devices)
 
+-- State belongs to a device on a complete conducting path, even when
+-- another path shares that device. No inference about power or brightness.
+def poweredOnPath (o : Ops L B) (path blocked device : L) : B :=
+  o.both (o.apart path blocked) (o.both (o.single device) (o.subset device path))
+
+-- The partition gives disjoint branch interiors, each with at least
+-- one load. Equal counts then give exactly one resistor per branch.
+def parallelResistors (o : Ops L B) (starts roles blocked : L) : B :=
+  o.both (o.branches starts)
+    (o.both (o.uniform starts roles "resistor") (o.apart blocked blocked))
+
 -- An undirected edge has two distinct orientations. Their union must be
 -- duplicate-free and cannot carry any direction-dependent obligations.
 def simpleEdges (o : Ops L B) (forward reverse requirements : L) : B :=
@@ -630,6 +641,18 @@ theorem route_cover_spec (nodes stops edges legs trips colors : Ids) :
     (edges.Nodup ∧ legs ⊆ edges ∧ edges ⊆ legs) ∧ trips.Nodup ∧ colors.Nodup := by
   simp [routeCover, permutation, sameIds, native]
 
+theorem poweredOnPath_spec (paths : List Ids) (blocked : Ids) (device : String) :
+    (paths.any fun path => poweredOnPath native path blocked [device]) = true ↔
+      ∃ path ∈ paths, (∀ k ∈ path, k ∉ blocked) ∧ device ∈ path := by
+  simp [poweredOnPath, native]
+
+theorem parallelResistors_spec (starts roles blocked : Ids) :
+    parallelResistors native starts roles blocked = true ↔
+      (∃ x ∈ starts, x ≠ starts.headD "") ∧
+      (starts.length = roles.length ∧ ∀ x ∈ roles, x = "resistor") ∧
+      ∀ x ∈ blocked, x ∉ blocked := by
+  simp [parallelResistors, native]
+
 theorem loaded_branch_spec (branch devices : Ids) :
     loadedBranch native branch devices = true ↔ ∃ id ∈ branch, id ∈ devices := by
   simp [loadedBranch, native]
@@ -805,6 +828,10 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
     fun | [d,f,b,t] => some (circuitPartition o d f b t) | _ => none⟩,
   ⟨"route_cover", ["nodes", "stops", "edges", "legs", "trips", "colors"],
     fun | [n,s,e,l,t,c] => some (routeCover o n s e l t c) | _ => none⟩,
+  ⟨"powered_on_path", ["path", "blocked", "device"],
+    fun | [p,b,d] => some (poweredOnPath o p b d) | _ => none⟩,
+  ⟨"parallel_resistors", ["starts", "roles", "blocked"],
+    fun | [s,r,b] => some (parallelResistors o s r b) | _ => none⟩,
   ⟨"loaded_branch", ["branch", "devices"],
     fun | [b,d] => some (loadedBranch o b d) | _ => none⟩,
   ⟨"simple_edges", ["forward", "reverse", "requirements"],

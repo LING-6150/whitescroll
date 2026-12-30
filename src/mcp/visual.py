@@ -1,5 +1,5 @@
 """Typed inputs and results for drawings, calculations and measured figures."""
-from ..drawing import constraints, constructions, data_plots, figures, graphics, physics, polygons
+from ..drawing import constraints, constructions, data_plots, figures, graphics, layers, physics, polygons
 from ..drawing.locations import MAX_NOTES
 from ..drawing.plots import MAX_LINE_POINTS
 from ..engine import text_verification
@@ -317,6 +317,8 @@ BAR_ROW = {"anyOf":[obj(name=text(16), value=OPERAND),
                         left=BAR_OPERAND, right=BAR_OPERAND)]}
 COMPUTED_BARS = dict(rows=sequence(BAR_ROW, 1, runtime.MAX_BARS),
                      unit=text(12,0), orientation=BAR_DISPLAY["orientation"], highlight=BARS["highlight"])
+DEVIATIONS = dict(COMPUTED_BARS, rows=sequence(obj(name=text(16),value=OPERAND),1,runtime.MAX_BARS),
+                  deviations=obj(reference=OPERAND, order={"type":"string","enum":list(data_plots.DIFFERENCE_ORDER)}))
 BOUND = {"anyOf":[OPERAND, text(5,4)]}
 RANGES = dict(bars=sequence(obj(name=text(16),start=BOUND,end=BOUND),2,6),
               unit={**text(8,0),"description":"clock for H:MM values, otherwise a common numeric unit or empty."},
@@ -327,9 +329,10 @@ SIDE = {"type":"string", "enum":list(physics.SIDES)}
 INCLINE = obj(angle=OBLIQUE, rises=SIDE, motion={"type":"string", "enum":["up","down"]}, rough={"type":"boolean"},
               velocity={"type":"string", "enum":["dashed","solid","hidden"]}, language=LANGUAGE)
 INDEX = {"type":"number", "exclusiveMinimum":0, "maximum":1000000}
-REFRACTION = obj(angle=OBLIQUE, incidentFrom={"type":"string", "enum":list(physics.QUADRANTS)}, n1=INDEX, n2=INDEX,
-                 medium1=text(16,0), medium2=text(16,0), reflection={"type":"boolean"},
-                 normal={"type":"boolean"}, angles={"type":"boolean"}, language=LANGUAGE)
+RAY = dict(angle=OBLIQUE, incidentFrom={"type":"string", "enum":list(physics.QUADRANTS)},
+           normal={"type":"boolean"}, angles={"type":"boolean"}, language=LANGUAGE)
+MIRROR = obj(**RAY, mirror={"type":"string", "enum":list(physics.MIRRORS)})
+REFRACTION = obj(**RAY, n1=INDEX, n2=INDEX, medium1=text(16,0), medium2=text(16,0), reflection={"type":"boolean"})
 CAST_DIMENSIONS = obj(**{k:{**OPERAND, "minimum":0} for k in physics.HEIGHTS},
                       **{k:INDEX for k in physics.DISTANCES}, unit=text(6))
 ROLE_NAME = {**text(optics.LABEL_LIMIT, 0), "description":"Exact user-supplied name or empty if unnamed."}
@@ -337,6 +340,15 @@ CAST = obj(source=ROLE_NAME, blocker=ROLE_NAME, receiver=ROLE_NAME,
            projection=obj(lightSide=SIDE, language=LANGUAGE,
                measurements={**sequence(CAST_DIMENSIONS, 0, 1),
                              "description":"Empty for a schematic. One complete set for a measured shadow."}))
+
+COORDINATE = sequence(OPERAND, 2, 2)
+LAYER = {"anyOf":[
+    obj(kind={"type":"string","enum":["line"]}, a=OPERAND, b=OPERAND, c=OPERAND,
+        marks=sequence({"type":"string", "enum":list(layers.MARKS)}, 0, len(layers.MARKS))),
+    obj(kind={"type":"string","enum":["route"]}, start=COORDINATE, steps=sequence(COORDINATE, 1, layers.STEPS),
+        labels={"type":"string", "enum":list(layers.LABELS)}),
+    obj(kind={"type":"string","enum":["point"]}, name=text(8), at=COORDINATE)]}
+LAYERS = dict(layers=sequence(LAYER, 1, layers.LIMIT), intersections={"type":"boolean"})
 
 CURVE_FIELDS = dict(coefficients=sequence(OPERAND,3,3),
                     domain={"anyOf":[sequence(OPERAND,2,2), {"type":"string","enum":["auto"]}]},
@@ -369,11 +381,11 @@ def geometry_schema():
     station = obj(position=ratio, items=sequence(text(16),1,3))
     movement = obj(direction={"enum":list(figures.DIRECTIONS)},distance={**n,"minimum":0})
     kinds = dict(
-        incline=INCLINE, refraction=REFRACTION,
+        incline=INCLINE, refraction={"anyOf":[MIRROR,REFRACTION]},
         bars={"oneOf":[optional(obj(**form), **BAR_DISPLAY) for form in (BARS, LEVEL_BARS)]},
         pie=obj(**PIE), scatter=obj(**SCATTER),
         polygon={"oneOf":[obj(**form) for form in (POLYGON, *MEASURED_POLYGONS)]},
-        plane={"oneOf":[obj(curve=CURVE),
+        plane={"oneOf":[obj(curve=CURVE), obj(**LAYERS),
                         optional(obj(points=points), paths=PLANE_PATHS,
                                  origin=name, construct=sequence(construct,0,4), guides=GUIDES)]},
         attachments={"oneOf":[

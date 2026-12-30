@@ -450,6 +450,10 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confir
                                            language=args.get("language", "en"), reading=result,
                                            **{change:args[change]})
             answer = "\n".join(lines)
+            if name == "measure_study" and "branch" in value["args"]:
+                answer = result["answer"]
+                if result.get("missingInputs") and trace is not None:
+                    trace["missingInputs"] = True
             if selection is not None and trace is not None and selection["selection"].get("requestId"):
                 # Capture the executed arguments after any independently checked correction.
                 # The selection's response is private and never enters the lesson cache.
@@ -664,13 +668,18 @@ def check_computed(selection, proposal, result, trace):
 
 def _confirm_selected(proposal, selection, source, request, complete, trace):
     """Review the requested action before clarifying any rejected argument names."""
-    from .intent_verification import review_client, selected_switch, selected_value
+    from .intent_verification import review_client, selected_branch, selected_switch, selected_value
     corrections = 0
     require(source, "Include the question about the selected input.")
     study = selection["lessonState"]["currentStudy"]
     target = selection["selection"]["target"]
     reader = review_client(request, complete)
     pending = _check_measurement_fields(proposal) if proposal["op"] == "study_reading" else None
+    if facts := circuits.branch_context(study, target):
+        require(pending is None and not {"open", "value"}.intersection(proposal["args"]),
+                "Parallel branch questions are read-only.")
+        checked = selected_branch(source, study, facts, proposal, reader, trace)
+        return checked, int(checked != proposal)
     if study["op"] == "circuit" and study["args"].get("components", {}).get(target) == "switch":
         checked = selected_switch(source, study, target, proposal, reader, trace)
         field = "open"
@@ -784,7 +793,14 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
             from ..lessons.study import playback
             captions = [mark["text"] for mark in playback(study, study["version"])
                         if mark["type"] == "text" and (mark.get("owner") or mark.get("id")) == target]
-            if captions:
+            if facts := circuits.branch_context(study, target):
+                selection_goal = source
+                # Keep prose review separate from the numerical tool. A name
+                # or arbitrary label cannot authorize a measurement.
+                values = {k: {field: v for field, v in row.items() if field != "label"}
+                          for k, row in facts["parallel"].items()}
+                source += "\nChecked branches: " + json.dumps(dict(facts, parallel=values))
+            elif captions:
                 selection_goal = source
                 source += "\nSelected captions: " + json.dumps(captions, ensure_ascii=False)
             from .confirmation import supplied_literals
