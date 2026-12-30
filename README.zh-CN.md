@@ -17,21 +17,21 @@
 
 只用圆规和无刻度直尺，能把圆周分成 17 等份吗？
 
-[![用圆规依次截取等长的弦，完成正十七边形。](docs/gauss-17-preview.gif)](docs/gauss-17-preview.gif)
+[![用圆规依次截取等长的弦，完成正十七边形。](docs/gauss-17-preview.gif)](https://ling-6150.github.io/whitescroll/demo/gauss-17.html)
 
-[看 19 秒预览](docs/gauss-17-preview.gif) · [下载英文互动课](web/demo/gauss-17.html)
+[**在线打开英文互动课**](https://ling-6150.github.io/whitescroll/demo/gauss-17.html) · [看 19 秒 GIF 预览](docs/gauss-17-preview.gif)
 
-下载 HTML 文件，用浏览器离线打开。点 **Play lesson** 观看两分钟演示，也可以直接跳到第 9 步，自己试着用圆规作图。
+点 **Play lesson** 观看两分钟演示，也可以直接跳到第 9 步，自己试着用圆规作图。
 
 ## 任意三点不共线
 
 能从十个点中选出五个，让其中任意三点都不共线吗？这道小题引出了 **Erdős 第 846 号问题**。[《科学》论文](https://www.science.org/doi/10.1126/science.aej2213)介绍了这个问题的解答。
 
-[![从十点中选出五点，把图的边对应到平面上的点，再切换边的颜色，观察新出现的同色三角形。](docs/erdos-846-preview.gif)](docs/erdos-846-preview.gif)
+[![从十点中选出五点，把图的边对应到平面上的点，再切换边的颜色，观察新出现的同色三角形。](docs/erdos-846-preview.gif)](https://ling-6150.github.io/whitescroll/demo/erdos-846.html)
 
-[看 20 秒预览](docs/erdos-846-preview.gif) · [下载英文互动课](web/demo/erdos-846.html) · [证明与来源](docs/demo.md#interactive-lessons)
+[**在线打开英文互动课**](https://ling-6150.github.io/whitescroll/demo/erdos-846.html) · [看 20 秒 GIF 预览](docs/erdos-846-preview.gif) · [证明与来源](docs/demo.md#interactive-lessons)
 
-用浏览器打开下载的 HTML 文件，在第 2 步挑选点，在第 7 步给边换色。打开 **Lesson notes**，看看为什么同一个无限点集能同时满足下面两个条件。
+在第 2 步挑选点，在第 7 步给边换色。打开 **Lesson notes**，看看为什么同一个无限点集能同时满足下面两个条件。
 
 - 从中任取有限个点，都能保留至少一半，使其中任意三点不共线。
 - 用任意有限种颜色给整个点集染色，总有三个同色的点在同一条直线上。

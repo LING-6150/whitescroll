@@ -52,8 +52,15 @@ APP = (
     "shared/runtime.js",
 )
 STATIC = {name: MIME[Path(name).suffix] for name in APP}
-# The live server never serves the offline API adapter or demo-specific styles.
-ASSETS = (*APP, "demo/demo-data.js", "demo/demo-start.css")
+# Keep the offline adapter, demo styles and standalone lesson pages in the
+# static site only. Each listed path is relative to the published site root.
+ASSETS = (
+    *APP,
+    "demo/demo-data.js",
+    "demo/demo-start.css",
+    "demo/gauss-17.html",
+    "demo/erdos-846.html",
+)
 
 
 def read_asset(name):

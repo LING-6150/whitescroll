@@ -4,17 +4,17 @@
 
 ## Interactive lessons
 
-Download either HTML file and open it in a browser. The lesson, diagrams and exercises work offline. Choose **Play lesson** for the walkthrough or use the arrow keys to move one step at a time.
+Select a lesson title to open it on GitHub Pages. Choose **Play lesson** for the walkthrough or use the arrow keys to move one step at a time. For offline use, right-click a lesson title, choose **Save link as**, then open the saved HTML file in your browser.
 
-### [No three in a line · Erdős problem 846](../web/demo/erdos-846.html)
+### [No three in a line · Erdős problem 846](https://ling-6150.github.io/whitescroll/demo/erdos-846.html)
 
 Can you choose five of ten points without lining up three? [Watch the 20-second preview](erdos-846-preview.gif) or try the puzzle in step 2. Switch vertex groups in step 5, then try to break every single-color triangle in step 7. Open **Lesson notes** for the proof about an infinite point set.
 
 [Tsoukalas and colleagues](https://www.science.org/doi/10.1126/science.aej2213) report a Lean proof. Their [full paper](https://arxiv.org/pdf/2605.22763#page=4) describes expert review of the formal statements. The lesson uses the version of the construction explained by [Putterman, Sawhney and Valiant](https://cdn.openai.com/infinite-sets/main_single_clean3.pdf), who worked through and revised an independently generated proof.
 
-下载上方的英文互动课，离线打开即可。在第 2 步从十个点中选出至少五个，让任意三点都不共线。在第 5 步切换顶点分组，在第 7 步给边换色。打开 **Lesson notes** 查看无限点集的证明和来源。
+点击标题即可在线打开英文互动课。也可以右键点击标题，选择“链接另存为”，离线打开保存的 HTML 文件。在第 2 步从十个点中选出至少五个，让任意三点都不共线。在第 5 步切换顶点分组，在第 7 步给边换色。打开 **Lesson notes** 查看无限点集的证明和来源。
 
-### [Gauss’s 17-gon](../web/demo/gauss-17.html)
+### [Gauss’s 17-gon](https://ling-6150.github.io/whitescroll/demo/gauss-17.html)
 
 Follow the straightedge and compass construction, then try stepping around the circle in step 9. [Watch the preview](gauss-17-preview.gif).
 

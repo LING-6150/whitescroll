@@ -12,21 +12,21 @@ WhiteScroll is an interactive AI whiteboard for teaching and learning. Pause a l
 
 Can you divide a circle into 17 equal parts using only a compass and an unmarked straightedge?
 
-[![A compass marks equal chords around a circle to complete a regular 17-gon.](docs/gauss-17-preview.gif)](docs/gauss-17-preview.gif)
+[![A compass marks equal chords around a circle to complete a regular 17-gon.](docs/gauss-17-preview.gif)](https://ling-6150.github.io/whitescroll/demo/gauss-17.html)
 
-[Watch the 19-second preview](docs/gauss-17-preview.gif) · [Get the interactive lesson](web/demo/gauss-17.html)
+[**Open the interactive lesson**](https://ling-6150.github.io/whitescroll/demo/gauss-17.html) · [Watch the 19-second GIF](docs/gauss-17-preview.gif)
 
-Download the HTML file and open it in your browser. Select **Play lesson** for the two-minute walkthrough or jump to step 9 to try the compass yourself.
+Select **Play lesson** for the two-minute walkthrough or jump to step 9 to try the compass yourself.
 
 ## Demo lesson — No three in a line
 
 Can you choose five of ten points so that no three lie on a line? This puzzle introduces **Erdős problem 846**, one of the results reported in [*Science*](https://www.science.org/doi/10.1126/science.aej2213).
 
-[![Choose five points, turn graph edges into points and switch edge colors to see a new one-color triangle appear.](docs/erdos-846-preview.gif)](docs/erdos-846-preview.gif)
+[![Choose five points, turn graph edges into points and switch edge colors to see a new one-color triangle appear.](docs/erdos-846-preview.gif)](https://ling-6150.github.io/whitescroll/demo/erdos-846.html)
 
-[Watch the 20-second preview](docs/erdos-846-preview.gif) · [Get the interactive lesson](web/demo/erdos-846.html) · [Proof and sources](docs/demo.md#interactive-lessons)
+[**Open the interactive lesson**](https://ling-6150.github.io/whitescroll/demo/erdos-846.html) · [Watch the 20-second GIF](docs/erdos-846-preview.gif) · [Proof and sources](docs/demo.md#interactive-lessons)
 
-Open the downloaded HTML file in your browser. Try the puzzle in step 2, then switch edge colors in step 7. Open **Lesson notes** to see how one infinite set of points can satisfy both conditions.
+Try the puzzle in step 2, then switch edge colors in step 7. Open **Lesson notes** to see how one infinite set of points can satisfy both conditions.
 
 - From every finite sample, you can keep at least half the points with no three in a line.
 - Every coloring of the whole set with finitely many colors puts three points of the same color on a line.
