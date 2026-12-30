@@ -392,7 +392,7 @@ def confirm_incomplete(args, source, complete, trace=None):
             and guards.stays([(node, event) for _, node, event in loops.values()],
                              [(row["node"], row["event"]) for row in existing])):
         return
-    proposal = dict(args=deepcopy(args))
+    proposal = dict(op="network", args=deepcopy(args))
     reading = _reading(source, proposal, {}, loops, complete)
     if reading["edits"]:
         raise GraphError("Only self-loop confirmation was requested.")
