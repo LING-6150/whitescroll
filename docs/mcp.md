@@ -308,7 +308,7 @@ The same operations work through the local `render_geometry` tool and the automa
 | `plane` | Supply a `points` map from names to `[x,y]`. Optional `paths` lists sequences of names. Repeat the first name to close a path. Optional `origin` labels the zero point. Both axes use the same scale. Use `guides` for up to four distinct reference lines. Each has an `axis` of `x` or `y` and a fixed numeric `value`. |
 | `projection` | Give a `point`, the fixed `axis` (`x` or `y`), its `value`, and optionally the point's `name`. A separate `footName` labels the perpendicular foot. The drawing shows the distance and right angle. |
 | `attachments` | List `anchors` as `{position,items}`. Positions can be `left`, `center`, `right` or a fraction along the rail from 0 to 1. Each item hangs from the one above it. Put physical supports in `supports` as `{position,label}`. See [geometric constraints](#geometric-constraints). |
-| `series` | Each of up to three `lines` takes `name` and ordered `points`. For uniform motion starting at time zero, use `name`, `initial`, signed `rate` and final position `target`. Use `intersection: true` for a unique crossing of two finite paths. Optional `units` gives the horizontal and vertical units. |
+| `series` | Up to three named traces with ordered points, rates and destinations, or successive rate phases. Optional `units` gives the horizontal and vertical units. See [crossings](#continuous-traces-and-crossings) for a unique meeting, all isolated meetings or a horizontal level. |
 | `interval` | Supply `intervals` with one to four separated intervals or rays. Pair each finite `lower` or `upper` with its Boolean `includeLower` or `includeUpper`. Omit both fields at the infinite end of a ray. The original four fields still work directly for a bounded interval. |
 | `piecewise` | Each row of `segments` contains the lower bound, upper bound, height and two inclusion flags. An optional `domain` supplies the outer bounds and flags and requires exact coverage. |
 | `displacement` | Give `start`, ordered `moves` and an optional `unit`. Each move has a `direction` of `up` or `down` and a positive `distance`. For `hold` use zero. The tool also accepts signed `changes` in place of `moves`. |
@@ -637,6 +637,39 @@ The layout is schematic. Length labels do not set the drawing scale. The rendere
 
 ```json
 {"reading":{"boundary":["S","R","U","T"],"rightAngles":["T","S"],"sides":[{"start":"U","end":"R","label":"20 m"}],"evidence":"Mark S and T as right angles and label RU 20 m."}}
+```
+
+### Continuous traces and crossings
+
+For a quantity changing at a sequence of constant rates, call `render_geometry` with `op` set to `series`. Start at time zero with `initial` and give 1–15 ordered `phases`. Each phase has a positive `duration` and a signed `rate` per horizontal unit. A zero rate means the value holds steady. Use the same units throughout. Inputs and derived endpoints must be within ±1,000,000.
+
+```json
+{"op":"series","title":"Reservoir depth","args":{"lines":[{"name":"Depth","initial":1,"phases":[{"duration":4,"rate":1.5},{"duration":3,"rate":-2}]}],"units":["h","m"],"intersection":{"level":4}}}
+```
+
+The depth reaches 4 m after 2 h and again after 5.5 h. The renderer marks both positions and labels the changes in rate.
+
+| `intersection` | Meaning |
+| --- | --- |
+| Omitted or `false` | Draw the traces without extra crossing marks. A single trace gets labels at its sample points or phase boundaries. |
+| `true` | Require one unique meeting between two traces. |
+| `"all"` | Mark all isolated meetings of two traces. |
+| `{"level":4}` | Draw a horizontal reference at the supplied value and mark every isolated contact of one trace with it. |
+
+Shared endpoints count once. A crossing request must have at least one isolated result, at most eight, and room for all markers and labels. Overlapping intervals, indistinguishable positions and layouts exceeding 64 marks are rejected. The renderer keeps the original endpoints and orders the crossing coordinates from left to right.
+
+To show only changes of slope, set `turnsOnly` to `true` on one trace, with `intersection` omitted or `false`. The line keeps every measurement. A straight run through several samples gets no extra marks. Both ends of an interior pause are turns. A trace with no changes of slope cannot satisfy this request.
+
+```json
+{"op":"series","title":"Tank level","args":{"lines":[{"name":"Water","points":[[0,2],[1,4],[3,8],[6,8],[7,5]]}],"units":["min","cm"],"turnsOnly":true}}
+```
+
+This marks (3, 8) and (6, 8). Use the same `turnsOnly` flag with `intersection` set to `false` in the independent reading.
+
+Use `validate_operands` with `traces`, `intersection` and a verbatim excerpt. Keep the given phases in order. For a trace given as observations use `samples` with `x` and `y` instead of `phases`.
+
+```json
+{"reading":{"traces":[{"name":"Depth","initial":1,"phases":[{"duration":4,"rate":1.5},{"duration":3,"rate":-2}]}],"intersection":{"level":4},"evidence":"Depth starts at 1 m, rises at 1.5 m per hour for 4 hours, then falls at 2 m per hour for 3 hours. Mark every time it reaches 4 m."}}
 ```
 
 ### Measured polygons

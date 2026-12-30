@@ -9,6 +9,10 @@ class InvalidFigure(ValueError):
     """Only static diagnostics and validated numeric indices cross the model boundary."""
 
 
+class CoincidentSegments(InvalidFigure):
+    """A shared interval has no isolated intersection point."""
+
+
 def require(ok, reason):
     if not ok:
         raise InvalidFigure(reason)
@@ -41,7 +45,8 @@ def crossing(a, b, c, d, *, segments=False):
             return None
         # Lexicographic order also handles vertical and reversed collinear segments.
         low, high = max(min(a,b), min(c,d)), min(max(a,b), max(c,d))
-        require(low >= high, "Segments overlap. A unique crossing is required.")
+        if low < high:
+            raise CoincidentSegments("Segments overlap. A unique crossing is required.")
         return low if low == high else None
     t = Fraction(numerator, det)
     if segments:

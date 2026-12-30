@@ -5,6 +5,13 @@ from ..lean.generated.geometry_rules import DOT_LIMIT, GRID_LIMIT, UNITS
 from ..lean.generated.guard_rules import AXIS_LABEL_LIMIT, SERIES_NAME_LIMIT
 from ..subjects.numerical import LIBRARY as EXACT, NUMERICAL, WORKSHEETS as LIBRARY
 
+REFERENCE_SCOPE = """Choose each link endpoint independently of the enclosing brackets.
+When the request identifies an individual word by grammatical category, such as a noun,
+pronoun, verb or head, use that word alone even without quotation marks. For a phrase
+or the words naming a referent without a specified word, include the whole naming
+phrase with its determiner and modifiers. Preserve explicitly quoted endpoints in full.
+Exclude surrounding punctuation. Follow the requested arrow direction."""
+
 # Both model calls get the same notation without seeing each other's choices.
 IMAGE_NAMES = """For a translation or reflection of a figure, describe the image of every
 vertex separately. Preserve all supplied names exactly. For an unnamed image point
@@ -12,7 +19,9 @@ append one mathematical prime (′, U+2032) to its original name. If already in 
 append another prime until the name is unique. Reuse the same names in paths.
 Correspondence alone does not add a segment from a point to its image."""
 
-BRANCH_OUTCOMES = """When an explicit choice is between named destinations
+BRANCH_OUTCOMES = """Preserve each intermediate action as a separate node on the corresponding
+branch. A condition describes the exit, never a substitute for its next action.
+When an explicit choice is between named destinations
 and the destination itself is the entire outcome, use its exact node name as the
 exit caption if captions are allowed. Preserve any separately supplied condition
 or outcome instead.
@@ -39,7 +48,9 @@ include zero coefficients and zero constants. For variables [x,y], [2,0,3] means
 exact strictness. Never move all terms to one side. Do not solve or simplify
 the claim. No natural subtraction, nonlinear terms, mixed domains or existential claims."""
 
-MARK_REQUEST = """Set nodeMark only for an explicit highlight. For undirected links, use
+MARK_REQUEST = """Set nodeMark only for an explicit highlight. A request to make
+common links easy to see is a layout preference. Leave nodeMark unset (or "none" when required) unless the
+user also requests a specific supported mark. For undirected links, use
 {"kind":"neighbors","node":ID} to circle all direct partners of one node, regardless of edge order.
 On directed graphs use "sources" for all nodes with no incoming edges (including tasks without prerequisites)
 or "sinks" for all nodes with no outgoing edges. To circle direct neighbors of a named node,
@@ -94,6 +105,18 @@ def format_guide(allowed, *, unavailable="null"):
 
 AXIS_UNITS = (f"Optional units [xUnit,yUnit] use at most {AXIS_LABEL_LIMIT} characters per axis. "
               "Use compact unit symbols without changing scale.")
+
+SERIES_CROSSINGS = """Use {name,initial,phases:[{duration,rate}]} when rates and durations
+are given from time zero, including a zero rate for a pause. For successive positions
+use ordered samples including both ends of every stop. Never invent rates or durations.
+For uniform motion to a destination keep the target even beyond a meeting.
+Preserve the original units. Do not insert crossing points. Each vertex of one trace
+is labeled automatically. Use intersection false for turns, stops or endpoints.
+Set turnsOnly true only for an explicit request to mark just the changes of slope on
+one trace. Otherwise omit it when optional or give false. For crossings of two traces
+set intersection to true for a unique meeting or "all" for every isolated
+meeting. Use {level:number} only when asked to mark where a single trace reaches a
+specific level. Never use a level to mark a turn."""
 
 MEASURED_OUTLINE = """For a measured rectilinear outline, use exactly one of these forms. Label all sides.
 If the givens are an outer rectangle with rectangular corners removed, use
@@ -387,14 +410,14 @@ Set overlap true only to show the span common to all bars and its length. Never 
 Use series for crossings of plotted lines.""",
     "series": """shared axes. args: lines as array of {name,points:[[x,y],...]}, one to three series
 with increasing x. Give every trace a nonempty subject or quantity name of at most """ +
-              str(SERIES_NAME_LIMIT) + """ characters from the request. For continuous movement with turns or stops give one points list including
-each change in order. Keep a stop horizontal. For uniform motion with unsigned speed toward
+              str(SERIES_NAME_LIMIT) + """ characters from the request. For observations give a single points list per trace.
+Keep a stop horizontal. For uniform motion with unsigned speed toward
 a specified position use {name,initial,speed,target}. The tool determines the sign from endpoints.
 Use {name,initial,rate,target} only for an explicitly signed rate. Start at time zero and
 use the same reference point for all positions. Keep each rate bound to its own series.
 Keep each full journey to its own destination unless the request explicitly limits its domain.
-A crossing to mark does not end either trace. Leave durations and crossing coordinates to the renderer.
-Set intersection true to calculate and mark where two series meet. """ + AXIS_UNITS,
+A crossing to mark does not end either trace. Leave computed crossing coordinates to the renderer.
+""" + SERIES_CROSSINGS + " " + AXIS_UNITS,
     "piecewise": """A value held constant over each interval, with possible jumps between levels.
 Use separate horizontal steps when equality at a boundary matters. A continuous polyline
 cannot show an excluded endpoint. For sloped segments use series with points instead.
@@ -447,8 +470,7 @@ Declare requested counts in requirements {spans, pointers}. Count the requested 
 lines: one or two {source,parts} objects. Select each complete source sentence from the user
 verbatim, without its surrounding instructions or external delimiters. Never change source.
 Keep a continuous quoted passage in one source even when it contains several sentences.
-When a reference requires the words naming a referent, include the full naming phrase in
-one part, including any determiner and modifiers. Use just a head word only when requested.
+""" + REFERENCE_SCOPE + """
 For a written identification below the passage use notes:[{term,referent}]. Each is
 {line,exact,at}, with a one-based line and the complete literal copied from that source.
 For a unique match always give at:"" and never count its position. Only repeated text
@@ -644,6 +666,10 @@ named triangles and polygons (polygon for labeled sides or right angles).
 For measured rectilinear outlines, including concave plans, call render_geometry
 with op polygon. Use the uncut width and height with corner cuts, or directed
 perimeter steps. The renderer derives every missing length and draws it to scale.
+Use series for a quantity changing continuously over time, including turns, pauses
+and repeated crossings of a fixed level. Turns are already labeled without any
+intersection request. Preserve every action along each branch
+of a process before merging paths.
 Use the appropriate tool for
 measurements (gauge for calibrated levels, trapezoid for parallel bases and inset for
 uniform borders), routes only for journeys with ordered stops, and network for

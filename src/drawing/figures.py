@@ -4,7 +4,7 @@ from itertools import accumulate, combinations
 from math import cos, isfinite, sin, tau
 from typing import NamedTuple
 from ..planner import clean, verbatim
-from .drawing_commands import SKETCH_REF
+from .drawing_commands import MAX_MARKS, SKETCH_REF
 from .locations import PassageText
 from ..subjects import geometry
 from ..lean import guards, runtime as rules
@@ -265,6 +265,19 @@ def measurements(row):
 
 def series_points(row):
     """One exact representation for checking measurements and plotting them."""
+    if isinstance(row,dict) and "phases" in row:
+        fields(row, "name initial phases")
+        pairs = [(Fraction(0), number(row["initial"]))]
+        for phase in array(row["phases"], 1, 15):
+            fields(phase, "duration rate")
+            duration, rate = number(phase["duration"]), number(phase["rate"])
+            require(duration > 0, "Each phase needs a positive duration.")
+            x,y = pairs[-1]
+            end = rules.affine(y, rate, duration)
+            require(x+duration <= 1000000 and abs(end) <= 1000000,
+                    "Phase endpoints exceed the plot range.")
+            pairs.append((x+duration, end))
+        return pairs
     if isinstance(row,dict) and "points" in row:
         fields(row, "name points")
         pairs = [tuple(map(number, array(p, 2, 2))) for p in array(row["points"], 2, 16)]
@@ -304,9 +317,45 @@ def plot_labels(args):
             [clean(s, guards.SERIES_NAME_LIMIT) for s in names])
 
 
+# At most eight distinct point labels for crossings on the shared board.
+# A coincident interval is ambiguous even when all intersections are requested.
+MAX_CROSSINGS = 8
+
+
+def crossing_request(value, count, turns_only=False):
+    """Validate the requested multiplicity and optional horizontal reference."""
+    if flag(turns_only):
+        require(count == 1 and value is False, "Turn labels alone need one trace without crossings.")
+    if value is False:
+        return 0, None
+    if isinstance(value, dict):
+        fields(value, "level")
+        require(count == 1, "A reference level requires one trace.")
+        return MAX_CROSSINGS, number(value["level"])
+    require(count == 2 and (value is True or value == "all"),
+            "Specify a unique crossing or all crossings between two traces.")
+    return (1 if value is True else MAX_CROSSINGS), None
+
+
+def _crossings(first, second):
+    # Adjacent segments can both contain the same endpoint. Deduplicate
+    # exact intersections before projection, preserving left-to-right order.
+    hits = set()
+    for a,b in zip(first,first[1:]):
+        for c,d in zip(second,second[1:]):
+            if b[0] < c[0] or d[0] < a[0]:
+                continue
+            hit = geometry.crossing(a,b,c,d,segments=True)
+            if hit is not None:
+                hits.add(hit)
+    return sorted(hits)
+
+
 def series(args):
-    fields(args, "lines", "intersection units")
+    fields(args, "lines", "intersection units turnsOnly")
     points = [series_points(row) for row in array(args["lines"], 1, 3)]
+    turns_only = args.get("turnsOnly", False)
+    capacity, level = crossing_request(args.get("intersection",False),len(points),turns_only)
     units, names = plot_labels(args)
     data = list(zip(names, points, strict=True))
     xs, ys = zip(*(p for _, pairs in data for p in pairs))
@@ -324,42 +373,72 @@ def series(args):
     if "units" in args:
         ux, uy = units
         out += [text(845, 368, ux), text(45, 50, uy)]
+    if turns_only:
+        # Add scale ticks for endpoint values when space permits. Keep
+        # vertex symbols and coordinate pairs exclusively for turns.
+        scale = [103,314]
+        for endpoint in (points[0][0],points[0][-1]):
+            _,y = xy(endpoint)
+            if all(abs(y-pos) >= 38 for pos in scale):
+                out.extend([line("ink",94,y,100,y),text(43,y,rational_label(endpoint[1]),cell=80)])
+                scale.append(y)
     wires = [((100,327),(826,327)),((100,327),(100,72))]
     wires += [(xy(a),xy(b)) for _,pairs in data for a,b in zip(pairs,pairs[1:])]
     occupied = [(m["points"][0],m["points"][1],min(100,9*len(m["text"])),16)
                 for m in out if m["type"]=="text"]
 
-    def point_label(x,y,caption,color):
-        positions=[(x+dx,y+dy) for dx in (0,72,-72,105,-105) for dy in (-32,32,-49,49,-66,66,-86,86)]
-        width=min(180,len(caption)*15+8)
-        u,v=geometry.label_position(positions,width,wires,occupied)
-        return mark("text",color,u,v,text=caption,cell=width)
+    hits = []
+    if level is not None:
+        require(ymin <= level <= ymax, "The trace does not reach the requested level.")
+        reference = [(xmin,level),(xmax,level)]
+        left,right = map(xy,reference)
+        wires.append((left,right))
+        out.append(line("purple",*left,*right))
+        hits = _crossings(points[0], reference)
+    elif capacity:
+        hits = _crossings(*points)
+    labels = []
 
     for i, (name, pairs) in enumerate(data):
         color = PALETTE[i]
         occupied.append((160+i*277,36,96,16))
         out += [text(160+i*277, 36, name, color), line(color, *(v for p in pairs for v in xy(p)))]
-        for p in pairs:
+        vertices = pairs
+        if turns_only:
+            vertices = [b for a,b,c in zip(pairs,pairs[1:],pairs[2:])
+                        if rules.slope_change(*geometry.delta(a,b), *geometry.delta(b,c))]
+            require(vertices, "The trace has no changes of slope to mark.")
+        for p in vertices:
             x, y = xy(p)
             out.append(mark("circle", color, x, y, 5))
-            if len(data) == 1:
-                out.append(point_label(x,y,f"({fmt(p[0])}, {fmt(p[1])})",color))
-    if not flag(args.get("intersection", False)):
-        return out, ""
-    require(len(data) == 2, "A crossing requires two series.")
-    hits = set()
-    (_, points), (_, other) = data
-    for a, b in zip(points, points[1:]):
-        for c, d in zip(other, other[1:]):
-            hit = geometry.crossing(a,b,c,d,segments=True)
-            if hit is not None:
-                hits.add(hit)
-    require(len(hits) == 1, "A unique crossing is required.")
-    hit = hits.pop()
-    x, y = xy(hit)
-    caption = f"({fmt(hit[0])}, {fmt(hit[1])})"
-    out += [mark("circle", "red", x, y, 10), point_label(x,y,caption,"red")]
-    return out, caption
+            if len(data) == 1 and p not in hits:
+                labels.append((p,color,f"({fmt(p[0])}, {fmt(p[1])})"))
+    if capacity:
+        require(rules.crossing_budget(len(hits),capacity,MAX_MARKS-len(out)-len(labels)),
+                "A unique crossing is required." if capacity == 1 else
+                "Mark between one and eight isolated intersections within the drawing budget.")
+    captions = []
+    for i,hit in enumerate(hits):
+        x,y = xy(hit)
+        for other in hits[:i]:
+            u,v = xy(other)
+            require((x-u)**2+(y-v)**2 >= 22**2, "Crossing marks are too close at this scale.")
+        out.append(mark("circle","red",x,y,10))
+        caption = f"({rational_label(hit[0])}, {rational_label(hit[1])})"
+        captions.append(caption)
+        labels.append((hit,"red",caption))
+    groups = []
+    for p,_,caption in labels:
+        x,y = xy(p)
+        width = min(254,len(caption)*15+8)
+        positions = [(x+dx,y+dy) for dx in (0,40,-40,72,-72,105,-105)
+                     for dy in (-32,32,-49,49,-66,66,-86,86)]
+        groups.append((positions,width))
+    base = len(occupied)
+    geometry.reserve_group(groups,wires,occupied)
+    for (_,color,caption),(u,v,w,_) in zip(labels,occupied[base:],strict=True):
+        out.append(mark("text",color,u,v,text=caption,cell=2*w))
+    return out, ", ".join(captions)
 
 
 def shade(color, x, y, width, rows):

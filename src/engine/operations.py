@@ -6,12 +6,11 @@ import json
 from ..subjects import circuits, logic, optics
 from ..drawing import constraints, constructions, data_plots, graphics, measurements, physics, polygons, routes, vectors
 from ..lean import guards, runtime as rules
-from ..drawing.drawing_commands import INKS, SKETCH_REF, sketch_stroke
+from ..drawing.drawing_commands import INKS, MAX_MARKS, SKETCH_REF, sketch_stroke
 from ..drawing.figures import FIGURES, InvalidFigure, array, fields, flag, fmt, number, passage, require
 from ..planner import ART, clean, encode, generated_json, verbatim, visual_cards
 from ..drawing.plots import calculated_plot
 
-MAX_MARKS = 64
 RELATIONSHIPS = ("network", "flow", "circuit", "logic", "routes")
 GEOMETRY = {name: FIGURES[name] for name in
             ("series", "ranges", "piecewise", "interval", "displacement", "shares", "inset", "projection")}
@@ -879,6 +878,7 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
 def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
     """Allow one correction, bound to the original sources and required operation."""
     from ..drawing.figures import PlotLabelFormat
+    from ..subjects.geometry import CoincidentSegments
     from .completeness import Missing, arguments, local_defaults, check_repair, generated_requirements
     from ..mcp_tools import CALCULATION_TOOLS, planner_tools, OPERATION_TOOLS, RequiredOperation
     from ..providers.model_api import ToolCallShapeError
@@ -1182,9 +1182,12 @@ def _plan(request, complete, *, chat, ramp, tick, trace, selection, source):
                         gaps.add(("args","labels",key), f"Short name for the missing {role} supply terminal, "
                                  "without polarity signs. Return null unless this completes the requested circuit.")
                 if complete_args and not gaps and op in ("series","shares","piecewise"):
-                    from .intent_verification import verify_operand
+                    from .intent_verification import verify_operand, verify_series_marks
                     evidence = {}
-                    correction = verify_operand(op,args,source,complete,evidence)
+                    if op == "series" and isinstance(exc, CoincidentSegments):
+                        correction = verify_series_marks(args,source,complete,evidence)
+                    else:
+                        correction = verify_operand(op,args,source,complete,evidence)
                     if correction:
                         updated, path = correction
                         fixed = dict(proposal,args=updated)

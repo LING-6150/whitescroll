@@ -11,7 +11,7 @@ from .planner import (
     CLARIFICATIONS, INPUT, PORT, SCHEMA, STRING, VISUAL_CARDS, clean, encode, normalize, obj, validate, verbatim, visual_cards,
 )
 from .engine import text_verification
-from .engine.operation_spec import FLOW_NAMES, MARK_OWNERS, NETWORK_SCOPE
+from .engine.operation_spec import FLOW_NAMES, MARK_OWNERS, NETWORK_SCOPE, REFERENCE_SCOPE
 from .lean import guards, linear
 from .engine.operations import (
     MAX_MARKS, compose_board, compose_cards, compose_reply, request_clarification, render_geometry, render_plot,
@@ -341,7 +341,7 @@ def verification_contract(name, component=None):
                             contract=obj(reading={"anyOf":[*choices, UNCLEAR]}))
     elif name == OPERANDS_TOOL and component in (
             "chartType", "readings", "quantities", "outputs", "switchState", "studyAction",
-            "traces", "segments", "rightAngle", "intervals", "curve", "translations", "incline", "refraction", "cast",
+            "traces", "turnsOnly", "segments", "rightAngle", "intervals", "curve", "translations", "incline", "refraction", "cast",
             "cuts", "steps", "boundary"):
         schema = OPERAND_READING
     elif name == MARKS_TOOL and component in ("characters", "literals"):
@@ -366,6 +366,10 @@ def verification_contract(name, component=None):
         selected = [row for row in selected if "calculation" not in row["properties"]]
     elif name == OPERANDS_TOOL and component == "quantities":
         selected = [row for row in selected if "outputs" not in row["properties"]]
+    elif name == OPERANDS_TOOL and component == "traces":
+        # Only an individual trace has a choice of which vertices to mark.
+        # Multi-trace readings keep the original closed set of fields.
+        selected = [row for row in selected if "turnsOnly" not in row["properties"]]
     elif name == OPERANDS_TOOL and component in ("chartType", "readings"):
         required = "change" if component == "chartType" else "orientation"
         selected = [row for row in selected if required in row["properties"]]
@@ -452,7 +456,12 @@ TOOLS = {
                         "with position and label (empty for unnamed). Keep supports out of anchors. Use interval for a union of intervals and rays on one number line. "
                         "Use plane for a quadratic together with affine lines, Cartesian paths and named constructions, projection "
                         "only for distance from a specified point to a line, series for measured lines and "
-                        "crossings. Keep full destinations unless a stopping condition is given. "
+                        "crossings. For series use signed rate phases with durations for changing rates, "
+                        "intersection false for vertex labels including pauses, turnsOnly true to mark "
+                        "only changes of slope on one trace. Use intersection {level:number} only for "
+                        "requested crossings of a horizontal level by one trace, "
+                        "true for a unique crossing or 'all' for every isolated crossing of two traces. "
+                        "Keep full destinations unless a stopping condition is given. "
                         "Use piecewise for constant levels. Each segment is "
                         "[low,high,value,includeLow,includeHigh] with Boolean flags. "
                         "For a full domain use [low,high,includeLow,includeHigh]. Use "
@@ -548,6 +557,7 @@ TOOLS = {
                           "Put a requested short explanation in the title, at most 110 characters. "
                           "For a single copied word with one arrow and no other marks use annotate with "
                           "args.copy alone. For other annotations use lines, spans and pointers. "
+                          + REFERENCE_SCOPE + " "
                           "Partition each literal in reading order. Preserve repeated characters and internal punctuation. "
                           "Use one consistent role per correspondence and a different role for each distinct function. "
                           "For measurements or calculations use a dedicated tool.",

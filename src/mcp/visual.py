@@ -241,6 +241,10 @@ def relationship_schema():
 
 
 OPERAND = {"type":"number","minimum":-1000000,"maximum":1000000}
+# Up to 15 durations produce the same 16 endpoints as an explicit trace.
+RATE_TRACE = obj(name=text(guards.SERIES_NAME_LIMIT), initial=OPERAND,
+                 phases=sequence(obj(duration={**OPERAND,"exclusiveMinimum":0},rate=OPERAND),1,15))
+CROSSINGS = {"anyOf":[{"type":"boolean"},{"type":"string","enum":["all"]},obj(level=OPERAND)]}
 METRIC = {"type":"string","enum":list(runtime.UNITS)}
 SCALE = obj(unit=METRIC, start=OPERAND, end=OPERAND, step=OPERAND)
 TRAPEZOID_DISPLAY = dict(areas={"type":"boolean"}, rightAngle={"type":"boolean"})
@@ -339,6 +343,7 @@ def geometry_schema():
     point, name, switch = sequence(n,2,2), text(8), {"type":"boolean"}
     units = sequence(text(guards.AXIS_LABEL_LIMIT),2,2)
     line = {"oneOf": [obj(name=text(guards.SERIES_NAME_LIMIT),points=sequence(point,2,16)),
+                      RATE_TRACE,
                       obj(name=text(guards.SERIES_NAME_LIMIT),initial=n,speed={**n,"exclusiveMinimum":0},target=n),
                       obj(name=text(guards.SERIES_NAME_LIMIT),initial=n,rate=n,target=n)]}
     params = {"reflection":dict(line=MIRROR_LINE), "translation":dict(delta=point)}
@@ -362,7 +367,7 @@ def geometry_schema():
             obj(anchors=sequence(station,1,5), supports=sequence(
                 obj(position=ratio,label={**text(16,0),"description":"Exact name or empty for unnamed."}),
                 0,constructions.MAX_SUPPORTS))]},
-        series=optional(obj(lines=sequence(line,1,3)),units=units,intersection=switch),
+        series=optional(obj(lines=sequence(line,1,3)),units=units,intersection=CROSSINGS,turnsOnly=switch),
         ranges=obj(**RANGES),
         piecewise=optional(obj(segments=sequence(row(n,n,n,switch,switch),1,5)),
                            units=units,domain=row(n,n,switch,switch)),

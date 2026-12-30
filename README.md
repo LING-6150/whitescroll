@@ -87,6 +87,12 @@ For example, call `render_geometry` with the following arguments to mark the alt
 {"op":"trapezoid","title":"Altitude","args":{"top":4,"bottom":9,"height":3,"offset":1,"unit":"cm","areas":false,"rightAngle":true}}
 ```
 
+To mark every time a measured quantity reaches a level, use `render_geometry` with `op` set to `series`. Provide the starting value and signed rates for each duration. The [series examples](docs/mcp.md#continuous-traces-and-crossings) explain crossing labels and independent review.
+
+```json
+{"op":"series","title":"Reservoir depth","args":{"lines":[{"name":"Depth","initial":1,"phases":[{"duration":4,"rate":1.5},{"duration":3,"rate":-2}]}],"units":["h","m"],"intersection":{"level":4}}}
+```
+
 For a scaled outline with every edge labeled, pass the original dimensions and any rectangular corner cuts to `render_geometry`. The [measured polygon examples](docs/mcp.md#measured-polygons) also show how to specify a perimeter with missing lengths.
 
 ```json

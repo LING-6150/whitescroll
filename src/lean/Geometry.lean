@@ -162,6 +162,15 @@ theorem crossing (a b u v x y t : R)
   simp only [project, affine, ops] at *
   grind
 
+-- A phase and a pair of observations describe the same directed segment
+-- exactly when both the elapsed time and signed change agree. Applying this
+-- at every index preserves pauses, intermediate turns and the final point.
+theorem phase_segment_spec (x y duration rate u v : R) :
+    (x + duration = u ∧ affine ops y rate duration = v) ↔
+    (u - x = duration ∧ v - y = rate * duration) := by
+  simp only [affine, ops]
+  constructor <;> intro <;> grind
+
 -- Two constant velocities meet precisely when relative motion closes the
 -- initial gap. This equivalence also covers zero and equal velocities.
 theorem meeting_iff (x y v w t : R) :
@@ -495,6 +504,32 @@ theorem balanced_spec (total known missing : Int) :
   simp [balanced, intOrder]
   omega
 
+-- With strictly increasing sample times, comparing rise/run on adjacent
+-- intervals amounts to cross multiplication. A flat run is a valid interval.
+def slopeChange {A B} (o : Ops A) (ord : Order A B) (dx dy ux uy : A) :=
+  let first := o.mul dy ux
+  let second := o.mul uy dx
+  ord.either (ord.lt first second) (ord.lt second first)
+
+theorem slope_change_spec (dx dy ux uy : Int) :
+    slopeChange ops intOrder dx dy ux uy = true ↔ dy * ux ≠ uy * dx := by
+  simp [slopeChange, ops, intOrder]
+  omega
+
+-- Count distinct exact point intersections, not pairs of incident segments.
+-- A mark consumes two slots (a ring and its coordinate label). A request
+-- for one intersection must still fail when a second point is present.
+def crossingBudget {A B} (o : Ops A) (ord : Order A B) (zero count capacity slots : A) :=
+  ord.both (ord.lt zero count)
+    (ord.both (ord.either (ord.lt count capacity) (ord.eq count capacity))
+      (ord.either (ord.lt (o.add count count) slots) (ord.eq (o.add count count) slots)))
+
+theorem crossing_budget_spec (count capacity slots : Int) :
+    crossingBudget ops intOrder 0 count capacity slots = true ↔
+      0 < count ∧ count ≤ capacity ∧ 2 * count ≤ slots := by
+  simp [crossingBudget, ops, intOrder]
+  omega
+
 -- On a directed axis, total is the length traversed opposite the gap.
 -- A missing edge must have positive length (unlike a missing chart part).
 def closedRun {A B} (o : Order A B) (zero one total known missing : A) :=
@@ -734,6 +769,10 @@ def python : String :=
   "def percent_change(start, finish):\n    return (" ++
     percentNumerator o "100" "start" "finish" ++ " / start if " ++ positive ++
     " else 'undefined' if " ++ zero ++ " else None)\n\n\n" ++
+  "def slope_change(dx, dy, ux, uy):\n    return " ++
+    slopeChange o ord "dx" "dy" "ux" "uy" ++ "\n\n\n" ++
+  "def crossing_budget(count, capacity, slots):\n    return " ++
+    crossingBudget o ord "0" "count" "capacity" "slots" ++ "\n\n\n" ++
   "def closed_run(total, known, missing):\n    return " ++
     closedRun ord "0" "1" "total" "known" "missing" ++ "\n\n\n" ++
   "def axis_turn(a, b):\n    return " ++ axisTurn ord "a" "b" ++ "\n\n\n" ++

@@ -8,7 +8,7 @@ from ..planner import encode, obj
 from ..subjects import calculations, logic, optics
 from .core import Tool, sequence, text
 from .visual import (
-    CAST, INCLINE, REFRACTION,
+    CAST, CROSSINGS, INCLINE, RATE_TRACE, REFRACTION,
     BARS, BAR_DISPLAY, COMPUTED_BARS, COPY_ENDPOINT, COPY_FIELDS, CURVE, DIMENSION_READINGS, INTERVALS,
     GUIDE, GUIDES, INTERCEPTS, LEVEL_BARS, LITERAL, LOCATION, LOGIC, MIRROR_LINE, OPERAND, PIE, TRAPEZOID_DISPLAY,
     MEASURED_POLYGONS, PLANE_PATHS, POLYGON, POSITION, RANGES, REFERENCE_NOTES, ROUTES, SCATTER, SPAN_STYLE,
@@ -183,6 +183,10 @@ CHART_READING = dict(chartType={"type":"string","enum":[*graphics.CHARTS,"unspec
                      points=sequence(obj(x={"anyOf":[graphics.NUMBER,text(32)]}, y=graphics.NUMBER),
                                      1,graphics.MAX_POINTS), evidence=text(1024))
 NAMED_INPUTS = dict(quantities=sequence(obj(field=text(80), value=OPERAND), 1, 32), evidence=text(1024))
+SERIES_READING = dict(traces=sequence({"anyOf":[RATE_TRACE,
+    obj(name=text(guards.SERIES_NAME_LIMIT),initial=OPERAND,rate=OPERAND,target=OPERAND),
+    obj(name=text(guards.SERIES_NAME_LIMIT),samples=sequence(obj(x=OPERAND,y=OPERAND),2,16))]},1,3),
+    intersection=CROSSINGS,evidence=text(1024))
 OPERAND_READING = obj(reading={"anyOf":[
     obj(studyAction={"enum":["change","read","explain","unsupported"], "type":"string"},
         editsRequested=sequence(obj(target=text(8), literal=text(48)), 0, 8), evidence=text(1024)),
@@ -205,9 +209,7 @@ OPERAND_READING = obj(reading={"anyOf":[
     obj(refraction=REFRACTION,evidence=text(1024)),
     obj(cast=CAST,evidence=text(1024)),
     obj(intervals=INTERVALS,evidence=text(1024)),
-    obj(traces=sequence({"anyOf":[obj(name=text(guards.SERIES_NAME_LIMIT),initial=OPERAND,rate=OPERAND,target=OPERAND),
-                                  obj(name=text(guards.SERIES_NAME_LIMIT),samples=sequence(obj(x=OPERAND,y=OPERAND),2,16))]},1,3),
-        intersection={"type":"boolean"},evidence=text(1024)),
+    obj(**SERIES_READING,turnsOnly={"type":"boolean"}), obj(**SERIES_READING),
     # Strict tool schemas require all properties. Keep guide-only clients valid.
     obj(**PLANE_READING, paths=PLANE_PATHS, translations=TRANSLATIONS),
     obj(**PLANE_READING, paths=PLANE_PATHS), obj(**PLANE_READING),
@@ -619,8 +621,9 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             figures.range_data({k:data[k] for k in RANGES})
         elif "traces" in data:
             rows = data["traces"]
-            if not guards.distinct([r["name"] for r in rows]) or data["intersection"] and len(rows)!=2:
-                raise ValueError("Use distinct series names and two series for an intersection.")
+            if not guards.distinct([r["name"] for r in rows]):
+                raise ValueError("Use distinct series names.")
+            figures.crossing_request(data["intersection"],len(rows),data.get("turnsOnly",False))
             for row in rows:
                 figures.series_points(figures.measurements(row))
         elif "incline" in data:

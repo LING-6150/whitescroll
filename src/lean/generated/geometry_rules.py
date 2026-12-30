@@ -168,6 +168,14 @@ def percent_change(start, finish):
     return ((100 * (finish - start)) / start if (0 < start) else 'undefined' if (start == 0) else None)
 
 
+def slope_change(dx, dy, ux, uy):
+    return (((dy * ux) < (uy * dx)) or ((uy * dx) < (dy * ux)))
+
+
+def crossing_budget(count, capacity, slots):
+    return ((0 < count) and (((count < capacity) or (count == capacity)) and (((count + count) < slots) or ((count + count) == slots))))
+
+
 def closed_run(total, known, missing):
     return (((0 < total) and (((missing == 0) and (known == total)) or ((missing == 1) and ((known < total) or (known == total))))) and ((missing == 0) or (known < total)))
 

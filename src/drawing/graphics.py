@@ -635,13 +635,24 @@ def _positions(graph):
             yield node["id"], 380*radius*math.cos(angle), 198*radius*math.sin(angle)
         return
     vertical = graph["layout"] == "vertical"
+    # The gap between vertical ranks fits a node (80), a one-line caption
+    # and arrow clearance (64). Sibling link midpoints are half a node
+    # spacing apart, so wider captions need room across the page.
+    pitch = 168 if vertical else 314
+    spacing = 272
+    if services:
+        pitch = 216 if vertical else 428  # Separate tracks for service routes.
+    elif labeled:
+        caption = max(_link_width(e.get("label", "")) for e in edges)
+        pitch = 144 if vertical else max(314, 262+caption)
+        spacing = max(spacing, 2*(caption+16))
     for i, rank in enumerate(ranks):
         for j, key in enumerate(rank):
             offset = j-(len(rank)-1)/2
             if vertical:
-                yield key, offset*272, i*(216 if labeled else 168)
+                yield key, offset*spacing, i*pitch
             else:
-                yield key, i*max(428 if labeled else 314, 720/max(1, len(ranks)-1)), offset*148
+                yield key, i*max(pitch, 720/max(1, len(ranks)-1)), offset*148
 
 
 class Highlights(NamedTuple):
@@ -680,6 +691,10 @@ def _text_units(label):
     return sum(1 if unicodedata.east_asian_width(c) in "WF" else .62 for c in label)
 
 
+def _link_width(label):
+    return min(166, math.ceil(18*_text_units(label)))
+
+
 def _place_link_labels(marks, width, height):
     """Keep straight-edge labels on their own wire and away from crossings."""
     links = [m for m in marks if m["type"] == "link"]
@@ -701,7 +716,7 @@ def _place_link_labels(marks, width, height):
         midpoint = (a[0]+delta[0]/2, a[1]+delta[1]/2)
         candidates = (geometry.at(a,delta,t) for t in (1/3,2/3,.4,.6,.3,.7))
         obstacles = [pair for j,row in enumerate(segments) if j != i for pair in row]
-        size = min(166,18*_text_units(link["label"])) + 10
+        size = _link_width(link["label"]) + 10
         try:
             position = geometry.label_position(chain([midpoint], candidates), size, obstacles,
                                                occupied, canvas=(width,height))

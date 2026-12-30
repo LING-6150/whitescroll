@@ -375,7 +375,9 @@ def _coordinate_drawing(points, segments, angles, lengths, guides, origin, *, eq
            label(667,oy,26,"x"),label(ox+20,23,25,"y")]
     groups=[]
     base=len(occupied)
-    show_origin=(0,0) not in points.values()
+    # Both margin scales already show zero. Only a distinct origin name
+    # needs space in the plot. Keep close labels for all named vertices.
+    show_origin=origin != "0" and (0,0) not in points.values()
     if show_origin:
         options=[(ox+u,oy+v) for u,v in ((-21,22),(21,22),(-21,-22),(21,-22),
                                          (-24,51),(24,51),(-24,-51),(24,-51))]

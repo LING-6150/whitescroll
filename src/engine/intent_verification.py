@@ -368,6 +368,13 @@ def _read(kind, instructions, data, complete, *, verification_tool=None, compone
             if evidence is not None:
                 evidence["caption_check"] = len(absent)
         except ValueError:
+            subject = {
+                "literals":"text ranges and links", "characters":"character ranges and links",
+                "styles":"annotation styles", "traces":"series measurements",
+                "turnsOnly":"series measurements and vertex labels",
+            }.get(component)
+            if subject:
+                raise GraphError(f"The independent reading of {subject} did not match the required schema.") from None
             raise GraphError("The independent reading did not match the required schema.") from None
 
 
@@ -516,7 +523,7 @@ def clarified_read(kind, instructions, data, complete, *, clarification, evidenc
         keys = flow_fields[component]
         if not guards.ordered_rows([first[k] for k in keys], [fresh.get(k, "") for k in keys]):
             raise GraphError("Clarifying the citation changed the flow decision.")
-    if bad_quote and component in ("intervals", "translations", "curve"):
+    if bad_quote and component in ("intervals", "translations", "curve", "traces", "turnsOnly"):
         # A new citation cannot authorize a change to any geometric operand.
         def operands(reading):
             return [{k: v for k, v in reading.items() if k != "evidence"}]
@@ -3171,13 +3178,32 @@ def _verify_steps(args, source, complete, evidence):
 
 
 
+def verify_series_marks(args, source, complete, evidence):
+    """An overlapping reference can be disputed only on a generated single trace."""
+    if len(args["lines"]) != 1 or not isinstance(args.get("intersection"),dict):
+        return
+    fixed, _ = _verify_series(args, source, complete, evidence)
+    if fixed is None or fixed != dict(args, intersection=fixed["intersection"]):
+        return
+    return fixed, "args.intersection"
+
+
 def _verify_series(args, source, complete, evidence):
     """Bind each named line to independently read samples or a signed rate."""
     from ..mcp_tools import OPERANDS_TOOL
+    from .operation_spec import SERIES_CROSSINGS
     from ..drawing.figures import measurements, number, series_points
     names = sorted(row["name"] for row in args["lines"])
     if not guards.distinct(names):
         raise GraphError("Give each plotted series a distinct name.")
+
+    # Each independent call has one closed reading shape plus uncertainty.
+    # Choose the schema from the protected number of named traces, never
+    # from the proposed mark or the wording of the request.
+    single = len(names) == 1
+    display = (" For one trace always give turnsOnly as a Boolean. Use false unless "
+               "only changes of slope should be marked." if single else
+               " For multiple traces omit turnsOnly.")
 
     def read():
         result = clarified_read("operands",
@@ -3188,25 +3214,31 @@ def _verify_series(args, source, complete, evidence):
             "A decreasing coordinate has negative rate. Do not compute a meeting, synchronize "
             "arrival times or estimate durations. Distinguish a crossing to mark from a stopping "
             "condition. Preserve each stated destination. Never extend an explicitly limited trip. "
-            "For explicit samples, turns or stops use samples "
-            "as ordered {x,y} values at all endpoints and changes. Set intersection only for a "
-            "requested crossing. If the data are ambiguous return status unclear.",
+            "For explicit samples use samples as ordered {x,y} values at all endpoints and "
+            "changes. If the data are ambiguous return status unclear. " + SERIES_CROSSINGS
+            + display + " " + _GEOMETRY_EXCERPT,
             dict(request=source, names=names), complete, verification_tool=OPERANDS_TOOL,
-            component="traces", evidence=evidence,
+            component="turnsOnly" if single else "traces", evidence=evidence, quote_source=source,
             clarification="For explicit observations bind the ordered samples to each supplied name. "
-                          "Copy the measured points verbatim. Do not infer a rate for sample data.")
+                          "Do not infer a rate for sample data. " + _GEOMETRY_EXCERPT)
         if ("traces" not in result or not guards.quoted(source,result["evidence"])
                 or sorted(r["name"] for r in result["traces"])!=names):
             raise GraphError("Cannot establish the measurements for every named series.")
-        return dict(lines=[measurements(r) for r in result["traces"]],intersection=result["intersection"])
+        return dict(lines=[measurements(r) for r in result["traces"]],
+                    intersection=result["intersection"],turnsOnly=result.get("turnsOnly",False))
 
     def facts(data):
-        return [["intersection",data.get("intersection",False)],
+        crossing = data.get("intersection",False)
+        if isinstance(crossing,dict):
+            crossing = ["level",str(number(crossing["level"]))]
+        # Geometry.phase_segment_spec binds each duration and signed change to
+        # its two exact endpoints. Keep every boundary, including flat runs.
+        return [["intersection",crossing],["turnsOnly",data.get("turnsOnly",False)],
                 *[[row["name"],i,str(x),str(y)] for row in data["lines"]
                   for i,(x,y) in enumerate(series_points(row))]]
 
     def protected(data):
-        return [{k:v for k,v in data.items() if k not in ("lines","intersection")},
+        return [{k:v for k,v in data.items() if k not in ("lines","intersection","turnsOnly")},
                 [row["name"] for row in data["lines"]]]
 
     requested = read()
@@ -3236,7 +3268,7 @@ def _verify_series(args, source, complete, evidence):
                 raise GraphError("Only uniform traces ending at a shared crossing may be extended.")
             if before == after:
                 continue
-            if ("rate" not in known or len(before)!=2 or before[0]!=after[0]
+            if ("rate" not in known or "phases" in row or len(before)!=2 or before[0]!=after[0]
                     or extend and not rules.motion_prefix(after[0][1], number(known["rate"]),
                                                           after[-1][0], *before[-1])):
                 raise GraphError("The plotted samples or endpoints disagree with the request.")
@@ -3244,6 +3276,8 @@ def _verify_series(args, source, complete, evidence):
         if extend and evidence is not None:
             evidence["extendedAtCrossing"] = True
         data["intersection"] = requested["intersection"]
+        if "turnsOnly" in data or requested["turnsOnly"]:
+            data["turnsOnly"] = requested["turnsOnly"]
         return data
     fixed = confirm_facts("series measurements",args,facts(requested),project=facts,
         protected=protected,reread=witness,revise=revise,evidence=evidence)

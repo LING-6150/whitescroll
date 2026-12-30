@@ -9,6 +9,7 @@ from .vectors import measured_vector
 
 
 INKS = ("ink", "blue", "green", "orange", "red", "purple")
+MAX_MARKS = 64  # Per drawing, including text and annotation marks.
 SLIDE_STROKES = 12
 SLIDE_CHARS = 480
 STEP_STROKES = 4

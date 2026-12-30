@@ -75,6 +75,10 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
   | "algebra", "quadratic_line", [a, b, c, u, v] =>
     return pair (LessonHistory.line history a b c u v)
   | "algebra", "toward", [u, v] => return number (LessonHistory.toward history u v (mkRat 1 2))
+  | "geometry", "slope_change", [dx, dy, ux, uy] =>
+    return toJson (Geometry.slopeChange plane order dx dy ux uy)
+  | "geometry", "crossing_budget", [count, capacity, slots] =>
+    return toJson (Geometry.crossingBudget plane order 0 count capacity slots)
   | "geometry", "closed_run", [total, known, missing] =>
     return toJson (Geometry.closedRun order 0 1 total known missing)
   | "geometry", "axis_turn", [a, b] => return toJson (Geometry.axisTurn order a b)

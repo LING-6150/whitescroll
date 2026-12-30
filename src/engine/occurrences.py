@@ -7,13 +7,9 @@ from ..drawing.graphics import GraphError
 from ..drawing.locations import MissingStart, PassageText, Range
 from ..lean import runtime as rules
 from . import confirmation
+from .operation_spec import REFERENCE_SCOPE
 from .text_verification import Marks, marked_passage
 
-
-REFERENCE_SCOPE = """For an arrow to the words that name a referent, select the complete
-naming phrase from its first determiner or modifier through its final word. A head noun alone
-is insufficient if that drops part of the phrase. Preserve a narrower endpoint when the user
-specifies that exact word. Keep surrounding punctuation outside the endpoint."""
 
 WRITTEN_REFERENCES = """For a requested written identification of what a word refers to,
 return notes:[{term,referent}] with both locations in the original text. Use {line,exact,at}
@@ -29,9 +25,11 @@ use the key matching its literal text when present, or its matching description.
 Use a separate span for each occurrence, even when the role and text repeat.
 A key can be reused or left unused. Never infer a mark from the vocabulary alone."""
 
-LITERAL_MARKS = """Read the requested text marks independently. Return sources, spans,
-quotations, links and notes. Copy all supplied sources verbatim. For each range and
-endpoint use {line,exact,at}. Copy the complete literal from the source as exact.
+LITERAL_MARKS = """Read the requested text marks independently. Inside reading return
+all five arrays: sources, spans, quotations, links and notes. Copy each supplied
+source verbatim as a string. Use {role,range} for each span and {tail,head,mode} for
+each link. Keep display styles separate. Every range, tail and head is a location
+{line,exact,at}. Use an integer line number starting at 1. Copy the complete literal as exact.
 Always use at:"" for a unique occurrence. For repeated text use its first c ID as at.
 In links give tail, head and mode. Use directed for a specified arrow, otherwise either.
 When the request quotes either endpoint, copy the entire quoted content as one literal,
