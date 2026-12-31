@@ -1471,7 +1471,7 @@ For a line specified by two points, supply those coordinates in source order. Th
 
 Use empty strings for missing names, variable symbols, coefficient symbols or units. The defaults are x and y for coordinates and m and b for slope and intercept. Use consistent scales across givens and levels. The legend holds 12 rows of at most 38 characters each. These calls return editable marks, the answer and a verification record. For an independent reading, pass the same argument fields and a verbatim excerpt as `reading` to `validate_operands`.
 
-For named axis cuts, including a vertical line, call `render_algebra` with its coefficients in the form `a*x + b*y = c`. Use an empty name for an axis to omit. Each requested crossing must be unique. Set `drawLine` to include the line itself.
+For named axis cuts, including a vertical line, call `render_algebra` with the coefficients of `a*x + b*y = c` or with `through` containing two distinct `[x,y]` pairs in source order. Supply exactly one representation. The independent reading retains both original points and the renderer checks that both lie on the same line before computing the requested crossings. Use an empty name for an axis to omit. Each requested crossing must be unique. Set `drawLine` to include the line itself.
 
 ```json
 {"op":"intercepts","title":"Axis crossings","args":{"a":4,"b":3,"c":2,"xName":"U","yName":"V","drawLine":true}}

@@ -323,8 +323,9 @@ SCATTER = dict(samples=sequence(obj(name=text(16),x=OPERAND,y=OPERAND),1,8),
                xLabel=text(36,0), yLabel=text(36,0),
                guide={"anyOf":[obj(**GUIDE["properties"],select={"type":"string","enum":list(data_plots.SIDES)}),
                                {"type":"null"}]})
-INTERCEPTS = dict(a=OPERAND, b=OPERAND, c=OPERAND, xName=text(8,0), yName=text(8,0),
-                  drawLine={"type":"boolean"})
+CUT_LABELS = dict(xName=text(8,0), yName=text(8,0), drawLine={"type":"boolean"})
+INTERCEPTS = dict(a=OPERAND, b=OPERAND, c=OPERAND, **CUT_LABELS)
+POINT_CUTS = dict(through=sequence(sequence(OPERAND,2,2),2,2), **CUT_LABELS)
 BAR_OPERAND = {"anyOf":[OPERAND, obj(ref=text(16))],
                "description":"A source number or a reference to another bar by its exact name."}
 BAR_ROW = {"anyOf":[obj(name=text(16), value=OPERAND),

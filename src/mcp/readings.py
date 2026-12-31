@@ -10,7 +10,7 @@ from .core import Tool, sequence, text
 from .visual import (
     CAST, CATEGORY_PLOT, CROSSINGS, DEVIATIONS, INCLINE, MIRROR, RATE_TRACE, REFRACTION,
     BARS, BAR_DISPLAY, COMPUTED_BARS, COPY_ENDPOINT, COPY_FIELDS, CURVE, DIMENSION_READINGS, INTERVALS, LAYERS,
-    GUIDE, GUIDES, INTERCEPTS, LEVEL_BARS, LITERAL, LOCATION, LOGIC, MIRROR_LINE, OPERAND, PIE, TRAPEZOID_DISPLAY,
+    GUIDE, GUIDES, INTERCEPTS, POINT_CUTS, LEVEL_BARS, LITERAL, LOCATION, LOGIC, MIRROR_LINE, OPERAND, PIE, TRAPEZOID_DISPLAY,
     MEASURED_POLYGONS, PLANE_PATHS, POLYGON, POSITION, RANGES, REFERENCE_NOTES, ROUTES, SCATTER, SPAN_STYLE, sample_schema,
 )
 
@@ -215,7 +215,8 @@ OPERAND_READING = obj(reading={"anyOf":[
         editsRequested=sequence(obj(target=text(8), literal=text(48)), 0, 8), evidence=text(1024)),
     obj(switchState={"enum":["open","closed","read","explain"], "type":"string"}, evidence=text(1024)),
     obj(**NAMED_INPUTS), obj(outputs=OUTPUT_SYMBOLS, **NAMED_INPUTS),
-    obj(**INTERCEPTS, evidence=text(1024)), obj(**COMPUTED_BARS, evidence=text(1024)),
+    obj(**INTERCEPTS, evidence=text(1024)), obj(**POINT_CUTS, evidence=text(1024)),
+    obj(**COMPUTED_BARS, evidence=text(1024)),
     obj(**DEVIATIONS, evidence=text(1024)),
     obj(point=sequence(OPERAND,2,2),axis=GUIDE["properties"]["axis"],value=OPERAND,
         name=text(8,0),footName=text(8,0),evidence=text(1024)),
@@ -646,7 +647,7 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             form = DEVIATIONS if "deviations" in data else COMPUTED_BARS
             data_plots.computed_values({k:data[k] for k in form})
         elif schema is OPERAND_READING and "xName" in data:
-            constructions.axis_points({k:data[k] for k in INTERCEPTS})
+            constructions.axis_points({k:v for k,v in data.items() if k != "evidence"})
         elif schema is OPERAND_READING and "point" in data:
             figures.projection({k:v for k,v in data.items() if k != "evidence" and v != ""})
         elif "boundary" in data:

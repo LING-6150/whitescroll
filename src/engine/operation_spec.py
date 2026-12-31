@@ -407,8 +407,10 @@ Do not list matching points yourself. Repeated x or y values are allowed.""",
 """ + DEVIATION_BARS + """
 For other calculations use the following general form.
 """ + GENERAL_BARS,
-    "intercepts": """named axis crossings of a straight line. args: a,b,c for a*x+b*y=c, xName, yName,
-drawLine. This includes a vertical or horizontal line crossing the other axis. For y=m*x+k
+    "intercepts": """named axis crossings of a straight line. args: xName, yName, drawLine and
+either a,b,c for a*x+b*y=c or through:[[x1,y1],[x2,y2]] for two given points.
+Copy the original line data. Do not derive an equation from supplied points. Keep their order.
+This includes a vertical or horizontal line crossing the other axis. For y=m*x+k
 use a=-m,b=1,c=k. Give the requested labels verbatim. Use X or Y for a
 requested but unnamed crossing and "" for an omitted crossing. Set drawLine true only if drawing
 the line itself is requested. Never calculate coordinates.""",

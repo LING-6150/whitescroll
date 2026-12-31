@@ -258,14 +258,30 @@ def path_segments(paths, points, *, supporting=()):
     return list(dict.fromkeys(edges))
 
 
+def intercept_line(args):
+    """Bind a single line to its supplied equation or two distinct source points."""
+    pair = isinstance(args, dict) and "through" in args
+    fields(args, ("through" if pair else "a b c") + " xName yName drawLine")
+    flag(args["drawLine"])
+    if not pair:
+        return layers.normalized_line(args)
+    (x, y), (u, v) = (tuple(map(number, array(row, 2, 2))) for row in array(args["through"], 2, 2))
+    require(not runtime.aligned(x, y, u, v), "Specify two distinct points to determine the line.")
+    equation = y-v, u-x, u*y-x*v
+    require(runtime.line_mark(*equation, x, y) and runtime.line_mark(*equation, u, v),
+            "The line must pass through both supplied points.")
+    return equation
+
+
 def axis_points(args):
     """Solve the named axis cuts of a*x + b*y = c using exact rationals."""
-    fields(args, "a b c xName yName drawLine")
-    flag(args["drawLine"])
-    c = number(args["c"])
+    return _axis_points(args, intercept_line(args))
+
+
+def _axis_points(args, equation):
+    a, b, c = equation
     cuts = {}
-    for axis, key in (("x", "a"), ("y", "b")):
-        k = number(args[key])
+    for axis, k in (("x", a), ("y", b)):
         name = verbatim(args[axis+"Name"], 8, optional=True)
         if not name:
             continue
@@ -299,13 +315,14 @@ def _point_labels(points):
     return result
 
 def intercepts(args):
-    cuts = axis_points(args)
+    equation = intercept_line(args)
+    cuts = _axis_points(args, equation)
     facts = []
     for name, point in cuts.items():
         facts.append(f"{name} ({rational_label(point[0])}, {rational_label(point[1])})")
     points = _point_labels(cuts)
-    equation = tuple(number(args[k]) for k in "abc") if args["drawLine"] else None
-    drawing, _ = _coordinate_drawing(points, [], [], [], [], "0", equation=equation, both_axes=True)
+    drawing, _ = _coordinate_drawing(points, [], [], [], [], "0",
+                                     equation=equation if args["drawLine"] else None, both_axes=True)
     return drawing, ", ".join(facts)
 
 

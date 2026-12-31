@@ -122,7 +122,7 @@ _HINT = {
     "cards": "Give the requested number of distinct entries.",
     "sequence": "Identify the sender, recipient and content for each message in order.",
     "shadow": "Identify the light source, blocker, receiver and shadow regions.",
-    "intercepts": "Give the line equation and the requested axis crossings.",
+    "intercepts": "Give a line equation or two distinct points and identify the requested axes.",
     "projection": "Give the original point and line for the perpendicular.",
     "computed_bars": "Give the named categories, operands and units for each calculation.",
     "bars": "Give the original readings or an initial level with signed changes, stage names, units and highlight.",
@@ -4297,24 +4297,26 @@ unsupported requirements.
 operands directly under reading with evidence copied verbatim. Do not calculate answers.
 Use status unclear for direct measurements, unrelated requests, ambiguous inputs or extra
 requirements that the form cannot represent. Choose one form without op, title or args.
-""" + OPERATIONS["intercepts"] + "\n" + OPERATIONS["computed_bars"]
+""" + OPERATIONS["intercepts"]
     def read(*, initial=False):
         data = _read(kind, instructions, dict(request=source), complete,
                      verification_tool=OPERANDS_TOOL, evidence=evidence,
-                     component="rows" if kind == "computed_bars" else None)
+                     component="rows" if kind == "computed_bars" else "intercepts")
         if initial and kind == "computed_bars" and "status" in data and guards.uncertain_reading(
                 list(data), [data["status"]]):
             return data
         if not guards.quoted(source, data.get("evidence")):
             raise GraphError(_HINT[kind])
         if kind == "intercepts":
-            def coefficients(row):
-                return tuple(number(row[k]) for k in "abc")
-
-            if "xName" not in data or not rules.same_line(*coefficients(args), *coefficients(data)):
-                raise GraphError("The independently read line equations disagree.")
-            # Represent equivalent equations in the original scale for confirmation.
-            data.update({k:args[k] for k in "abc"})
+            from ..drawing.constructions import intercept_line
+            if "xName" not in data or ("through" in args) != ("through" in data):
+                raise GraphError("Use the supplied line definition for the axis crossings.")
+            if "through" not in args:
+                supplied = {k:v for k,v in data.items() if k != "evidence"}
+                if not rules.same_line(*intercept_line(args), *intercept_line(supplied)):
+                    raise GraphError("The independently read line equations disagree.")
+                # Represent equivalent equations in the original scale for confirmation.
+                data.update({k:args[k] for k in "abc"})
             for axis in "xy":
                 name = data[axis+"Name"]
                 if name and name != axis.upper() and not guards.quoted(source, name):
@@ -4336,7 +4338,16 @@ requirements that the form cannot represent. Choose one form without op, title o
 
     def inputs(data):
         if kind == "intercepts":
-            return [[data[k] for k in ("a","b","c","xName","yName")]]
+            # A generated caption may use the default only on an already requested axis.
+            # Names quoted from the input and the set of crossings stay protected.
+            labels = []
+            for axis in "xy":
+                name = data[axis+"Name"]
+                labels.append(name if name and guards.quoted(source, name) else bool(name))
+            if "through" in data:
+                points = [[str(number(x)) for x in point] for point in data["through"]]
+                return [*points, labels]
+            return [[data[k] for k in "abc"], labels]
         # Protect the row index and every source-bound name. A nonliteral draft
         # caption can only be replaced after two independent readings agree.
         return [[i, {k:v for k,v in r.items() if k != "name"},
@@ -4345,7 +4356,7 @@ requirements that the form cannot represent. Choose one form without op, title o
 
     def choices(data):
         if kind == "intercepts":
-            return [dict(drawLine=data["drawLine"])]
+            return [{k:data[k] for k in ("drawLine", "xName", "yName")}]
         return [dict(orientation=data["orientation"], highlight=data["highlight"], unit=data["unit"]),
                 [row["name"] for row in data["rows"]]]
 

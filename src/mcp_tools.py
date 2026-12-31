@@ -23,7 +23,7 @@ from .drawing import board, constraints, graphics
 from .subjects import calculations, circuits, library, science, theorems
 from .mcp.core import Tool, operation_schema, optional, sequence, text
 from .mcp.visual import (
-    ARRAY_DRAWING, CHECKED, COMPUTED_BARS, DEVIATIONS, INTERCEPTS, LIBRARY_RESULT, MEASURED, PYTHON_RESULT, READING, SKETCH,
+    ARRAY_DRAWING, CHECKED, COMPUTED_BARS, DEVIATIONS, INTERCEPTS, POINT_CUTS, LIBRARY_RESULT, MEASURED, PYTHON_RESULT, READING, SKETCH,
     SCIENCE_RESULT, SKETCH_ID, SKETCH_LINK, VISUAL_GRAPHIC, VISUAL_PLAN, calculation_schema, cards_schema, composition_schema,
     geometry_schema, library_schema, plot_schema, relationship_schema, science_schema, shadow_schema,
 )
@@ -329,10 +329,14 @@ def verification_contract(name, component=None):
         forms = [row for row in choices if component in row["properties"]]
         return reading_tool(f"Report {component} and their related fields or status unclear.",
                             SKETCH_READING, contract=obj(reading={"anyOf":[*forms, UNCLEAR]}))
-    if name == OPERANDS_TOOL and component == "projection":
+    if name == OPERANDS_TOOL and component in ("projection", "intercepts"):
         choices = OPERAND_READING["properties"]["reading"]["anyOf"]
-        forms = [row for row in choices if "footName" in row["properties"] or "xName" in row["properties"]]
-        return reading_tool("Report a supplied point and line, axis crossings or status unclear.",
+        if component == "intercepts":
+            forms = [row for row in choices if "xName" in row["properties"]]
+        else:
+            forms = [row for row in choices if "footName" in row["properties"]
+                     or ("xName" in row["properties"] and "through" not in row["properties"])]
+        return reading_tool("Report supplied line data and requested marks or status unclear.",
                             OPERAND_READING, contract=obj(reading={"anyOf":[*forms, UNCLEAR]}))
     if name == COMPONENT_TOOL:
         schema = COMPONENT_READING
@@ -463,10 +467,13 @@ TOOLS = {
     COMPONENT_TOOL: reading_tool("Validate a proposed clarification, compound list entry, heading, caption roles, explanation citations, shadow geometry, coordinate axis, evidence component, link direction, assessments of visible subjects, categories by occurrence ID, a pair of junction names and roles, or an insertion. "
                                   "Return unclear when indeterminate.", COMPONENT_READING),
     "render_algebra": Tool("Mark where a line crosses either coordinate axis, including vertical x=c (a=1,b=0) "
-                           "or horizontal y=c (a=0,b=1). Use intercepts with a*x+b*y=c. "
-                           "For y=m*x+k set a=-m, b=1, c=k. Give xName and yName, empty for omitted axes. "
+                           "or horizontal y=c (a=0,b=1). Use intercepts with a*x+b*y=c or, when given "
+                           "two points, copy through:[[x1,y1],[x2,y2]] instead of supplying a,b,c. "
+                           "For y=m*x+k set a=-m, b=1, c=k. Copy xName and yName verbatim. For requested "
+                           "but unnamed crossings use X for xName and Y for yName. Omit an axis with an empty string. "
                            "Set drawLine true only if requested. The tool solves for and verifies each point.",
-                           operation_schema(dict(intercepts=obj(**INTERCEPTS))), CHECKED, render_algebra),
+                           operation_schema(dict(intercepts={"oneOf":[obj(**INTERCEPTS),obj(**POINT_CUTS)]})),
+                           CHECKED, render_algebra),
     "render_derived_chart": Tool("Use computed_bars for a " + OPERATIONS["computed_bars"],
                                  operation_schema(dict(computed_bars={"oneOf":[obj(**COMPUTED_BARS),obj(**DEVIATIONS)]})), CHECKED, render_derived_chart),
     GEOMETRY_TOOL: Tool("Use incline for a sliding block force diagram (angle from horizontal), refraction "
