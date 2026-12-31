@@ -284,9 +284,64 @@ def clarify_ratings(args, source, request, complete, trace):
     return {k:v for k,v in args.items() if k not in omitted}
 
 
+def _confirm_radii(commands, indices, source, request, complete, trace):
+    """Only a generated, independently resizable marker can change size."""
+    from ..drawing.drawing_commands import circle_error, circle_limits, sketch_draft, sketch_stroke
+    from .confirmation import confirm
+
+    gaps = Missing(instruction=(
+        "For each flagged circle, decide whether its radius is purely a drawing choice. "
+        "Only for a free visual marker return the nearest permitted integer radius that "
+        "preserves its meaning, visibility and relationships. Keep centres and every other "
+        "command fixed. Return null for a required size, uncertain intent, overlap that "
+        "would hide a required detail, or any change to geometry or endpoint inclusion."))
+    limits = {}
+    spans = {}
+    for i in indices:
+        x, y, _ = sketch_draft(commands[i], pending_radius=True)["points"]
+        low, high = limits[i] = circle_limits(x, y)
+        require(low <= high and source and complete is not None, circle_error(commands[i], i))
+        body = commands[i].rstrip()
+        spans[i] = (len(body) - len(body.split()[-1]), len(body))
+        gaps.add(("commands", i, "radius"), dict(type="integer", minimum=low, maximum=high))
+
+    def read():
+        rows = gaps.fill(dict(commands=[{} for _ in commands]), request, complete,
+                         dict(request=source, commands=commands))["commands"]
+        facts = []
+        for i, (low, high) in limits.items():
+            r = rows[i]["radius"]
+            require(type(r) is int and r.bit_length() <= 10 and rules.contains(low, high, True, True, r),
+                    circle_error(commands[i], i))
+            facts.append((i, r))
+        return facts
+
+    def protected(rows):
+        return [(i, row[:spans[i][0]], row[len(row.rstrip()):]) if i in spans else (i, row)
+                for i, row in enumerate(rows)]
+
+    def project(rows):
+        return [(i, int(rows[i].split()[-1])) for i in indices]
+
+    def revise(rows):
+        for i, radius in wanted:
+            start, end = spans[i]
+            rows[i] = rows[i][:start] + str(radius) + rows[i][end:]
+            require(sketch_stroke(rows[i]), circle_error(commands[i], i))
+        return rows
+
+    try:
+        wanted = read()
+        return confirm("sketch radii", commands, wanted, project=project, protected=protected,
+                       reread=read, revise=revise, evidence=trace)
+    except ValueError as exc:
+        raise InvalidFigure(circle_error(commands[indices[0]], indices[0]) +
+                            " Could not confirm a size change. " + str(exc)) from exc
+
+
 def clarify_sketch_format(proposal, source, request, complete, trace):
-    """Scope clarification to an overlong generated title and missing label references."""
-    from ..drawing.drawing_commands import sketch_draft
+    """Limit changes to a generated title, untethered text and invalid marker sizes."""
+    from ..drawing.drawing_commands import circle_error, sketch_draft
     from ..drawing.figures import array
     from ..planner import verbatim
     from .operations import MAX_MARKS
@@ -307,17 +362,25 @@ def clarify_sketch_format(proposal, source, request, complete, trace):
     # Only a complete text primitive with a missing owner slot is eligible.
     # The explicit MCP parser still rejects a malformed label command.
     missing = {}
+    radii = []
     for i, command in enumerate(commands):
         if sketch_draft(command, pending_caption=True):
             continue
+        draft = sketch_draft(command, pending_radius=True)
+        if draft and draft["type"] == "circle":
+            radii.append(i)
+            continue
         fields = command.split(None, 1) if isinstance(command, str) else []
-        require(len(fields) == 2 and fields[0].lower() == "label", "Invalid sketch command.")
+        require(len(fields) == 2 and fields[0].lower() == "label", circle_error(command, i))
         candidate = "text " + fields[1]
         require(sketch_draft(candidate, pending_caption=True), "Invalid sketch label.")
         missing[i] = candidate
         gaps.add(("commands", i, "kind"), dict(type="string", enum=["text"],
                  description="Confirm text only for writing that needs no icon ID, including captions "
                              "of geometric strokes. Return null if an attached icon label was intended."))
+    if radii:
+        commands = _confirm_radii(commands, radii, source, request, complete, trace)
+        proposal = dict(proposal, args=dict(commands=commands))
     if not gaps:
         return proposal
     if trace is not None:

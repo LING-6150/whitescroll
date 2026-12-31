@@ -134,7 +134,7 @@ _HINT = {
     "refraction": "Specify both indices, the incident direction and the angle to the normal.",
     "cast": "Check the labels and side of the point light. For a measured shadow give all heights, distances and the unit.",
     "interval": "Specify every interval, ray and included or excluded endpoint.",
-    "piecewise": "Specify the constant levels and which interval includes each endpoint.",
+    "piecewise": "Specify the rule on each interval and which endpoints are included.",
     "ranges": "Specify each bar's name, start and end in one unit.",
     "series": "Give each series a distinct name and identify its rates or ordered samples.",
     "plane": "Specify reference lines by their fixed coordinate and identify the endpoints.",
@@ -3368,8 +3368,8 @@ def verify_operand(op, args, source, complete, evidence):
             return dict(args,groups=fixed), f"args.groups.{i}"
     if op == "piecewise" and isinstance(args.get("segments"),list) and 1 <= len(args["segments"]) <= 5:
         rows = args["segments"]
-        if not all(isinstance(r,list) and len(r)==5 and all(type(n) in (int,float) for n in r[:3])
-                   and all(type(flag) is bool for flag in r[3:]) for r in rows):
+        if not all(isinstance(r,list) and len(r) in (5,6) and all(type(n) in (int,float) for n in r[:-2])
+                   and all(type(flag) is bool for flag in r[-2:]) for r in rows):
             return
         domain = args.get("domain")
         ordered = sorted(rows,key=lambda r:r[0])
@@ -3378,10 +3378,10 @@ def verify_operand(op, args, source, complete, evidence):
                 or any(type(flag) is not bool for flag in domain[2:])
                 or domain[:2]!=[ordered[0][0],ordered[-1][1]]):
             return
-        endpoints = [ordered[0][3],ordered[-1][4]]
+        endpoints = [ordered[0][-2],ordered[-1][-1]]
         disputed = domain is not None and endpoints != domain[2:]
         def conflict(a, b):
-            return a[1] > b[0] or not rules.step_join(domain is not None, a[1] == b[0], a[4], b[3])
+            return a[1] > b[0] or not rules.step_join(domain is not None, a[1] == b[0], a[-1], b[-2])
 
         if not disputed and not any(conflict(a,b) for a,b in zip(rows,rows[1:])):
             return
@@ -3389,8 +3389,8 @@ def verify_operand(op, args, source, complete, evidence):
         new = checked["segments"]
         # Invalid drafts can only repair order and the actual conflicting flags.
         for i,(old,r) in enumerate(zip(ordered,new)):
-            for side in (3,4):
-                j = i-1 if side==3 else i
+            for side in (-2,-1):
+                j = i-1 if side == -2 else i
                 if old[side] == r[side]:
                     continue
                 if j < 0 or j == len(ordered)-1:
@@ -3402,13 +3402,14 @@ def verify_operand(op, args, source, complete, evidence):
             return checked, "args.domain" if checked.get("domain") != domain else "args.segments"
 
 
-_STEP_READING = """Independently model the original rule as horizontal constant intervals.
-Return reading with segments and a verbatim evidence excerpt. Each segment contains
-low, high, value, includeLow and includeHigh. Report intervals in increasing order.
-At each endpoint determine which level, if any, actually applies at equality.
-Check both outer endpoints against any restriction on the full domain. Retain open
-ends and gaps. Return status unclear for sloped lines, independent samples, ambiguous
-endpoints, missing quantities or inconsistent rules."""
+_STEP_READING = """Independently read the original piecewise function interval by interval.
+Return reading with segments in increasing order and a verbatim evidence excerpt.
+Each segment contains low, high, includeLow, includeHigh and either value for a
+constant or both slope and intercept for y = slope*x + intercept. Preserve signs.
+At each endpoint determine whether equality belongs to that particular branch.
+Keep both flags even where different formulas meet at the same point.
+Retain open ends and gaps. Return status unclear for nonlinear functions, independent
+samples, ambiguous endpoints, missing quantities or inconsistent rules."""
 
 
 _PHYSICAL_INPUTS = {
@@ -3525,30 +3526,31 @@ def _verify_interval(args, source, complete, evidence):
 
 def _verify_steps(args, source, complete, evidence):
     """Bind the whole ordered numeric table. Only independently confirmed flags may change."""
-    from ..drawing.figures import number, piecewise, step_segments
+    from ..drawing.figures import number, piecewise, step_coefficients, step_segments
     from ..mcp_tools import OPERANDS_TOOL
 
     def read():
         data = clarified_read("piecewise", _STEP_READING, dict(request=source), complete,
             verification_tool=OPERANDS_TOOL, component="segments", evidence=evidence,
-            clarification="Recheck the interval endpoints, equality conditions and constant levels. "
-                          "Do not interpolate or invent an unstated level.")
+            clarification="Recheck the interval endpoints, equality conditions and signed formulas. "
+                          "Do not interpolate or invent a branch.")
         if "segments" not in data or not guards.quoted(source, data["evidence"]):
             raise GraphError(_HINT["piecewise"])
         rows = step_segments(data)
         reading = dict(segments=rows)
         if "domain" in args:
-            reading["domain"] = [rows[0][0], rows[-1][1], rows[0][3], rows[-1][4]]
+            reading["domain"] = [rows[0][0], rows[-1][1], rows[0][-2], rows[-1][-1]]
         return reading
 
     def inputs(data):
-        table = [[str(number(x)) for x in row[:3]] for row in data["segments"]]
+        # A level v and the equation y = 0*x + v have the same operands.
+        table = [[str(x) for x in step_coefficients(row)] for row in data["segments"]]
         if "domain" in data:
             table.append([str(number(x)) for x in data["domain"][:2]])
         return table
 
     def choices(data):
-        flags = [[i, *row[3:]] for i, row in enumerate(data["segments"])]
+        flags = [[i, *row[-2:]] for i, row in enumerate(data["segments"])]
         if "domain" in data:
             flags.append(["domain", *data["domain"][2:]])
         return flags
@@ -3558,7 +3560,7 @@ def _verify_steps(args, source, complete, evidence):
             if i == "domain":
                 data["domain"][2:] = [left, right]
             else:
-                data["segments"][i][3:] = [left, right]
+                data["segments"][i][-2:] = [left, right]
         return data
 
     fixed = confirm_display("interval endpoints", args, read(), protected=inputs, choices=choices,
@@ -4156,24 +4158,26 @@ def _projection_source(args, source, complete, evidence):
     from ..drawing.figures import number
     from ..mcp_tools import OPERANDS_TOOL
     from .operation_spec import OPERATIONS
+    from ..drawing.figures import projection_line
     instructions = """Read only the original geometry. Return the argument fields
 directly under reading with verbatim evidence. For a perpendicular from an explicitly supplied
-point use point, axis, value, name and footName. Use "" for unnamed points. For an axis crossing
+point to a line equation use point, name, footName and either axis,value or a,b,c.
+Use "" for unnamed points. For a line defined by two supplied points, return status unclear.
+For an axis crossing
 use the line equation and requested axis names. Never supply a computed point or assume a starting
 point. For ambiguous or unrelated forms return status unclear.
 """ + OPERATIONS["projection"] + "\n" + OPERATIONS["intercepts"]
 
     def read():
         data = _read("projection", instructions, dict(request=source), complete,
-                     verification_tool=OPERANDS_TOOL, evidence=evidence)
+                     verification_tool=OPERANDS_TOOL, component="projection", evidence=evidence)
         if not guards.quoted(source, data.pop("evidence", None)):
             raise GraphError(_HINT["projection"])
         return data
 
     reading = read()
     if "xName" in reading:
-        a, b = (1, 0) if args["axis"] == "x" else (0, 1)
-        if not rules.same_line(a, b, number(args["value"]), *(number(reading[k]) for k in "abc")):
+        if not rules.same_line(*projection_line(args), *(number(reading[k]) for k in "abc")):
             raise GraphError("The requested and proposed lines disagree.")
         return reading, None
 
@@ -4184,7 +4188,10 @@ point. For ambiguous or unrelated forms return status unclear.
     def inputs(data):
         if "point" not in data:
             raise GraphError(_HINT["projection"])
-        return [data["axis"], str(number(data["value"])), *(str(number(x)) for x in data["point"]),
+        line = projection_line(data)
+        if not rules.same_line(*projection_line(args), *line):
+            raise GraphError("The requested and proposed lines disagree.")
+        return [*map(str, line), *(str(number(x)) for x in data["point"]),
                 data.get("name") or "P", data.get("footName", "") if preserve_label else None]
 
     def omit_label(data, wanted):
@@ -4703,7 +4710,19 @@ def _verify_plane(args, source, complete, evidence):
             raise GraphError("Copy point names from the source.")
         return None, ("layers", len(expected.facts)-1)
     points = {k:tuple(map(number,xy)) for k,xy in args.get("points",{}).items()}
+    supplied = set(points)
     supporting,_,_ = constructions.construct(points,args.get("construct",[]))
+
+    # Only the two defining endpoints commute. Bind names and coordinates
+    # together so a different vertex cannot take over the projection role.
+    def foot_fact(label, p, a, b):
+        return [label, p, *sorted((a, b))]
+
+    def vertex(name):
+        return [name, list(map(str, points[name])) if name in supplied else []]
+
+    feet = [foot_fact(item["name"], *map(vertex, item["refs"]))
+            for item in args.get("construct", []) if item["kind"] == "foot"]
 
     def relation(kind,a,b,item):
         operand = item[constructions.TRANSFORMS[kind]]
@@ -4757,10 +4776,19 @@ def _verify_plane(args, source, complete, evidence):
         instructions = ('Classify only the geometry to display. Ignore excluded shapes. Return status '
                         'unclear for ambiguous or unsupported requests, calibrated scales or computed '
                         'area labels. Do not omit shapes to fit the available fields. ')
+        if feet:
+            straight += (
+                ' Also return feet, one entry per requested perpendicular to a line defined by '
+                'two named points. Give {point,first,second,footName}. For each of point '
+                '(the off-line point), first and second (the defining pair) supply '
+                '{name,coordinates:[x,y]}. Copy coordinates from the request. Use [] only for '
+                'a named result of an earlier construction. Copy the requested foot name. '
+                'Exclude the automatic perpendicular and support from paths. Never invent '
+                'points from an equation. Return unclear for an equation or missing data.')
         task = instructions + (quadratic if "curve" in args else straight)
         result = clarified_read("plane", task + " " + _GEOMETRY_EXCERPT,
             dict(request=source), complete, verification_tool=OPERANDS_TOOL,
-            evidence=evidence, component="curve" if "curve" in args else "translations",
+            evidence=evidence, component="curve" if "curve" in args else "feet" if feet else "translations",
             quote_source=source, clarification=_GEOMETRY_EXCERPT)
         if not guards.quoted(source,result.get("evidence","")):
             raise GraphError("Cannot establish the requested Cartesian drawing.")
@@ -4770,6 +4798,15 @@ def _verify_plane(args, source, complete, evidence):
             return result
         if "guides" not in result or "paths" not in result:
             raise GraphError("Cannot establish the requested segments and reference lines.")
+        def original(v):
+            return [v["name"], [str(number(x)) for x in v["coordinates"]]]
+
+        if feet:
+            observed_feet = [foot_fact(f["footName"], *(original(f[k]) for k in ("point","first","second")))
+                             for f in result.get("feet", [])]
+            if not same_facts(feet, observed_feet):
+                raise GraphError("The point, supporting pair or perpendicular foot differs from the request.")
+            evidence["feet"] = len(feet)
         observed = []
         for kind,field in constructions.TRANSFORMS.items():
             for pair in result.get(kind+"s",[]):
@@ -4842,7 +4879,7 @@ def _verify_plane(args, source, complete, evidence):
         subject += f" (unconfirmed segment {a}–{b})" if field=="paths" else f" (unconfirmed guide {a}={b})"
     result = confirm_facts(subject,args,wanted,project=facts,
         protected=protected,reread=reread,revise=revise,evidence=evidence)
-    return (None if result is args else result), ("plane",len(wanted)+len(reading["transforms"]))
+    return (None if result is args else result), ("plane",len(wanted)+len(reading["transforms"])+len(feet))
 
 
 _CONTACTS = """Read only the original request. Identify the point where current branches (split)

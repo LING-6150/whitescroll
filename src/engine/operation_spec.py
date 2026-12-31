@@ -1,7 +1,7 @@
 """One versioned request language for local and hosted automatic whiteboard generation."""
 import json
 
-from ..lean.generated.geometry_rules import DOT_LIMIT, GRID_LIMIT, UNITS
+from ..lean.generated.geometry_rules import DOT_LIMIT, GRID_LIMIT, SKETCH_HEIGHT, SKETCH_RADIUS_MIN, UNITS
 from ..lean.generated.guard_rules import AXIS_LABEL_LIMIT, SERIES_NAME_LIMIT
 from ..subjects.numerical import LIBRARY as EXACT, NUMERICAL, WORKSHEETS as LIBRARY
 
@@ -497,8 +497,8 @@ and paths. List only the requested segments, including each edge of a transforme
 Omit paths for unconnected points.
 Optional construct list of {kind,name,refs} defining new named points. refs are existing names in order:
 midpoint [A,B], foot [point,A,B] onto line AB, intersection [A,B,C,D] of lines AB and CD.
-Use foot when two specified points define the supporting line. If the line is given by
-a fixed coordinate and the task is a point-to-line perpendicular, choose projection.
+Use foot only when two specified points define the supporting line. For a perpendicular
+to a line given by an equation, choose projection.
 Never invent two points to stand in for a line equation.
 These constructions draw their supporting segments. A midpoint already draws the whole
 parent segment. Do not split that segment into paths through the midpoint.
@@ -546,14 +546,15 @@ use the same reference point for all positions. Keep each rate bound to its own 
 Keep each full journey to its own destination unless the request explicitly limits its domain.
 A crossing to mark does not end either trace. Leave computed crossing coordinates to the renderer.
 """ + SERIES_CROSSINGS + " " + AXIS_UNITS,
-    "piecewise": """A value held constant over each interval, with possible jumps between levels.
-Use separate horizontal steps when equality at a boundary matters. A continuous polyline
-cannot show an excluded endpoint. For sloped segments use series with points instead.
-args: segments array of [low,high,yValue,includeLow,includeHigh]
-in increasing order. Each row has three numbers then two JSON booleans.
+    "piecewise": """Graph linear functions on bounded intervals with open and closed endpoints.
+Use render_geometry piecewise for sloped branches and horizontal steps, including holes.
+args: segments in increasing order. For y = m*x + c give [low,high,m,c,includeLow,includeHigh]
+with signed slope and intercept. For constant levels give [low,high,yValue,includeLow,includeHigh].
+Use JSON booleans for membership on each individual branch, including at coincident endpoints.
+Omit domain for gaps or excluded internal points.
 At every junction in a full domain exactly one adjoining interval must include the boundary.
 includeLow means equality at the LEFT endpoint. includeHigh means equality at the RIGHT endpoint.
-If a continuous domain is specified, first copy it as domain [low,high,includeLow,includeHigh]. """ + AXIS_UNITS,
+If a full interval is specified, copy it as domain [low,high,includeLow,includeHigh]. """ + AXIS_UNITS,
     "displacement": """vertical scale. args: signed start relative to zero, moves (ordered array of
 {direction,distance}), optional unit. Copy each movement's direction as up or down and give a
 positive magnitude. For a pause use hold with distance 0. Only when the input already gives signed
@@ -587,12 +588,13 @@ Use decimal numbers for fractions. Use 1–8 equal intervals per side, common ph
 and zero start for a vessel. Supply no derived conversions. All ticks and the level are drawn.""",
     "shares": """aligned fraction bars. args: groups (array of [label,part,total] triples).
 Use a short string label and the original two numeric counts in that order. Never precompute percentages.""",
-    "projection": """perpendicular from a supplied point to a horizontal or vertical line.
+    "projection": """perpendicular from a supplied point to a straight line given by its equation.
 Draws the given point and line, the segment to the computed foot, its coordinates, the
 distance and a right angle. Use this single operation for any combination of these marks.
-Never invent an origin or point. For an axis crossing use intercepts. args: point [x,y], axis
-(copy the left side of the line equation: y for horizontal y=value, x for vertical x=value),
-value (number on the right side), name (copy given point's name exactly).
+Never invent an origin or point. For an axis crossing use intercepts. args: point [x,y],
+optional name (copy the given point's name exactly) and exactly one line form:
+axis and value for x=value or y=value, OR a,b,c for a*x+b*y=c with nonzero normal.
+For y=m*x+k use a=-m, b=1, c=k. Use plane.foot for two supplied points.
 Only use optional footName for a separately named foot. Compute no coordinates.""",
     "sequence": """chronological exchanges on vertical lifelines, time downward. args: actors
 (2–5 distinct participant names) and messages (1–5 rows). Use [senderIndex,recipientIndex,content]
@@ -697,7 +699,8 @@ characters or words. Never make separate arrows for its first and last character
 Use [] for unused spans or pointers. Include at least one mark or written reference.""",
     "sketch": """spatial drawing with object captions or independent notes. args: commands array of single strings on a 900x400 canvas,
 y downward. The only argument is commands. Every x is an integer from 0 to 900, every y from 0 to 400.
-Keep entire shapes inside the canvas. Leave at least one radius to every edge for circles.
+Keep entire shapes inside the canvas. Circle radii must be integers from """ + str(SKETCH_RADIUS_MIN) + """ to """ + str(SKETCH_HEIGHT // 2) + """ inclusive.
+This includes small point markers. Leave at least one radius to every edge for circles.
 For boxes keep left + width at most 900 and top + height at most 400.
 Use real geometry and captions of at most 48 characters. Allowed commands:
 line COLOR x y x y ... | arrow COLOR x y x y | box COLOR left top width height | circle COLOR cx cy radius
@@ -816,8 +819,8 @@ and unit conversions. Supply original numbers and use the requested display unit
 For several equations of straight lines, or movement in two coordinates with arrows,
 use render_geometry plane with layers. For reflection at a mirror use refraction with mirror.
 For signed differences relative to one common baseline choose computed_bars with deviations.
-Use projection for the perpendicular from a point to a line specified by x=value or
-y=value. The operation draws the foot, distance and right angle. Use plane with a
+Use projection for the perpendicular from a supplied point to any straight line equation.
+Use a,b,c for a*x+b*y=c. It draws the foot, distance and right angle. Use plane with a
 foot construction when the line is defined by two given points.
 Use series for a quantity changing continuously over time, including turns, pauses
 and repeated crossings of a fixed level. Turns are already labeled without any

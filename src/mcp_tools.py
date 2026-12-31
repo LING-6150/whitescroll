@@ -329,6 +329,11 @@ def verification_contract(name, component=None):
         forms = [row for row in choices if component in row["properties"]]
         return reading_tool(f"Report {component} and their related fields or status unclear.",
                             SKETCH_READING, contract=obj(reading={"anyOf":[*forms, UNCLEAR]}))
+    if name == OPERANDS_TOOL and component == "projection":
+        choices = OPERAND_READING["properties"]["reading"]["anyOf"]
+        forms = [row for row in choices if "footName" in row["properties"] or "xName" in row["properties"]]
+        return reading_tool("Report a supplied point and line, axis crossings or status unclear.",
+                            OPERAND_READING, contract=obj(reading={"anyOf":[*forms, UNCLEAR]}))
     if name == COMPONENT_TOOL:
         schema = COMPONENT_READING
     elif name == RESPONSE_TOOL and component in ("language", "calculation", "clarification"):
@@ -348,7 +353,7 @@ def verification_contract(name, component=None):
     elif name == OPERANDS_TOOL and component in (
             "itemCount", "exchanges", "categoryPlot", "layers", "rows", "deviations", "mirror",
             "chartType", "readings", "plotMeasure", "sample", "quantities", "outputs", "switchState", "studyAction", "branchQuestion",
-            "traces", "turnsOnly", "segments", "rightAngle", "intervals", "curve", "translations", "incline", "refraction", "cast",
+            "traces", "turnsOnly", "segments", "rightAngle", "intervals", "curve", "translations", "feet", "incline", "refraction", "cast",
             "cuts", "steps", "boundary"):
         schema = OPERAND_READING
     elif name == MARKS_TOOL and component in ("characters", "literals"):
@@ -371,6 +376,8 @@ def verification_contract(name, component=None):
         selected = [row for row in selected if len(row["properties"]) == 1]
     elif name == RESPONSE_TOOL and component == "language":
         selected = [row for row in selected if "calculation" not in row["properties"]]
+    elif name == OPERANDS_TOOL and component == "translations":
+        selected = [row for row in selected if "feet" not in row["properties"]]
     elif name == OPERANDS_TOOL and component == "quantities":
         selected = [row for row in selected if "outputs" not in row["properties"]]
     elif name == OPERANDS_TOOL and component == "rows":
@@ -482,7 +489,9 @@ TOOLS = {
                         "Use attachments for hanging chains on a beam. List every support in supports "
                         "with position and label (empty for unnamed). Keep supports out of anchors. Use interval for a union of intervals and rays on one number line. "
                         "Use plane for a quadratic together with affine lines, Cartesian paths and named constructions, projection "
-                        "only for distance from a specified point to a line, series for measured lines and "
+                        "for the perpendicular from a supplied point to a line equation, including the foot, "
+                        "right angle and distance. Use point, a,b,c for a*x+b*y=c or point, axis,value "
+                        "for a fixed coordinate. Use series for measured lines and "
                         "crossings. For line charts over named categories use series with categories, yLabel "
                         "and lines of {name,values}, one value per category in order. "
                         "Categories are names only. For numeric measurements on a single line, "
@@ -493,9 +502,10 @@ TOOLS = {
                         "requested crossings of a horizontal level by one trace, "
                         "true for a unique crossing or 'all' for every isolated crossing of two traces. "
                         "Keep full destinations unless a stopping condition is given. "
-                        "Use piecewise for constant levels. Each segment is "
-                        "[low,high,value,includeLow,includeHigh] with Boolean flags. "
-                        "For a full domain use [low,high,includeLow,includeHigh]. Use "
+                        "Use piecewise for sloped or constant branches with open/closed endpoints. "
+                        "Each y=m*x+c segment is [low,high,m,c,includeLow,includeHigh], each constant "
+                        "is [low,high,value,includeLow,includeHigh]. Use Boolean flags. Omit domain "
+                        "for holes or gaps. Only for full coverage use domain [low,high,includeLow,includeHigh]. Use "
                         "ranges for interval bars and overlaps, inset for uniform borders, "
                         "trapezoid for perpendicular partitions with optional areas and rightAngle marker, gauge for a calibrated "
                         "vessel or level on one or two vertical metric scales. "
@@ -536,7 +546,7 @@ TOOLS = {
     "render_plot": Tool("Draw a chart, wave, function, rotary example or measured vectors. " + BAR_FORMS + " "
                         "For per-category arithmetic use render_derived_chart. For intercepts on one line use render_algebra. "
                         "Line charts join numeric samples. For axis conversions use the original numeric "
-                        "pairs with the target units on xLabel and yLabel. Omit unnamed axes. For jumps between constant levels with endpoint "
+                        "pairs with the target units on xLabel and yLabel. Omit unnamed axes. For piecewise linear or constant functions with endpoint "
                         "membership use render_geometry with piecewise. Use chart with "
                         "change to compare adjacent increases or decreases. For a chart plus percentage change "
                         "use chart with change:{kind:'percent',unit:''} and the original data in one call. "

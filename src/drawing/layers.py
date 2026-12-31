@@ -22,6 +22,11 @@ def _pair(raw):
 
 def _equation(row):
     fields(row, "kind a b c marks")
+    return normalized_line(row)
+
+
+def normalized_line(row):
+    """Canonical coefficients for a*x + b*y = c, including vertical lines."""
     a, b, c = (number(row[k]) for k in "abc")
     scale = b or a
     require(scale, "A line requires a nonzero normal.")

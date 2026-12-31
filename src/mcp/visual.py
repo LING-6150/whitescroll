@@ -412,16 +412,18 @@ def geometry_schema():
                          optional(obj(lines=sequence(line,1,figures.MAX_TRACES)),units=units,
                                   intersection=CROSSINGS,turnsOnly=switch)]},
         ranges=obj(**RANGES),
-        piecewise=optional(obj(segments=sequence(row(n,n,n,switch,switch),1,5)),
+        piecewise=optional(obj(segments=sequence({"anyOf":[row(n,n,n,switch,switch),
+                                                           row(n,n,n,n,switch,switch)]},1,5)),
                            units=units,domain=row(n,n,switch,switch)),
         interval={"oneOf":[BOUNDED,obj(intervals=INTERVALS)]},
         displacement={"oneOf":[optional(obj(start=n,moves=sequence(movement,1,5)),unit=text(6,0)),
                                optional(obj(start=n,changes=sequence(n,1,5)),unit=text(6,0))]},
         shares=obj(groups=sequence(row(text(12),n,n),1,4)),
-        projection=optional(obj(point={**point,"description":"Explicitly supplied off-line point. Never invent a point for an axis crossing."},axis={"enum":["x","y"],
-                            "description":"Fixed coordinate in the line equation. y for horizontal, x for vertical."},value=n),
-                            name={**name,"description":"Original given point name. Copy exactly."},
-                            footName={**name,"description":"Optional separate name for the computed foot."}))
+        projection={"oneOf":[optional(obj(point={**point, "description":"Supplied off-line point."}, **line_fields),
+                                     name={**name, "description":"Given point name. Copy exactly."},
+                                     footName={**name, "description":"Separate name for the computed foot."})
+                             for line_fields in (dict(axis={"enum":["x","y"]}, value=n),
+                                                 dict(a={**n, "description":"Line a*x + b*y = c."}, b=n, c=n))]})
     kinds.update({k:obj(**v) for k,v in DIMENSIONS.items()})
     kinds["trapezoid"] = optional(kinds["trapezoid"], **TRAPEZOID_DISPLAY)
     kinds["inset"]["required"] = ["width","height","margin"]

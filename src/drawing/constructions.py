@@ -50,7 +50,10 @@ def construct(points, items):
             require(value != p, "The point is already on the line.")
             lines.extend([(min(a,b,value),max(a,b,value)),(p,value)])
             angles.append((p,value,a if value != a else b))
-            lengths.append(f"|{refs[0]}{name}| = {fmt(hypot(*geometry.delta(p,value)))}")
+            dx, dy = geometry.delta(p, value)
+            distance = fmt(hypot(dx, dy))
+            relation = "=" if Fraction(distance)**2 == dx*dx + dy*dy else "≈"
+            lengths.append(f"|{refs[0]}{name}| {relation} {distance}")
         require(max(map(abs,value)) <= 1000000, "Construction exceeds the coordinate range.")
         points[name] = value
     return lines, angles, lengths
@@ -324,6 +327,37 @@ def _clip_line(equation, left, right, low, high):
     return tuple(sorted(ends))
 
 
+def oblique_projection(args, equation):
+    """Project onto the given equation in exact data coordinates before drawing."""
+    p = tuple(map(number, array(args["point"], 2, 2)))
+    name = verbatim(args.get("name", "P"), 8)
+    label = verbatim(args["footName"], 8) if "footName" in args else ""
+    require(label != name, "Use distinct names for the input point and its foot.")
+    a, b, c = equation
+    # The origin of this parametrization is internal, never a supplied point.
+    anchor = (Fraction(0), c / b)
+    direction = (b, -a)
+    foot = geometry.perpendicular(p, anchor, geometry.at(anchor, direction, 1))
+    diff = geometry.delta(foot, p)
+    require(runtime.line_mark(*equation, *foot) and runtime.project(*direction, *diff)[0] == 0,
+            "The perpendicular foot does not match the supplied line.")
+    require(foot != p, "The point already lies on the line.")
+    require(max(map(abs, foot)) <= 1000000, "Construction exceeds the coordinate range.")
+    scene = layers.Frame()
+    scene.lines.append((equation, "purple"))
+    scene.label(p, "blue", name)
+    scene.label(foot, "red", label)
+    # Pick a reference along the line at least as far as the point for the
+    # right-angle marker. This is not an extra vertex or a displayed length.
+    other = geometry.at(foot, direction, sum(map(abs, diff)) / max(map(abs, direction)))
+    distance = fmt(hypot(*diff))
+    length = ("|" + name + label + "|" if label else "d") + " ≈ " + distance
+    marks, _ = _coordinate_drawing({p:p, foot:foot}, [(p, foot)], [(p, foot, other)],
+                                    [length], [], "0", both_axes=True, scene=scene)
+    coords = ", ".join(map(rational_label, foot))
+    return marks, f"{label}({coords}) · {length}"
+
+
 def plane(args):
     if isinstance(args, dict) and "layers" in args:
         scene = layers.frame(args)
@@ -535,7 +569,7 @@ def _coordinate_drawing(points, segments, angles, lengths, guides, origin, *, eq
         row = len(points)+len(lengths)+i
         out.append(label(785,200+(row-(rows-1)/2)*pitch,206,
                          f"{axis} = {fmt(value)}","purple",owner=f"g{i}"))
-    for i,(caption,color,key) in enumerate(captions,len(points)):
+    for i,(caption,color,key) in enumerate(captions,len(points)+len(lengths)+len(guides)):
         out.append(label(785,200+(i-(rows-1)/2)*pitch,206,caption,color,owner=key))
     return out, ", ".join(lengths)
 

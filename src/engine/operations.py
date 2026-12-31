@@ -6,7 +6,7 @@ import json
 from ..subjects import circuits, logic, optics
 from ..drawing import constraints, constructions, data_plots, graphics, measurements, physics, polygons, routes, vectors
 from ..lean import guards, runtime as rules
-from ..drawing.drawing_commands import INKS, MAX_MARKS, SKETCH_REF, sketch_stroke
+from ..drawing.drawing_commands import INKS, MAX_MARKS, SKETCH_REF, circle_error, sketch_stroke
 from ..drawing.figures import FIGURES, InvalidFigure, array, fields, flag, fmt, number, passage, require
 from ..planner import ART, clean, encode, generated_json, verbatim, visual_cards
 from ..drawing.plots import calculated_plot
@@ -300,7 +300,8 @@ def indexed_sketch(args):
     drawing = []
     for i, command in enumerate(array(args["commands"], 1, MAX_MARKS)):
         stroke = sketch_stroke(command)
-        require(stroke, f"Invalid drawing command {i+1}. Check names and coordinates.")
+        if not stroke:
+            raise InvalidFigure(circle_error(command, i))
         if stroke["type"] == "text":
             # The command prefix is whitespace-delimited. The caption is literal.
             caption = command.split(None, 5 if "owner" in stroke else 4)[-1].rstrip()

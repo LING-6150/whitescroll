@@ -533,6 +533,17 @@ theorem endpoints (lo hi : Int) (left right : Bool) (h : lo < hi) :
     contains intOrder lo hi left right hi = right := by
   simp [contains, intOrder, h]
 
+-- A sketch marker needs a visible radius. Bound the free radius by
+-- the distance from its fixed centre to every canvas edge.
+def sketchRadiusMin : Nat := 2
+def sketchHeight : Nat := 400
+
+theorem sketch_radius_fit (w h x y r : Int) :
+    contains intOrder (Int.ofNat sketchRadiusMin)
+      (min (min x (w-x)) (min y (h-y))) true true r = true ↔
+      2 ≤ r ∧ 0 ≤ x-r ∧ x+r ≤ w ∧ 0 ≤ y-r ∧ y+r ≤ h := by
+  simp [contains, intOrder, sketchRadiusMin] <;> omega
+
 -- Signed offsets from the anchor describe a point, a centre or a corner.
 -- The closed anchor interval keeps the entire span inside the canvas.
 theorem anchor_bounds (limit low high x : Int) :
@@ -866,6 +877,8 @@ def python : String :=
   "BAR_OPERANDS = {\n" ++ String.intercalate "\n" pairs ++ "\n}\n\n\n" ++
   "BAR_CHECKS = {\n" ++ String.intercalate "\n" checks ++ "\n}\n\n\n" ++
   "GRID_LIMIT = " ++ toString gridLimit ++ "\n" ++
+  "SKETCH_RADIUS_MIN = " ++ toString sketchRadiusMin ++ "\n" ++
+  "SKETCH_HEIGHT = " ++ toString sketchHeight ++ "\n" ++
   "DOT_LIMIT = " ++ toString dotLimit ++ "\n\n\n" ++
   "def dot_capacity(total):\n    return " ++ dotCapacity ord "DOT_LIMIT" "total" ++ "\n\n\n" ++
   "def counted_grid(rows, cols, total):\n    return " ++

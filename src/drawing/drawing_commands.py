@@ -3,6 +3,7 @@ import logging
 import re
 
 from ..lean import guards, runtime as rules
+from ..lean.generated.geometry_rules import SKETCH_HEIGHT, SKETCH_RADIUS_MIN
 from ..planner import ART
 from .plots import MAX_LINE_POINTS
 from .vectors import measured_vector
@@ -136,7 +137,7 @@ def rejected_positions(stroke, width=900):
     kind, points = stroke["type"], stroke.get("points")
     if kind == "circle":
         r = points[2]
-        bounds = ((r, width - r), (r, 400 - r))
+        bounds = ((r, width - r), (r, SKETCH_HEIGHT - r))
     elif kind == "box":
         bounds = ((0, width - points[2]), (0, 400 - points[3]))
     elif kind == "text":
@@ -156,8 +157,25 @@ def sketch_stroke(line, *, width=900, references=False):
     return stroke
 
 
-def sketch_draft(line, *, width=900, references=False, pending_caption=False):
-    """Parse a complete draft. Only the hosted clarifier can defer the caption bound."""
+def circle_limits(x, y, width=900):
+    """Closed radius interval at a fixed centre, possibly empty."""
+    return SKETCH_RADIUS_MIN, min(x, width-x, y, SKETCH_HEIGHT-y)
+
+
+def circle_error(command, index):
+    draft = sketch_draft(command, pending_radius=True)
+    if draft and draft["type"] == "circle":
+        x, y, r = draft["points"]
+        low, high = circle_limits(x, y)
+        if not rules.contains(low, high, True, True, r):
+            return (f"Circle command {index+1} at ({x}, {y}) has radius {r}. " +
+                    (f"Use an integer radius from {low} to {high}." if low <= high else
+                     f"Move the centre at least {low} units from each edge."))
+    return f"Invalid drawing command {index+1}. Check names and coordinates."
+
+
+def sketch_draft(line, *, width=900, references=False, pending_caption=False, pending_radius=False):
+    """Parse the whole command. Pending fields still require strict final validation."""
     if not isinstance(line, str) or len(line) > 12 + 8 * MAX_LINE_POINTS:
         return None
     # split() would silently turn control characters into coordinate separators.
@@ -211,7 +229,10 @@ def sketch_draft(line, *, width=900, references=False, pending_caption=False):
         if ref:
             stroke["owner"] = ref
     elif kind == "circle":
-        if len(points) != 3 or not 2 <= points[2] <= min(width, 400) // 2:
+        if len(points) != 3:
+            return None
+        if not pending_radius and not rules.contains(
+                SKETCH_RADIUS_MIN, min(width, SKETCH_HEIGHT) // 2, True, True, points[2]):
             return None
     elif kind == "box":
         if len(points) != 4 or not 1 <= points[2] <= width or not 1 <= points[3] <= 400:

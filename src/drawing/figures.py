@@ -1,7 +1,7 @@
 """Small deterministic coordinate and text drawings. No evaluation of model code."""
 from fractions import Fraction
-from itertools import accumulate, combinations
-from math import cos, isfinite, sin, tau
+from itertools import accumulate, combinations, pairwise
+from math import cos, hypot, isfinite, sin, tau
 from typing import NamedTuple
 from ..planner import clean, verbatim
 from .drawing_commands import MAX_MARKS, SKETCH_REF
@@ -633,13 +633,27 @@ def ranges(args):
     return out, answer
 
 
+def projection_line(args):
+    """Normalize the two disjoint input contracts before comparing source readings."""
+    if "axis" in args or "value" in args:
+        fields(args, "point axis value", "name footName")
+        require(args["axis"] in ("x", "y"), "Specify the fixed axis.")
+        v = number(args["value"])
+        return (1, 0, v) if args["axis"] == "x" else (0, 1, v)
+    from .layers import normalized_line
+    fields(args, "point a b c", "name footName")
+    return normalized_line(args)
+
+
 def projection(args):
-    fields(args, "point axis value", "name footName")
+    a, b, c = projection_line(args)
+    if a and b:
+        from .constructions import oblique_projection
+        return oblique_projection(args, (a, b, c))
     x, y = map(number, array(args["point"], 2, 2))
-    v = number(args["value"])
-    axis = args["axis"]
-    require(axis in ("x", "y"), "Specify the fixed axis.")
-    vertical = axis == "x"
+    v = c
+    vertical = not b
+    axis = "x" if vertical else "y"
     ends = ((v,0),(v,1)) if vertical else ((0,v),(1,v))
     foot = geometry.perpendicular((x,y), *ends)
     distance = abs(x-foot[0])+abs(y-foot[1])
@@ -1155,28 +1169,47 @@ def annotate(args):
 
 def step_segments(reading):
     """Convert named MCP interval records into the renderer's ordered operand rows."""
-    return [[r[k] for k in ("low", "high", "value", "includeLow", "includeHigh")]
-            for r in reading["segments"]]
+    rows = []
+    for r in reading["segments"]:
+        rule = "value" if "value" in r else "slope intercept"
+        fields(r, "low high includeLow includeHigh " + rule)
+        rows.append([r["low"], r["high"], *(r[k] for k in rule.split()), r["includeLow"], r["includeHigh"]])
+    return rows
+
+
+def step_coefficients(segment):
+    """Use exact (low, high, slope, intercept) for both comparison and rendering."""
+    a, b, *coefficients = map(number, array(segment, 5, 6)[:-2])
+    return a, b, coefficients[0] if len(coefficients) == 2 else Fraction(0), coefficients[-1]
 
 
 def piecewise(args):
-    """Horizontal segments with independently checked inclusion at each boundary."""
+    """Each endpoint is on its own line. Membership is checked per branch before drawing."""
     fields(args, "segments", "units domain")
     rows = []
+    endpoints = {}
     for segment in array(args["segments"], 1, 5):
-        a, b, value, start, end = array(segment, 5, 5)
-        a, b, value = map(number, (a, b, value))
+        a, b, slope, intercept = step_coefficients(segment)
+        start, end = map(flag, segment[-2:])
         require(a < b and (not rows or rows[-1][1] <= a), "Order intervals without overlapping.")
         if rows:
-            require(rules.step_join("domain" in args, rows[-1][1] == a, rows[-1][-1], flag(start)),
+            require(rules.step_join("domain" in args, rows[-1][1] == a, rows[-1][-1], start),
                     "A boundary cannot have two values. Cover each internal boundary of a full domain exactly once.")
-        rows.append((a, b, value, flag(start), flag(end)))
+        values = []
+        for x in (a, b):
+            y = rules.affine(intercept, slope, x)
+            require(rules.line_mark(-slope, 1, intercept, x, y), "Endpoint is off the specified line.")
+            closed = rules.contains(a, b, start, end, x)
+            endpoints[x, y] = closed or endpoints.get((x, y), False)
+            values.append(y)
+        rows.append((a, b, *values, start, end))
     lo, hi = rows[0][0], rows[-1][1]
     if "domain" in args:
         low, high, left, right = array(args["domain"], 4, 4)
-        require((number(low), number(high), flag(left), flag(right)) == (lo, hi, rows[0][3], rows[-1][4]),
+        require((number(low), number(high), flag(left), flag(right)) == (lo, hi, rows[0][-2], rows[-1][-1]),
                 "Endpoint membership must agree with the supplied domain.")
-    minimum, maximum = min(0, *(v for _, _, v, _, _ in rows)), max(0, *(v for _, _, v, _, _ in rows))
+    heights = sorted({y for _, y in endpoints})
+    minimum, maximum = min(0, heights[0]), max(0, heights[-1])
     units, _ = plot_labels(args)
     x_unit, caption = units or ("x", "y")
     # Reserve the arrowhead and a full-width glyph per character at the
@@ -1187,22 +1220,25 @@ def piecewise(args):
                                    [(100, 30, 14, 14)])
     out = [mark("arrow", "ink", 100, 342, 825, 342), mark("arrow", "ink", 100, 342, 100, 30),
            text(825, 378, x_unit), text(x, y, caption)]
-    labels, heights = set(), set()
-    for a, b, v, start, end in rows:
-        left, right = (rules.affine(130,600,(k-lo)/(hi-lo)) for k in (a,b))
-        y = rules.affine(307,-238,(v-minimum)/(maximum-minimum or 1))
-        require(right-left > 42, "Adjacent boundaries are too close to display.")
-        out.append(line("blue", left+10, y, right-10, y))
-        if v not in heights:
-            out.append(text(54, y, fmt(v)))
-            heights.add(v)
-        for pos, value in [(left, a), (right, b)]:
-            closed = rules.contains(a,b,start,end,value)
-            if value not in labels:
-                out.extend([line("ink", pos, 338, pos, 346), text(pos, 372, fmt(value))])
-                labels.add(value)
-            for r in ((2, 5, 8, 10) if closed else (10,)):
-                out.append(mark("circle", "blue", pos, y, r))
+    xs = {v: rules.affine(130, 600, (v-lo)/(hi-lo)) for v in sorted({x for x, _ in endpoints})}
+    ys = {v: rules.affine(307, -238, (v-minimum)/(maximum-minimum or 1)) for v in heights}
+    require(all(q-p > 42 for p, q in pairwise(xs.values())),
+            "Adjacent boundaries are too close to display.")
+    require(all(p-q >= 30 for p, q in pairwise(ys.values())),
+            "Endpoint heights are too close to display.")
+    for a, b, first, last, _, _ in rows:
+        # Stop at the rim along the stroke, keeping excluded points hollow.
+        dx, dy = xs[b]-xs[a], ys[last]-ys[first]
+        trim = 10 / hypot(dx, dy)
+        out.append(line("blue", xs[a]+trim*dx, ys[first]+trim*dy, xs[b]-trim*dx, ys[last]-trim*dy))
+    for value, pos in xs.items():
+        out.extend([line("ink", pos, 338, pos, 346), text(pos, 372, rational_label(value))])
+    for value, pos in ys.items():
+        out.append(text(54, pos, rational_label(value)))
+    for (x, y), closed in endpoints.items():
+        for r in ((2, 5, 8, 10) if closed else (10,)):
+            out.append(mark("circle", "blue", xs[x], ys[y], r))
+    require(len(out) <= MAX_MARKS, "Too many marks. Use fewer intervals.")
     return out, ""
 
 

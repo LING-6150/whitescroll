@@ -178,6 +178,8 @@ RESPONSE_FIELDS = dict(
 RESPONSE_READING = obj(reading={"anyOf":[obj(**RESPONSE_FIELDS),
     obj(**RESPONSE_FIELDS, calculation={"type":"string","enum":["required","qualitative","missing"]}),
     obj(clarification=text(160), evidence=text(600)), UNCLEAR]})
+FOOT_VERTEX = obj(name=text(8), coordinates={"anyOf":[sequence(OPERAND,2,2), sequence(OPERAND,0,0)]})
+FEET = sequence(obj(point=FOOT_VERTEX, first=FOOT_VERTEX, second=FOOT_VERTEX, footName=text(8)),1,4)
 PLANE_READING = dict(guides=GUIDES, reflections=sequence(obj(original=text(8),image=text(8),line=MIRROR_LINE),0,8),
                      evidence=text(1024))
 TRANSLATIONS = sequence(obj(original=text(8),image=text(8),start=sequence(OPERAND,2,2),
@@ -217,6 +219,8 @@ OPERAND_READING = obj(reading={"anyOf":[
     obj(**DEVIATIONS, evidence=text(1024)),
     obj(point=sequence(OPERAND,2,2),axis=GUIDE["properties"]["axis"],value=OPERAND,
         name=text(8,0),footName=text(8,0),evidence=text(1024)),
+    obj(point=sequence(OPERAND,2,2), a=OPERAND, b=OPERAND, c=OPERAND,
+        name=text(8,0),footName=text(8,0),evidence=text(1024)),
     obj(**POLYGON,evidence=text(1024)),
     *(obj(**form,evidence=text(1024)) for form in MEASURED_POLYGONS),
     *(obj(**fields,evidence=text(1024)) for fields in DIMENSION_READINGS.values()),
@@ -234,11 +238,15 @@ OPERAND_READING = obj(reading={"anyOf":[
     obj(**SERIES_READING,turnsOnly={"type":"boolean"}), obj(**SERIES_READING),
     # Strict tool schemas require all properties. Keep guide-only clients valid.
     obj(**PLANE_READING, paths=PLANE_PATHS, translations=TRANSLATIONS),
+    obj(**PLANE_READING, paths=PLANE_PATHS, translations=TRANSLATIONS, feet=FEET),
     obj(**PLANE_READING, paths=PLANE_PATHS), obj(**PLANE_READING),
     obj(name=text(16),initial=OPERAND, target=OPERAND, speed=OPERAND, evidence=text(1024)),
     obj(groups=sequence(obj(name=text(12),part=OPERAND,total=OPERAND),1,4), evidence=text(1024)),
-    obj(segments=sequence(obj(low=OPERAND,high=OPERAND,value=OPERAND,
-                              includeLow={"type":"boolean"},includeHigh={"type":"boolean"}),1,5),
+    obj(segments=sequence({"anyOf":[
+            obj(low=OPERAND,high=OPERAND,value=OPERAND,
+                includeLow={"type":"boolean"},includeHigh={"type":"boolean"}),
+            obj(low=OPERAND,high=OPERAND,slope=OPERAND,intercept=OPERAND,
+                includeLow={"type":"boolean"},includeHigh={"type":"boolean"})]},1,5),
         evidence=text(1024)), UNCLEAR]})
 SOURCES = sequence(text(256),1,2)
 SPAN_ROW = sequence(text(320),4,4)
@@ -690,6 +698,15 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             names = {name for path in paths for name in path if name.strip()}
             if len(names) > 8 or len(constructions.path_segments(paths, names)) > 12:
                 raise ValueError("Use at most eight vertices and twelve segments.")
+            for foot in data.get("feet", []):
+                vertices = [foot[k] for k in ("point","first","second")]
+                if not guards.distinct([foot["footName"], *(v["name"] for v in vertices)]):
+                    raise ValueError("Supply distinct point names for each perpendicular.")
+                if all(v["coordinates"] for v in vertices):
+                    constructions.construct({v["name"]:tuple(map(figures.number, v["coordinates"]))
+                                             for v in vertices},
+                                            [dict(kind="foot", name=foot["footName"],
+                                                  refs=[v["name"] for v in vertices])])
             for item in (*data["reflections"],*data.get("translations",[])):
                 if "line" in item:
                     constructions.mirror_line(item["line"])
