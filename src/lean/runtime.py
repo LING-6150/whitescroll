@@ -16,6 +16,8 @@ from .generated import gates_rules, library_rules, numerical_rules
 
 GATES = tuple(gates_rules.GATES)
 BAR_CHOICES = ("none", "min", "max")
+SAMPLE_LIMIT = geometry_rules.SAMPLE_LIMIT
+SAMPLE_QUERIES = tuple(geometry_rules.SAMPLE_QUERIES)
 MAX_BARS = 8
 MAX_CATEGORIES = 12
 MAX_NODES = graph_rules.MAX_NODES
@@ -77,6 +79,19 @@ def _fraction(pair):
             or pair[1] <= 0):
         raise LeanError("Invalid rational result from Lean.")
     return Fraction(*pair)
+
+
+def sample(values):
+    """Return the ordered multiset, total, arithmetic mean, median and range."""
+    if not 1 <= len(values) <= SAMPLE_LIMIT or not all(isinstance(q,Fraction) for q in values):
+        raise ValueError("Supply a nonempty sample of exact measurements.")
+    if LEAN is None:
+        return geometry_rules.sample(values)
+    result = worker.call("geometry","sample",([[*q.as_integer_ratio()] for q in values],))
+    if (not isinstance(result,list) or len(result) != 3 or not isinstance(result[0],list)
+            or len(result[0]) != len(values) or not isinstance(result[2],list) or len(result[2]) != 3):
+        raise LeanError("Invalid sample output from Lean.")
+    return list(map(_fraction,result[0])), _fraction(result[1]), *map(_fraction,result[2])
 
 
 def percent_change(start, finish, *, allow_undefined=False):
@@ -153,6 +168,18 @@ def numerical_inputs(op, values):
     result = _worksheet("numerical", numerical_rules.CONTRACTS, numerical_rules.check, op, values)
     if result is not True:
         raise LeanError("Invalid numerical guard result.")
+
+
+def numerical_results(op, values, estimates, displayed):
+    """Bind the complete ordered, finite estimates and display decimals to the same inputs."""
+    if op not in numerical_rules.CONTRACTS or len(values) != len(numerical_rules.CONTRACTS[op]["inputs"]):
+        raise ValueError("Expected the declared numerical inputs.")
+    if len(estimates) != len(displayed):
+        raise ValueError("Each numerical estimate requires its displayed value.")
+    result = _worksheet("estimate", numerical_rules.PRESENTATIONS, numerical_rules.check_presentation,
+                        op, [*values, *estimates, *displayed])
+    if result is not True:
+        raise LeanError("Invalid numerical result guard.")
 
 
 def library(op, values):

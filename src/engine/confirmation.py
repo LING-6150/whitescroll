@@ -137,8 +137,9 @@ def confirm_subjects(subjects, read, evidence, *, lines=None, classify=None):
         raise GraphError("Could not confirm every occurrence and its assigned name "
                          f"({len(claims)} expected, {len(reviews)} reviewed, "
                          f"{counts['mismatch']} mismatched, {counts['unclear']} unclear).")
-    if shared and len({name for _,name in claims}) < len(claims):
-        # An exact assignment is necessary but a name can be overgeneralized.
+    if lines is not None and (not guards.distinct([name for _,name in claims])
+                              or not guards.distinct([row["marked"] for row in items])):
+        # Check both merging different senses and splitting equivalent ones.
         # A separate reader groups occurrences without seeing any captions or
         # verdicts. Never decide equivalence by comparing free-form explanations.
         if classify is None:

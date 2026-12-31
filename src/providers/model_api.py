@@ -12,8 +12,10 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .api_tokens import TokenStore
 from .model_usage import Activity
+from .. import lesson_diagnostics as diagnostics
 from ..planner import ART
-from ..settings import API_TOKENS_FILE, IMAGE_MODELS, MODEL_API, MODEL_CHOICES, model_id, valid_key
+from ..settings import (API_TOKENS_FILE, IMAGE_MODELS, MODEL_API, MODEL_CHOICES,
+                        model_id, output_token_limit, valid_key)
 
 
 @dataclass(frozen=True)
@@ -214,7 +216,7 @@ class RemoteModel:
                 verification_component=None):
         spec = PROVIDERS[self.provider]
         endpoint = spec.endpoint.format(self.model)
-        limit = MODEL_API["max_output_tokens"]
+        limit = output_token_limit(self.provider)
         system, turns = messages[0]["content"], messages[1:]
         headers = {"Content-Type": "application/json", "Accept": "text/event-stream", **self.auth_headers()}
         if self.provider == "claude":
@@ -431,6 +433,7 @@ class RemoteModel:
                         else:
                             yield token, dict(timing, native_tool=True) if visual_tools else {}
                 if structured and not started:
+                    diagnostics.problem("Empty JSON response")
                     raise ModelError(f"{name} returned empty JSON. Please retry.")
         except (ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError):
             raise ModelError(f"{name} returned an invalid stream. Check the model ID.") from None
@@ -465,6 +468,21 @@ class RemoteModel:
             raise ModelError("ImageGen returned an invalid image response.") from None
 
 
+def _record_stop(provider, reason, event, *, tool_started=None):
+    """Read DeepSeek's counters from the terminating chunk of this request only."""
+    if provider != "deepseek" or reason not in ("length", "max_tokens"):
+        diagnostics.stopped(reason)
+        return
+    usage = event.get("usage")
+    if not isinstance(usage, dict):
+        usage = {}
+    details = usage.get("completion_tokens_details")
+    diagnostics.stopped(reason, input_tokens=usage.get("prompt_tokens"),
+                        output_tokens=usage.get("completion_tokens"),
+                        reasoning_tokens=details.get("reasoning_tokens") if isinstance(details, dict) else None,
+                        tool_started=tool_started)
+
+
 def tokens(provider, response, *, visual_tools=False, verification_tool=None, on_delta=None):
     """Yield only final-answer text. A dropped stream must never become a saved reply."""
     use_tools = visual_tools or verification_tool
@@ -483,6 +501,7 @@ def tokens(provider, response, *, visual_tools=False, verification_tool=None, on
         event = json.loads(data)
         kind = event.get("type")
         if event.get("error") or kind in ("error", "response.failed", "response.incomplete"):
+            diagnostics.stopped(kind)
             raise ModelError("The model API could not complete this request. Check the model and quota.")
         if provider == "codex":
             if kind == "response.completed":
@@ -496,12 +515,14 @@ def tokens(provider, response, *, visual_tools=False, verification_tool=None, on
             if kind == "content_block_delta" and delta.get("type") == "text_delta":
                 yield delta["text"]
             if kind == "message_delta" and delta.get("stop_reason") not in (None, "end_turn", "stop_sequence"):
+                diagnostics.stopped(delta.get("stop_reason"))
                 raise ModelError("Claude stopped before finishing the response.")
         elif provider == "gemini":
             if event.get("promptFeedback", {}).get("blockReason"):
                 raise ModelError("Gemini declined this prompt.")
             for candidate in event.get("candidates", [])[:1]:
                 if candidate.get("finishReason") not in (None, "STOP"):
+                    diagnostics.stopped(candidate.get("finishReason"))
                     raise ModelError("Gemini stopped before finishing the response.")
                 for part in candidate.get("content", {}).get("parts", []):
                     if not part.get("thought") and "text" in part:
@@ -524,6 +545,7 @@ def tokens(provider, response, *, visual_tools=False, verification_tool=None, on
                     if text.strip():
                         raise ModelError(f"{stage} returned text outside the required tool call.")
                     if reason not in (None, "tool_calls"):
+                        _record_stop(provider, reason, event, tool_started=call is not None or bool(parts))
                         raise ModelError(f"{stage} stopped before completing the required tool call.")
                     if parts:
                         if on_delta:
@@ -543,6 +565,7 @@ def tokens(provider, response, *, visual_tools=False, verification_tool=None, on
                             yield call.operation()
                     continue
                 if reason not in (None, "stop"):
+                    _record_stop(provider, reason, event)
                     raise ModelError("The model stopped early. Check the request and output token limit.")
                 yield text
                 finished |= reason == "stop"

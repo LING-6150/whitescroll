@@ -183,6 +183,16 @@ body:has(#chat:not([hidden])) .lesson{visibility:hidden}
 #buildLabel{cursor:pointer;color:#385850;padding:6px}
 #liveSlide:not(:has(#slidePreview:not([hidden]))) #buildLabel{list-style:none;cursor:default}
 #building #buildLabel{white-space:nowrap}
+#building #liveSlide.hasIssue #buildLabel{cursor:pointer;color:#98371c;text-decoration:underline;text-underline-offset:3px}
+#lessonDiagnostic{width:min(490px,94vw);max-height:90dvh;overflow:auto}
+#lessonDiagnostic form{overflow-wrap:anywhere;user-select:text}
+#diagnosticMessage{color:#98371c}
+#diagnosticRows{display:grid;grid-template-columns:minmax(85px,32%) 1fr;font-size:14px;line-height:1.45}
+#diagnosticRows>*{border-top:1px solid var(--line);padding:7px 0;margin:0;min-width:0}
+#diagnosticRows dt{color:#47645c;padding-right:10px}
+#diagnosticReport{width:100%;box-sizing:border-box}
+#lessonDiagnostic footer{flex-wrap:wrap}
+#openingIssue{color:var(--green);text-decoration:underline;text-underline-offset:3px}
 @media(max-width:540px){#building #buildLabel{max-width:calc(100vw - 284px);overflow:hidden;text-overflow:ellipsis}}
 #slidePreview{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;font-size:14px;max-height:52dvh;overflow-wrap:anywhere;line-height:1.5;user-select:text}
 #slidePreview h3{font-size:19px;margin:0 0 8px;line-height:1.3}

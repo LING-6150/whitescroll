@@ -28,7 +28,12 @@ export async function stream(kind, data, signal, onEvent=()=>{}, {localOnly=fals
     pending = lines.pop();
     for (const line of lines) {
       const message = JSON.parse(line);
-      if (message.error) throw Error(message.error);
+      if (message.error){
+        const error=Error(message.error);
+        if(kind==='lesson'&&message.diagnostic?.page===data.index+1)
+          error.diagnostic=message.diagnostic;
+        throw error;
+      }
       if (backgroundId&&message.event==='interrupted')return message;
       // Keep the attribution line at the same height while a sketch is streaming.
       if(kind==='chat')message.source=source;

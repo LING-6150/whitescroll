@@ -313,6 +313,23 @@ export function series_names(names) {
 }
 
 /**
+ * @param {readonly string[]} mark
+ * @param {readonly string[]} left
+ * @param {readonly string[]} right
+ */
+export function word_apostrophe(mark, left, right) {
+  return (mark.length === 1 && ["'","’"].includes(mark[0]) && (left.length === 1 && ["letter"].includes(left[0]) && right.length === 1 && ["letter"].includes(right[0])));
+}
+
+/**
+ * @param {readonly string[]} pair
+ * @param {readonly string[]} mode
+ */
+export function passage_frame(pair, mode) {
+  return ((mode.length === 1 && ["adjacent"].includes(mode[0]) && pair.length === 1 && ["\"\"","''","“”","‘’","「」","『』","«»","‹›","„“","‚‘","„”","‚’","»«","›‹","〝〞","〝〟"].includes(pair[0])) || (mode.length === 1 && ["declared"].includes(mode[0]) && pair.length === 1 && ["\"\"","''","“”","‘’","「」","『』","«»","‹›","„“","‚‘","„”","‚’","»«","›‹","〝〞","〝〟","()","[]","{}","（）","［］","｛｝","【】","〔〕","〖〗","〘〙","〚〛","〈〉","《》","｢｣","⟨⟩","⟪⟫"].includes(pair[0])));
+}
+
+/**
  * @param {readonly string[]} pair
  * @param {readonly string[]} body
  * @param {readonly string[]} confirmed

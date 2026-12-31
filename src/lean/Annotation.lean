@@ -17,6 +17,7 @@ structure Ops (Rows B : Type) where
   both : B → B → B
   either : B → B → B
   equal : String → String → B
+  append : String → String → String
   member : String → String → B
   literal : String → String
   hasText : String → B
@@ -36,6 +37,7 @@ def native : Ops (List (String × String)) Bool where
   both := (· && ·)
   either := (· || ·)
   equal := (· == ·)
+  append := (· ++ ·)
   member scheme label := ((vocabularies.lookup scheme).getD []).contains label
   literal := id
   hasText label := label != ""
@@ -69,6 +71,7 @@ def portable : Ops String String where
   both a b := "(" ++ a ++ " and " ++ b ++ ")"
   either a b := "(" ++ a ++ " or " ++ b ++ ")"
   equal a b := a ++ " == " ++ b
+  append a b := "(" ++ a ++ " + " ++ b ++ ")"
   member scheme label := label ++ " in VOCABULARIES.get(" ++ scheme ++ ", ())"
   literal name := "'" ++ name ++ "'"
   hasText label := label ++ " != ''"
@@ -120,6 +123,20 @@ def portableBindings : BindingOps String String String where
 -- for each ordinate, including any initial level and reference mark.
 def family (symbol : String) : String :=
   ((Geometry.worksheetScales.lookup symbol).map Prod.fst).getD ""
+
+-- A count may be captioned with its subject, or with a classifier
+-- immediately followed by that subject. This never authorizes conversion.
+def countCaption (o : Ops Rows B) (role subject unit claim : String) : B :=
+  o.both (o.equal role (o.literal "count"))
+    (o.both (o.hasText subject) (o.both (o.hasText unit) (o.both (o.hasText claim)
+      (o.either (o.equal claim subject)
+        (o.either (o.equal claim (o.append unit subject)) (o.equal unit (o.append claim subject)))))))
+
+theorem count_caption_spec (role subject unit claim : String) :
+    countCaption native role subject unit claim = true ↔
+      role = "count" ∧ subject ≠ "" ∧ unit ≠ "" ∧ claim ≠ "" ∧
+        (claim = subject ∨ claim = unit ++ subject ∨ unit = claim ++ subject) := by
+  simp [countCaption, native]
 
 def plotUnit (o : Ops Rows B) (dimension : String → String)
     (role subject src target proposed : String) : B :=
@@ -189,6 +206,8 @@ def python : String :=
   "def bar_binding(names, order, links):\n    return " ++
     binding portableBindings "names" "order" "links" ++ "\n\n\n" ++
   "def colors(marks):\n    return " ++ portableColors "marks" ++ "\n\n\n" ++
+  "def count_caption(role, subject, unit, claim):\n    return " ++
+    countCaption portable "role" "subject" "unit" "claim" ++ "\n\n\n" ++
   "def plot_unit(role, subject, src, target, proposed):\n    return " ++
     plotUnit portable (fun u => "WORKSHEET_SCALES.get(" ++ u ++ ", ('',))[0]")
       "role" "subject" "src" "target" "proposed" ++ "\n"

@@ -230,6 +230,16 @@ end Quantum
 
 namespace Mathematics
 
+def rectangleArea [Mul A] (length width : A) := length * width
+
+theorem rectangle_area_scale (length width scale : R) :
+    rectangleArea (length * scale) (width * scale) = rectangleArea length width * sq scale := by
+  simp only [rectangleArea, sq]; grind
+
+theorem rectangle_area_swap (length width : R) :
+    rectangleArea length width = rectangleArea width length := by
+  simp only [rectangleArea]; grind
+
 theorem cramer (x y u v r s : R) :
     x*det r y s v + y*det x r u s = r*det x y u v ∧
     u*det r y s v + v*det x r u s = s*det x y u v := by
@@ -270,6 +280,8 @@ def laws : List Law :=
       vectors [radical "d" "" 1 (norm (c-a) (d-b))],
     law "line_slope" "Slope and intercept of a nonvertical line through two points"
       vectors [out "m" "" (d-b) (c-a),out "k" "" (b*c-a*d) (c-a)],
+    law "rectangle_area" "Area of a rectangle from two perpendicular side lengths in metres"
+      [pos "lengthM" "L" "m",pos "widthM" "W" "m"] [out "A" "m²" (rectangleArea a b)],
     law "triangle_area" "Heron area from three sides of a nondegenerate triangle"
       [pos "sideA" "a",pos "sideB" "b",pos "sideC" "c"]
       [radical "A" "" 1 ((a+b+c)*(b+c-a)*(a+c-b)*(a+b-c)) 16]

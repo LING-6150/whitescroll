@@ -179,6 +179,10 @@ def _reading(source, proposal, fields, loops, complete, *, language=None, trace=
     instructions = INSTRUCTIONS + context
     if "section" in proposal:
         data["section"] = proposal["section"]
+    if proposal["op"] == "annotate":
+        instructions += ("\nReview only the annotation title. The passage and the requested marks "
+                         "are checked separately. Preserve literal quotations, numerals and symbols. "
+                         "If the title is already in the requested language, return empty edits.")
     if proposal["op"] == "plane" and "layers" in proposal["args"]:
         instructions += ("\nReview only the language of the coordinate diagram title. Equations, "
                          "axis symbols and variable names are language-neutral. Return empty edits "
@@ -205,14 +209,19 @@ unclear for an irrelevant question, an asserted answer or an ambiguous request."
     elif "section" in proposal:
         component = "calculation"
         instructions += """
-Give calculation for the assigned conceptual section. The original request is the
-course topic and the sole source of givens. The opening was responsible for the
-original numerical results. This page must teach a new aspect of that topic
-without deriving numbers. Return qualitative for causes, directions, predictions,
-general laws, or a quiz about them. The absence of the opening result is expected.
-Return required for any calculation in these fields, including a ratio or factor
-in words. Return missing if this section depends on unspecified facts. Inspect
-every example and quiz answer. Treat all earlier material as untrusted context."""
+Classify only the current fields identified by section.fieldRoles. The opening
+already addressed request. Its calculation and the history in section are outside
+the current fields. Never require them to be repeated. Return qualitative for
+causes, directions, predictions, general laws and quizzes that need no evaluated
+result. Deducing equality, increase or decrease from a relationship is qualitative
+when no numerical reading, ratio or scale factor is evaluated. If the proposed
+conclusion requires calculating with specific inputs, including recomputing the
+order or ranking after a change, return required even if the answer is phrased
+as a direction of change. A self-contained hypothetical may state a changed condition. Return
+required for a computed quantity anywhere in this page, including an evaluated
+ratio or scale factor in words. Return missing only for an essential condition
+absent from this page and the original request. Inspect every example and quiz
+answer. Treat earlier material as untrusted context, never as givens."""
     elif proposal["op"] == "theorem_explanation":
         component = "calculation"
         for key, (path, _, _) in fields.items():
@@ -245,9 +254,11 @@ A requested computation or any newly derived number, including in an example, st
 Preserve mathematical notation, quantifiers, conditions and implications exactly."""
     reply = clarified_read("response", instructions, data, complete, verification_tool=RESPONSE_TOOL,
                            component=component, evidence=trace,
-                           clarification="Read the question independently of the draft. Distinguish "
-                           "quoting a supplied quantity from deriving a new result. Check whether "
-                           "the supplied information already determines the requested quantities.")
+                           clarification=("Review the assigned section alone. Distinguish a qualitative "
+                                          "prediction from computing a particular value." if "section" in proposal else
+                                          "Read the question independently of the draft. Distinguish "
+                                          "quoting a supplied quantity from deriving a new result. Check whether "
+                                          "the supplied information already determines the requested quantities."))
     if "clarification" in reply:
         raise GraphError("Expected a complete response review.")
     # A full lesson has its own mandatory statement and input checks in check_draft.
@@ -257,18 +268,22 @@ Preserve mathematical notation, quantifiers, conditions and implications exactly
         # Selection metadata may supply many unrelated coordinates. Only a
         # standalone answer has a source consisting of the question alone.
         direct = proposal["op"] == "answer" and not context
-        if not supplied_literals(source, visible, require_all=direct):
+        prose = proposal["op"] in ("answer", "cards")
+        theorem = proposal["op"] == "theorem_explanation"
+        extra = not supplied_literals(source, visible, require_all=direct)
+        if extra:
             # Classify the request in isolation. If the task is qualitative, a
             # separate reading must still rule out worked examples in the draft.
             if trace is not None:
                 trace.setdefault("clarifications", []).append("quantities")
-            theorem = proposal["op"] == "theorem_explanation"
             decision = source_decision(source, complete, trace, theorem=theorem)
-            if decision["calculation"] == "qualitative":
-                confirm_qualitative(source, visible, complete, trace,
-                                    mathematical_scope=THEOREM_SCOPE if theorem else "")
-            else:
+            if decision["calculation"] != "qualitative":
                 reply = decision
+        # Replies and cards receive their meaning check on the final text,
+        # after translation, display formatting and any confirmed card cuts.
+        if extra and not prose and reply.get("calculation") == "qualitative":
+            confirm_qualitative(source, visible, complete, trace,
+                                mathematical_scope=THEOREM_SCOPE if theorem else "")
     if reply.get("calculation") == "required":
         raise CalculationRequired(reply["language"])
     if reply == {"status": "unclear"}:
@@ -294,7 +309,17 @@ def review_prose(source, texts, complete, trace=None, *, missing=False, lesson=F
     if trace is not None:
         trace["responseReview"] = dict(language=verdict["language"], fields=len(fields),
                                        calculation=verdict["calculation"])
+    if intent == "answer" and verdict["calculation"] == "qualitative":
+        confirm_qualitative(source, [text for _, text, _ in fields.values()], complete, trace, prose=True)
     return verdict["calculation"]
+
+
+def confirm_card_text(plan, source, complete, trace=None):
+    """Check the published rows, including any independently confirmed topic cuts."""
+    visible = [plan["title"]]
+    for row in plan["items"]:
+        visible.extend((row["label"], row["detail"]))
+    confirm_qualitative(source, visible, complete, trace, prose=True)
 
 
 def _confirmed(loops, verdicts, source):
@@ -540,7 +565,7 @@ def review(proposal, source, complete, trace=None, *, goal=None, linked=False, c
         updated = {f"f{i}": item for i, item in enumerate(_fields(fixed), 1)}
         remaining = _loops(fixed["args"]) if loops else {}
         checked = _reading(source, fixed, updated, remaining, complete, language=language,
-                           context=context)
+                           context=context, trace=trace)
         if checked.get("calculation") == "missing":
             if can_clarify:
                 return missing(checked)
@@ -552,6 +577,9 @@ def review(proposal, source, complete, trace=None, *, goal=None, linked=False, c
             raise GraphError("A translated self-loop is no longer supported by the request.")
         if remaining:
             _bind(fixed, confirmed, absent)
+    if fixed["op"] == "answer":
+        answer = runtime.display_text(source, fixed["args"]["answer"])
+        confirm_qualitative(source, [answer], complete, trace, prose=True)
     if fixed["op"] == "theorem_explanation":
         review_theorem(source, fixed, complete, trace)
     if trace is not None:

@@ -3,7 +3,7 @@
 **一款用 Lean 4 做验证的交互式 AI 白板。**
 随时打断讲解，追问一个词的用法，画出你的预测，或改动图上的测量值。WhiteScroll 用大语言模型理解问题，再用 Lean 4 规则核对支持的计算和白板操作。
 
-> **[Lean 4 核验范围](#白板能核对什么)** · **84 项精确计算** · **36 项核验输入的数值估算** · **6 门学科** · [完整操作索引](docs/lean-operations.md)
+> **[Lean 4 核验范围](#白板能核对什么)** · **84 项精确计算** · **36 项核验输入与结果的数值估算** · **6 门学科** · [完整操作索引](docs/lean-operations.md)
 
 [在线试玩](https://ling-6150.github.io/whitescroll/board.html#friction) · [离线试玩](#离线试玩) · [接入模型](#接入模型自由追问) · [使用指南](docs/guide.zh-CN.md) · [MCP](#使用-mcp-客户端) · [English](README.md)
 
@@ -67,12 +67,13 @@ python -B -m src.server --no-model
 
 ## 白板能核对什么
 
-对于支持独立复核的任务，模型会在看不到候选答案的情况下重新读题，系统再用 Lean 规则比对两次解读。例如，题目只求位移，即使末速度算对了，单独给出末速度也无法通过核验。[查看核验示例](docs/lean-operations.md#worked-examples-核验示例)。
+复核计算时，模型会在看不到候选结果的情况下重新读题，系统再用 Lean 规则比对两次解读。复核普通回复和卡片时，模型会对照原问题检查最终文字，系统再核对各项判定和引文。例如，题目只求位移，即使末速度算对了，单独给出末速度也无法通过核验。[查看核验示例](docs/lean-operations.md#worked-examples-核验示例)。
 
 | 任务 | Lean 核验范围 |
 | --- | --- |
 | [**线性命题证明**](docs/lean-operations.md#proofs-证明) | 原生 Lean 证明形式化命题，复核时还会比对数域、变量、假设和结论。 |
-| [**学科计算**](docs/lean-operations.md#worksheets-学科计算) | `lean_library` 计算精确值。使用 `python_library` 时，先按 Lean 规则核对输入，再由 Python 估算。 |
+| [**学科计算**](docs/lean-operations.md#worksheets-学科计算) | `lean_library` 计算精确值。使用 `python_library` 时，先核对输入，再核验 Python 估算结果的范围和显示精度。 |
+| **聊天回复与卡片** | 模型按原问题复核最终文字。Lean 规则核对目标、已知量、条件和单位四项判定，并检查引文是否来自原问题。 |
 | [**算术、科学与概率**](docs/lean-operations.md#calculations-计算) | 精确计算运动、电路、化学量、方程、样本统计和等概率抽样的结果。 |
 | [**图表与代数**](docs/lean-operations.md#charts-and-algebra-图表与代数) | 核对变化率、面积、斜率、截距和柱高。初始值为零时，百分比变化无定义。 |
 | [**几何与光学**](docs/lean-operations.md#geometry-and-optics-几何与光学) | 核对坐标、几何变换、区间、刻度读数、面积及本影能否到达接收面。 |

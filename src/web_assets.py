@@ -25,6 +25,7 @@ APP = (
     "lessons/force-playback.js",
     "lessons/lesson-playback.js",
     "lessons/lesson-stream.js",
+    "lessons/lesson-diagnostics.js",
     "lessons/narration.js",
     "lessons/vector-playback.js",
     "labs/ramp-change.js",

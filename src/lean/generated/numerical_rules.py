@@ -395,3 +395,705 @@ def check(op, values):
             return 2
         return True
     raise ValueError('Unknown numerical operation.')
+
+
+PRESENTATIONS = {
+    "pendulum_period": {"subject":"classical","inputs":[["lengthM","L","m","positive"],["gravityMps2","g","m/s²","positive"],["estimate0","estimate0","","positive"],["display0","display0","","positive"]],"checks":["0 < L","0 < g","0 < estimate0","0 < display0","36·L ≤ estimate0²·g","estimate0²·g ≤ 40·L","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "projectile_range": {"subject":"classical","inputs":[["speedMps","v","m/s","positive"],["angleDeg","θ","°","nonnegative"],["gravityMps2","g","m/s²","positive"],["estimate0","estimate0","","nonnegative"],["display0","display0","","nonnegative"]],"checks":["0 < v","0 ≤ θ","0 < g","0 ≤ estimate0","0 ≤ display0","θ ≤ 90","1000000000000·estimate0·g ≤ 1000000000001·v²","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "work_angle": {"subject":"classical","inputs":[["forceN","F","N","nonnegative"],["distanceM","s","m","nonnegative"],["angleDeg","θ","°","nonnegative"],["estimate0","estimate0","","signed"],["display0","display0","","signed"]],"checks":["0 ≤ F","0 ≤ s","0 ≤ θ","θ ≤ 180","1000000000000·estimate0 ≤ 1000000000001·F·s","1000000000000·(0-estimate0) ≤ 1000000000001·F·s","0 ≤ estimate0·(90-θ)","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "orbital_period": {"subject":"classical","inputs":[["gmKm3PerS2","μ","km³/s²","positive"],["semiMajorKm","a","km","positive"],["estimate0","estimate0","","positive"],["display0","display0","","positive"]],"checks":["0 < μ","0 < a","0 < estimate0","0 < display0","36·a²·a ≤ estimate0²·μ","estimate0²·μ ≤ 40·a²·a","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "harmonic_position": {"subject":"classical","inputs":[["amplitudeM","A","m","nonnegative"],["omegaRadPerS","ω","rad/s","positive"],["seconds","t","s","nonnegative"],["phaseRad","φ","rad","signed"],["estimate0","estimate0","","signed"],["display0","display0","","signed"]],"checks":["0 ≤ A","0 < ω","0 ≤ t","ω·t ≤ 1000000","1000000000000·estimate0 ≤ 1000000000001·A","1000000000000·(0-estimate0) ≤ 1000000000001·A","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "damped_envelope": {"subject":"classical","inputs":[["amplitudeM","A₀","m","nonnegative"],["decayPerS","λ","1/s","nonnegative"],["seconds","t","s","nonnegative"],["estimate0","estimate0","","nonnegative"],["display0","display0","","nonnegative"]],"checks":["0 ≤ A₀","0 ≤ λ","0 ≤ t","0 ≤ estimate0","0 ≤ display0","λ·t ≤ 600","1000000000000·estimate0 ≤ 1000000000001·A₀","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "rapidity": {"subject":"relativity","inputs":[["beta","β","","beta"],["estimate0","estimate0","","signed"],["display0","display0","","signed"]],"checks":["0-1 < β","β < 1","0 ≤ estimate0·β","1000000000000·β² ≤ 1000000000001·estimate0²","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "speed_from_rapidity": {"subject":"relativity","inputs":[["rapidity","η","","signed"],["estimate0","estimate0","","beta"],["display0","display0","","beta"]],"checks":["0-1 < estimate0","estimate0 < 1","0-1 < display0","display0 < 1","0-15 ≤ η","η ≤ 15","0 ≤ estimate0·η","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "relative_rapidity": {"subject":"relativity","inputs":[["objectBeta","u","","beta"],["frameBeta","v","","beta"],["estimate0","estimate0","","signed"],["display0","display0","","signed"]],"checks":["0-1 < u","u < 1","0-1 < v","v < 1","0 ≤ estimate0·(u-v)","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "aberration": {"subject":"relativity","inputs":[["beta","β","","beta"],["angleDeg","θ","°","nonnegative"],["estimate0","estimate0","","nonnegative"],["display0","display0","","nonnegative"]],"checks":["0-1 < β","β < 1","0 ≤ θ","0 ≤ estimate0","0 ≤ display0","θ ≤ 180","estimate0 ≤ 180","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "relativistic_kinetic": {"subject":"relativity","inputs":[["restEnergyMeV","E₀","MeV","positive"],["beta","β","","beta"],["estimate0","estimate0","","nonnegative"],["display0","display0","","nonnegative"]],"checks":["0 < E₀","0-1 < β","β < 1","0 ≤ estimate0","0 ≤ display0","(1000000000000·((E₀+estimate0)²·(1-β²)-E₀²))² ≤ E₀²²","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "light_deflection": {"subject":"relativity","inputs":[["schwarzschildKm","rₛ","km","positive"],["impactKm","b","km","positive"],["estimate0","estimate0","","positive"],["display0","display0","","positive"]],"checks":["0 < rₛ","0 < b","0 < estimate0","0 < display0","100·rₛ ≤ b","(1000000000000·(b·estimate0-2·rₛ))² ≤ (2·rₛ)²","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "spin_projection": {"subject":"quantum","inputs":[["angleDeg","θ","°","nonnegative"],["estimate0","estimate0","","probability"],["display0","display0","","probability"]],"checks":["0 ≤ θ","0 ≤ estimate0","estimate0 ≤ 1","0 ≤ display0","display0 ≤ 1","θ ≤ 180","0 ≤ (2·estimate0-1)·(90-θ)","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "phase_interference": {"subject":"quantum","inputs":[["intensity1","I₁","","nonnegative"],["intensity2","I₂","","nonnegative"],["phaseDeg","δ","°","signed"],["estimate0","estimate0","","nonnegative"],["display0","display0","","nonnegative"]],"checks":["0 ≤ I₁","0 ≤ I₂","0 ≤ estimate0","0 ≤ display0","1000000000000·estimate0 ≤ 1000000000001·2·(I₁+I₂)","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "rabi_transition": {"subject":"quantum","inputs":[["rabiRadPerS","Ω","rad/s","nonnegative"],["seconds","t","s","nonnegative"],["estimate0","estimate0","","probability"],["display0","display0","","probability"]],"checks":["0 ≤ Ω","0 ≤ t","0 ≤ estimate0","estimate0 ≤ 1","0 ≤ display0","display0 ≤ 1","Ω·t ≤ 1000000","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "box_density": {"subject":"quantum","inputs":[["level","n","","index"],["widthNm","L","nm","positive"],["positionNm","x","nm","nonnegative"],["estimate0","estimate0","","nonnegative"],["display0","display0","","nonnegative"]],"checks":["n ∈ ℤ","0 < n","0 < L","0 ≤ x","0 ≤ estimate0","0 ≤ display0","x ≤ L","1000000000000·estimate0·L ≤ 1000000000001·2","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "bloch_vector": {"subject":"quantum","inputs":[["polarDeg","θ","°","nonnegative"],["azimuthDeg","φ","°","signed"],["estimate0","estimate0","","signed"],["estimate1","estimate1","","signed"],["estimate2","estimate2","","signed"],["display0","display0","","signed"],["display1","display1","","signed"],["display2","display2","","signed"]],"checks":["0 ≤ θ","θ ≤ 180","(1000000000000·(estimate0²+estimate1²+estimate2²-1))² ≤ 1²","(200000000000·(display0-estimate0))² ≤ estimate0²","(200000000000·(display1-estimate1))² ≤ estimate1²","(200000000000·(display2-estimate2))² ≤ estimate2²"]},
+    "fringe_visibility": {"subject":"quantum","inputs":[["intensity1","I₁","","nonnegative"],["intensity2","I₂","","nonnegative"],["estimate0","estimate0","","probability"],["display0","display0","","probability"]],"checks":["0 ≤ I₁","0 ≤ I₂","0 ≤ estimate0","estimate0 ≤ 1","0 ≤ display0","display0 ≤ 1","0 < I₁+I₂","(1000000000000·((estimate0·(I₁+I₂))²-4·I₁·I₂))² ≤ (4·I₁·I₂)²","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "log_base": {"subject":"mathematics","inputs":[["value","x","","positive"],["base","b","","positive"],["estimate0","estimate0","","signed"],["display0","display0","","signed"]],"checks":["0 < x","0 < b","b ≠ 1","0 ≤ estimate0·(x-1)·(b-1)","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "polar_coordinates": {"subject":"mathematics","inputs":[["x","x","","signed"],["y","y","","signed"],["estimate0","estimate0","","positive"],["estimate1","estimate1","","signed"],["display0","display0","","positive"],["display1","display1","","signed"]],"checks":["0 < estimate0","0 < display0","0 < x²+y²","(1000000000000·(estimate0²-(x²+y²)))² ≤ (x²+y²)²","0-180 ≤ estimate1","estimate1 ≤ 180","(200000000000·(display0-estimate0))² ≤ estimate0²","(200000000000·(display1-estimate1))² ≤ estimate1²"]},
+    "normal_cdf": {"subject":"mathematics","inputs":[["value","x","","signed"],["mean","μ","","signed"],["stdDev","σ","","positive"],["estimate0","estimate0","","probability"],["display0","display0","","probability"]],"checks":["0 < σ","0 ≤ estimate0","estimate0 ≤ 1","0 ≤ display0","display0 ≤ 1","μ-37·σ ≤ x","0 ≤ (2·estimate0-1)·(x-μ)","(σ·(2·estimate0-1))² ≤ 4·(x-μ)²","(1000000000000·(x-μ))² ≤ 9·((x-μ)²+σ²)·((1000000000000·(2·estimate0-1))²+1)","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "triangle_angle": {"subject":"mathematics","inputs":[["sideA","a","","positive"],["sideB","b","","positive"],["opposite","c","","positive"],["estimate0","estimate0","","nonnegative"],["display0","display0","","nonnegative"]],"checks":["0 < a","0 < b","0 < c","0 ≤ estimate0","0 ≤ display0","a < b+c","b < a+c","c < a+b","estimate0 ≤ 180","0 ≤ (90-estimate0)·(a²+b²-c²)","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "regular_polygon": {"subject":"mathematics","inputs":[["sides","n","","index"],["side","a","","positive"],["estimate0","estimate0","","positive"],["display0","display0","","positive"]],"checks":["n ∈ ℤ","0 < n","0 < a","0 < estimate0","0 < display0","3 ≤ n","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "circular_sector": {"subject":"mathematics","inputs":[["radius","r","","positive"],["angleDeg","θ","°","nonnegative"],["estimate0","estimate0","","nonnegative"],["estimate1","estimate1","","nonnegative"],["display0","display0","","nonnegative"],["display1","display1","","nonnegative"]],"checks":["0 < r","0 ≤ θ","0 ≤ estimate0","0 ≤ estimate1","0 ≤ display0","0 ≤ display1","θ ≤ 360","(1000000000000·(2·estimate1-r·estimate0))² ≤ (r·estimate0)²","3·r·θ ≤ 180·estimate0","180·estimate0 ≤ 4·r·θ","(200000000000·(display0-estimate0))² ≤ estimate0²","(200000000000·(display1-estimate1))² ≤ estimate1²"]},
+    "ph_from_activity": {"subject":"chemistry","inputs":[["hydrogenActivity","aH","","positive"],["estimate0","estimate0","","signed"],["display0","display0","","signed"]],"checks":["0 < aH","0 ≤ estimate0·(1-aH)","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "buffer_ph": {"subject":"chemistry","inputs":[["pKa","pKa","","signed"],["baseActivity","B","","positive"],["acidActivity","A","","positive"],["estimate0","estimate0","","signed"],["display0","display0","","signed"]],"checks":["0 < B","0 < A","((estimate0-pKa)·B·A)² ≤ (B²+A²)²","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "beer_lambert": {"subject":"chemistry","inputs":[["transmittance","T","","probability"],["estimate0","estimate0","","nonnegative"],["display0","display0","","nonnegative"]],"checks":["0 ≤ T","T ≤ 1","0 ≤ estimate0","0 ≤ display0","0 < T","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "first_order_remaining": {"subject":"chemistry","inputs":[["initialMol","n₀","mol","nonnegative"],["ratePerS","k","1/s","nonnegative"],["seconds","t","s","nonnegative"],["estimate0","estimate0","","nonnegative"],["display0","display0","","nonnegative"]],"checks":["0 ≤ n₀","0 ≤ k","0 ≤ t","0 ≤ estimate0","0 ≤ display0","k·t ≤ 600","1000000000000·estimate0 ≤ 1000000000001·n₀","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "arrhenius_rate": {"subject":"chemistry","inputs":[["prefactorPerS","A","1/s","positive"],["activationJPerMol","Eₐ","J/mol","nonnegative"],["gasConstantJPerMolK","R","J/(mol·K)","positive"],["temperatureK","T","K","positive"],["estimate0","estimate0","","positive"],["display0","display0","","positive"]],"checks":["0 < A","0 ≤ Eₐ","0 < R","0 < T","0 < estimate0","0 < display0","Eₐ ≤ 600·R·T","1000000000000·estimate0 ≤ 1000000000001·A","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "equilibrium_gibbs": {"subject":"chemistry","inputs":[["equilibriumK","K","","positive"],["gasConstantJPerMolK","R","J/(mol·K)","positive"],["temperatureK","T","K","positive"],["estimate0","estimate0","","signed"],["display0","display0","","signed"]],"checks":["0 < K","0 < R","0 < T","0 ≤ estimate0·(1-K)","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "shannon_diversity": {"subject":"biology","inputs":[["group1","a","","count"],["group2","b","","count"],["group3","c","","count"],["estimate0","estimate0","","nonnegative"],["display0","display0","","nonnegative"]],"checks":["a ∈ ℤ","0 ≤ a","b ∈ ℤ","0 ≤ b","c ∈ ℤ","0 ≤ c","0 ≤ estimate0","0 ≤ display0","0 < a+b+c","estimate0 ≤ 2","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "species_area": {"subject":"biology","inputs":[["species","S","","index"],["areaKm2","A","km²","positive"],["newAreaKm2","B","km²","positive"],["exponent","z","","probability"],["estimate0","estimate0","","positive"],["display0","display0","","positive"]],"checks":["S ∈ ℤ","0 < S","0 < A","0 < B","0 ≤ z","z ≤ 1","0 < estimate0","0 < display0","0 ≤ (estimate0-S)·(B-A)","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "population_projection": {"subject":"biology","inputs":[["population","N₀","","index"],["annualRate","r","1/yr","signed"],["years","t","yr","nonnegative"],["estimate0","estimate0","","positive"],["display0","display0","","positive"]],"checks":["N₀ ∈ ℤ","0 < N₀","0 ≤ t","0 < estimate0","0 < display0","0-600 ≤ r·t","r·t ≤ 600","0 ≤ (estimate0-N₀)·r","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "population_doubling": {"subject":"biology","inputs":[["annualMultiplier","λ","","positive"],["estimate0","estimate0","","positive"],["display0","display0","","positive"]],"checks":["0 < λ","0 < estimate0","0 < display0","1 < λ","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "population_logistic": {"subject":"biology","inputs":[["population","N₀","","index"],["capacity","K","","index"],["annualRate","r","1/yr","nonnegative"],["years","t","yr","nonnegative"],["estimate0","estimate0","","positive"],["display0","display0","","positive"]],"checks":["N₀ ∈ ℤ","0 < N₀","K ∈ ℤ","0 < K","0 ≤ r","0 ≤ t","0 < estimate0","0 < display0","r·t ≤ 600","0-(N₀+K)² ≤ 1000000000000·(estimate0-N₀)·(K-estimate0)","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "canopy_light": {"subject":"biology","inputs":[["extinction","k","","nonnegative"],["leafAreaIndex","L","","nonnegative"],["estimate0","estimate0","","probability"],["display0","display0","","probability"]],"checks":["0 ≤ k","0 ≤ L","0 ≤ estimate0","estimate0 ≤ 1","0 ≤ display0","display0 ≤ 1","k·L ≤ 600","0 < estimate0","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+}
+
+
+def check_presentation(op, values):
+    if op == "pendulum_period":
+        v0, v1, v2, v3, = values
+        if not (F(0) < v0):
+            return 0
+        if not (F(0) < v1):
+            return 1
+        if not (F(0) < v2):
+            return 2
+        if not (F(0) < v3):
+            return 3
+        if not (F(36)*v0 <= v2*v2*v1):
+            return 4
+        if not (v2*v2*v1 <= F(40)*v0):
+            return 5
+        if not (F(200000000000)*(v3-v2)*F(200000000000)*(v3-v2) <= v2*v2):
+            return 6
+        return True
+    if op == "projectile_range":
+        v0, v1, v2, v3, v4, = values
+        if not (F(0) < v0):
+            return 0
+        if not (F(0) <= v1):
+            return 1
+        if not (F(0) < v2):
+            return 2
+        if not (F(0) <= v3):
+            return 3
+        if not (F(0) <= v4):
+            return 4
+        if not (v1 <= F(90)):
+            return 5
+        if not (F(1000000000000)*v3*v2 <= F(1000000000001)*v0*v0):
+            return 6
+        if not (F(200000000000)*(v4-v3)*F(200000000000)*(v4-v3) <= v3*v3):
+            return 7
+        return True
+    if op == "work_angle":
+        v0, v1, v2, v3, v4, = values
+        if not (F(0) <= v0):
+            return 0
+        if not (F(0) <= v1):
+            return 1
+        if not (F(0) <= v2):
+            return 2
+        if not (v2 <= F(180)):
+            return 3
+        if not (F(1000000000000)*v3 <= F(1000000000001)*v0*v1):
+            return 4
+        if not (F(1000000000000)*(F(0)-v3) <= F(1000000000001)*v0*v1):
+            return 5
+        if not (F(0) <= v3*(F(90)-v2)):
+            return 6
+        if not (F(200000000000)*(v4-v3)*F(200000000000)*(v4-v3) <= v3*v3):
+            return 7
+        return True
+    if op == "orbital_period":
+        v0, v1, v2, v3, = values
+        if not (F(0) < v0):
+            return 0
+        if not (F(0) < v1):
+            return 1
+        if not (F(0) < v2):
+            return 2
+        if not (F(0) < v3):
+            return 3
+        if not (F(36)*v1*v1*v1 <= v2*v2*v0):
+            return 4
+        if not (v2*v2*v0 <= F(40)*v1*v1*v1):
+            return 5
+        if not (F(200000000000)*(v3-v2)*F(200000000000)*(v3-v2) <= v2*v2):
+            return 6
+        return True
+    if op == "harmonic_position":
+        v0, v1, v2, v3, v4, v5, = values
+        if not (F(0) <= v0):
+            return 0
+        if not (F(0) < v1):
+            return 1
+        if not (F(0) <= v2):
+            return 2
+        if not (v1*v2 <= F(1000000)):
+            return 3
+        if not (F(1000000000000)*v4 <= F(1000000000001)*v0):
+            return 4
+        if not (F(1000000000000)*(F(0)-v4) <= F(1000000000001)*v0):
+            return 5
+        if not (F(200000000000)*(v5-v4)*F(200000000000)*(v5-v4) <= v4*v4):
+            return 6
+        return True
+    if op == "damped_envelope":
+        v0, v1, v2, v3, v4, = values
+        if not (F(0) <= v0):
+            return 0
+        if not (F(0) <= v1):
+            return 1
+        if not (F(0) <= v2):
+            return 2
+        if not (F(0) <= v3):
+            return 3
+        if not (F(0) <= v4):
+            return 4
+        if not (v1*v2 <= F(600)):
+            return 5
+        if not (F(1000000000000)*v3 <= F(1000000000001)*v0):
+            return 6
+        if not (F(200000000000)*(v4-v3)*F(200000000000)*(v4-v3) <= v3*v3):
+            return 7
+        return True
+    if op == "rapidity":
+        v0, v1, v2, = values
+        if not (F(0)-F(1) < v0):
+            return 0
+        if not (v0 < F(1)):
+            return 1
+        if not (F(0) <= v1*v0):
+            return 2
+        if not (F(1000000000000)*v0*v0 <= F(1000000000001)*v1*v1):
+            return 3
+        if not (F(200000000000)*(v2-v1)*F(200000000000)*(v2-v1) <= v1*v1):
+            return 4
+        return True
+    if op == "speed_from_rapidity":
+        v0, v1, v2, = values
+        if not (F(0)-F(1) < v1):
+            return 0
+        if not (v1 < F(1)):
+            return 1
+        if not (F(0)-F(1) < v2):
+            return 2
+        if not (v2 < F(1)):
+            return 3
+        if not (F(0)-F(15) <= v0):
+            return 4
+        if not (v0 <= F(15)):
+            return 5
+        if not (F(0) <= v1*v0):
+            return 6
+        if not (F(200000000000)*(v2-v1)*F(200000000000)*(v2-v1) <= v1*v1):
+            return 7
+        return True
+    if op == "relative_rapidity":
+        v0, v1, v2, v3, = values
+        if not (F(0)-F(1) < v0):
+            return 0
+        if not (v0 < F(1)):
+            return 1
+        if not (F(0)-F(1) < v1):
+            return 2
+        if not (v1 < F(1)):
+            return 3
+        if not (F(0) <= v2*(v0-v1)):
+            return 4
+        if not (F(200000000000)*(v3-v2)*F(200000000000)*(v3-v2) <= v2*v2):
+            return 5
+        return True
+    if op == "aberration":
+        v0, v1, v2, v3, = values
+        if not (F(0)-F(1) < v0):
+            return 0
+        if not (v0 < F(1)):
+            return 1
+        if not (F(0) <= v1):
+            return 2
+        if not (F(0) <= v2):
+            return 3
+        if not (F(0) <= v3):
+            return 4
+        if not (v1 <= F(180)):
+            return 5
+        if not (v2 <= F(180)):
+            return 6
+        if not (F(200000000000)*(v3-v2)*F(200000000000)*(v3-v2) <= v2*v2):
+            return 7
+        return True
+    if op == "relativistic_kinetic":
+        v0, v1, v2, v3, = values
+        if not (F(0) < v0):
+            return 0
+        if not (F(0)-F(1) < v1):
+            return 1
+        if not (v1 < F(1)):
+            return 2
+        if not (F(0) <= v2):
+            return 3
+        if not (F(0) <= v3):
+            return 4
+        if not (F(1000000000000)*((v0+v2)*(v0+v2)*(F(1)-v1*v1)-v0*v0)*F(1000000000000)*((v0+v2)*(v0+v2)*(F(1)-v1*v1)-v0*v0) <= v0*v0*v0*v0):
+            return 5
+        if not (F(200000000000)*(v3-v2)*F(200000000000)*(v3-v2) <= v2*v2):
+            return 6
+        return True
+    if op == "light_deflection":
+        v0, v1, v2, v3, = values
+        if not (F(0) < v0):
+            return 0
+        if not (F(0) < v1):
+            return 1
+        if not (F(0) < v2):
+            return 2
+        if not (F(0) < v3):
+            return 3
+        if not (F(100)*v0 <= v1):
+            return 4
+        if not (F(1000000000000)*(v1*v2-F(2)*v0)*F(1000000000000)*(v1*v2-F(2)*v0) <= F(2)*v0*F(2)*v0):
+            return 5
+        if not (F(200000000000)*(v3-v2)*F(200000000000)*(v3-v2) <= v2*v2):
+            return 6
+        return True
+    if op == "spin_projection":
+        v0, v1, v2, = values
+        if not (F(0) <= v0):
+            return 0
+        if not (F(0) <= v1):
+            return 1
+        if not (v1 <= F(1)):
+            return 2
+        if not (F(0) <= v2):
+            return 3
+        if not (v2 <= F(1)):
+            return 4
+        if not (v0 <= F(180)):
+            return 5
+        if not (F(0) <= (F(2)*v1-F(1))*(F(90)-v0)):
+            return 6
+        if not (F(200000000000)*(v2-v1)*F(200000000000)*(v2-v1) <= v1*v1):
+            return 7
+        return True
+    if op == "phase_interference":
+        v0, v1, v2, v3, v4, = values
+        if not (F(0) <= v0):
+            return 0
+        if not (F(0) <= v1):
+            return 1
+        if not (F(0) <= v3):
+            return 2
+        if not (F(0) <= v4):
+            return 3
+        if not (F(1000000000000)*v3 <= F(1000000000001)*F(2)*(v0+v1)):
+            return 4
+        if not (F(200000000000)*(v4-v3)*F(200000000000)*(v4-v3) <= v3*v3):
+            return 5
+        return True
+    if op == "rabi_transition":
+        v0, v1, v2, v3, = values
+        if not (F(0) <= v0):
+            return 0
+        if not (F(0) <= v1):
+            return 1
+        if not (F(0) <= v2):
+            return 2
+        if not (v2 <= F(1)):
+            return 3
+        if not (F(0) <= v3):
+            return 4
+        if not (v3 <= F(1)):
+            return 5
+        if not (v0*v1 <= F(1000000)):
+            return 6
+        if not (F(200000000000)*(v3-v2)*F(200000000000)*(v3-v2) <= v2*v2):
+            return 7
+        return True
+    if op == "box_density":
+        v0, v1, v2, v3, v4, = values
+        if not (v0.denominator == 1):
+            return 0
+        if not (F(0) < v0):
+            return 1
+        if not (F(0) < v1):
+            return 2
+        if not (F(0) <= v2):
+            return 3
+        if not (F(0) <= v3):
+            return 4
+        if not (F(0) <= v4):
+            return 5
+        if not (v2 <= v1):
+            return 6
+        if not (F(1000000000000)*v3*v1 <= F(1000000000001)*F(2)):
+            return 7
+        if not (F(200000000000)*(v4-v3)*F(200000000000)*(v4-v3) <= v3*v3):
+            return 8
+        return True
+    if op == "bloch_vector":
+        v0, v1, v2, v3, v4, v5, v6, v7, = values
+        if not (F(0) <= v0):
+            return 0
+        if not (v0 <= F(180)):
+            return 1
+        if not (F(1000000000000)*(v2*v2+v3*v3+v4*v4-F(1))*F(1000000000000)*(v2*v2+v3*v3+v4*v4-F(1)) <= F(1)*F(1)):
+            return 2
+        if not (F(200000000000)*(v5-v2)*F(200000000000)*(v5-v2) <= v2*v2):
+            return 3
+        if not (F(200000000000)*(v6-v3)*F(200000000000)*(v6-v3) <= v3*v3):
+            return 4
+        if not (F(200000000000)*(v7-v4)*F(200000000000)*(v7-v4) <= v4*v4):
+            return 5
+        return True
+    if op == "fringe_visibility":
+        v0, v1, v2, v3, = values
+        if not (F(0) <= v0):
+            return 0
+        if not (F(0) <= v1):
+            return 1
+        if not (F(0) <= v2):
+            return 2
+        if not (v2 <= F(1)):
+            return 3
+        if not (F(0) <= v3):
+            return 4
+        if not (v3 <= F(1)):
+            return 5
+        if not (F(0) < v0+v1):
+            return 6
+        if not (F(1000000000000)*(v2*(v0+v1)*v2*(v0+v1)-F(4)*v0*v1)*F(1000000000000)*(v2*(v0+v1)*v2*(v0+v1)-F(4)*v0*v1) <= F(4)*v0*v1*F(4)*v0*v1):
+            return 7
+        if not (F(200000000000)*(v3-v2)*F(200000000000)*(v3-v2) <= v2*v2):
+            return 8
+        return True
+    if op == "log_base":
+        v0, v1, v2, v3, = values
+        if not (F(0) < v0):
+            return 0
+        if not (F(0) < v1):
+            return 1
+        if not (v1 != F(1)):
+            return 2
+        if not (F(0) <= v2*(v0-F(1))*(v1-F(1))):
+            return 3
+        if not (F(200000000000)*(v3-v2)*F(200000000000)*(v3-v2) <= v2*v2):
+            return 4
+        return True
+    if op == "polar_coordinates":
+        v0, v1, v2, v3, v4, v5, = values
+        if not (F(0) < v2):
+            return 0
+        if not (F(0) < v4):
+            return 1
+        if not (F(0) < v0*v0+v1*v1):
+            return 2
+        if not (F(1000000000000)*(v2*v2-(v0*v0+v1*v1))*F(1000000000000)*(v2*v2-(v0*v0+v1*v1)) <= (v0*v0+v1*v1)*(v0*v0+v1*v1)):
+            return 3
+        if not (F(0)-F(180) <= v3):
+            return 4
+        if not (v3 <= F(180)):
+            return 5
+        if not (F(200000000000)*(v4-v2)*F(200000000000)*(v4-v2) <= v2*v2):
+            return 6
+        if not (F(200000000000)*(v5-v3)*F(200000000000)*(v5-v3) <= v3*v3):
+            return 7
+        return True
+    if op == "normal_cdf":
+        v0, v1, v2, v3, v4, = values
+        if not (F(0) < v2):
+            return 0
+        if not (F(0) <= v3):
+            return 1
+        if not (v3 <= F(1)):
+            return 2
+        if not (F(0) <= v4):
+            return 3
+        if not (v4 <= F(1)):
+            return 4
+        if not (v1-F(37)*v2 <= v0):
+            return 5
+        if not (F(0) <= (F(2)*v3-F(1))*(v0-v1)):
+            return 6
+        if not (v2*(F(2)*v3-F(1))*v2*(F(2)*v3-F(1)) <= F(4)*(v0-v1)*(v0-v1)):
+            return 7
+        if not (F(1000000000000)*(v0-v1)*F(1000000000000)*(v0-v1) <= F(9)*((v0-v1)*(v0-v1)+v2*v2)*(F(1000000000000)*(F(2)*v3-F(1))*F(1000000000000)*(F(2)*v3-F(1))+F(1))):
+            return 8
+        if not (F(200000000000)*(v4-v3)*F(200000000000)*(v4-v3) <= v3*v3):
+            return 9
+        return True
+    if op == "triangle_angle":
+        v0, v1, v2, v3, v4, = values
+        if not (F(0) < v0):
+            return 0
+        if not (F(0) < v1):
+            return 1
+        if not (F(0) < v2):
+            return 2
+        if not (F(0) <= v3):
+            return 3
+        if not (F(0) <= v4):
+            return 4
+        if not (v0 < v1+v2):
+            return 5
+        if not (v1 < v0+v2):
+            return 6
+        if not (v2 < v0+v1):
+            return 7
+        if not (v3 <= F(180)):
+            return 8
+        if not (F(0) <= (F(90)-v3)*(v0*v0+v1*v1-v2*v2)):
+            return 9
+        if not (F(200000000000)*(v4-v3)*F(200000000000)*(v4-v3) <= v3*v3):
+            return 10
+        return True
+    if op == "regular_polygon":
+        v0, v1, v2, v3, = values
+        if not (v0.denominator == 1):
+            return 0
+        if not (F(0) < v0):
+            return 1
+        if not (F(0) < v1):
+            return 2
+        if not (F(0) < v2):
+            return 3
+        if not (F(0) < v3):
+            return 4
+        if not (F(3) <= v0):
+            return 5
+        if not (F(200000000000)*(v3-v2)*F(200000000000)*(v3-v2) <= v2*v2):
+            return 6
+        return True
+    if op == "circular_sector":
+        v0, v1, v2, v3, v4, v5, = values
+        if not (F(0) < v0):
+            return 0
+        if not (F(0) <= v1):
+            return 1
+        if not (F(0) <= v2):
+            return 2
+        if not (F(0) <= v3):
+            return 3
+        if not (F(0) <= v4):
+            return 4
+        if not (F(0) <= v5):
+            return 5
+        if not (v1 <= F(360)):
+            return 6
+        if not (F(1000000000000)*(F(2)*v3-v0*v2)*F(1000000000000)*(F(2)*v3-v0*v2) <= v0*v2*v0*v2):
+            return 7
+        if not (F(3)*v0*v1 <= F(180)*v2):
+            return 8
+        if not (F(180)*v2 <= F(4)*v0*v1):
+            return 9
+        if not (F(200000000000)*(v4-v2)*F(200000000000)*(v4-v2) <= v2*v2):
+            return 10
+        if not (F(200000000000)*(v5-v3)*F(200000000000)*(v5-v3) <= v3*v3):
+            return 11
+        return True
+    if op == "ph_from_activity":
+        v0, v1, v2, = values
+        if not (F(0) < v0):
+            return 0
+        if not (F(0) <= v1*(F(1)-v0)):
+            return 1
+        if not (F(200000000000)*(v2-v1)*F(200000000000)*(v2-v1) <= v1*v1):
+            return 2
+        return True
+    if op == "buffer_ph":
+        v0, v1, v2, v3, v4, = values
+        if not (F(0) < v1):
+            return 0
+        if not (F(0) < v2):
+            return 1
+        if not ((v3-v0)*v1*v2*(v3-v0)*v1*v2 <= (v1*v1+v2*v2)*(v1*v1+v2*v2)):
+            return 2
+        if not (F(200000000000)*(v4-v3)*F(200000000000)*(v4-v3) <= v3*v3):
+            return 3
+        return True
+    if op == "beer_lambert":
+        v0, v1, v2, = values
+        if not (F(0) <= v0):
+            return 0
+        if not (v0 <= F(1)):
+            return 1
+        if not (F(0) <= v1):
+            return 2
+        if not (F(0) <= v2):
+            return 3
+        if not (F(0) < v0):
+            return 4
+        if not (F(200000000000)*(v2-v1)*F(200000000000)*(v2-v1) <= v1*v1):
+            return 5
+        return True
+    if op == "first_order_remaining":
+        v0, v1, v2, v3, v4, = values
+        if not (F(0) <= v0):
+            return 0
+        if not (F(0) <= v1):
+            return 1
+        if not (F(0) <= v2):
+            return 2
+        if not (F(0) <= v3):
+            return 3
+        if not (F(0) <= v4):
+            return 4
+        if not (v1*v2 <= F(600)):
+            return 5
+        if not (F(1000000000000)*v3 <= F(1000000000001)*v0):
+            return 6
+        if not (F(200000000000)*(v4-v3)*F(200000000000)*(v4-v3) <= v3*v3):
+            return 7
+        return True
+    if op == "arrhenius_rate":
+        v0, v1, v2, v3, v4, v5, = values
+        if not (F(0) < v0):
+            return 0
+        if not (F(0) <= v1):
+            return 1
+        if not (F(0) < v2):
+            return 2
+        if not (F(0) < v3):
+            return 3
+        if not (F(0) < v4):
+            return 4
+        if not (F(0) < v5):
+            return 5
+        if not (v1 <= F(600)*v2*v3):
+            return 6
+        if not (F(1000000000000)*v4 <= F(1000000000001)*v0):
+            return 7
+        if not (F(200000000000)*(v5-v4)*F(200000000000)*(v5-v4) <= v4*v4):
+            return 8
+        return True
+    if op == "equilibrium_gibbs":
+        v0, v1, v2, v3, v4, = values
+        if not (F(0) < v0):
+            return 0
+        if not (F(0) < v1):
+            return 1
+        if not (F(0) < v2):
+            return 2
+        if not (F(0) <= v3*(F(1)-v0)):
+            return 3
+        if not (F(200000000000)*(v4-v3)*F(200000000000)*(v4-v3) <= v3*v3):
+            return 4
+        return True
+    if op == "shannon_diversity":
+        v0, v1, v2, v3, v4, = values
+        if not (v0.denominator == 1):
+            return 0
+        if not (F(0) <= v0):
+            return 1
+        if not (v1.denominator == 1):
+            return 2
+        if not (F(0) <= v1):
+            return 3
+        if not (v2.denominator == 1):
+            return 4
+        if not (F(0) <= v2):
+            return 5
+        if not (F(0) <= v3):
+            return 6
+        if not (F(0) <= v4):
+            return 7
+        if not (F(0) < v0+v1+v2):
+            return 8
+        if not (v3 <= F(2)):
+            return 9
+        if not (F(200000000000)*(v4-v3)*F(200000000000)*(v4-v3) <= v3*v3):
+            return 10
+        return True
+    if op == "species_area":
+        v0, v1, v2, v3, v4, v5, = values
+        if not (v0.denominator == 1):
+            return 0
+        if not (F(0) < v0):
+            return 1
+        if not (F(0) < v1):
+            return 2
+        if not (F(0) < v2):
+            return 3
+        if not (F(0) <= v3):
+            return 4
+        if not (v3 <= F(1)):
+            return 5
+        if not (F(0) < v4):
+            return 6
+        if not (F(0) < v5):
+            return 7
+        if not (F(0) <= (v4-v0)*(v2-v1)):
+            return 8
+        if not (F(200000000000)*(v5-v4)*F(200000000000)*(v5-v4) <= v4*v4):
+            return 9
+        return True
+    if op == "population_projection":
+        v0, v1, v2, v3, v4, = values
+        if not (v0.denominator == 1):
+            return 0
+        if not (F(0) < v0):
+            return 1
+        if not (F(0) <= v2):
+            return 2
+        if not (F(0) < v3):
+            return 3
+        if not (F(0) < v4):
+            return 4
+        if not (F(0)-F(600) <= v1*v2):
+            return 5
+        if not (v1*v2 <= F(600)):
+            return 6
+        if not (F(0) <= (v3-v0)*v1):
+            return 7
+        if not (F(200000000000)*(v4-v3)*F(200000000000)*(v4-v3) <= v3*v3):
+            return 8
+        return True
+    if op == "population_doubling":
+        v0, v1, v2, = values
+        if not (F(0) < v0):
+            return 0
+        if not (F(0) < v1):
+            return 1
+        if not (F(0) < v2):
+            return 2
+        if not (F(1) < v0):
+            return 3
+        if not (F(200000000000)*(v2-v1)*F(200000000000)*(v2-v1) <= v1*v1):
+            return 4
+        return True
+    if op == "population_logistic":
+        v0, v1, v2, v3, v4, v5, = values
+        if not (v0.denominator == 1):
+            return 0
+        if not (F(0) < v0):
+            return 1
+        if not (v1.denominator == 1):
+            return 2
+        if not (F(0) < v1):
+            return 3
+        if not (F(0) <= v2):
+            return 4
+        if not (F(0) <= v3):
+            return 5
+        if not (F(0) < v4):
+            return 6
+        if not (F(0) < v5):
+            return 7
+        if not (v2*v3 <= F(600)):
+            return 8
+        if not (F(0)-(v0+v1)*(v0+v1) <= F(1000000000000)*(v4-v0)*(v1-v4)):
+            return 9
+        if not (F(200000000000)*(v5-v4)*F(200000000000)*(v5-v4) <= v4*v4):
+            return 10
+        return True
+    if op == "canopy_light":
+        v0, v1, v2, v3, = values
+        if not (F(0) <= v0):
+            return 0
+        if not (F(0) <= v1):
+            return 1
+        if not (F(0) <= v2):
+            return 2
+        if not (v2 <= F(1)):
+            return 3
+        if not (F(0) <= v3):
+            return 4
+        if not (v3 <= F(1)):
+            return 5
+        if not (v0*v1 <= F(600)):
+            return 6
+        if not (F(0) < v2):
+            return 7
+        if not (F(200000000000)*(v3-v2)*F(200000000000)*(v3-v2) <= v2*v2):
+            return 8
+        return True
+    raise ValueError('Unknown numerical operation.')

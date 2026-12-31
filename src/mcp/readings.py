@@ -5,13 +5,13 @@ from ..engine.confirmation import supplied_literals
 from ..engine.operations import MAX_MARKS
 from ..lean import guards, linear
 from ..planner import VISUAL_CARDS, encode, obj
-from ..subjects import calculations, circuits, logic, optics, theorems
+from ..subjects import calculations, circuits, logic, optics, science, theorems
 from .core import Tool, sequence, text
 from .visual import (
     CAST, CATEGORY_PLOT, CROSSINGS, DEVIATIONS, INCLINE, MIRROR, RATE_TRACE, REFRACTION,
     BARS, BAR_DISPLAY, COMPUTED_BARS, COPY_ENDPOINT, COPY_FIELDS, CURVE, DIMENSION_READINGS, INTERVALS, LAYERS,
     GUIDE, GUIDES, INTERCEPTS, LEVEL_BARS, LITERAL, LOCATION, LOGIC, MIRROR_LINE, OPERAND, PIE, TRAPEZOID_DISPLAY,
-    MEASURED_POLYGONS, PLANE_PATHS, POLYGON, POSITION, RANGES, REFERENCE_NOTES, ROUTES, SCATTER, SPAN_STYLE,
+    MEASURED_POLYGONS, PLANE_PATHS, POLYGON, POSITION, RANGES, REFERENCE_NOTES, ROUTES, SCATTER, SPAN_STYLE, sample_schema,
 )
 
 UNCLEAR = obj(status={"type": "string", "enum": ["unclear"]})
@@ -205,6 +205,7 @@ OPERAND_READING = obj(reading={"anyOf":[
     obj(exchanges=sequence(obj(sender=text(16),recipient=text(16),content=text(96)),
                            1,figures.MAX_MESSAGES), evidence=text(1024)),
     obj(categoryPlot=CATEGORY_PLOT, evidence=text(1024)),
+    obj(sample=sample_schema(reading=True), evidence=text(1024)),
     obj(plotMeasure=PLOT_MEASURE, evidence=text(1024)),
     obj(branchQuestion={"type":"string","enum":[*circuits.BRANCH_READINGS,"explain","unsupported"]},
         peer=text(8,0), language={"type":"string","enum":["en","zh"]}, evidence=text(1024)),
@@ -628,6 +629,8 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             for message in data["exchanges"]:
                 if not guards.distinct([message["sender"],message["recipient"]]):
                     raise ValueError("Messages need distinct endpoints.")
+        elif schema is OPERAND_READING and "sample" in data:
+            science.sample_values(data["sample"])
         elif schema is OPERAND_READING and "plotMeasure" in data:
             from ..engine.plot_units import validate_measure
             validate_measure(data["plotMeasure"])

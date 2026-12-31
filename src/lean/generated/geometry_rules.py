@@ -112,6 +112,17 @@ WORKSHEET_BASES = {
 }
 
 
+SAMPLE_LIMIT = 12
+SAMPLE_QUERIES = ["ascending","descending","minimum","maximum","sum","mean","median","range"]
+
+
+def sample(values):
+    ordered = sorted(values)
+    total = sum(values)
+    n = len(values)
+    return ordered, total, (total / n), ((ordered[(n-1)//2] + ordered[n//2]) / 2), (ordered[-1] - ordered[0])
+
+
 def unit_scale(x, p, y, q):
     return (((0 < p) and (0 < q)) and ((x * p) == (y * q)))
 

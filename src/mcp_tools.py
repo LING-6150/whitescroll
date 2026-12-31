@@ -347,7 +347,7 @@ def verification_contract(name, component=None):
                             contract=obj(reading={"anyOf":[*choices, UNCLEAR]}))
     elif name == OPERANDS_TOOL and component in (
             "itemCount", "exchanges", "categoryPlot", "layers", "rows", "deviations", "mirror",
-            "chartType", "readings", "plotMeasure", "quantities", "outputs", "switchState", "studyAction", "branchQuestion",
+            "chartType", "readings", "plotMeasure", "sample", "quantities", "outputs", "switchState", "studyAction", "branchQuestion",
             "traces", "turnsOnly", "segments", "rightAngle", "intervals", "curve", "translations", "incline", "refraction", "cast",
             "cuts", "steps", "boundary"):
         schema = OPERAND_READING
@@ -449,7 +449,7 @@ TOOLS = {
     RELATIONS_TOOL: _relations,
     NETWORK_TOOL: reading_tool("Check the directed edges of a network, required junctions, decision outcomes "
                                 "and any requested key. Use an empty caption for each plain edge.", NETWORK_READING, relations=_relations),
-    OPERANDS_TOOL: reading_tool("Check an independent reading of a requested list size, a sequence of messages, categorical traces, polygon boundary, right angles, labeled sides, rectangular corner cuts or measured steps, bar values and changes, pie sectors, scatter samples and guides, chart form, plot subjects and measurement scales, motion, part/total pairs, interval bars, "
+    OPERANDS_TOOL: reading_tool("Check an independent reading of a requested list size, sample observations and statistics, a sequence of messages, categorical traces, polygon boundary, right angles, labeled sides, rectangular corner cuts or measured steps, bar values and changes, pie sectors, scatter samples and guides, chart form, plot subjects and measurement scales, motion, part/total pairs, interval bars, "
                                  "steps, curves, Cartesian layers, line coefficients and intercept names, per-category arithmetic, "
                                  "guides, reflections, translations, scale readings, named numeric formula inputs, "
                                  "requested output symbols, study input edits, switch positions, inclined planes, refraction, point shadows or region dimensions. Include a verbatim excerpt.", OPERAND_READING),
@@ -558,7 +558,8 @@ TOOLS = {
                            "units, at most 12 decimal places and only supplied constants. Read whitescroll://python "
                            "for operations, formulas and conditions. Results are numerical approximations.",
                            library_schema(library.NUMERICAL), PYTHON_RESULT, library.python_call),
-    "solve_science": Tool("Compute amount, molarity, dilution, force, kinetic energy, constant acceleration, "
+    "solve_science": Tool("For one list of observations use statistics with all requested queries in order. "
+                          "Compute amount, molarity, dilution, force, kinetic energy, constant acceleration, "
                           "a series DC circuit or a linear equation. Use the declared units. Pass original "
                           "measurements only. Constant acceleration returns named readings for final velocity v "
                           "and displacement Δx. For a replacement use the original series order and zero-based index.",

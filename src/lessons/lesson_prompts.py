@@ -907,13 +907,14 @@ def api_instructions(kind, data, detailed, *, compact_measured=False):
         return ""
     if kind == "outline":
         return "\nOutput only the JSON array. Use ten unique headings, each at most 90 characters."
+    from . import calculation
     sequential = data.get("sequential")
     layout = data["layout"]
     card = ["label", "fact", "-"] if sequential else ["label", "fact"]
     shape = {}
     if sequential:
         if data["slide_count"] == "auto":
-            shape["slide_count"] = 6
+            shape["slide_count"] = MIN_SLIDES if calculation.uses_call(data) else 6
         if not data["focus"]:
             shape["title"] = "new heading"
         if data["illustrate"]:
@@ -937,13 +938,36 @@ def api_instructions(kind, data, detailed, *, compact_measured=False):
                      f"has just say and optional add. Keep the entire spoken story between {minimum} and 540 characters. "
                      "For a prediction, include hold:true at the end of its step to delay revealing the new marks "
                      "until the sentence ends.")
+            if calculation.followup(data):
+                # The section brief and the sample JSON describe the same card sequence.
+                # A self-test uses a pair of cues so its final quiz can test a third idea.
+                if layout == "recall":
+                    count = 2
+                    shape["steps"] = [step] * count
+                rules = (f"Use exactly {count} complete steps as shown. Each needs say, label, "
+                         "fact and icon. State all conditions needed for each inference. "
+                         "Keep each spoken sentence under 150 characters and the summary between 12 and 200. "
+                         "Use at most 80 characters per label, 210 per fact and 420 for the example. "
+                         "The quiz question and answer each have a 250 character limit.")
+                if not data["focus"]:
+                    rules += " Give a distinct, descriptive heading of at most 90 characters."
+                if layout == "flow":
+                    rules += (" Trace one new implication in order. Introduce the situation and "
+                              "fixed conditions, explain the applicable relationship, then predict "
+                              "the consequence. Test a further inference in the quiz.")
             if layout == "recall":
                 step.update(say="full spoken question about a specific earlier step", label="short question",
                             fact="answer and reason")
                 if data.get("priorQuestions"):
-                    step["say"] = "new conceptual question applying an earlier idea"
-                    rules += (" Apply a different earlier idea in each question. Never ask for a "
-                              "number or a supplied fact. Use a new scenario for the final quiz.")
+                    step["say"] = "ask a new conceptual question without answering it"
+                    if "title" in shape:
+                        shape["title"] = "short topic phrase without conclusions or answers"
+                    rules += (" Ask short questions that apply different earlier ideas. Use the "
+                              "same question in say and label, shortening it only if needed. "
+                              "Give its answer and reason in the fact. Keep the same setting and change "
+                              "one relevant assumption at a time. Avoid "
+                              "numerical answers, even zero. The final quiz must ask for a different "
+                              "inference from every spoken question.")
                 else:
                     rules += " Ask a complete question about a different earlier step in each spoken sentence."
                 rules += " Use at least 6 characters per question. Keep answers in the card facts."
@@ -1046,13 +1070,12 @@ readings in your spoken steps, cards or quiz."""
                 shape["imageCue"] = dict(first=0, containsAnswer=False)
                 rules += (' Include "imageCue":{"first":0,"containsAnswer":false} as a top-level field. '
                           'Use the zero-based step that first discusses the image and mark answers true.')
-        from . import calculation
         if calculation.uses_call(data):
             prose = {k:shape.pop(k) for k in ("steps","notes","example","question","answer") if k in shape}
             if "example" in prose:
                 prose["example"] = "concrete situation without numbers or computation"
             if calculation.followup(data):
-                return ("\nUse exactly this one-page format with calculation set to null. "
+                return ("\nReturn one complete JSON object in this format with calculation set to null. "
                         "Use the assigned layout. Keep the total spoken length between 40 and 540 characters. "
                         "Use a distinct quiz question and a substantive answer. Use icon \"-\".\n" +
                         as_text(dict(shape, calculation=None, **prose)) + ". " + rules)

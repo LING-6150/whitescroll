@@ -297,6 +297,14 @@ The top left shows the class and active section. Long names wrap in the lesson a
 
 Use **View illustration** in the teaching notes to inspect the picture at full size. Verify details such as anatomy and physical relationships before sharing a lesson.
 
+### Inspect a failed slide
+
+Choose **View details** if the opening slide fails. If the class is already under way, choose **Pause details** in the progress bar before selecting **Resume**. For a class running in the background, **Show** returns to the opening form and **Open** selects the paused class. Resume keeps the saved slides and requests the next one again. A new attempt or a reload clears the on-screen report.
+
+The report identifies the stage, slide, provider, time taken and reference ID. A statement review compares the requested goal, supplied facts, conditions and units separately. Read each check in order. A mismatch means the reviewer disagreed, while an unclear verdict means it could not decide. A second draft has its own checks. A citation identifies the passage or field the reviewer cited. It may cover more than the disputed requirement. The app only shows topic text for a unique exact citation. A check citing `section.purpose` points to the teaching brief. A passing review needs a quote from the original topic, so the app asks for a fresh check if the citation is missing from that topic. An **Empty JSON response** means the provider finished without usable content for that request. Resume preserves the saved slides.
+
+**Copy details** copies structured metadata, excluding the topic, draft, citation text, error message and credentials. The server keeps the same metadata for failed lesson streams in `tmp/lesson-diagnostics-<port>.jsonl`, rotating at 1 MiB with one previous file. Match the reference ID to find an attempt. The diagnostics are separate from saved classes and exports. Failures before streaming begins and browser disconnects can leave no report.
+
 ## Find a resource
 
 Open **Library → Resources** to browse previews, search by name or keyword in English or Chinese, or filter by subject. Select a template to add a diagram or an illustration to place it on the current drawing. You can also open the **How volcanoes build islands** sample here. Once you switch away from it, it appears in your past classes.
@@ -561,6 +569,7 @@ The offline file needs no configuration. For the full app, stop the server befor
 | `server` | Use distinct ports for `port` (board) and `model_port` (private llama.cpp). |
 | `kokoro` | Set CPU `threads` (default 4) and [speaker IDs](https://k2-fsa.github.io/sherpa/onnx/tts/all/Chinese-English/kokoro-multi-lang-v1_0.html). `english_voice` accepts 0–27 and defaults to 3 (`af_heart`). `chinese_voice` accepts 45–52 and defaults to 47 (`zf_xiaoxiao`). |
 | `model_api` | Choose `local` (default), `kimi`, `minimax`, `deepseek`, `claude`, `codex` or `gemini` for `provider`. Override each provider's model ID under `models`. `timeout_seconds` and `max_output_tokens` bound API calls. Older profiles default to local Qwen. |
+| `model_api.deepseek_max_output_tokens` | Sets the DeepSeek text output limit per call, from 256 to 65,536 tokens. If omitted, it inherits `model_api.max_output_tokens`. |
 | `model_api.deepseek_reasoning_effort` | Sets the effort for DeepSeek text requests. Accepts `low`, `high` (default) or `max`. Existing profiles use the default when the key is absent. |
 | `model_api.deepseek_claim_effort` | Optional override for `claimChecks`, `claimSource`, `dependencies`, `dependencyField`, `quizTask` and `quizResponse`. Accepts the same values and inherits the general effort when omitted. |
 | `model_api.image_model` | The [OpenAI image generation tool](https://developers.openai.com/api/docs/guides/tools-image-generation) defaults here to `gpt-image-2.5-sunburst`. The Responses request uses `model_api.models.codex` as its main model and requests one 1024 × 1024 PNG at medium quality. The server sends the scene with a textbook illustration prompt and sets `store` to `false`. |
@@ -588,7 +597,9 @@ For a separate profile, copy the complete file and set `$env:WHITESCROLL_CONFIG 
 
 Whitescroll explicitly enables [DeepSeek thinking mode](https://api-docs.deepseek.com/guides/thinking_mode/) and sends `reasoning_effort: high` by default for every DeepSeek text request, including lesson drafts, tool calls, reviews and clarifications. This keeps the reasoning setting consistent as the model checks relationships, units and assumptions. A stable setting also makes it easier to diagnose drift across attempts. High effort cannot guarantee two readings will agree.
 
-Reasoning and visible output share `model_api.max_output_tokens` (default 8,192). A request may run longer or reach that limit while thinking. A truncated reply stays rejected. If the reviewer returns a complete disagreement, inspect the cited field and the requirement each reader tested. Whitescroll never reduces reasoning effort automatically to make a retry fit. The adapter retains only the final answer or tool arguments and sends earlier visible exchanges as reference material when a tool needs chat history.
+Reasoning and visible output share the same allowance. The bundled profile sets `model_api.deepseek_max_output_tokens` to 16,384 and leaves the shared limit at 8,192. A higher cap can increase latency and billed output. A request may run longer or reach that limit while thinking. A truncated reply stays rejected. If the reviewer returns a complete disagreement, inspect the cited field and the requirement each reader tested. Whitescroll never reduces reasoning effort automatically to make a retry fit. The adapter retains only the final answer or tool arguments and sends earlier visible exchanges as reference material when a tool needs chat history.
+
+For a DeepSeek length stop, **Pause details** shows the [provider's token counts](https://api-docs.deepseek.com/api/create-chat-completion/) when available. Each count belongs to the interrupted call. Reasoning tokens are included in output tokens. The output limit applies separately to each draft, review and correction. When a tool is required, the report distinguishes a call that started from a stream that ended before any call arrived. Unreported counts are omitted. The diagnostic never includes the reasoning text or partial arguments.
 
 ### Verify the Lean rules
 

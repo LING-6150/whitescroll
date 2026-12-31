@@ -465,6 +465,7 @@
       <p id="classEngine"></p>
       </div>
       <p id="classStatus" role="status">Your current work will stay in Library.</p>
+      <button type="button" id="openingIssue" aria-haspopup="dialog" hidden>View details</button>
       <section id="slidePreview" aria-labelledby="previewHeading" hidden>
         <h3 id="previewHeading"></h3>
         <div id="previewVisuals">
@@ -484,6 +485,19 @@
         <button type="button" id="hideClass" hidden>Keep working</button>
         <button type="button" id="editClass" hidden>Edit setup</button>
         <button class="primary" id="createClass">Create class</button>
+      </footer>
+    </form>
+  </dialog>
+  <dialog id="lessonDiagnostic" aria-labelledby="diagnosticTitle">
+    <form method="dialog">
+      <h2 id="diagnosticTitle"></h2>
+      <p id="diagnosticMessage"></p>
+      <p id="diagnosticNext"></p>
+      <dl id="diagnosticRows"></dl>
+      <textarea id="diagnosticReport" aria-label="Details to copy" rows="5" readonly hidden></textarea>
+      <footer>
+        <button type="button" id="copyDiagnostic">Copy details</button>
+        <button class="primary" autofocus>Close</button>
       </footer>
     </form>
   </dialog>

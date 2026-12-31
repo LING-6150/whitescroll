@@ -334,7 +334,7 @@ def compose_reply(value):
     verbatim(value["title"], 110)
     if op == "answer":
         fields(args, "answer", "expand")
-        return dict(answer=clean(args["answer"], 2500), expand=flag(args.get("expand", False)))
+        return dict(answer=verbatim(args["answer"], 2500), expand=flag(args.get("expand", False)))
     require(op == "motion", "Choose answer or motion.")
     fields(args, "motion")
     require(args["motion"] in ("up", "down"), "Invalid direction.")
@@ -916,6 +916,9 @@ def generate(request, complete, *, chat=False, ramp=False, tick=None, trace=None
         elif chat and (proposal["op"] == "answer" or
                        "drawing" in result and result["answer"] == proposal["title"]):
             result["answer"] = rules.display_text(source, result["answer"])
+        if proposal["op"] == "cards":
+            from .response_review import confirm_card_text
+            confirm_card_text(result, source, review_client(request, complete), trace)
     if selection is not None and trace is not None and "computed" in trace:
         check_computed(selection, proposal, result, trace)
     if trace is not None and proposal["op"] == "network":

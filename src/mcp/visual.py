@@ -64,6 +64,19 @@ def calculation_schema():
     return obj(op={"type": "string", "enum": ["calculate"]}, title=text(110), args=args)
 
 
+def sample_schema(*, reading=False):
+    # The independent reader must decide whether working is requested.
+    # An explicit worksheet defaults to showing it.
+    work = obj(queries=sequence({"type": "string", "enum": list(runtime.SAMPLE_QUERIES)},
+                                1, science.MAX_STATISTICS),
+               xUnit={"type": "string", "enum": [""]}, yUnit=text(12, 0),
+               language={"type": "string", "enum": ["en", "zh"]})
+    work = optional(work, resultsOnly={"type": "boolean"})
+    if reading:
+        work["required"] = list(work["properties"])
+    return obj(values=sequence({"type": "number", "minimum": -1000000, "maximum": 1000000},
+                               1, runtime.SAMPLE_LIMIT), work=work)
+
 def science_schema():
     def parameter(key):
         n = {"type": "number", "minimum": -1000000, "maximum": 1000000}
@@ -73,6 +86,7 @@ def science_schema():
             n.update(minimum=0)
         return n
     choices = {name: obj(**{k: parameter(k) for k in keys}) for name, keys in science.SCIENCE_INPUTS.items()}
+    choices["statistics"] = sample_schema()
     change = obj(index={"type": "integer", "minimum": 0, "maximum": 5}, ohms=parameter("ohms"))
     choices["series_dc"] = optional(obj(volts=parameter("volts"), ohms=sequence(parameter("ohms"),1,6)),
                                     change=change)
@@ -81,7 +95,8 @@ def science_schema():
 
 READING = optional(obj(answer=STRING, steps=sequence(STRING,1,8)), before=sequence(STRING,1,8))
 EXACT_READINGS = sequence(obj(symbol=STRING, unit=STRING, value=STRING, factor=STRING, radicand=STRING), 1, 3)
-SCIENCE_RESULT = {"type":"object", "oneOf":[READING,
+SCIENCE_RESULT = {"type":"object", "oneOf":[
+    optional(READING, steps=sequence(STRING, 0, 8)),
     obj(op={"enum":list(library.SCIENCE_OUTPUTS)}, answer=STRING, steps=sequence(STRING,1,8),
         readings=EXACT_READINGS)]}
 

@@ -35,7 +35,9 @@ values: the original numbers on this axis in order. Keep reference separate.
 scale: select exactly one form.
 * {"role":"bare"} for unlabeled numbers, including counts with a topic alone.
 * {"role":"count","target":...,"basis":...} only for a noun or classifier attached
-to an amount (including a guide) or explicitly requested as a suffix.
+to an amount (including a guide) or explicitly requested as a suffix. When a
+classifier precedes the subject, copy the classifier alone as the shared target
+and the noun alone as subject. Preserve the whole amount in basis.
 * {"role":"measure","target":...,"basis":...,"inputUnits":[...]} for measurements.
 Give the original unit symbol once for a shared input scale. For mixed scales supply
 one input unit per value in the same order, then the reference unit if present.
@@ -156,7 +158,8 @@ def _project(args, measure, *, horizontal=False):
                 result[label] = measure["subject"]
             else:
                 del result[label]
-        elif target and (not args.get(label) or args[label] in measure["units"]):
+        elif target and (measure["role"] == "count" or not args.get(label)
+                         or args[label] in measure["units"]):
             result[label] = target
         if not horizontal and args.get("change", {}).get("kind") in ("rise", "fall"):
             result["change"]["unit"] = target
@@ -189,18 +192,28 @@ def annotate(args, requested, reported_units, reread, alias, evidence, *, source
     role, subject, target = (requested[k] for k in ("role", "subject", "target"))
     units = requested["units"]
     claims = [shown, *reported_units]
+    # The generated value-axis title is not an extra measurement. Restore
+    # the actual count suffix only after independent agreement on the full
+    # series, subject and scale. Never reinterpret an explicit unit.
+    restore_count = (role == "count" and "points" in args and bool(shown)
+                     and shown not in rules.WORKSHEET_SCALES and not guards.quoted(source, shown))
     change = args.get("change", {})
     if not horizontal and change.get("kind") in ("rise", "fall"):
         claims.append(change["unit"])
     for index, claim in enumerate(claims):
         # Only the generated axis caption is revisable. Keep count suffixes,
         # change units and explicit source labels protected on both axes.
+        if index == 0 and restore_count:
+            claim = target
         if (index == 0 and "points" in args and role == "bare" and claim
                 and not guards.quoted(source, claim)):
             claim = subject
-        # A count axis may name the quantity while each amount carries its suffix.
-        if (index == 0 and "points" in args and role == "count" and claim
-                and guards.plot_unit("bare", subject, "", "", claim)):
+        # A generated count caption can name the subject or attach its classifier.
+        # Only literal source captions qualify. Keep the original claims in the
+        # display projection so a different suffix must be independently reread.
+        if (index <= len(reported_units) and claim and claim != target
+                and guards.quoted(source, claim)
+                and guards.count_caption(role, subject, target, claim)):
             claim = target
         # Resolve a descriptive caption before validating its canonical unit.
         # A known input symbol is never reinterpreted as an alias.
@@ -231,6 +244,8 @@ def annotate(args, requested, reported_units, reread, alias, evidence, *, source
                                 protected=lambda d: [d["values"], d["reference"]],
                                 choices=choices, reread=reread, revise=revise, evidence=evidence)
     result = _project(args, confirmed, horizontal=horizontal)
+    if role == "count" and result.get(axis) != confirmed["display"][0]:
+        raise GraphError("The displayed count unit differs from the confirmed axis.")
     if evidence is not None:
         evidence["horizontalMeasure" if horizontal else "plotMeasure"] = dict(
             role=role, subject=subject, target=target, units=units)

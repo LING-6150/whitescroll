@@ -1,6 +1,7 @@
 """Validate lesson requests, board selections, and generated slides."""
 import re
 
+from .. import lesson_diagnostics as diagnostics
 from ..drawing.drawing_commands import step_drawings
 from ..planner import clarification_turns, clean, validate, verbatim
 from ..drawing.vectors import ramp_inputs
@@ -335,6 +336,15 @@ def lesson_text(value, limit):
     return clean(clean(value, limit).lstrip(":： "), limit)
 
 
+def slide_field(field, value, limit):
+    """Validate original and replacement text using a field name from the local schema."""
+    try:
+        return lesson_text(value, limit)
+    except ValueError:
+        diagnostics.invalid_field(field, value, limit)
+        raise SlideError(f"Invalid or oversized slide {field}.") from None
+
+
 def parse_page(raw, title, detailed=False, *, image=None, review_steps=None):
     limits = {"notes": 220, "narrative": 540, "question": 250, "answer": 250}
     if detailed:
@@ -361,10 +371,7 @@ def parse_page(raw, title, detailed=False, *, image=None, review_steps=None):
         raise SlideError("Invalid slide diagram or card text.") from None
     page = {"plan": plan}
     for field, limit in limits.items():
-        try:
-            page[field] = lesson_text(raw[field], limit)
-        except ValueError:
-            raise SlideError(f"Invalid or oversized slide {field}.") from None
+        page[field] = slide_field(field, raw[field], limit)
     # Concise spoken review questions need less space than an explanation.
     # Require substantive individual cues before using the shorter minimum.
     compact_review = (raw["layout"] == "recall" and review_steps

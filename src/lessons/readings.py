@@ -165,7 +165,24 @@ def _circuit(state, marks, zh):
     return readings, notes, question, answer
 
 
-def _worksheet(state, marks, zh):
+def rectangle_principle(zh):
+    """The same unit definition and check accompany card and measured lessons."""
+    if zh:
+        return ("边长为一米的正方形面积是一平方米。长方形的长和宽都用米表示时，长乘宽就能算出它占多少平方米。",
+                "为什么长和宽用米表示，面积却用平方米表示？")
+    return ("A square metre is the area of a square one metre on each side. Length times width in "
+            "metres counts these squares, including partial ones.",
+            "Why does multiplying two lengths in metres give square metres?")
+
+
+def worksheet_note(op, zh, selected=None):
+    """Describe the same measured work to reviewers and students, without computed answers."""
+    if op == "rectangle_area":
+        return rectangle_principle(zh)[0]
+    if selected or op in WORKSHEETS:
+        labels = formulas(op)
+        working = " · ".join(labels[s] for s in (selected or labels))
+        return f"把已知量代入公式 {working}。" if zh else f"Substitute the given values into {working}."
     notes = {
         "amount": ("Divide the mass by the molar mass to obtain the amount of substance.", "物质的量等于质量除以摩尔质量。"),
         "molarity": ("Divide moles of solute by the total solution volume in litres.", "物质的量浓度等于溶质的物质的量除以溶液的体积。"),
@@ -175,6 +192,10 @@ def _worksheet(state, marks, zh):
         "motion_1d": ("For constant acceleration, displacement equals average velocity times elapsed time.", "匀加速直线运动的位移等于平均速度与时间的乘积。"),
         "linear_equation": ("Subtract the constant from each side, then divide by the nonzero coefficient.", "等式两边先减去常数项，再除以非零的未知数系数。"),
     }
+    return notes[op][int(zh)]
+
+
+def _worksheet(state, marks, zh):
     labels = ("条件","计算","结果") if zh else ("Given","Calculation","Result")
     readings = []
     for i,m in enumerate(marks,1):
@@ -186,19 +207,15 @@ def _worksheet(state, marks, zh):
         # one formula and one result for each independently requested symbol.
         selected = state["outputs"]
         require(len(marks) == len(QUANTITIES[op]) + 2 * len(selected), "Incomplete worksheet results.")
-        labels = formulas(op)
-        working = " · ".join(labels[s] for s in selected)
         names = "、".join(selected) if zh else ", ".join(selected)
         answer = " · ".join(m["text"] for m in marks[len(QUANTITIES[op])+1::2])
-        return (readings, f"把已知量代入公式 {working}。" if zh else f"Substitute the given values into {working}.",
+        return (readings, worksheet_note(op, zh, selected),
                 f"根据已知条件，{names} 的值是多少？" if zh else f"Calculate {names} from the given values.",
                 answer)
-    if op in WORKSHEETS:
-        working = " · ".join(formulas(op).values())
-        note = f"把已知量代入公式 {working}。" if zh else f"Substitute the given values into {working}."
-    else:
-        note = notes[op][int(zh)]
-    return (readings, note,
+    if op == "rectangle_area":
+        note, question = rectangle_principle(zh)
+        return readings, note, question, note
+    return (readings, worksheet_note(op, zh),
             "根据已知条件，计算结果是多少？" if zh else "What result follows from the given quantities?",
             marks[-1]["text"])
 
@@ -231,6 +248,19 @@ def _trajectories(marks, reading, zh):
     return list(zip([ends[0]-2, *ends, len(marks)],labels,cues,details,strict=True)), principle, question, answer
 
 
+def card_schedule(layout, steps):
+    # A legacy renderer can supply bare reveal steps or narration to replace,
+    # without any card assignment. A supplied mask has explicit card positions.
+    implicit = all("card" not in s for s in steps) or all(
+        "text" in s and s.get("card") is None for s in steps)
+    if implicit:
+        schedule = [layout != "compare" or i in (0, len(steps)-1) for i in range(len(steps))]
+    else:
+        schedule = [s.get("card", i) is not None for i, s in enumerate(steps)]
+    require(guards.valid_cards(layout, schedule, len(steps)), "Invalid measured card schedule.")
+    return schedule
+
+
 def bind(raw, state, drawing, steps, language, *, reading=None):
     """No model-supplied amounts enter speech, cards, summary or quiz."""
     require(language in ("en", "zh"), "Choose en or zh for measured narration.")
@@ -243,15 +273,7 @@ def bind(raw, state, drawing, steps, language, *, reading=None):
     else:
         source = _curve if state["op"] == "secant" else _worksheet if state["op"] in QUANTITIES else _circuit
         readings, notes, question, answer = source(state, drawing, zh)
-    # A legacy renderer can supply bare reveal steps or narration to replace,
-    # without any card assignment. A supplied mask has explicit card positions.
-    implicit = all("card" not in s for s in steps) or all(
-        "text" in s and s.get("card") is None for s in steps)
-    if implicit:
-        schedule = [raw["layout"] != "compare" or i in (0, len(steps)-1) for i in range(len(steps))]
-    else:
-        schedule = [s.get("card", i) is not None for i, s in enumerate(steps)]
-    require(guards.valid_cards(raw["layout"], schedule, len(steps)), "Invalid measured card schedule.")
+    schedule = card_schedule(raw["layout"], steps)
     cards = []
     start = 0
     for i, step in enumerate(steps):

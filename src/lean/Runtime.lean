@@ -46,8 +46,9 @@ def calculator := Science.kernels arithmetic (· / ·) power (mkRat 100 1)
 def calculate (subject op : String) (inputs : List Json) : Result := do
   let qs ← inputs.mapM rational
   match subject, op, qs with
-  | "numerical", name, values =>
-    let some k := Numerical.contracts.find? (·.name == name) | throw "Unknown numerical kernel"
+  | "numerical", name, values | "estimate", name, values =>
+    let specs := if subject == "numerical" then Numerical.contracts else Numerical.presentations
+    let some k := specs.find? (·.name == name) | throw "Unknown numerical kernel"
     if k.inputs.length != values.length then throw "Wrong numerical arity"
     if k.accepts values then return toJson true
     return toJson (k.checks.findIdx fun g => !g.holds values)
@@ -162,6 +163,9 @@ def dispatch (subject op : String) (args : List Json) : Result := do
       (← fromJson? order) (← fromJson? links))
   | "language", "colors", [marks] =>
     return toJson (Annotation.colors (← fromJson? marks))
+  | "language", "count_caption", [role, topic, unit, claim] =>
+    return toJson (Annotation.countCaption Annotation.native
+      (← role.getStr?) (← topic.getStr?) (← unit.getStr?) (← claim.getStr?))
   | "language", "plot_unit", [role, topic, src, target, proposed] =>
     return toJson (Annotation.plotUnit Annotation.native Annotation.family
       (← role.getStr?) (← topic.getStr?) (← src.getStr?) (← target.getStr?) (← proposed.getStr?))
@@ -184,6 +188,16 @@ def dispatch (subject op : String) (args : List Json) : Result := do
   | "geometry", "interior_turn", [a, b, x, y, plain] =>
     return toJson (Geometry.interiorTurn plane order 0
       (← rational a) (← rational b) (← rational x) (← rational y) (← plain.getBool?))
+  | "geometry", "sample", [data] =>
+    let values ← (← data.getArr?).toList.mapM rational
+    let n := values.length
+    if n == 0 || n > Geometry.sampleLimit then throw "Invalid sample size"
+    let xs := Geometry.sampleOrder (fun x y => !(Rat.lt y x)) values
+    let (i,j) := Geometry.middleRanks n
+    let total := values.foldl (· + ·) 0
+    let stats := Geometry.sampleResults plane (· / ·) 2 (mkRat (Int.ofNat n) 1) total
+      xs[0]! xs[n-1]! xs[i]! xs[j]!
+    return Json.arr #[Json.arr (xs.map number).toArray, number total, triple stats]
   | "geometry", "percent_change", [first, last] =>
     let start ← rational first
     let finish ← rational last

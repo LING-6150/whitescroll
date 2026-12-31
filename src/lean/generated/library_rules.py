@@ -53,6 +53,7 @@ LIBRARY = {
     "vector_products": {"subject":"mathematics","outputs":[["u·v","","x₁·x₂+y₁·y₂"],["det","","x₁·y₂-y₁·x₂"]],"inputs":[["x1","x₁","","signed"],["y1","y₁","","signed"],["x2","x₂","","signed"],["y2","y₂","","signed"]],"description":"Planar dot product and signed determinant of ordered vectors","checks":[]},
     "point_distance": {"subject":"mathematics","outputs":[["d","","√((x₂-x₁)²+(y₂-y₁)²)"]],"inputs":[["x1","x₁","","signed"],["y1","y₁","","signed"],["x2","x₂","","signed"],["y2","y₂","","signed"]],"description":"Euclidean distance between two points in the plane","checks":["0 ≤ (x₂-x₁)²+(y₂-y₁)²"]},
     "line_slope": {"subject":"mathematics","outputs":[["m","","(y₂-y₁)/(x₂-x₁)"],["k","","(y₁·x₂-x₁·y₂)/(x₂-x₁)"]],"inputs":[["x1","x₁","","signed"],["y1","y₁","","signed"],["x2","x₂","","signed"],["y2","y₂","","signed"]],"description":"Slope and intercept of a nonvertical line through two points","checks":["x₂-x₁ ≠ 0"]},
+    "rectangle_area": {"subject":"mathematics","outputs":[["A","m²","L·W"]],"inputs":[["lengthM","L","m","positive"],["widthM","W","m","positive"]],"description":"Area of a rectangle from two perpendicular side lengths in metres","checks":["0 < L","0 < W"]},
     "triangle_area": {"subject":"mathematics","outputs":[["A","","√((a+b+c)·(b+c-a)·(a+c-b)·(a+b-c)/16)"]],"inputs":[["sideA","a","","positive"],["sideB","b","","positive"],["sideC","c","","positive"]],"description":"Heron area from three sides of a nondegenerate triangle","checks":["0 < a","0 < b","0 < c","a < b+c","b < a+c","c < a+b","0 ≤ (a+b+c)·(b+c-a)·(a+c-b)·(a+b-c)","0 < 16"]},
     "complex_product": {"subject":"mathematics","outputs":[["Re","","a·c-b·d"],["Im","","a·d+b·c"]],"inputs":[["a","a","","signed"],["b","b","","signed"],["c","c","","signed"],["d","d","","signed"]],"description":"Complex multiplication of a+bi by c+di","checks":[]},
     "arithmetic_series": {"subject":"mathematics","outputs":[["aₙ","","a₁+(n-1)·d"],["Sₙ","","n·(2·a₁+(n-1)·d)/2"]],"inputs":[["first","a₁","","signed"],["difference","d","","signed"],["terms","n","","index"]],"description":"Nth term and partial sum of an arithmetic progression","checks":["n ∈ ℤ","0 < n","2 ≠ 0"]},
@@ -468,6 +469,13 @@ def evaluate(op, values):
         if not (v2-v0 != F(0)):
             return 0
         return (((v3-v1)/(v2-v0), F(1)), ((v1*v2-v0*v3)/(v2-v0), F(1)),)
+    if op == "rectangle_area":
+        v0, v1, = values
+        if not (F(0) < v0):
+            return 0
+        if not (F(0) < v1):
+            return 1
+        return ((v0*v1, F(1)),)
     if op == "triangle_area":
         v0, v1, v2, = values
         if not (F(0) < v0):

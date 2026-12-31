@@ -9,6 +9,7 @@ import {modelHeaders} from '../models/model-settings.js';
 import {readingTime, listenTitle, narrate} from './narration.js';
 import {lessonCards, prepareStory, replayControls} from './lesson-playback.js';
 import {stream} from './lesson-stream.js';
+import {showLessonDiagnostic} from './lesson-diagnostics.js';
 
 export {replayControls, stream};
 
@@ -1249,16 +1250,39 @@ export function classroom(ui) {
   const teachingClasses=new WeakSet();
   // Only reopen later previews if the reader explicitly expanded one.
   let autoPreview=false;
-  $('buildLabel').onclick=()=>{
+  // Keep diagnostics out of saved, shared and exported classes.
+  const failures=new WeakMap(),openingIssue=$('openingIssue');
+  // Until opened or dismissed, a background pause belongs to its own class.
+  let failedBackground=null;
+  const progressOwner=()=>buildingOwner||failedBackground||book();
+  function clearOpeningIssue(){
+    openingIssue.hidden=true;
+    openingIssue.onclick=null;
+  }
+  function showOpeningIssue(owner){
+    const issue=failures.get(owner);
+    openingIssue.hidden=false;
+    openingIssue.onclick=()=>showLessonDiagnostic(issue,0,owner.topic);
+  }
+  $('buildLabel').onclick=event=>{
+    const owner=progressOwner(),issue=failures.get(owner);
+    if(issue){
+      event.preventDefault();
+      showLessonDiagnostic(issue,owner.completed,owner.topic,owner!==book());
+      return;
+    }
     if(liveSlide.contains(preview)&&!preview.hidden)autoPreview=!liveSlide.open;
   };
   function showProgress(error='') {
-    const owner=buildingOwner||book(), active=owner===book();
+    const owner=progressOwner(), active=owner===book();
     const total=owner.slideCount;
-    buildBar.hidden=dialog.open||!owner.outline||owner.completed>=total||demo&&owner.resumedDraft;
+    buildBar.hidden=dialog.open||!owner.outline||owner.completed>=(total??Infinity)||demo&&owner.resumedDraft;
     if(buildBar.hidden)return;
     const running=job&&!job.signal.aborted&&!paused;
-    $('buildLabel').textContent=error||(!total?'Choosing class length…':
+    const issue=failures.has(owner);
+    liveSlide.classList.toggle('hasIssue',issue);
+    $('buildLabel').title=issue?'View the reason this class paused':'Preview the slide in progress';
+    $('buildLabel').textContent=issue?(owner.completed?'Pause details':'View details'):error||(!total?'Choosing class length…':
       running?'Slide '+(owner.completed+1)+' of '+total:owner.completed+' of '+total+' ready');
     buildBar.querySelector('button').textContent=!active?(owner.completed?'Open':'Show'):(running?'Pause':'Resume');
   }
@@ -1624,11 +1648,19 @@ export function classroom(ui) {
     }catch(err){
       if(!signal.aborted){
         controller.abort();
+        if(err.diagnostic){
+          failures.set(owner,err);
+          if(!dialog.open&&owner!==book())failedBackground=owner;
+          if(!owner.completed&&dialog.open)showOpeningIssue(owner);
+        }
         if(dialog.open){
           retryOpening=!owner.completed&&!!preview.dataset.started;
           $('classStatus').textContent=err.message;
           if(retryOpening&&!$('previewArt').src)$('previewRender').textContent='';
-        }else{error='Paused after slide '+owner.completed;ui.toast(err.message);}
+        }else{
+          if(owner===book())error='Paused after slide '+owner.completed;
+          ui.toast(err.message);
+        }
       }
     }finally{
       if(job===controller){
@@ -1650,6 +1682,9 @@ export function classroom(ui) {
   }
   function start(owner) {
     if (job) return;
+    failedBackground=null;
+    failures.delete(owner);
+    clearOpeningIssue();
     paused = false;
     job = new AbortController();
     buildingOwner=owner;
@@ -1671,6 +1706,8 @@ export function classroom(ui) {
     if(temporary)Object.assign(shelf,changes);
     else writeShelf(changes);
     if(buildingOwner===previous)job?.abort();
+    failedBackground=null;
+    clearOpeningIssue();
     $('chat').hidden = true;
     lastChat = null;
     ui.open(book().state);
@@ -1726,6 +1763,10 @@ export function classroom(ui) {
       if(owner===book()||!shelf.books.includes(owner))return false;
       const books=shelf.books.filter(b=>b!==owner);
       writeShelf({books,active:books.indexOf(book())});
+      if(failedBackground===owner){
+        failedBackground=null;
+        showProgress();
+      }
       if(buildingOwner===owner){
         job.abort();
         buildBar.hidden=true;
@@ -1778,6 +1819,7 @@ export function classroom(ui) {
   function showSetup(){
     teachAloud.checked=false;
     $('classStatus').textContent='Your current work will stay in Library.';
+    clearOpeningIssue();
     $('classSetup').hidden=false;
     $('editClass').hidden=true;
     $('createClass').textContent='Create class';
@@ -1835,6 +1877,7 @@ export function classroom(ui) {
   function newClass() {
     if (ui.busy()) return ui.toast('Finish or stop your current request first.');
     if (job) return ui.toast(paused ? 'Finishing the current section…' : 'Pause the current class before starting another.');
+    failedBackground=null;
     showSetup();
     $('classSlides').value='';
     $('topic').value = '';
@@ -1845,6 +1888,16 @@ export function classroom(ui) {
     dialog.showModal();$('topic').focus();
   }
   buildBar.querySelector('button').onclick = () => {
+    if(failedBackground){
+      const owner=failedBackground;
+      if(owner.completed)return switchBook(shelf.books.indexOf(owner));
+      failedBackground=null;
+      showSetup();
+      $('classStatus').textContent=failures.get(owner).message;
+      showOpeningIssue(owner);
+      dialog.showModal();
+      return showProgress();
+    }
     if(!job){
       const owner=book();
       if(owner.resumedDraft&&demo)return ui.toast('Resume this draft in the full app.');
@@ -1917,8 +1970,14 @@ export function classroom(ui) {
     e.preventDefault();
     if(!$('createRefined').disabled)createClass(refined.value.trim());
   };
-  $('cancelClass').onclick = () => {job?.abort();dialog.close();};
-  dialog.oncancel = () => job?.abort();
+  function cancelClass(){
+    job?.abort();
+    clearOpeningIssue();
+    dialog.close();
+    showProgress();
+  }
+  $('cancelClass').onclick=cancelClass;
+  dialog.oncancel=cancelClass;
   showProgress();
   return {askObject,chat,showChat,resetRamp,focusLabel,storyControl,stopReading,pauseReading,updatePlayback,replayAnswer,waitForLesson,switchBook,importBook,removeBook,openExample,openTrial,openSquare,openIncline,
     openInclineDemo,generating:()=>Boolean(job||composing)};

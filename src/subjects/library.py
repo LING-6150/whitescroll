@@ -80,12 +80,19 @@ def evaluate(op, args):
     for (symbol, unit, _), output in zip(WORKSHEETS[op]["outputs"], outputs, strict=True):
         if approximate:
             value = format(output, ".12g") if output else "0"
+            # A rounded integer can hide a strict bound. In that case keep
+            # the shortest decimal that round-trips to the kernel's result.
+            if not output.is_integer() and float(value).is_integer():
+                value = repr(output)
             reading = dict(estimate=output)
         else:
             factor, root = output
             value = exact_text(factor, root)
             reading = dict(factor=str(factor), radicand=str(root))
         readings.append(dict(symbol=symbol, unit=unit, value=value, **reading))
+    if approximate:
+        runtime.numerical_results(op, values, [Fraction.from_float(x) for x in outputs],
+                                  [Fraction(row["value"]) for row in readings])
     return readings, working(op, readings)
 
 

@@ -133,14 +133,18 @@ diagonals, crossings, touching or extra annotations."""
 
 BAR_UNIT = """Inspect the amounts, including any reference value. Copy a shared measurement
 unit, counted noun or classifier attached to an amount, even if it occurs only on the
-reference line. Preserve the original spelling and singular or plural form. If all
+reference line. When both a classifier and counted noun appear together, use only
+the classifier as the suffix. Preserve original spelling and number. If all
 counts are bare numbers, use "" unless the user explicitly requests a suffix. Never
 infer a count unit solely from the subject of the chart. For a requested scale conversion
 in an automatic plan, copy every original number unchanged, including the guide. Give
 the requested output symbol in unit. The verifier checks the original scales."""
 
-BAR_FORMS = """For direct bar heights, choose bars when there is a stated unit (including
-a count unit), orientation, guide or highlight. For bars,
+BAR_FORMS = """For direct vertical bar heights with a requested axis title or axis unit,
+use render_plot with op chart, type bar and xLabel or yLabel for the named axis.
+Put the requested vertical unit or classifier in yLabel even for counts.
+The bars operation only puts units next to values and cannot label an axis.
+Otherwise choose bars for a stated unit, orientation, guide or highlight. For bars,
 always give orientation and guide. Use vertical unless the user asks for horizontal
 bars or a vertical guide. With no guide use null. Use chart
 for plain unitless totals. For percentage change or largest rise or fall between
@@ -230,6 +234,19 @@ or if unsure which result is meant. """ + THEOREM_TEACHING,
     "linear_theorem": """formalize or prove a universally quantified linear equality or inequality.
 Call formalize_linear. Supply only domain, variables, assumptions and conclusion in args.
 For a numerical solution of one equation use linear_equation instead. """ + LINEAR_STATEMENT,
+    "statistics": """Descriptive statistics or sorting of one sample without a plot.
+Return args with exactly two keys: values and work. values is a list of 1–12 original
+observations in source order, retaining duplicates. Do not sort or precompute them.
+work is an object. Always include all four required keys inside work, even if the
+surrounding request also has a language field:
+- queries: list of 1–6 distinct requested results in order from ascending, descending,
+  minimum, maximum, sum, mean, median, range. Use at most one sorting direction.
+- language: "en" or "zh". Match the question unless another language was requested.
+- xUnit: always the empty string "".
+- yUnit: verbatim shared unit or counted noun with the original spelling and plurality,
+  or "" for unnamed observations.
+Only optional work key: resultsOnly. Set true only when asked to omit steps. Requests
+for labels alone keep the working. For a graph use chart or bars.""",
     "amount": "amount of substance. args: massG, molarMassGPerMol.",
     "molarity": "molar concentration. args: moles, volumeL.",
     "dilution": "final concentration with conserved solute. args: initialMolPerL, initialML, finalML.",
@@ -395,7 +412,8 @@ drawLine. This includes a vertical or horizontal line crossing the other axis. F
 use a=-m,b=1,c=k. Give the requested labels verbatim. Use X or Y for a
 requested but unnamed crossing and "" for an omitted crossing. Set drawLine true only if drawing
 the line itself is requested. Never calculate coordinates.""",
-    "bars": """vertical or horizontal bars with units, highlights and optional reference lines.
+    "bars": """vertical or horizontal bars with units alongside values, highlights and optional reference lines.
+For explicit axis labels use chart with xLabel or yLabel instead.
 Use computed_bars if any category requires arithmetic or refers to another category's height.
 Changing display units alone uses bars with the original numbers.
 """ + BAR_UNIT + """
@@ -427,7 +445,8 @@ changing scales. For named categories, including ordinal names, copy
 each full original label as x. Never replace names with index numbers. Use numeric x for
 actual numerical coordinates. To also show the percent change from first to last,
 use change:{kind:"percent",unit:""} on the same chart. This includes the signed
-difference in the original units, even at a zero baseline. Keep the unit on yLabel.
+difference in the original units, even at a zero baseline. Put only the original shared
+unit or count classifier on yLabel. Do not append the counted subject or percentage sign.
 Never compute the result yourself.
 For a requested largest increase or decrease between
 consecutive readings keep the original points and add change:{kind:"rise" or "fall",unit}.
@@ -580,7 +599,8 @@ Only use optional footName for a separately named foot. Compute no coordinates."
 per transmission. Indices start at 0. Give each participant just one column even when messages
 return to them. Preserve every direction, forwarded payload and literal reply. Keep each caption
 within 22 characters. Only with two participants may [senderIndex,content] omit the recipient.""",
-    "annotate": """label, bracket or connect words in a passage, including labels below words. args has lines, spans, pointers and optional requirements.
+    "annotate": """label, bracket or connect words in a passage, including labels below words. Use a short title in the requested language. Keep the passage,
+punctuation and mark counts out of the title. args has lines, spans, pointers and optional requirements.
 Declare requested counts in requirements {spans, pointers}. Count the requested marks before writing them.
 lines: one or two {source,parts} objects. Select each complete source sentence from the user
 verbatim, without its surrounding instructions or external delimiters. Never change source.
@@ -839,10 +859,13 @@ or requires arithmetic, call render_derived_chart with computed_bars. Give all l
 derived rows together, using {"ref":"category name"} for a dependency, even in a chain.
 For chart, wave, square, rotary, vectors and secant call render_plot. For arithmetic, number words
 and rectangular grids with a count use calculate with the requested format.
+When a symbolic formula or worksheet is requested, choose the named worksheet matching
+the given inputs and requested units. It displays the formula and labelled result.
+Generic arithmetic gives numerical working without a symbolic formula.
 For a formal linear proof or translation use formalize_linear. Never supply proof code.
 For a theorem walkthrough or the logical consequences of a supplied mathematical result
 use explain_theorem with op theorem_explanation.
-Use solve_science for amount, molarity, dilution, net_force, kinetic_energy, motion_1d, linear_equation
+Use solve_science for statistics, amount, molarity, dilution, net_force, kinetic_energy, motion_1d, linear_equation
 and series_dc. Respect field units. Never supply an unstated physical constant.
 For a given ideal supply voltage and only unnamed series resistors with known
 resistances, prefer series_dc with the resistances in physical order. A requested schematic can

@@ -1,7 +1,7 @@
 """Exact, unit-specific school calculations and read-only study comparisons."""
 from fractions import Fraction
 
-from ..lean import runtime as rules
+from ..lean import guards, runtime as rules
 from .calculations import display
 from . import circuits, library, trajectories
 from .circuits import load_ids
@@ -138,7 +138,10 @@ def series_outputs(args):
 
 def output_slots(proposal, result):
     """Project only named displayed results. Keep values hidden from the reader."""
-    if proposal["op"] == "series_dc" and "before" not in result:
+    if proposal["op"] == "statistics":
+        work = proposal["args"]["work"]
+        entries = [(query, work["yUnit"]) for query in work["queries"]]
+    elif proposal["op"] == "series_dc" and "before" not in result:
         resistors = proposal["args"]["ohms"]
         entries = [("total resistance", "Ω"), ("circuit current", "A")]
         entries.extend((f"voltage drop R{i+1} ({r} Ω)", "V") for i,r in enumerate(resistors))
@@ -216,10 +219,95 @@ def series_schematic(proposal):
                           components=components, loads=list(ratings), ohms=ratings, volts=volts))
 
 
+# Up to six requested results and a source row fit the shared worksheet.
+MAX_STATISTICS = 6
+_STAT_LABELS = {
+    "ascending": ("Ascending", "升序"), "descending": ("Descending", "降序"),
+    "median": ("Median", "中位数"), "mean": ("Mean", "平均值"), "sum": ("Sum", "总和"),
+    "range": ("Range", "极差"), "minimum": ("Min", "最小值"), "maximum": ("Max", "最大值"),
+}
+
+
+def statistic_label(query, language):
+    """Use the same labels in computed rows and the guided reveal."""
+    return _STAT_LABELS[query][language == "zh"]
+
+
+def sample_values(args):
+    """Validate the original ordered measurements, without removing duplicates."""
+    fields(args, "values work")
+    values = [number(v) for v in array(args["values"], 1, rules.SAMPLE_LIMIT)]
+    work = args["work"]
+    fields(work, "queries language xUnit yUnit", "resultsOnly")
+    require(work["xUnit"] == "", "A sample has no horizontal axis.")
+    require(type(work.get("resultsOnly", False)) is bool, "Choose whether to show working.")
+    require(work["language"] in ("en", "zh"), "Choose English or Chinese labels.")
+    unit = verbatim(work["yUnit"], 12, optional=True)
+    require(unit.strip() == unit and unit.isprintable(), "Supply a short, printable unit.")
+    queries = array(work["queries"], 1, MAX_STATISTICS)
+    require(all(isinstance(q, str) for q in queries)
+            and guards.selection(list(rules.SAMPLE_QUERIES), queries),
+            "Choose each supported statistic at most once.")
+    require(not {"ascending", "descending"} <= set(queries), "Choose one ordering.")
+    return values
+
+
+def statistics(args):
+    """Show one labeled row per query in request order using exact arithmetic."""
+    values = sample_values(args)
+    work = args["work"]
+    ordered, total, mean, median, spread = rules.sample(values)
+    answers = dict(minimum=ordered[0], maximum=ordered[-1], sum=total,
+                   mean=mean, median=median, range=spread)
+    unit = " " + work["yUnit"] if work["yUnit"] else ""
+    zh = work["language"] == "zh"
+    brief = work.get("resultsOnly", False)
+
+    def term(v):
+        return f"({display(v)})" if v < 0 else display(v)
+
+    def series(items):
+        return ", ".join(map(display, items)) + unit
+
+    def row(query):
+        label = statistic_label(query, work["language"])
+        if query in ("ascending", "descending"):
+            return label + "  " + series(ordered if query == "ascending" else reversed(ordered))
+        body = display(answers[query]) + unit
+        if not brief:
+            n = len(values)
+            if query == "median":
+                if n % 2:
+                    return label + " = " + body
+                else:
+                    step = f"({term(ordered[n//2-1])} + {term(ordered[n//2])}) / 2"
+                body = step + " = " + body
+            elif query == "range":
+                body = f"{display(ordered[-1])} − {term(ordered[0])} = " + body
+            elif query in ("sum", "mean"):
+                terms = " + ".join(map(term, values))
+                step = f"({terms}) / {n}" if query == "mean" else terms
+                if len(label + step + body) + 6 > 48:
+                    step = f"{display(total)} / {n}" if query == "mean" else ""
+                if step:
+                    body = step + " = " + body
+        return label + " = " + body
+
+    if brief:
+        lines = []
+    elif "median" in work["queries"] and not {"ascending", "descending"}.intersection(work["queries"]):
+        lines = [("排序后 " if zh else "Sorted ") + series(ordered)]
+    else:
+        lines = [series(values)]
+    lines.extend(row(q) for q in work["queries"])
+    return dict(steps=lines[:-1], answer=lines[-1])
+
 def solve(value):
     fields(value, "op title args")
     verbatim(value["title"], 110)
     op, args = value["op"], value["args"]
+    if op == "statistics":
+        return statistics(args)
     if op == "series_dc":
         fields(args, "volts ohms", "change")
         resistors = [quantity("ohms", r) for r in array(args["ohms"], 1, 6)]

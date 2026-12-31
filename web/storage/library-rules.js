@@ -64,6 +64,7 @@ const rules = new Map([
   ["vector_products", [["x1","y1","x2","y2"], v => true]],
   ["point_distance", [["x1","y1","x2","y2"], v => (0n*S**2n)<=(((v[2]-v[0])*(v[2]-v[0]))+((v[3]-v[1])*(v[3]-v[1])))]],
   ["line_slope", [["x1","y1","x2","y2"], v => (v[2]-v[0])!==(0n*S**1n)]],
+  ["rectangle_area", [["lengthM","widthM"], v => (0n*S**1n)<v[0] && (0n*S**1n)<v[1]]],
   ["triangle_area", [["sideA","sideB","sideC"], v => (0n*S**1n)<v[0] && (0n*S**1n)<v[1] && (0n*S**1n)<v[2] && v[0]<(v[1]+v[2]) && v[1]<(v[0]+v[2]) && v[2]<(v[0]+v[1]) && (0n*S**4n)<=(((((v[0]+v[1])+v[2])*((v[1]+v[2])-v[0]))*((v[0]+v[2])-v[1]))*((v[0]+v[1])-v[2])) && 0n<16n]],
   ["complex_product", [["a","b","c","d"], v => true]],
   ["arithmetic_series", [["first","difference","terms"], v => v[2]%S===0n && (0n*S**1n)<v[2] && 2n!==0n]],

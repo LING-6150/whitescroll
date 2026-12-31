@@ -144,6 +144,14 @@ def series_names(names):
     return all(0 < len(x) <= 16 for x in names)
 
 
+def word_apostrophe(mark, left, right):
+    return (len(mark) == 1 and mark[0] in ["'","’"] and (len(left) == 1 and left[0] in ["letter"] and len(right) == 1 and right[0] in ["letter"]))
+
+
+def passage_frame(pair, mode):
+    return ((len(mode) == 1 and mode[0] in ["adjacent"] and len(pair) == 1 and pair[0] in ["\"\"","''","“”","‘’","「」","『』","«»","‹›","„“","‚‘","„”","‚’","»«","›‹","〝〞","〝〟"]) or (len(mode) == 1 and mode[0] in ["declared"] and len(pair) == 1 and pair[0] in ["\"\"","''","“”","‘’","「」","『』","«»","‹›","„“","‚‘","„”","‚’","»«","›‹","〝〞","〝〟","()","[]","{}","（）","［］","｛｝","【】","〔〕","〖〗","〘〙","〚〛","〈〉","《》","｢｣","⟨⟩","⟪⟫"]))
+
+
 def caption_frame(pair, body, confirmed):
     return (len(pair) == 1 and pair[0] in ["\"\"","''","“”","‘’","「」","『』"] and ((len(set(body[:1])) == 1 and body == body[:1]) and (all(0 < len(x) <= 48 for x in body) and body == confirmed)))
 

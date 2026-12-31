@@ -25,14 +25,15 @@ from .lessons.classroom import (Classroom, PlotError, SlideError, local_chat, no
 from .providers.ssd_kv import PrefixBank, ERRORS
 from .model_cache import EXE, FAST_MODEL, LARGE_MODEL, COMPACT_MODEL, compact_ready
 from .providers.runtime_limits import free_vram, text_route
-from .settings import API_TOKENS_FILE, CONFIG_FILE, IMAGE_MODELS, KREA, QWEN, SSD, MODEL_API
+from .settings import (API_TOKENS_FILE, CONFIG_FILE, IMAGE_MODELS, KREA, QWEN, SSD,
+                       MODEL_API, MODEL_CHOICES, output_token_limit)
 from .providers.api_tokens import TokenError, encrypt_legacy, prompt_password
 from .providers.model_api import Credentials, ModelError, PROVIDERS
 from .providers.model_usage import CodexUsage
 from .providers.coding_plans import CodexPlan, Plans
 from .drawing import board, graphics
 from .providers import illustrations
-from . import kokoro, mcp_tools
+from . import kokoro, lesson_diagnostics as diagnostics, mcp_tools
 
 TOKEN = TMP / f"stop-{PORT}.key"
 MODEL = None
@@ -551,15 +552,16 @@ class Handler(BaseHTTPRequestHandler):
         events = (PLANNER.generate(data, remote) if kind == "plan"
                   else CLASSROOM.generate_with_model(kind, data, remote, job=job))
         chat_source = "model" if kind == "chat" else None
-        if not job:
-            return self.stream_events(events, data, remote, chat_source=chat_source)
-        finished = threading.Event()
-        threading.Thread(target=self.watch_disconnect, args=(job, finished), daemon=True).start()
-        try:
-            return self.stream_events(events, data, chat_source=chat_source)
-        finally:
-            finished.set()
-            events.close()
+        with diagnostics.capture(kind == "lesson", payload.get("topic") if kind == "lesson" else None):
+            if not job:
+                return self.stream_events(events, data, remote, chat_source=chat_source)
+            finished = threading.Event()
+            threading.Thread(target=self.watch_disconnect, args=(job, finished), daemon=True).start()
+            try:
+                return self.stream_events(events, data, chat_source=chat_source)
+            finally:
+                finished.set()
+                events.close()
 
     def watch_disconnect(self, job, finished):
         # Fetch can be aborted while llama.cpp is still processing the prompt.
@@ -590,12 +592,30 @@ class Handler(BaseHTTPRequestHandler):
                 message = str(exc)
             elif isinstance(exc, SlideError) and "index" in data:
                 message = f"{name} slide {data['index'] + 1}. {exc} Please retry."
-                self.log_error("%s", message)
             else:
                 message = str(exc) if isinstance(exc, (Busy, ModelError, PlotError, SlideError, graphics.GraphError)) else (
                     f"{name} returned an incomplete or invalid response. Please retry.")
+            event = {"event": "error", "error": message}
+            if diagnostics.active():
+                category = ("missing inputs" if isinstance(exc, MissingInputs) else
+                            "provider" if isinstance(exc, ModelError) else
+                            "busy" if isinstance(exc, Busy) else
+                            "validation" if isinstance(exc, (SlideError, ValueError)) else "runtime")
+                provider = "codex-plan" if isinstance(remote, CodexPlan) else remote.provider if remote else "local"
+                # Model IDs from arbitrary request headers must not be persisted.
+                model = remote.model if remote and (isinstance(remote, CodexPlan) or
+                        remote.model in MODEL_CHOICES.get(provider, ())) else None
+                cap = output_token_limit(provider) if remote and provider != "codex-plan" else None
+                entry = diagnostics.failure(data.get("index", 0) + 1, provider, category, model=model, cap=cap)
+                if entry:
+                    if not diagnostics.save(TMP / f"lesson-diagnostics-{PORT}.jsonl", entry):
+                        self.log_error("Could not save lesson diagnostic %s", entry["id"])
+                    event["diagnostic"] = entry
+            elif isinstance(exc, SlideError) and "index" in data and not isinstance(exc, MissingInputs):
+                self.log_error("%s", message)
+            elif not isinstance(exc, MissingInputs):
                 self.log_error("Plan error: %s", type(exc).__name__)
-            self.wfile.write(encode({"event": "error", "error": message}) + b"\n")
+            self.wfile.write(encode(event) + b"\n")
 
 
 def main():

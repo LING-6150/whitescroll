@@ -524,13 +524,14 @@ class Planner:
                     raise ValueError("Invalid pairs")
                 plan = validate(plan, data["layout"])
                 from .engine.intent_verification import review_client
-                from .engine.response_review import CalculationRequired, review
+                from .engine.response_review import CalculationRequired, confirm_card_text, review
                 context = dict(request, json_object=True) if remote else model_request(data)
                 complete = remote.complete if remote else lambda req: completion(req, self.key)
                 cards = dict(op="cards", title=plan["title"], args=dict(layout=plan["layout"],
                              items=[[item["label"], item["detail"]] for item in plan["items"]]))
+                read = review_client(context, complete)
                 try:
-                    fixed = review(cards, data["prompt"], review_client(context, complete), trace)
+                    fixed = review(cards, data["prompt"], read, trace)
                     corrections = int(fixed is not None)
                 except CalculationRequired as need:
                     from .lessons.calculation import bind, request_call
@@ -547,6 +548,8 @@ class Planner:
                                     data["layout"])
                 from .lean.runtime import display_text
                 plan["title"] = display_text(data["prompt"], plan["title"])
+                if fixed is None or fixed.get("op") == "cards":
+                    confirm_card_text(plan, data["prompt"], read, trace)
             if "clarification" not in plan:
                 with self.lock:
                     self.cache[identity] = plan, trace

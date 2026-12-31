@@ -404,6 +404,32 @@ theorem caption_bound (xs : Ids) (limit : Nat) :
 
 def quotePairs := ["\"\"", "''", "“”", "‘’", "「」", "『』"]
 
+-- A reader may explicitly wrap a passage in brackets. Only quotation
+-- pairs may be restored from the two adjacent source characters.
+def passageQuotes := quotePairs ++ ["«»", "‹›", "„“", "‚‘", "„”", "‚’", "»«", "›‹", "〝〞", "〝〟"]
+def passageBrackets := ["()", "[]", "{}", "（）", "［］", "｛｝", "【】", "〔〕", "〖〗",
+                        "〘〙", "〚〛", "〈〉", "《》", "｢｣", "⟨⟩", "⟪⟫"]
+
+-- Unicode letter classes come from the host. An apostrophe flanked by
+-- letters belongs to the text even when the outer closing mark is identical.
+def wordApostrophe (o : Ops L B) (mark left right : L) : B :=
+  o.both (o.kind mark ["'", "’"]) (o.both (o.kind left ["letter"]) (o.kind right ["letter"]))
+
+theorem word_apostrophe_spec (mark left right : String) :
+    wordApostrophe native [mark] [left] [right] = true ↔
+      (mark = "'" ∨ mark = "’") ∧ left = "letter" ∧ right = "letter" := by
+  simp [wordApostrophe, native]
+
+def passageFrame (o : Ops L B) (pair mode : L) : B :=
+  o.either (o.both (o.kind mode ["adjacent"]) (o.kind pair passageQuotes))
+    (o.both (o.kind mode ["declared"]) (o.kind pair (passageQuotes ++ passageBrackets)))
+
+theorem passage_frame_spec (pair mode : String) :
+    passageFrame native [pair] [mode] = true ↔
+      (mode = "adjacent" ∧ pair ∈ passageQuotes) ∨
+      (mode = "declared" ∧ (pair ∈ passageQuotes ∨ pair ∈ passageBrackets)) := by
+  simp [passageFrame, native]
+
 -- The host supplies the first and last character and the untouched interior.
 def captionFrame (o : Ops L B) (pair body confirmed : L) : B :=
   o.both (o.kind pair quotePairs) (o.both (oneTarget o body)
@@ -818,6 +844,9 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
     fun | [r,c,b,a] => some (sharedJunction o r c b a) | _ => none⟩,
   ⟨"uncertain_reading", ["fields", "status"], fun | [fs, s] => some (uncertainReading o fs s) | _ => none⟩,
   ⟨"series_names", ["names"], fun | [xs] => some (o.bounded seriesNameLimit xs) | _ => none⟩,
+  ⟨"word_apostrophe", ["mark", "left", "right"],
+    fun | [m,l,r] => some (wordApostrophe o m l r) | _ => none⟩,
+  ⟨"passage_frame", ["pair", "mode"], fun | [p,m] => some (passageFrame o p m) | _ => none⟩,
   ⟨"caption_frame", ["pair", "body", "confirmed"],
     fun | [p,b,c] => some (captionFrame o p b c) | _ => none⟩,
   ⟨"sketch_captions", ["captions"], fun | [xs] => some (o.bounded sketchCaptionLimit xs) | _ => none⟩,

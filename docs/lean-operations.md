@@ -167,9 +167,9 @@ Planning and service tools (`plan_diagram`, `validate_diagram`, `plan_outline`, 
 | [Biology 生物学](#biology-生物学) | 12 | 6 | `biology` |
 | **Total 合计** | **84** | **36** | |
 
-**Exact** worksheets use [Lean formulas](../src/lean/Library.lean) and retain rational numbers and square roots. **Estimates** use [Lean input constraints](../src/lean/Numerical.lean) and [Python floating-point calculations](../src/subjects/numerical). Each result symbol is shown in the order returned. Where a worksheet accepts a shared length unit, the corresponding area uses its square.
+**Exact** worksheets use [Lean formulas](../src/lean/Library.lean) and retain rational numbers and square roots. **Estimates** use [Lean rules](../src/lean/Numerical.lean) to check the inputs, output bounds and displayed precision of [Python floating-point calculations](../src/subjects/numerical). Each result symbol is shown in the order returned. Where a worksheet accepts a shared length unit, the corresponding area uses its square.
 
-**精确计算**按 Lean 公式保留分数和根式。**数值估算**先按 Lean 规则核验输入，再由 Python 计算浮点近似值。表中符号按返回顺序列出。若指定了共用长度单位，对应面积使用该单位的平方。
+**精确计算**按 Lean 公式保留分数和根式。**数值估算**先按 Lean 规则核验输入，Python 计算浮点近似值后再核验结果范围和显示精度。表中符号按返回顺序列出。若指定了共用长度单位，对应面积使用该单位的平方。
 
 For input names, domains, units and formulas, append the resource ID to `whitescroll://lean/` or `whitescroll://python/`. These [MCP commands](mcp.md#try-a-local-call) list all exact and numerical mathematics worksheets without a model.
 
@@ -294,6 +294,7 @@ python -B -m src.mcp resources whitescroll://python/mathematics
 | `vector_magnitude` | Magnitude from two Cartesian components | 由两个直角坐标分量求向量长度 | `r` |
 | `point_distance` | Distance between two points in the plane | 平面两点间的距离 | `d` |
 | `line_slope` | Slope and vertical intercept of a nonvertical line | 非竖直直线的斜率与纵截距 | `m`, `k` |
+| `rectangle_area` | Area from perpendicular sides in metres | 长方形的长和宽以米表示，面积以平方米表示 | `A` |
 | `triangle_area` | Area from three sides using Heron’s formula | 用海伦公式由三边求面积 | `A` |
 | `complex_product` | Real and imaginary parts of a complex product | 复数乘积的实部与虚部 | `Re`, `Im` |
 | `arithmetic_series` | Nth term and partial sum of an arithmetic progression | 等差数列第 n 项与前 n 项和 | `aₙ`, `Sₙ` |

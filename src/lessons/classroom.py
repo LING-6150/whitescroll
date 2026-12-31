@@ -7,6 +7,7 @@ import json
 import re
 import threading
 
+from .. import lesson_diagnostics as diagnostics
 from ..drawing.drawing_commands import sketch_stroke, slide_drawing
 from .lesson_events import COUNT_PREFIX, slide_events
 from .lesson_prompts import (
@@ -121,6 +122,7 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
         if title and not (ordinary or checked_preview):
             yield {"event": "title", "text": title, "layout": data["layout"]}
         invalid = False
+        diagnostics.stage("generation")
         with nullcontext(()) if presentation is not None else closing(complete(request)) as stream:
             for token, _ in stream:
                 if not token:
@@ -200,6 +202,7 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                 if invalid:
                     break
         if not invalid and (title or checked_preview):
+            diagnostics.stage("slide structure")
             if needs_label and not checked_preview:
                 raise SlideError("The slide repeated an earlier heading and card labels.")
             try:
@@ -207,17 +210,25 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
             except json.JSONDecodeError as exc:
                 # Give a location without logging the model output or class material.
                 if exc.pos == len(exc.doc):
+                    diagnostics.problem("Truncated slide JSON")
                     raise SlideError("The slide JSON ended before it was complete.") from None
+                diagnostics.problem("Invalid slide JSON")
                 raise SlideError(f"Invalid slide JSON at line {exc.lineno}, column {exc.colno}.") from None
             except ValueError:
+                diagnostics.problem("Malformed slide JSON")
                 raise SlideError("The slide JSON was incomplete or malformed.") from None
             if checked_preview:
                 raw = calculation.clarify_page(raw, data, request, complete, trace)
             try:
                 call = calculation.take_call(raw) if ordinary else None
             except calculation.MissingInputs as missing:
+                if calculation.followup(data):
+                    diagnostics.problem("New inputs requested")
+                    raise SlideError("This section asked for new inputs. Resume with a self-contained "
+                                     "application of the original conditions.") from missing
                 call = calculation.check_draft(raw, title, data["topic"], request, complete, trace, missing)
             if call is not None and calculation.followup(data):
+                diagnostics.problem("Repeated worksheet")
                 raise SlideError("Continue with a new conceptual application instead of repeating the worksheet.")
             computed = call is not None
             computed_drawing = None
@@ -261,6 +272,7 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                     raise SlideError(str(exc) if isinstance(exc, ValueError) else "Invalid slide components.") from None
                 if data.get("svg"):
                     views = raw.pop("views", None)
+            diagnostics.stage("page validation")
             if data["slide_count"] == "auto":
                 try:
                     chosen = slide_count(raw.pop("slide_count", None))
@@ -326,14 +338,16 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                     raise SlideError("Incomplete guided drawing after component correction.")
                 if data.get("svg") and "study" in raw:
                     from .study import transition
-                    from .readings import bind
+                    from .readings import bind, card_schedule
                     from ..subjects.science import MEASURED
                     change = raw.pop("study")
                     language = change.pop("language", "en") if isinstance(change, dict) else "en"
 
                     def check_worksheet(op, args):
                         call = dict(op=op, args=args, language=language)
-                        return calculation.checked_call(call, data, title, request, complete, trace, measured=True)
+                        schedule = card_schedule(raw["layout"], steps)
+                        return calculation.checked_call(call, data, title, request, complete, trace,
+                                                        measured_cards=sum(schedule))
 
                     try:
                         study, drawing, facts = transition(change, data.get("priorStudy"), data["index"], steps,
@@ -430,6 +444,7 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
             system, prompt = request["messages"]
             request = dict(request, temperature=.55, messages=[system, dict(prompt,
                            content=prompt["content"] + "\nWrite a new concrete heading unique to this section.")])
+    diagnostics.problem("Missing or repeated heading")
     raise SlideError("Missing or repeated slide heading.")
 
 
@@ -799,11 +814,12 @@ class Classroom:
                 def checked_answer(answer, drawing=None):
                     from ..lean.runtime import display_text
                     if drawing is not None:
+                        answer = display_text(data["question"], answer)
                         labels = [s["text"] for s in drawing if s["type"] == "text"]
                         if review_prose(data["question"], [answer, *labels], read, trace) == "missing":
                             from ..drawing.graphics import GraphError
                             raise GraphError(clarify_missing(data["question"], read, trace))
-                        return display_text(data["question"], answer)
+                        return answer
                     proposal = dict(op="answer", args=dict(answer=answer))
                     checked = review(proposal, data["question"], read, trace)
                     return display_text(data["question"], checked["args"]["answer"] if checked else answer)

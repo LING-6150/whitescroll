@@ -1242,6 +1242,8 @@ For one ideal resistor, `ohm_ir(currentA, resistanceOhm)` supplies voltage and p
 
 Read `whitescroll://lean` to find the six subjects and their operation IDs. Each subject has a compact resource, such as `whitescroll://lean/relativity`, with ordered inputs, units, domain checks and formulas. Choose one operation and call `lean_library`. A direct client can do this offline without loading a language model.
 
+The mathematics resource includes `rectangle_area`. Supply the two perpendicular side lengths of a rectangle as positive numbers in metres in `args.lengthM` and `args.widthM`. The result is the exact area `A` in m². A direct call uses those units as supplied.
+
 For example, these two requests use the per-request protocol. Clients that already negotiated a legacy version can omit `_meta`.
 
 ```json
@@ -1283,7 +1285,7 @@ For MCP, read `whitescroll://python` for numerical operation IDs and `whitescrol
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"python_library","arguments":{"op":"ph_from_activity","title":"Acidity","args":{"hydrogenActivity":0.0001}}}}
 ```
 
-The answer is pH ≈ 4. Each numerical reading includes the floating-point `estimate` and a display string `value`. The reply identifies the calculation backend as `python`, sets `approximate` to true and records the input validator in `guardBackend`. All six modules work offline with the standard library. See [available calculations and numerical limits](lean-runtime.md#python-numerical-worksheets).
+The answer is pH ≈ 4. Each numerical reading includes the floating-point `estimate` and a display string `value`. The reply identifies the calculation backend as `python`, sets `approximate` to true and records the backend for input and result checks in `guardBackend`. It checks declared bounds and agreement between the estimate and its default display. These checks cannot establish the accuracy of the floating-point function. All six modules work offline with the standard library. See [available calculations and numerical limits](lean-runtime.md#python-numerical-worksheets).
 
 ### Calculations on measurements
 
@@ -1294,6 +1296,10 @@ Keep the observations in their original order, including duplicates. Choose the 
 | `solve_science` with `statistics` | Supply `values` and `work`. The result has `steps` and an `answer`. |
 | `render_geometry` with `bars` | Add `work` to direct readings with `initial` set to null. Match `yUnit` to the shared bar unit. |
 | `render_plot` with `chart` | Add `work` to the original points. Calculations use the vertical readings. A numeric line can also use consecutive intervals. |
+
+For `solve_science` with `op="statistics"`, provide 1–12 observations and 1–6 distinct queries in the requested order. Choose from `ascending`, `descending`, `minimum`, `maximum`, `sum`, `mean`, `median` and `range`. Choose at most one sort direction. Set `work.xUnit` to the empty string. Set `work.yUnit` to the original shared unit, including the counted noun for counts, or the empty string for unlabeled observations. Keep repeated values.
+
+For independent review, `validate_operands` accepts `reading.sample` in the same shape as the calculation's `args` and a verbatim `reading.evidence` excerpt. The reader must specify the Boolean `work.resultsOnly`. The calculation itself defaults to showing steps. Explicit tool arguments are validated as supplied.
 
 For example, send this to `solve_science` to sort a sample and find its median and range.
 

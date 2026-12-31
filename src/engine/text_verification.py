@@ -5,7 +5,7 @@ from unicodedata import category
 
 from ..drawing.figures import passage
 from ..drawing.graphics import GraphError
-from ..lean import runtime as rules
+from ..lean import guards, runtime as rules
 from ..subjects.geometry import InvalidFigure
 from .completeness import Missing, split_span_boundaries
 
@@ -140,7 +140,9 @@ same two outer delimiters together as one literal. Do not split at sentence endi
 First copy the entire literal. Inspect its two ends. Set wrapped true only if the FIRST and LAST
 characters are enclosing punctuation for the entire literal. Text before a quotation, including
 a speaker introduction, makes wrapped false unless the introduction itself is inside an outer pair.
-For an outer pair copy both delimiters. Stop there even if another quoted
+Copy the outermost matched pair with all internal punctuation and quotations.
+An opening quote and a sentence-final stop do not form a pair. Stop at the
+matching closing delimiter even if another quoted
 word follows. Copy the whole passage, even when asked to mark only one word in it.
 Keep all punctuation and repeated spaces. Exclude introductory instructions, background,
 and target words quoted separately in the instructions. For an unquoted passage use
@@ -290,11 +292,17 @@ def source_literal(line):
     """Only the independent reader can declare external quotation boundaries."""
     raw = line["literal"]
     if line["wrapped"]:
-        if len(raw) < 3 or not all(category(c).startswith("P") for c in (raw[0],raw[-1])):
+        if len(raw) < 3 or not guards.passage_frame([raw[0]+raw[-1]], ["declared"]):
             raise GraphError("Include both enclosing marks in a wrapped passage.")
         source, pair = raw[1:-1], raw[0]+raw[-1]
         depth = 0
-        for c in source:
+        for i, c in enumerate(source):
+            if c not in pair:
+                continue
+            if 0 < i < len(source)-1 and guards.word_apostrophe(
+                    [c], ["letter" if source[i-1].isalpha() else "other"],
+                    ["letter" if source[i+1].isalpha() else "other"]):
+                continue
             if c == pair[1]:
                 depth -= 1
             elif c == pair[0]:
@@ -320,20 +328,14 @@ def _enclosed_literal(row, request):
         return row
     # Do not promote arbitrary adjacent punctuation into delimiters. In
     # particular, a sentence-ending stop and a comma are not a matched pair.
-    if request[start-1]+request[end] not in ('“”','‘’','「」','『』','«»','‹›','""',"''"):
+    if not guards.passage_frame([request[start-1]+request[end]], ["adjacent"]):
         return row
     return dict(row, literal=request[start-1:end+1])
 
 
 def enclosed_lines(lines, request):
-    result = []
-    for row in lines:
-        try:
-            source_literal(row)
-        except GraphError:
-            row = _enclosed_literal(row, request)
-        result.append(row)
-    return result
+    # A complete inner quotation may itself be the entire content.
+    return [_enclosed_literal(row, request) for row in lines]
 
 
 def source_lines(reading, request):
@@ -448,7 +450,7 @@ def align_sources(args, originals, request, delimiters=None):
         # original. A bare substring does not establish either boundary.
         if pair:
             literal = pair[0] + expected + pair[1]
-            if (not all(category(c).startswith("P") for c in pair)
+            if (not guards.passage_frame([pair], ["declared"])
                     or request.count(literal) != 1 or old in request.replace(literal,"",1)):
                 return None
         elif end != len(old) or end-start+len(added) != 1:
@@ -681,8 +683,8 @@ def _bound_source(sentence, delimiters, request):
         raise ValueError
     if delimiters:
         left, right = delimiters
-        if not all(category(c).startswith("P") for c in delimiters):
-            raise GraphError("Use punctuation for the two external delimiters.")
+        if not guards.passage_frame([delimiters], ["declared"]):
+            raise GraphError("Use a matching pair of external delimiters.")
         if left + sentence + right in request:
             return sentence
         # Resolve only a unique terminal run at the two declared boundaries.
@@ -933,7 +935,7 @@ class Marks:
         role, first, last, quoted = next(iter(missing))
         old = next(iter(surplus))
         if (role != old[0] or quoted[1:-1] != old[3]
-                or not all(category(c).startswith("P") for c in (quoted[0], quoted[-1]))):
+                or not guards.passage_frame([quoted[0]+quoted[-1]], ["declared"])):
             return None
         owners = [(who, name) for who, name, opening in self.owners if opening == first]
         if len(owners) != 1:
