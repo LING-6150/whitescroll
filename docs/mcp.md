@@ -1269,7 +1269,7 @@ The result is `β_lab = 40/41 c`. Change `objectBeta` to `1.1` and run it again.
 
 ### Python subject library
 
-The [Python API](../src/subjects/numerical) covers 120 worksheets across the same six subjects. Use `solve(subject, op, **inputs)` for any of the 84 exact calculations or 36 numerical ones. The numerical operations also have named functions in each subject module. Both entry points validate the same units, keys and domains as the MCP tools.
+The [Python API](../src/subjects/numerical) covers 121 worksheets across the same six subjects. Use `solve(subject, op, **inputs)` for any of the 84 exact calculations or 37 numerical ones. The numerical operations also have named functions in each subject module. Both entry points validate the same units, keys and domains as the MCP tools.
 
 ```python
 from src.subjects.numerical import classical, solve
@@ -1287,7 +1287,11 @@ For MCP, read `whitescroll://python` for numerical operation IDs and `whitescrol
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"python_library","arguments":{"op":"ph_from_activity","title":"Acidity","args":{"hydrogenActivity":0.0001}}}}
 ```
 
-The answer is pH ≈ 4. Each numerical reading includes the floating-point `estimate` and a display string `value`. The reply identifies the calculation backend as `python`, sets `approximate` to true and records the backend for input and result checks in `guardBackend`. It checks declared bounds and agreement between the estimate and its default display. These checks cannot establish the accuracy of the floating-point function. All six modules work offline with the standard library. See [available calculations and numerical limits](lean-runtime.md#python-numerical-worksheets).
+The answer is pH ≈ 4.
+
+For a right triangle, call `python_library` with `op` set to `right_triangle` and supply the two positive lengths `legA` and `legB` in the same units. The worksheet labels the `hypotenuse` and `inradius` separately and returns both formulas. Both lengths use the input scale.
+
+Each numerical reading includes the floating-point `estimate` and a display string `value`. The reply identifies the calculation backend as `python`, sets `approximate` to true and records the backend for input and result checks in `guardBackend`. It checks declared bounds and agreement between the estimate and its default display. These checks cannot establish the accuracy of the floating-point function. All six modules work offline with the standard library. See [available calculations and numerical limits](lean-runtime.md#python-numerical-worksheets).
 
 ### Calculations on measurements
 

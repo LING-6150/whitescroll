@@ -115,6 +115,7 @@ const rules = new Map([
   ["box_density", [["level","widthNm","positionNm"], v => v[0]%S===0n && (0n*S**1n)<v[0] && (0n*S**1n)<v[1] && (0n*S**1n)<=v[2] && v[2]<=v[1]]],
   ["bloch_vector", [["polarDeg","azimuthDeg"], v => (0n*S**1n)<=v[0] && v[0]<=(180n*S**1n)]],
   ["fringe_visibility", [["intensity1","intensity2"], v => (0n*S**1n)<=v[0] && (0n*S**1n)<=v[1] && (0n*S**1n)<(v[0]+v[1])]],
+  ["right_triangle", [["legA","legB"], v => (0n*S**1n)<v[0] && (0n*S**1n)<v[1]]],
   ["log_base", [["value","base"], v => (0n*S**1n)<v[0] && (0n*S**1n)<v[1] && v[1]!==(1n*S**1n)]],
   ["polar_coordinates", [["x","y"], v => (0n*S**2n)<((v[0]*v[0])+(v[1]*v[1]))]],
   ["normal_cdf", [["value","mean","stdDev"], v => (0n*S**1n)<v[2] && (v[1]-(37n*v[2]))<=v[0]]],

@@ -20,6 +20,7 @@ CONTRACTS = {
     "box_density": {"subject":"quantum","inputs":[["level","n","","index"],["widthNm","L","nm","positive"],["positionNm","x","nm","nonnegative"]],"checks":["n ∈ ℤ","0 < n","0 < L","0 ≤ x","x ≤ L"]},
     "bloch_vector": {"subject":"quantum","inputs":[["polarDeg","θ","°","nonnegative"],["azimuthDeg","φ","°","signed"]],"checks":["0 ≤ θ","θ ≤ 180"]},
     "fringe_visibility": {"subject":"quantum","inputs":[["intensity1","I₁","","nonnegative"],["intensity2","I₂","","nonnegative"]],"checks":["0 ≤ I₁","0 ≤ I₂","0 < I₁+I₂"]},
+    "right_triangle": {"subject":"mathematics","inputs":[["legA","a","","positive"],["legB","b","","positive"]],"checks":["0 < a","0 < b"]},
     "log_base": {"subject":"mathematics","inputs":[["value","x","","positive"],["base","b","","positive"]],"checks":["0 < x","0 < b","b ≠ 1"]},
     "polar_coordinates": {"subject":"mathematics","inputs":[["x","x","","signed"],["y","y","","signed"]],"checks":["0 < x²+y²"]},
     "normal_cdf": {"subject":"mathematics","inputs":[["value","x","","signed"],["mean","μ","","signed"],["stdDev","σ","","positive"]],"checks":["0 < σ","μ-37·σ ≤ x"]},
@@ -205,6 +206,13 @@ def check(op, values):
             return 1
         if not (F(0) < v0+v1):
             return 2
+        return True
+    if op == "right_triangle":
+        v0, v1, = values
+        if not (F(0) < v0):
+            return 0
+        if not (F(0) < v1):
+            return 1
         return True
     if op == "log_base":
         v0, v1, = values
@@ -416,6 +424,7 @@ PRESENTATIONS = {
     "box_density": {"subject":"quantum","inputs":[["level","n","","index"],["widthNm","L","nm","positive"],["positionNm","x","nm","nonnegative"],["estimate0","estimate0","","nonnegative"],["display0","display0","","nonnegative"]],"checks":["n ∈ ℤ","0 < n","0 < L","0 ≤ x","0 ≤ estimate0","0 ≤ display0","x ≤ L","1000000000000·estimate0·L ≤ 1000000000001·2","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
     "bloch_vector": {"subject":"quantum","inputs":[["polarDeg","θ","°","nonnegative"],["azimuthDeg","φ","°","signed"],["estimate0","estimate0","","signed"],["estimate1","estimate1","","signed"],["estimate2","estimate2","","signed"],["display0","display0","","signed"],["display1","display1","","signed"],["display2","display2","","signed"]],"checks":["0 ≤ θ","θ ≤ 180","(1000000000000·(estimate0²+estimate1²+estimate2²-1))² ≤ 1²","(200000000000·(display0-estimate0))² ≤ estimate0²","(200000000000·(display1-estimate1))² ≤ estimate1²","(200000000000·(display2-estimate2))² ≤ estimate2²"]},
     "fringe_visibility": {"subject":"quantum","inputs":[["intensity1","I₁","","nonnegative"],["intensity2","I₂","","nonnegative"],["estimate0","estimate0","","probability"],["display0","display0","","probability"]],"checks":["0 ≤ I₁","0 ≤ I₂","0 ≤ estimate0","estimate0 ≤ 1","0 ≤ display0","display0 ≤ 1","0 < I₁+I₂","(1000000000000·((estimate0·(I₁+I₂))²-4·I₁·I₂))² ≤ (4·I₁·I₂)²","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
+    "right_triangle": {"subject":"mathematics","inputs":[["legA","a","","positive"],["legB","b","","positive"],["estimate0","estimate0","","positive"],["estimate1","estimate1","","positive"],["display0","display0","","positive"],["display1","display1","","positive"]],"checks":["0 < a","0 < b","0 < estimate0","0 < estimate1","0 < display0","0 < display1","(1000000000000·(estimate0²-(a²+b²)))² ≤ (a²+b²)²","(1000000000000·(estimate1·(a+b+estimate0)-a·b))² ≤ (a·b)²","(200000000000·(display0-estimate0))² ≤ estimate0²","(200000000000·(display1-estimate1))² ≤ estimate1²"]},
     "log_base": {"subject":"mathematics","inputs":[["value","x","","positive"],["base","b","","positive"],["estimate0","estimate0","","signed"],["display0","display0","","signed"]],"checks":["0 < x","0 < b","b ≠ 1","0 ≤ estimate0·(x-1)·(b-1)","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
     "polar_coordinates": {"subject":"mathematics","inputs":[["x","x","","signed"],["y","y","","signed"],["estimate0","estimate0","","positive"],["estimate1","estimate1","","signed"],["display0","display0","","positive"],["display1","display1","","signed"]],"checks":["0 < estimate0","0 < display0","0 < x²+y²","(1000000000000·(estimate0²-(x²+y²)))² ≤ (x²+y²)²","0-180 ≤ estimate1","estimate1 ≤ 180","(200000000000·(display0-estimate0))² ≤ estimate0²","(200000000000·(display1-estimate1))² ≤ estimate1²"]},
     "normal_cdf": {"subject":"mathematics","inputs":[["value","x","","signed"],["mean","μ","","signed"],["stdDev","σ","","positive"],["estimate0","estimate0","","probability"],["display0","display0","","probability"]],"checks":["0 < σ","0 ≤ estimate0","estimate0 ≤ 1","0 ≤ display0","display0 ≤ 1","μ-37·σ ≤ x","0 ≤ (2·estimate0-1)·(x-μ)","(σ·(2·estimate0-1))² ≤ 4·(x-μ)²","(1000000000000·(x-μ))² ≤ 9·((x-μ)²+σ²)·((1000000000000·(2·estimate0-1))²+1)","(200000000000·(display0-estimate0))² ≤ estimate0²"]},
@@ -755,6 +764,29 @@ def check_presentation(op, values):
             return 7
         if not (F(200000000000)*(v3-v2)*F(200000000000)*(v3-v2) <= v2*v2):
             return 8
+        return True
+    if op == "right_triangle":
+        v0, v1, v2, v3, v4, v5, = values
+        if not (F(0) < v0):
+            return 0
+        if not (F(0) < v1):
+            return 1
+        if not (F(0) < v2):
+            return 2
+        if not (F(0) < v3):
+            return 3
+        if not (F(0) < v4):
+            return 4
+        if not (F(0) < v5):
+            return 5
+        if not (F(1000000000000)*(v2*v2-(v0*v0+v1*v1))*F(1000000000000)*(v2*v2-(v0*v0+v1*v1)) <= (v0*v0+v1*v1)*(v0*v0+v1*v1)):
+            return 6
+        if not (F(1000000000000)*(v3*(v0+v1+v2)-v0*v1)*F(1000000000000)*(v3*(v0+v1+v2)-v0*v1) <= v0*v1*v0*v1):
+            return 7
+        if not (F(200000000000)*(v4-v2)*F(200000000000)*(v4-v2) <= v2*v2):
+            return 8
+        if not (F(200000000000)*(v5-v3)*F(200000000000)*(v5-v3) <= v3*v3):
+            return 9
         return True
     if op == "log_base":
         v0, v1, v2, v3, = values

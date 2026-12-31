@@ -32,6 +32,7 @@ export const worksheetOutputs = new Map([
   ["quadratic_vertex", {"D": "D = b²-4·a·c", "xᵥ": "xᵥ = (0-b)/(2·a)", "yᵥ": "yᵥ = (4·a·c-b²)/(4·a)"}],
   ["qubit_weights", {"P(0)": "P(0) = (a²+b²)/(a²+b²+c²+d²)", "P(1)": "P(1) = (c²+d²)/(a²+b²+c²+d²)"}],
   ["relativistic_motion", {"E": "E = (E₀)·√(1/(1-β²))", "p": "p = (E₀·β)·√(1/(1-β²))"}],
+  ["right_triangle", {"hypotenuse": "hypotenuse = √(a²+b²)", "inradius": "inradius = ab/(a+b+√(a²+b²))"}],
   ["rigid_rotation", {"L": "L = I·ω", "K": "K = I·ω²/2"}],
   ["spin_z", {"⟨Z⟩": "⟨Z⟩ = 2·p-1", "Var(Z)": "Var(Z) = 4·p·(1-p)"}],
   ["spring", {"F": "F = 0-k·x", "U": "U = k·x²/2"}],

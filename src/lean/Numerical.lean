@@ -123,7 +123,21 @@ def quantum := [
   kernel "fringe_visibility" [.probability] [nn "intensity1" "I₁", nn "intensity2" "I₂"] [.lt 0 (a+b)]
     [near (sq (c*(a+b))) (4*a*b)]]
 
+-- For a right triangle the area is half the leg product and also
+-- inradius times semiperimeter. Avoid subtracting nearly equal lengths.
+theorem right_triangle_inradius {R : Type} [Lean.Grind.CommRing R]
+    (x y h r inv : R) (pythagoras : h*h = x*x+y*y)
+    (nonzero : (x+y+h)*inv = 1) (area : r*(x+y+h) = x*y) :
+    r = x*y*inv ∧ 2*r = x+y-h := by
+  have factor : (x+y-h)*(x+y+h) = 2*x*y := by grind
+  constructor
+  · grind
+  · have equal : 2*r*(x+y+h) = (x+y-h)*(x+y+h) := by grind
+    grind
+
 def mathematics := [
+  kernel "right_triangle" [.positive, .positive] [pos "legA" "a", pos "legB" "b"]
+    [] [near (sq c) (sq a+sq b), near (d*(a+b+c)) (a*b)],
   kernel "log_base" [.signed] [pos "value" "x", pos "base" "b"] [.ne b 1]
     [signOf c ((a-1)*(b-1))],
   kernel "polar_coordinates" [.positive, .signed] [val "x" "x", val "y" "y"] [.lt 0 (a*a+b*b)]

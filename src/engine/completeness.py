@@ -605,7 +605,9 @@ def check_continuation(original, revised, source, missing, conversions):
 
 def scalar_targets(args, source, request, complete, trace):
     """Read goals without showing any operands, steps or proposed result."""
-    if not args.get("unit") or not guards.branching([str(i) for i in range(len(args["steps"]))]):
+    # Unitless quantities still need their own named results. A scalar
+    # calculation cannot serve several goals via anonymous intermediate steps.
+    if not guards.branching([str(i) for i in range(len(args["steps"]))]):
         return []
     gaps = Missing(instruction="Identify the final quantities requested in the original task. "
                    "Give one distinct name per requested quantity or object, including its unit "

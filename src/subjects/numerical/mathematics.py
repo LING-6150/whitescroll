@@ -1,7 +1,14 @@
 """Logarithms, normal probabilities and planar geometry."""
-from math import atan2, degrees, erfc, pi, sqrt, tan
+from math import atan2, degrees, erfc, hypot, pi, sqrt, tan
 
 from ._registry import ln, worksheet
+
+
+@worksheet(("hypotenuse", "", "√(a²+b²)"), ("inradius", "", "ab/(a+b+√(a²+b²))"))
+def right_triangle(legA, legB):
+    """Hypotenuse and incircle radius from the two positive legs of a right triangle"""
+    hypotenuse = hypot(legA, legB)
+    return hypotenuse, float(legA * legB) / (float(legA + legB) + hypotenuse)
 
 
 @worksheet(("y", "", "ln(x)/ln(b)"))

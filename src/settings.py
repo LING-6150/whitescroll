@@ -6,6 +6,7 @@ import re
 import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
+TMP = ROOT / "tmp"
 CONFIG_FILE = ROOT / (os.getenv("WHITESCROLL_CONFIG") or "machine.json")
 API_TOKENS_FILE = CONFIG_FILE.with_name("api-tokens.json")
 
