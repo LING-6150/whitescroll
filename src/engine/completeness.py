@@ -612,7 +612,10 @@ def scalar_targets(args, source, request, complete, trace):
     gaps = Missing(instruction="Identify the final quantities requested in the original task. "
                    "Give one distinct name per requested quantity or object, including its unit "
                    "if specified. Expand requests for each object separately. A single quantity "
-                   "with a compound unit is one target. Exclude intermediate steps and givens. "
+                   "with a compound unit is one target. For a requested collection, count "
+                   "its individual members when the requested multiplicity is explicit. "
+                   "A plural quantity with multiple requested values must not become one "
+                   "collective label. Exclude intermediate steps and givens. "
                    "Do not solve the problem. If ambiguous return null.")
     gaps.add(("targets",), dict(type="array", minItems=1, maxItems=16,
                                items=dict(type="string", minLength=1, maxLength=80)))

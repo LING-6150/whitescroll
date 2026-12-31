@@ -4,6 +4,21 @@ from math import atan2, degrees, erfc, hypot, pi, sqrt, tan
 from ._registry import ln, worksheet
 
 
+@worksheet(("x₋", "", "(−b−√(b²−4ac))/(2a)"), ("x₊", "", "(−b+√(b²−4ac))/(2a)"))
+def quadratic_roots(a, b, c):
+    """Both real roots of ax²+bx+c=0, including a repeated root twice"""
+    # Keep the discriminant exact until the square root. Compute the branch
+    # with like signs first and obtain its partner from the product c/a.
+    disc = b*b - 4*a*c
+    if not disc:
+        root = float(-b / (2*a))
+        return root, root
+    radical = sqrt(disc)
+    q = -(float(b) + (radical if b >= 0 else -radical)) / 2
+    direct, partner = q / float(a), float(c) / q
+    return (direct, partner) if b >= 0 else (partner, direct)
+
+
 @worksheet(("hypotenuse", "", "√(a²+b²)"), ("inradius", "", "ab/(a+b+√(a²+b²))"))
 def right_triangle(legA, legB):
     """Hypotenuse and incircle radius from the two positive legs of a right triangle"""

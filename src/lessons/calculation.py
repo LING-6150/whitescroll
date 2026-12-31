@@ -29,10 +29,18 @@ worked example, the minimum Auto length provides room for the full solution, a
 conceptual application and a self-test. Add sections only for distinct learning goals.
 Never use a page just to repeat the worksheet or its conclusion.
 Use rectangle_area to find a rectangle's area in square metres from two known
-perpendicular sides. It explains the square unit. The calculator only shows arithmetic.
+perpendicular sides. It explains the square unit. Preserve the stated width as widthM
+and use the other dimension for lengthM. Never swap named inputs to make one the
+longer side. The calculator only shows arithmetic.
+Use density for mass in grams and volume in mL or cm³. Each mL is one cm³.
+Use volumeML for either volume unit. The ordinary lesson shows both g/mL and
+g/cm³ on its result card. Never put a unit in a format field.
 The kinetic energy worksheet explains the square law at fixed mass. The series_dc
 worksheet includes a labelled circuit, current, individual drops and their explanation
 for a single unmodified circuit. Never split requested outputs between pages.
+For a vector quantity, preserve any given direction of the input in the heading,
+including its physical reference. When a positive direction is given, state that
+convention explicitly in the heading. A signed number alone does not name a direction.
 Never calculate in prose, supply computed operands or put an answer in a heading.
 For a calculation keep the same opening fields through layout and imageCue if needed,
 then end the JSON object with "calculation":{"op":"operation","args":{},"language":"code"}.
@@ -99,7 +107,12 @@ Each must include the assumptions needed for its claims. A condition in a card
 or example cannot qualify a broader claim elsewhere. When order matters, say
 which positions must be preserved throughout the change. Distinguish a change
 by a multiplicative factor from a percentage change. For an inverse relation
-describe multiplication and division by the same factor, or give directions only.
+describe multiplication and division by the same factor. A positive factor may
+shrink, preserve or enlarge a magnitude. State any restrictions for strict changes.
+Check the smallest valid sample and any overlap between positions before generalizing.
+A spoken question must state its own restrictions. For a rank comparison specify
+whether an item stays on the same side of the relevant positions after sorting.
+Do not infer unchanged ranks from the changed item's final position alone.
 For symbolic problems, explain why a transformation is valid or how to check it.
 Present a useful method as one option. A sequence of steps that works does not
 establish that every method must follow that order. Before ruling out an alternative,
@@ -124,22 +137,37 @@ example as in the explanation. A hypothetical must still be physically possible.
 
 
 def _sample_principle(work, zh):
-    """Explain measures of centre in the independently checked query order."""
+    """Explain each validated query in the same order as its displayed result."""
     if not work or work.get("resultsOnly"):
         return None
+    from ..subjects.science import statistic_label
+
+    # Up to six measures share the notes field (220 characters).
     definitions = {
-        "mean": ("平均值", "把所有观测值相加，再除以观测值的个数，就得到平均值。") if zh else
-                ("mean", "The mean is the sum divided by the number of values."),
-        "median": ("中位数", "排序后，中位数是正中间的数，或中间两个数的平均值。") if zh else
-                  ("median", "The median is the middle value after sorting, or the average of the middle pair."),
+        "ascending": ("从小到大排列", "order from low to high"),
+        "descending": ("从大到小排列", "order from high to low"),
+        "minimum": ("取最小的数", "take the least value"),
+        "maximum": ("取最大的数", "take the greatest value"),
+        "sum": ("把所有观测值相加", "add all values"),
+        "mean": ("总和除以个数", "divide the sum by the count"),
+        "median": ("排序后取正中间的数或中间两个数的平均值",
+                   "sort and take the middle value or the mean of the middle pair"),
+        "range": ("用最大值减去最小值", "subtract the minimum from the maximum"),
     }
-    selected = [definitions[q] for q in work["queries"] if q in definitions]
-    if not selected:
-        return None
-    names, clauses = zip(*selected)
-    note = ("" if zh else " ").join(clauses)
-    question = ("怎样从这些观测值求出" + "和".join(names) + "？" if zh else
-                "How do you find the " + " and ".join(names) + " of a sample?")
+    names = [statistic_label(q, "zh" if zh else "en") for q in work["queries"]]
+    clauses = [name + ("，" if zh else " — ") + definitions[q][0 if zh else 1]
+               for name, q in zip(names, work["queries"], strict=True)]
+    note = "。".join(clauses) + "。" if zh else ". ".join(clauses) + "."
+    if not zh and len(note) > 220:
+        # Keep all operations, aligned to the named questions by position.
+        note = ". ".join(definitions[q][1].capitalize() for q in work["queries"]) + "."
+    # Even a single observation may supply only a few characters of working.
+    # Make short explanations self-contained for the 40-character narration.
+    if len(note) < 40:
+        note = (("先保留每一次观测记录。同一个数值出现多次时，每一次都算作一项。"
+                 if zh else "Keep every observation, including repeated values. ") + note)
+    question = ("请依次说明下列各项的求法。" + "、".join(names) + "。" if zh else
+                "How do you obtain each requested result in order (" + ", ".join(names) + ")?")
     return note, question
 
 
@@ -154,10 +182,10 @@ def _principle(op, zh, readings=(), *, work=None):
         return _sample_principle(work, zh)
     if op == "linear_equation":
         # The solver requires a nonzero coefficient and checks (c − b) / a.
-        return (("等式两边同时减去常数项，再同时除以未知数的非零系数。每一步都能逆转，所以解不变。",
+        return (("等式两边同时减去常数项。减去负数就是加上它的相反数。再将两边同时除以未知数的非零系数。两边做相同的可逆运算，解不变。",
                  "解一元一次方程时，怎样单独留下未知数并保持等式等价？") if zh else
-                ("Subtract the constant term from both sides. Divide both sides by the nonzero "
-                 "coefficient. Each step is reversible, so the solution stays the same.",
+                ("Add the opposite of the constant to both sides. Divide both sides by the "
+                 "nonzero coefficient. Both operations are reversible and preserve equality.",
                  "How can you isolate the unknown without changing the solution?"))
     if op == "rectangle_area":
         from .readings import rectangle_principle
@@ -175,10 +203,10 @@ def _principle(op, zh, readings=(), *, work=None):
                  "conditions. Different materials can share a density.",
                  "How can density narrow down the possible materials without identifying one uniquely?"))
     if op == "amount":
-        return (("摩尔质量表示每摩尔物质的质量。用样品质量除以摩尔质量，就能求出样品含有多少摩尔该物质。",
+        return (("摩尔质量是每摩尔物质的质量。用样品质量除以摩尔质量，克与克约去，剩下的单位是摩尔。",
                  "为什么用质量除以摩尔质量就能得到物质的量？") if zh else
-                ("Molar mass tells us the mass per mole. Dividing the sample mass by the mass per mole "
-                 "gives the amount in moles.",
+                ("Molar mass is mass per mole. Divide sample mass by molar mass. "
+                 "Grams cancel in g ÷ (g/mol), leaving moles.",
                  "Why divide the sample mass by the molar mass to find the amount in moles?"))
     if op == "molarity":
         return (("物质的量浓度表示每升溶液中溶质的物质的量。分母是配好后溶液的总体积，而不是加入的溶剂体积。",
@@ -197,10 +225,10 @@ def _principle(op, zh, readings=(), *, work=None):
         # the learner requested, and the output order is independently chosen.
         symbols = {r["symbol"] for r in readings}
         if symbols == {"v"}:
-            return (("加速度恒定时，加速度乘以经过的时间就是速度变化量。把它加到初速度上得到末速度。",
+            return (("加速度恒定时，初速度加上加速度与时间的乘积就是末速度。末速度为正表示沿正方向运动，为负则沿反方向运动，为零时瞬时静止。",
                      "加速度恒定时，怎样从初速度求出末速度？") if zh else
-                    ("At constant acceleration, the final velocity equals the initial velocity plus "
-                     "acceleration times elapsed time.",
+                    ("At constant acceleration, final velocity is u + at. Its sign gives direction "
+                     "along the chosen axis. Zero means rest.",
                      "How do you find the final velocity from the initial velocity at constant acceleration?"))
         if symbols == {"Δx"}:
             return (("位移等于平均速度乘以经过的时间。加速度恒定时，平均速度等于这段时间中点的瞬时速度。",
@@ -208,16 +236,17 @@ def _principle(op, zh, readings=(), *, work=None):
                     ("Displacement is average velocity times elapsed time. At constant acceleration, "
                      "use the velocity halfway through the interval.",
                      "How can you use average velocity to find displacement at constant acceleration?"))
-        return (("加速度恒定时，末速度等于初速度加上加速度与时间的乘积。位移等于平均速度乘以时间。",
+        return (("加速度恒定时，末速度等于初速度加上加速度与时间的乘积。末速度为正表示沿正方向运动，为负则沿反方向运动。位移等于平均速度乘以时间。",
                  "加速度恒定时，如何区分末速度和整段时间的位移？") if zh else
-                ("At constant acceleration, final velocity is initial velocity plus acceleration × time. "
+                ("With constant acceleration, final velocity is u + at. Its sign gives direction. "
                  "Mean velocity × time gives displacement.",
                  "With constant acceleration, how do the calculations for final velocity and displacement differ?"))
     if op == "net_force":
-        return (("合力等于质量乘以加速度。质量不变时，合力与加速度成正比。加速度不变时，合力与质量成正比。",
-                 "如果加速度保持不变，改变质量会怎样影响所需的合力？") if zh else
-                ("Net force equals mass times acceleration. It scales with either factor when the other stays fixed.",
-                 "How does changing mass affect the net force needed for the same acceleration?"))
+        return (("合力等于质量乘以加速度。质量为正，因此加速度非零时，合力与加速度同向。加速度为零时，合力为零。",
+                 "知道质量和加速度后，怎样判断合力的大小和方向？") if zh else
+                ("Net force is mass times acceleration. It points along the given acceleration "
+                 "when nonzero. Zero acceleration gives zero net force.",
+                 "How do mass and acceleration determine the magnitude and direction of net force?"))
 
 
 def _groups(lines, layout):
@@ -264,6 +293,14 @@ def _cards(result, layout, zh, *, op=None, work=None):
                            dict(say=reveal+answer, label=show, fact=answer, icon="-")],
                     notes=note, question=question, answer=answer, example=answer)
     lines = [*result["steps"], result["answer"]]
+    if op == "density":
+        # This exact worksheet uses grams per millilitre. Preserve that reading
+        # and show the equivalent volume convention on the same card.
+        from ..engine.worksheet_units import equivalent
+        row, = result["readings"]
+        if row["unit"] != "g/mL" or not equivalent(1, "mL", 1, "cm³"):
+            raise SlideError("The density volume units could not be verified.")
+        lines[-1] += f" = {row['value']} g/cm³"
     if "before" in result:
         lines = [("原条件 " if zh else "Original ") + " · ".join(result["before"]),
                  ("新条件 " if zh else "Updated ") + " · ".join(lines)]
@@ -830,6 +867,8 @@ def checked_call(call, data, title, request, complete, trace, *, fixed_layout=Fa
                 page["cardRoles"] = [step["label"] for step in cards["steps"]]
             if _principle(op, zh, checked.get("readings", ()), work=work):
                 page["principle"] = cards["notes"]
+            if op == "density":
+                page["equivalentDisplayUnit"] = "g/cm³"
             if op == "series_dc" and not (prior or measured or fixed_layout or "change" in operands):
                 page["seriesCircuit"] = _series_figure(operands, title)[1]
             if prior:

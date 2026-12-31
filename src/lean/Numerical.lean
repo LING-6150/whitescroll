@@ -135,7 +135,23 @@ theorem right_triangle_inradius {R : Type} [Lean.Grind.CommRing R]
   · have equal : 2*r*(x+y+h) = (x+y-h)*(x+y+h) := by grind
     grind
 
+-- Vieta's identities characterize the complete pair, including multiplicity.
+-- The kernel checks their numerical residuals and the signed root separation.
+theorem quadratic_factorization {R : Type} [Lean.Grind.CommRing R]
+    (a b c u v x : R) (sum : a*(u+v) + b = 0) (product : a*u*v = c) :
+    a*x*x + b*x + c = a*(x-u)*(x-v) ∧
+    (a*(v-u))*(a*(v-u)) = b*b - 4*a*c := by
+  have h : b = 0-a*(u+v) := by grind
+  rw [h, ← product]
+  constructor <;> grind
+
 def mathematics := [
+  kernel "quadratic_roots" [.signed, .signed] [val "a" "a", val "b" "b", val "c" "c"]
+    [.ne a 0, .le (4*a*c) (sq b)]
+    -- Scale the sum by both terms so opposite signs cannot cause a
+    -- spurious rejection from cancellation. The product must preserve zero.
+    [.le (sq (1000000000000*(a*(d+e)+b))) (sq (a*d)+sq (a*e)+sq b),
+     near (a*d*e) c, .le 0 (a*(e-d)), near (sq (a*(e-d))) (sq b-4*a*c)],
   kernel "right_triangle" [.positive, .positive] [pos "legA" "a", pos "legB" "b"]
     [] [near (sq c) (sq a+sq b), near (d*(a+b+c)) (a*b)],
   kernel "log_base" [.signed] [pos "value" "x", pos "base" "b"] [.ne b 1]

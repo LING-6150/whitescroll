@@ -364,11 +364,13 @@ def parse_page(raw, title, detailed=False, *, image=None, review_steps=None):
     pairs = raw["items"]
     if not isinstance(pairs, list) or not all(isinstance(p, list) and len(p) == 2 for p in pairs):
         raise SlideError("Incomplete diagram.")
+    items = [{"label": slide_field(f"items[{i}].label", pair[0], 80),
+              "detail": slide_field(f"items[{i}].detail", pair[1], 210)}
+             for i, pair in enumerate(pairs)]
     try:
-        items = [{"label": lesson_text(pair[0], 80), "detail": lesson_text(pair[1], 210)} for pair in pairs]
         plan = validate({"title": title, "layout": raw["layout"], "items": items})
-    except ValueError:
-        raise SlideError("Invalid slide diagram or card text.") from None
+    except ValueError as exc:
+        raise SlideError(str(exc)) from None
     page = {"plan": plan}
     for field, limit in limits.items():
         page[field] = slide_field(field, raw[field], limit)

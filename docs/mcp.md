@@ -1269,7 +1269,7 @@ The result is `β_lab = 40/41 c`. Change `objectBeta` to `1.1` and run it again.
 
 ### Python subject library
 
-The [Python API](../src/subjects/numerical) covers 121 worksheets across the same six subjects. Use `solve(subject, op, **inputs)` for any of the 84 exact calculations or 37 numerical ones. The numerical operations also have named functions in each subject module. Both entry points validate the same units, keys and domains as the MCP tools.
+The [Python API](../src/subjects/numerical) covers 122 worksheets across the same six subjects. Use `solve(subject, op, **inputs)` for any of the 84 exact calculations or 38 numerical ones. The numerical operations also have named functions in each subject module. Both entry points validate the same units, keys and domains as the MCP tools.
 
 ```python
 from src.subjects.numerical import classical, solve
@@ -1288,6 +1288,8 @@ For MCP, read `whitescroll://python` for numerical operation IDs and `whitescrol
 ```
 
 The answer is pH ≈ 4.
+
+The `quadratic_roots` operation of `python_library` accepts real coefficients `a`, `b`, `c` for ax² + bx + c = 0, with nonzero `a` and nonnegative discriminant. It labels each approximate real root by the sign before the square root in the quadratic formula. A repeated root appears twice. For negative `a` the minus branch gives the larger root. Closely spaced roots can fail the numerical separation check.
 
 For a right triangle, call `python_library` with `op` set to `right_triangle` and supply the two positive lengths `legA` and `legB` in the same units. The worksheet labels the `hypotenuse` and `inradius` separately and returns both formulas. Both lengths use the input scale.
 

@@ -29,6 +29,7 @@ export const worksheetOutputs = new Map([
   ["polar_coordinates", {"r": "r = √(x²+y²)", "θ": "θ = atan2(y,x)"}],
   ["projectile", {"Δx": "Δx = uₓ·t", "Δy": "Δy = (2·uᵧ·t-g·t²)/2", "vᵧ": "vᵧ = uᵧ-g·t"}],
   ["quadratic_derivative", {"f(x)": "f(x) = a·x²+b·x+c", "f′(x)": "f′(x) = 2·a·x+b"}],
+  ["quadratic_roots", {"x₋": "x₋ = (−b−√(b²−4ac))/(2a)", "x₊": "x₊ = (−b+√(b²−4ac))/(2a)"}],
   ["quadratic_vertex", {"D": "D = b²-4·a·c", "xᵥ": "xᵥ = (0-b)/(2·a)", "yᵥ": "yᵥ = (4·a·c-b²)/(4·a)"}],
   ["qubit_weights", {"P(0)": "P(0) = (a²+b²)/(a²+b²+c²+d²)", "P(1)": "P(1) = (c²+d²)/(a²+b²+c²+d²)"}],
   ["relativistic_motion", {"E": "E = (E₀)·√(1/(1-β²))", "p": "p = (E₀·β)·√(1/(1-β²))"}],

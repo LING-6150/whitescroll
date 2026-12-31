@@ -95,20 +95,22 @@ For [worksheet precision](mcp.md#worksheet-units-and-precision), [Geometry.lean]
 
 ## Python numerical worksheets
 
-The six [subject modules](../src/subjects/numerical) add 37 numerical operations through `python_library`. The [Lean declarations](../src/lean/Numerical.lean) specify the argument order, units and exact constraints. Each Python function declares its displayed outputs. Startup checks that every operation belongs to exactly one subject and has the declared parameters. Clients can inspect formulas and constraints with `resources/read` on `whitescroll://python/<subject>`.
+The six [subject modules](../src/subjects/numerical) add 38 numerical operations through `python_library`. The [Lean declarations](../src/lean/Numerical.lean) specify the argument order, units and exact constraints. Each Python function declares its displayed outputs. Startup checks that every operation belongs to exactly one subject and has the declared parameters. Clients can inspect formulas and constraints with `resources/read` on `whitescroll://python/<subject>`.
 
 | Subject | Numerical calculations |
 | --- | --- |
 | [Classical](../src/subjects/numerical/classical.py) | Pendulum period, projectile range, work at an angle, orbital period, harmonic displacement, damping envelope |
 | [Relativity](../src/subjects/numerical/relativity.py) | Rapidity, inverse and relative rapidity, photon aberration, kinetic energy, weak-field light deflection |
 | [Quantum](../src/subjects/numerical/quantum.py) | Spin projection, phase interference, resonant Rabi transitions, well probability density, Bloch vector, fringe visibility |
-| [Mathematics](../src/subjects/numerical/mathematics.py) | Right triangle hypotenuse and inradius, arbitrary-base logarithms, polar coordinates, normal cumulative probability, triangle angle, regular polygon area, circular sectors |
+| [Mathematics](../src/subjects/numerical/mathematics.py) | Real quadratic roots, right triangle hypotenuse and inradius, arbitrary-base logarithms, polar coordinates, normal cumulative probability, triangle angle, regular polygon area, circular sectors |
 | [Chemistry](../src/subjects/numerical/chemistry.py) | Activity-based pH, buffer pH, absorbance, first-order decay, Arrhenius rate, standard Gibbs energy |
 | [Biology](../src/subjects/numerical/biology.py) | Shannon diversity, species–area relation, continuous population projection, doubling time, logistic population, canopy light transmission |
 
 Use the same input precision and size limits as the exact worksheets. Angles with a `Deg` suffix are in degrees. Angular frequencies are in radians per second. The speed fraction β is signed. Photon angles describe propagation relative to the positive boost axis. The deflection is the leading term 2rₛ/b, restricted here to b ≥ 100rₛ. The population projections give expected counts and can be fractional.
 
 After Python returns a finite result, the worksheet sends the ordered inputs, exact rational values of the binary64 results and displayed decimals to the same backend. Each result and its display must satisfy the declared domain. Selected operations also constrain signs, magnitudes or relationships between outputs. For instance, a normal cumulative probability must equal one half at the mean. Bounds away from the mean still admit some incorrect probabilities.
+
+For a quadratic, Lean proves the polynomial factorization from the exact sum and product identities. The host computes the discriminant exactly, then estimates the roots using a square root and the product relation to avoid subtraction of nearly equal magnitudes. The guard checks sum, product, branch order, squared separation and displayed precision. It can reject nearly coincident roots when rounding dominates the small separation. Rejection ends that calculation.
 
 For a right triangle, the numerical guard checks positive legs and results, the squared hypotenuse and the area identity relating the inradius to the perimeter. The relative tolerance on both identities is 10⁻¹². `Numerical.right_triangle_inradius` shows why the product of the legs divided by the perimeter gives the same radius as half the difference between the leg sum and the hypotenuse. Evaluating the product form avoids cancellation for very unequal legs.
 

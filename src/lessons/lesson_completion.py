@@ -305,7 +305,9 @@ def _steps(raw, gaps, measured, *, repair_schedule=False, shorten=False):
                 row["icon"] = "-"
             for k,n in (("label",80),("fact",210)):
                 if not _usable(row.get(k),n):
-                    gaps.add(("steps",i,k),f"Card {k}, 1–{n} characters")
+                    gaps.add(("steps",i,k),dict(type="string", minLength=1, maxLength=n,
+                        description=f"Card {k}. Aim for at most {n // 2} characters. Keep the "
+                                    "premises and the meaning of the corresponding spoken step."))
         elif row.get("icon") in (None, "-"):
             row.pop("icon", None)  # No icon on a narration-only continuation.
     if (repair_schedule or shorten) and all(isinstance(r,dict) and _usable(r.get("say"),178) for r in rows):

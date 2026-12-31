@@ -691,6 +691,8 @@ def _review_inputs(source, proposal, contract, read, evidence, outputs, referenc
         'given quantities. Quote the task from request. For each listed input field, extract the '
         'given numerical quantity in the exact unit and convention of the operation contract. '
         'Field names are questions, never evidence. Preserve case, signs and array order. '
+        'Bind an explicitly named dimension to its own field before assigning remaining '
+        'dimensions. A symmetric formula does not make labels interchangeable. '
         'Normalize unit scales including denominators. Equivalent representations, including '
         'complementary shares of an exhaustive pair, are allowed. Never solve for an unknown '
         'requested in the problem. If an input is missing, ambiguous or a requested unknown, '
@@ -787,6 +789,11 @@ def confirm_qualitative(source, fields, read, trace=None, *, section=None, mathe
                  "change against the governing relation. Inverse scaling requires a reciprocal "
                  "factor. Equal opposite fractional changes do not preserve a product. Reject "
                  "ambiguous or false reasoning even if the final prediction is true. "
+                 "Test positive scale factors below, at and above unity. At a fixed zero input, "
+                 "check whether strict changes are possible. Test every hypothetical for "
+                 "existence under the fixed constraints before considering its consequences. "
+                 "For a generalization over sizes, test the smallest permitted size and any "
+                 "case where the same item occupies several roles. "
                  "Read the title, notes and spoken explanation separately. For each claim, try "
                  "a counterexample satisfying only the assumptions stated in that channel and "
                  "the original givens. A card or example cannot supply missing restrictions. "
@@ -803,7 +810,14 @@ def confirm_qualitative(source, fields, read, trace=None, *, section=None, mathe
                  "steps it specifies. A learner answering a quiz is distinct from a request "
                  "for missing data. ")
         if section.get("layout") == "recall":
-            goal += ("Read each label with its fact alone, then each spoken question with the "
+            goal += ("Try to refute each spoken question and fact pair before reading the "
+                     "summary. Use only premises in the question and original task. An "
+                     "assumption appearing first in the answer cannot rescue the question. "
+                     "For an ordered collection, test an item moving from below the selected "
+                     "positions to above all of them and vice versa. Being outside a group at "
+                     "both endpoints need not preserve its membership. Compare the identities "
+                     "at the selected positions after sorting again. "
+                     "Read each label with its fact alone, then each spoken question with the "
                      "same fact. Mark goal mismatch if they ask different things, require opposite "
                      "answers or if either pair is incorrect. Check the polarity of any yes or no. "
                      "Each spoken step must ask a question with its own label and fact. Reject "
@@ -1079,7 +1093,13 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
             result = presentation(proposal["args"], result)
         style = proposal["args"].get("format", "working")
         instructions += (" Check the actual format against the requested presentation and language. "
-                         "A missing requested quantity makes goal mismatch even with correct arithmetic.")
+                         "A missing requested quantity makes goal mismatch even with correct arithmetic. "
+                         "Trace each literal operand to its role, not just a number in the prompt. "
+                         "If its use needs a derived count, transformed coefficient or other computed "
+                         "quantity, require the corresponding steps and references. A number supplied "
+                         "for another role cannot certify it. Mark givens mismatch for an unsupported "
+                         "operand. Inspect the final line separately. Unlabelled intermediate steps "
+                         "cannot deliver multiple named results.")
         if not formats:
             instructions += " A missing required visual makes goal mismatch."
         if style == "working":
@@ -1178,6 +1198,10 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
                 "working, questions or predictions in the calculation. The card count refers "
                 "to parts of this display, not calculation steps or additional results. A single "
                 "result has a name card and a value card. Check the user's exact restrictions.")
+        if "equivalentDisplayUnit" in data["presentation"]:
+            instructions += (
+                " The answer also shows its value in equivalentDisplayUnit, checked against "
+                "the exact unit scales. Check the requested output unit against both labels.")
         if "principle" in data["presentation"]:
             instructions += (
                 " Check the supplied principle as part of the lesson summary. "
