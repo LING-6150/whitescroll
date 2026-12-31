@@ -948,7 +948,8 @@ def api_instructions(kind, data, detailed, *, compact_measured=False):
                          "fact and icon. State all conditions needed for each inference. "
                          "Keep each spoken sentence under 150 characters and the summary between 12 and 200. "
                          "Use at most 80 characters per label, 210 per fact and 420 for the example. "
-                         "The quiz question and answer each have a 250 character limit.")
+                         "Aim for one short sentence each for the quiz question and answer, "
+                         "under 150 characters each. The hard limit is 250 each, including spaces.")
                 if not data["focus"]:
                     rules += " Give a distinct, descriptive heading of at most 90 characters."
                 if layout == "flow":

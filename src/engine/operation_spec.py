@@ -254,7 +254,7 @@ for labels alone keep the working. For a graph use chart or bars.""",
     "kinetic_energy": "translational kinetic energy. args: massKg, velocityMps.",
     "motion_1d": "constant acceleration. Available outputs are final velocity v (m/s) and displacement Δx (m), "
                  "individually or in requested order. args: initialMps, accelerationMps2, seconds.",
-    "linear_equation": "solve a x + b = c. args: a, b, c.",
+    "linear_equation": "solve a x + b = c for x. args: a (nonzero), b, c. Shows substitution in x = (c − b) / a and the solution.",
     "series_dc": """closed series circuit with a given voltage, never current, in volts.
 Outputs only total resistance, current, ordered voltage drops and voltage sum. It cannot report power.
 args: volts, ohms (ordered array of 1–6 resistances). Follow the stated physical path from

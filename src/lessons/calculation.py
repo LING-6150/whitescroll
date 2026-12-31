@@ -94,9 +94,18 @@ If a conclusion depends on inspecting specific values, use a different conceptua
 question. Keep every original constraint unless explicitly varied. Check whether
 the other quantities could also change. For each possibility you mention, make
 sure it can actually happen under these conditions, including in the final quiz.
-The notes also appear alone. Write one self-contained conclusion with the assumptions
-it needs. For a general rule give an explicit condition and consequence. The summary
-must stand alone, including any conditions needed for a strict comparison.
+Use a neutral topic heading. The title, narration and notes are read separately.
+Each must include the assumptions needed for its claims. A condition in a card
+or example cannot qualify a broader claim elsewhere. When order matters, say
+which positions must be preserved throughout the change. Distinguish a change
+by a multiplicative factor from a percentage change. For an inverse relation
+describe multiplication and division by the same factor, or give directions only.
+For symbolic problems, explain why a transformation is valid or how to check it.
+Present a useful method as one option. A sequence of steps that works does not
+establish that every method must follow that order. Before ruling out an alternative,
+try an equivalent expression and another order of operations. Scope any criticism
+to the particular invalid step and explain what it changes. Check the premise of
+each question. Ask for reasoning without evaluating an example.
 Distinguish two snapshots from a claim about an entire process. For constancy,
 check that every intermediate state is possible. If the setup changes, specify
 which objects still share a constraint and which quantities increase or decrease.
@@ -143,6 +152,13 @@ def _principle(op, zh, readings=(), *, work=None):
             "How does a resistor’s voltage drop depend on its resistance in a series circuit?")
     if op == "statistics":
         return _sample_principle(work, zh)
+    if op == "linear_equation":
+        # The solver requires a nonzero coefficient and checks (c − b) / a.
+        return (("等式两边同时减去常数项，再同时除以未知数的非零系数。每一步都能逆转，所以解不变。",
+                 "解一元一次方程时，怎样单独留下未知数并保持等式等价？") if zh else
+                ("Subtract the constant term from both sides. Divide both sides by the nonzero "
+                 "coefficient. Each step is reversible, so the solution stays the same.",
+                 "How can you isolate the unknown without changing the solution?"))
     if op == "rectangle_area":
         from .readings import rectangle_principle
         return rectangle_principle(zh)
@@ -296,11 +312,12 @@ def _cards(result, layout, zh, *, op=None, work=None):
         spoken = False
         for step in steps:
             fact = step["fact"]
-            if not spoken and len(note) + len(fact) < 178:
-                step["say"] = note + " " + fact
+            sentence = fact + ("。" if zh else ".")
+            if not spoken and len(note) + 1 + len(sentence) <= 178:
+                step["say"] = note + " " + sentence
                 spoken = True
             else:
-                step["say"] = fact + ("。" if zh else ".")
+                step["say"] = sentence
     return dict(steps=steps, notes=note, question=question, answer=answer, example=working)
 
 
@@ -567,6 +584,7 @@ def _replace_prose(raw, title, data, request, complete, *, section_issue=""):
             "Keep each condition explicit and distinguish the quantities held fixed from "
             "those that change. Address the current purpose in the existing step count. "
             "Summarize one idea in the notes. Keep all assumptions needed for that idea. "
+            "Aim for labels of 45 characters and short quiz questions. "
             "Limit notes to 220 characters, each label to 80, each fact to 210, the example to 420, "
             "and the quiz question and answer to 250 characters each.")
     diagnostics.replacement()
@@ -575,17 +593,43 @@ def _replace_prose(raw, title, data, request, complete, *, section_issue=""):
             or not isinstance(prose["steps"], list) or len(prose["steps"]) != len(rows)):
         raise SlideError("Preserve the qualitative page fields and step count.")
     fixed = deepcopy(raw)
-    replacements = zip(fixed["steps"], shape["steps"], prose.pop("steps"))
-    for i, (row, expected, update) in enumerate(replacements):
+    prose = _fit_replacement(prose, shape, context, request, complete)
+    for row, update in zip(fixed["steps"], prose.pop("steps")):
+        row.update(update)
+    fixed.update(prose)
+    return fixed
+
+
+def _fit_replacement(prose, shape, context, request, complete):
+    """Shorten only oversized fields of a new draft before its full section review."""
+    from ..engine.completeness import Missing
+
+    fields = []
+    for i, (expected, update) in enumerate(zip(shape["steps"], prose["steps"], strict=True)):
         if not isinstance(update, dict) or not guards.same_rows(list(expected), list(update)):
             raise SlideError("Preserve the qualitative step fields.")
         for key in expected:
             limit = {"say": 178, "label": 80, "fact": 210}[key]
-            row[key] = slide_field(f"steps[{i}].{key}", update[key], limit)
+            fields.append((("steps", i, key), f"steps[{i}].{key}", limit))
     for key, limit in (("notes", 220), ("example", 420), ("answer", 250), ("question", 250)):
         if key in prose:
-            fixed[key] = slide_field(key, prose[key], limit)
-    return fixed
+            fields.append(((key,), key, limit))
+
+    gaps = Missing(instruction=(
+        "Shorten only the listed overlong prose. Use the same language and preserve all "
+        "premises, meaning and polarity. Keep questions aligned with their answers. "
+        "Aim for at most two thirds of each limit. Do not add quantities or omit conditions."))
+    for path, name, limit in fields:
+        value = (prose if len(path) == 1 else prose["steps"][path[1]])[path[-1]]
+        if isinstance(value, str) and len(value) > limit:
+            gaps.add(path, dict(type="string", minLength=1, maxLength=limit))
+    if gaps:
+        prose = gaps.fill(prose, request, complete, dict(context, draft=prose))
+    for path, name, limit in fields:
+        target = prose if len(path) == 1 else prose["steps"][path[1]]
+        key = path[-1]
+        target[key] = slide_field(name, target[key], limit)
+    return prose
 
 
 def review_page(raw, title, data, request, complete, trace):
@@ -604,10 +648,11 @@ def review_page(raw, title, data, request, complete, trace):
 
         def check_section(page):
             diagnostics.stage("section validation")
-            question = lesson_text(page.get("question"), 250)
+            question = slide_field("question", page.get("question"), 250)
             if not guards.disjoint(previous, [" ".join(question.casefold().split())]):
                 diagnostics.problem("Repeated quiz")
                 raise ProseConflict("The quiz repeats an earlier question.")
+            slide_field("answer", page.get("answer"), 250)
             # Run the same provenance check as the final renderer while the
             # scoped prose replacement is still available. Keep the title fixed.
             fields = [page.get(k) for k in ("notes", "question", "answer", "example")]

@@ -681,7 +681,9 @@ def prepare(raw, data, title, need_title, detailed, request, complete, trace, *,
             fields["example"] = (1,420)
         for k,(low,high) in fields.items():
             if not _usable(raw.get(k),high,low):
-                gaps.add((k,), f"Slide {k}, {low}–{high} characters")
+                gaps.add((k,), dict(type="string", minLength=low, maxLength=high,
+                         description=f"Slide {k}. Use a concise sentence well within the limit. "
+                                     "Preserve assumptions, the teaching point and quiz alignment."))
     if data.get("illustrate") and not _usable(raw.get("scene"),360):
         gaps.add(("scene",), "Illustration description, up to 360 characters")
     if data.get("illustrate") and "imageCue" not in raw:
