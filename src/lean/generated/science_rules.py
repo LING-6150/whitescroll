@@ -9,6 +9,19 @@ SCIENCE_OUTPUTS = {
 }
 
 
+UNIFORM_LIMIT = 4096
+UNIFORM_MAGNITUDE = 1000000
+MAX_DIVISORS = 8
+
+
+def divisibility(lo, hi, all_of, ds):
+    if not (-UNIFORM_MAGNITUDE <= lo <= hi <= UNIFORM_MAGNITUDE and hi - lo < UNIFORM_LIMIT
+            and 1 <= len(ds) <= MAX_DIVISORS and all(0 < d <= UNIFORM_MAGNITUDE for d in ds)):
+        return None
+    matches = all if all_of else any
+    return [[x for x in range(lo, hi + 1) if matches(((x % d) == 0) for d in ds)], hi - lo + 1]
+
+
 def add(a, b):
     return (Fraction(a) + b)
 

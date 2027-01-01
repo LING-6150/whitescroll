@@ -188,6 +188,13 @@ def dispatch (subject op : String) (args : List Json) : Result := do
   | "geometry", "interior_turn", [a, b, x, y, plain] =>
     return toJson (Geometry.interiorTurn plane order 0
       (← rational a) (← rational b) (← rational x) (← rational y) (← plain.getBool?))
+  | "probability", "divisibility", [lower, upper, allOf, divisors] =>
+    let lo : Int ← fromJson? lower
+    let hi : Int ← fromJson? upper
+    let every ← allOf.getBool?
+    let ds : List Int ← fromJson? divisors
+    if !(Science.Uniform.domain lo hi ds) then return Json.null
+    return Json.arr #[toJson (Science.Uniform.favorable lo hi every ds), toJson (Science.Uniform.size lo hi)]
   | "geometry", "sample", [data] =>
     let values ← (← data.getArr?).toList.mapM rational
     let n := values.length

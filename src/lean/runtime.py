@@ -16,6 +16,9 @@ from .generated import gates_rules, library_rules, numerical_rules
 
 GATES = tuple(gates_rules.GATES)
 BAR_CHOICES = ("none", "min", "max")
+UNIFORM_LIMIT = science_rules.UNIFORM_LIMIT
+UNIFORM_MAGNITUDE = science_rules.UNIFORM_MAGNITUDE
+MAX_DIVISORS = science_rules.MAX_DIVISORS
 SAMPLE_LIMIT = geometry_rules.SAMPLE_LIMIT
 SAMPLE_QUERIES = tuple(geometry_rules.SAMPLE_QUERIES)
 MAX_BARS = 8
@@ -79,6 +82,28 @@ def _fraction(pair):
             or pair[1] <= 0):
         raise LeanError("Invalid rational result from Lean.")
     return Fraction(*pair)
+
+
+def divisibility(lower, upper, all_of, divisors):
+    """Enumerate the event once in the configured backend. Keep JSON booleans out of integers."""
+    if (type(all_of) is not bool or not isinstance(divisors, list)
+            or not 1 <= len(divisors) <= MAX_DIVISORS
+            or not all(type(x) is int and abs(x) <= UNIFORM_MAGNITUDE for x in (lower, upper, *divisors))):
+        raise ValueError(f"Use integer endpoints and 1–{MAX_DIVISORS} integer divisors within ±{UNIFORM_MAGNITUDE}.")
+    operands = (lower, upper, all_of, divisors)
+    if LEAN is None:
+        result = science_rules.divisibility(*operands)
+    else:
+        result = worker.call("probability", "divisibility", operands)
+    if result is None:
+        raise ValueError(f"Use positive divisors and an inclusive range of 1–{UNIFORM_LIMIT} integers.")
+    if (not isinstance(result, list) or len(result) != 2 or not isinstance(result[0], list)
+            or type(result[1]) is not int or result[1] != upper - lower + 1
+            or not 1 <= result[1] <= UNIFORM_LIMIT or len(result[0]) > result[1]
+            or not all(type(x) is int and lower <= x <= upper for x in result[0])
+            or any(a >= b for a, b in zip(result[0], result[0][1:]))):
+        raise LeanError("Invalid divisibility count from Lean.")
+    return result[0], result[1]
 
 
 def sample(values):

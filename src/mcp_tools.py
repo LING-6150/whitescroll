@@ -576,6 +576,8 @@ TOOLS = {
                            "for operations, formulas and conditions. Results are numerical approximations.",
                            library_schema(library.NUMERICAL), PYTHON_RESULT, library.python_call),
     "solve_science": Tool("For one list of observations use statistics with all requested queries in order. "
+                          "For a uniform integer draw use divisibility_probability with inclusive lower and "
+                          "upper bounds and allOf (every divisor) or anyOf (at least one). Supply original divisors only. "
                           "Compute amount, molarity, dilution, force, kinetic energy, constant acceleration, "
                           "linear equations, series_dc or parallel_dc. For parallel_dc supply volts and an "
                           "ordered ohms array for one resistor per branch. For branch and total currents use parallel_dc. "

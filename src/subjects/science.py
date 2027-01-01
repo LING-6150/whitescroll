@@ -280,6 +280,52 @@ def sample_values(args):
     return values
 
 
+def divisibility_probability(args):
+    """Uniform draw from a closed integer interval. Never accept a supplied event count."""
+    fields(args, "lower upper", "allOf anyOf")
+    require(("allOf" in args) != ("anyOf" in args), "Choose exactly one of allOf or anyOf.")
+    lower, upper = args["lower"], args["upper"]
+    every = "allOf" in args
+    divisors = args["allOf" if every else "anyOf"]
+    matches, total = rules.divisibility(lower, upper, every, divisors)
+    count = len(matches)
+    probability = Fraction(count, total)
+
+    # Keep each line within the board's 48-character text cells. Only the
+    # displayed list can be abbreviated. The full event determines the count.
+    lines = [f"Ω = [{lower}, {upper}] ∩ ℤ"]
+    predicate = (" ∧ " if every else " ∨ ").join(f"{d} ∣ x" for d in divisors)
+    event = "E = {x ∈ Ω | " + predicate + "}"
+    if len(event) > 48:
+        # Each step may be a separate spoken card, so keep every set intact.
+        domain = "D"
+        definition = "D = {" + ", ".join(map(str, divisors)) + "}"
+        if len(definition) <= 48:
+            lines.append(definition)
+        else:
+            # At most eight divisors with at most seven digits each.
+            lines.append("D₁ = {" + ", ".join(map(str, divisors[:4])) + "}")
+            lines.append("D₂ = {" + ", ".join(map(str, divisors[4:])) + "}")
+            domain = "(D₁ ∪ D₂)"
+        event = "E = {x ∈ Ω | " + ("∀" if every else "∃") + " d ∈ " + domain + ", d ∣ x}"
+    lines.append(event)
+    if not matches:
+        lines.append("E = ∅")
+    else:
+        members = ", ".join(map(str, matches[:10]))
+        if count > 10 or len(members) > 42:
+            lines.append(f"{matches[0]}, {matches[1]}, {matches[-1]} ∈ E")
+        else:
+            lines.append("E = {" + members + "}")
+    lines.append(f"|E| = {count}, |Ω| = {total}")
+    forms = dict.fromkeys((f"{count}/{total}", str(probability), display(probability)))
+    answer = "P(E) = " + " = ".join(forms)
+    percent = display(probability * 100)
+    if "/" not in percent and len(answer) + len(percent) + 4 <= 48:
+        answer += f" = {percent}%"
+    return dict(steps=lines, answer=answer)
+
+
 def statistics(args):
     """Show one labeled row per query in request order using exact arithmetic."""
     values = sample_values(args)
@@ -334,6 +380,8 @@ def solve(value):
     fields(value, "op title args")
     verbatim(value["title"], 110)
     op, args = value["op"], value["args"]
+    if op == "divisibility_probability":
+        return divisibility_probability(args)
     if op == "statistics":
         return statistics(args)
     if op == "parallel_dc":

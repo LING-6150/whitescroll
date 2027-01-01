@@ -685,6 +685,13 @@ def _review_inputs(source, proposal, contract, read, evidence, outputs, referenc
     if outputs:
         data["availableOutputs"] = outputs
     target_field = '"outputs":["..."],' if outputs else ''
+    if proposal["op"] == "divisibility_probability":
+        # Read the connective and every occurrence without exposing the proposed
+        # branch or array length. The same field comparison checks both.
+        data["inputs"] = ("Return lower, upper and one indexed field per original divisor in source order. "
+                          "Use allOf[0], allOf[1], ... for every divisor or a single divisor. "
+                          "Use anyOf[0], anyOf[1], ... for an inclusive union. "
+                          "Return unclear if uniform sampling or the required condition is unsupported.")
     reader = clarified_read("statement",
         (_TARGETS if outputs else "") +
         'Read the original request independently. A selected object in reference can supply '

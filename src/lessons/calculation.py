@@ -35,6 +35,8 @@ longer side. The calculator only shows arithmetic.
 Use density for mass in grams and volume in mL or cm³. Each mL is one cm³.
 Use volumeML for either volume unit. The ordinary lesson shows both g/mL and
 g/cm³ on its result card. Never put a unit in a format field.
+Use divisibility_probability for a uniform integer draw with a divisibility condition.
+Give the inclusive endpoints and original divisors. Let the worksheet count the outcomes.
 The kinetic energy worksheet explains the square law at fixed mass. The series_dc
 worksheet includes a labelled circuit, current, individual drops and their explanation
 for a single unmodified circuit. For a given voltage across parallel resistors,
@@ -115,6 +117,11 @@ Check the smallest valid sample and any overlap between positions before general
 A spoken question must state its own restrictions. For a rank comparison specify
 whether an item stays on the same side of the relevant positions after sorting.
 Do not infer unchanged ranks from the changed item's final position alone.
+For uniform sampling, distinguish the sample space from the event. With the same
+possible outcomes, explain which outcomes qualify under each rule. A relaxed rule
+can leave the probability unchanged. A strict increase requires additional matches.
+If the sample space changes, account for both counts, including the cases when
+every outcome qualifies or none do. Keep assumptions in the quiz itself.
 For symbolic problems, explain why a transformation is valid or how to check it.
 Present a useful method as one option. A sequence of steps that works does not
 establish that every method must follow that order. Before ruling out an alternative,
@@ -175,6 +182,11 @@ def _sample_principle(work, zh):
 
 def _principle(op, zh, readings=(), *, work=None):
     """Return the law and a conceptual check for a typed worksheet, independent of values."""
+    if op == "divisibility_probability":
+        return (("每个整数等可能。把符合条件的整数各数一次，再除以区间内整数的总数，两个端点都要计入。",
+                 "怎样从符合条件的整数个数求出概率？") if zh else
+                ("Each integer is equally likely. Count each match once and divide by the number of integers, including both endpoints.",
+                 "How do you turn the count of matching integers into a probability?"))
     if op == "parallel_dc":
         return (("各并联支路两端的电压相同。用 I = U/R 分别求各支路电流，再把它们相加得到电源总电流。",
                  "怎样从电源电压和各支路的电阻求出总电流？") if zh else
@@ -349,9 +361,9 @@ def _cards(result, layout, zh, *, op=None, work=None):
         steps.append(dict(say=say, label=label, fact=group, icon="-"))
     working = " · ".join(lines)
     answer = working
-    if op == "parallel_dc" and layout == "recall":
+    if op in ("parallel_dc", "divisibility_probability") and layout == "recall":
         # The cards and worked example already carry the full ordered calculation.
-        # Ask for the method so every branch fits even at the worksheet limit.
+        # Ask for the method so the answer fits even at the worksheet limit.
         question, answer = quiz, note
     if concept and layout != "recall" and "before" not in result:
         question = quiz

@@ -157,6 +157,83 @@ theorem direction_spec {A} (lt : A → A → Bool) (a b : A)
     (d = 1 ↔ lt a b = true) ∧ (d = -1 ↔ lt b a = true) ∧ (d = 0 ↔ a = b) := by
   cases h : lt a b <;> cases k : lt b a <;> simp [direction, equal, h, k] at asym ⊢
 
+namespace Uniform
+
+-- Bound enumeration and the native worker reply for an interactive worksheet.
+-- Even the longest list of signed endpoints fits the 64 KiB response limit.
+def limit : Nat := 4096
+def magnitude : Nat := 1000000
+def maxDivisors : Nat := 8
+
+def domain (lo hi : Int) (ds : List Int) : Bool :=
+  decide (- (magnitude : Int) ≤ lo ∧ lo ≤ hi ∧ hi ≤ magnitude ∧ hi - lo < limit ∧
+    1 ≤ ds.length ∧ ds.length ≤ maxDivisors) && ds.all (fun d => decide (0 < d ∧ d ≤ magnitude))
+
+def size (lo hi : Int) := (hi - lo + 1).toNat
+
+def space (lo hi : Int) : List Int :=
+  (List.range (size lo hi)).map (fun i : Nat => lo + (i : Int))
+
+def divides {A B : Type} (mod : A → A → A) (eq : A → A → B) (zero x d : A) :=
+  eq (mod x d) zero
+
+def hits (allOf : Bool) (ds : List Int) (x : Int) : Bool :=
+  let test := divides (· % ·) (· == ·) 0 x
+  if allOf then ds.all test else ds.any test
+
+def favorable (lo hi : Int) (allOf : Bool) (ds : List Int) :=
+  (space lo hi).filter (hits allOf ds)
+
+theorem mem_space (lo hi x : Int) : x ∈ space lo hi ↔ lo ≤ x ∧ x ≤ hi := by
+  simp only [space, size, List.mem_map, List.mem_range]
+  constructor
+  · rintro ⟨i, h, hx⟩
+    omega
+  · intro h
+    exact ⟨(x - lo).toNat, by omega, by omega⟩
+
+theorem mem_favorable (lo hi x : Int) (allOf : Bool) (ds : List Int) :
+    x ∈ favorable lo hi allOf ds ↔ lo ≤ x ∧ x ≤ hi ∧
+      (if allOf then ∀ d ∈ ds, d ∣ x else ∃ d ∈ ds, d ∣ x) := by
+  cases allOf <;> simp [favorable, mem_space, hits, divides, Int.dvd_iff_emod_eq_zero, and_assoc]
+
+-- Each eligible integer contributes exactly once, including when it
+-- satisfies several divisors in an inclusive union.
+theorem counts (lo hi : Int) (allOf : Bool) (ds : List Int) (h : lo ≤ hi) :
+    let xs := space lo hi
+    let ys := favorable lo hi allOf ds
+    xs.Nodup ∧ ys.Nodup ∧ xs.length = size lo hi ∧ 0 < xs.length ∧ ys.length ≤ xs.length := by
+  have unique : (space lo hi).Nodup := by
+    unfold space List.Nodup
+    rw [List.pairwise_map]
+    simp only [Int.add_right_inj, Int.ofNat_inj, ne_eq]
+    exact List.nodup_range
+  have len : (space lo hi).length = size lo hi := by simp [space]
+  exact ⟨unique, List.Pairwise.sublist List.filter_sublist unique, len,
+    by rw [len]; unfold size; omega, List.length_filter_le _ _⟩
+
+theorem probability_bounds (lo hi : Int) (allOf : Bool) (ds : List Int)
+    (h : domain lo hi ds) :
+    0 < size lo hi ∧ (favorable lo hi allOf ds).length ≤ size lo hi := by
+  simp only [domain, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨_, _, len, pos, bound⟩ := counts lo hi allOf ds h.1.2.1
+  exact len ▸ And.intro pos bound
+
+def python (bin : String → String → String → String) : String :=
+  let predicate := divides (bin "%") (bin "==") "0" "x" "d"
+  "UNIFORM_LIMIT = " ++ toString limit ++ "\n" ++
+  "UNIFORM_MAGNITUDE = " ++ toString magnitude ++ "\n" ++
+  "MAX_DIVISORS = " ++ toString maxDivisors ++ "\n\n\n" ++
+  "def divisibility(lo, hi, all_of, ds):\n" ++
+  "    if not (-UNIFORM_MAGNITUDE <= lo <= hi <= UNIFORM_MAGNITUDE and hi - lo < UNIFORM_LIMIT\n" ++
+  "            and 1 <= len(ds) <= MAX_DIVISORS and all(0 < d <= UNIFORM_MAGNITUDE for d in ds)):\n" ++
+  "        return None\n" ++
+  "    matches = all if all_of else any\n" ++
+  "    return [[x for x in range(lo, hi + 1) if matches(" ++ predicate ++ " for d in ds)], hi - lo + 1]\n\n\n"
+
+end Uniform
+
+
 def bin (op x y : String) := "(" ++ x ++ " " ++ op ++ " " ++ y ++ ")"
 def python : String :=
   let o := Ops.mk (bin "+") (bin "-") (bin "*")
@@ -167,6 +244,7 @@ def python : String :=
   "from fractions import Fraction\n\nEXPONENT_LIMIT = " ++ toString exponentLimit ++ "\n\n" ++
   "SCIENCE_OUTPUTS = {\n" ++
   "    'motion_1d': (('v', 'm/s', 'u + a t'), ('Δx', 'm', 'u t + a t² / 2')),\n}\n\n\n" ++
+  Uniform.python bin ++
   String.join (functions.map fun (name, f) =>
     "def " ++ name ++ "(a, b):\n    return " ++ f "Fraction(a)" "b" ++ "\n\n\n") ++
   "ARITHMETIC = (" ++ String.intercalate ", " (functions.map Prod.fst) ++ ")\n\n\n" ++

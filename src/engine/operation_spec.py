@@ -234,6 +234,14 @@ or if unsure which result is meant. """ + THEOREM_TEACHING,
     "linear_theorem": """formalize or prove a universally quantified linear equality or inequality.
 Call formalize_linear. Supply only domain, variables, assumptions and conclusion in args.
 For a numerical solution of one equation use linear_equation instead. """ + LINEAR_STATEMENT,
+    "divisibility_probability": """Probability of divisibility for a uniformly chosen integer.
+Use this operation when the favorable count must be derived. Supply inclusive integer endpoints
+lower, upper (within ±1000000, 1–4096 integers) and exactly one array of 1–8 positive integer
+divisors up to 1000000, in source order including repeats. Use allOf for simultaneous
+divisibility or a single divisor, anyOf for at least one (inclusive union). Never supply a
+derived common multiple, remainder, count or ratio. Shows the event, matching integers
+(abbreviated if long), both counts and the exact probability. Requires equal likelihood.
+Exclusive alternatives, weighted draws and additional constraints are outside this operation.""",
     "statistics": """Descriptive statistics or sorting of one sample without a plot.
 Return args with exactly two keys: values and work. values is a list of 1–12 original
 observations in source order, retaining duplicates. Do not sort or precompute them.
@@ -875,6 +883,7 @@ Generic arithmetic gives numerical working without a symbolic formula.
 For a formal linear proof or translation use formalize_linear. Never supply proof code.
 For a theorem walkthrough or the logical consequences of a supplied mathematical result
 use explain_theorem with op theorem_explanation.
+Use solve_science with divisibility_probability to count multiples in a uniform integer draw.
 Use solve_science for statistics, amount, molarity, dilution, net_force, kinetic_energy, motion_1d, linear_equation,
 series_dc and parallel_dc. Respect field units. Never supply an unstated physical constant.
 For a given ideal supply voltage and only unnamed series resistors with known
