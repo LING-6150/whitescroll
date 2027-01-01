@@ -194,3 +194,44 @@ These are development retests on exposed questions. They do not change a first-s
 Both native and generated runs passed 40 focused tests each, including both MCP client handshakes, tool and resource discovery, schema checks, valid calls and rejected controls. The Lean consistency check passed with the pinned vocabulary. The full unit run had 22 failures, 253 errors and 5 skips among 1,083 tests. All failing names were present in the earlier run. The browser interpreter's MCP integration run had one failure among 21 tests because a local test invokes the unregistered command `wb_reverse`. This command is unrelated to the sampling and geometry operations.
 
 The next assessment needs a fresh cohort. The most frequent causes of rejection in this run involved binding inputs, references, units and requested outputs. The individual judgments remain available for follow-up. Both supervision layers remain on.
+
+## Input mapping and multi-output smoke tests
+
+Independent review cleared the code in [3ff5bd9](https://github.com/LING-6150/whitescroll/commit/3ff5bd98802f8393feecb2b9e7febcc50447a6c0). These targeted reruns used previously seen questions. The original grades stand. Issue #48 stays open pending a fresh assessment with at least 20 of 30 in each model and entry point, with zero hard errors.
+
+### Hosted results
+
+Each cell gives the observed outcome and elapsed seconds. The two Chat columns cover the published source tree (workspace fingerprint prefix `844d021d1dbe`). The New class columns cover the same Lean rules on the indicated development builds. We used uncached requests from Chrome, generated guards, independent review, Beginner and Auto. DeepSeek Flash used high reasoning effort and an initial output cap of 16,384. GPT-6.2 Sol ran through the Codex plan adapter. A dash means this follow-up focused on New class.
+
+| Task | Flash Chat | Sol Chat | Flash New class | Sol New class |
+| --- | --- | --- | --- | --- |
+| Braking | Pass 4.25 | Pass 26.21 | 3/3 98.79 | 3/3 203.67 |
+| Endpoint from midpoint | Pass 5.47 | Pass 17.44 | 3/3 198.62 | 3/3 262.04 |
+| Ticket counts | Pass 9.24 | Pass 11.26 | 3/3 106.81 | 3/3 265.35 |
+| Limiting reagent | Pass 16.45 | Pass 32.00 | 3/3 139.94 | 3/3 320.28 |
+| Theatre seating | — | — | 3/3 268.0 | 3/3 216.4 |
+| Altitude and temperature | — | — | 2/3 225.1 | 3/3 314.5 |
+| Pie sector | — | — | 0/3 13.0 | 3/3 273.0 |
+| Dependent subtotal and total | — | — | 2/3 141.38 | 3/3 177.1 |
+
+The first three courses and the theatre, altitude and pie courses used `6c3c88b1a59f`. The chemistry course used `c9fd9bf738a2` after the format clarification. The final instructions also distinguish calculation order from display order. Both providers passed the Draw check with an intermediate result calculated first and displayed second. The course used a shorter equivalent prompt after the original exceeded the browser's 200-character input limit. Both overlength attempts are excluded. An intermediate Flash ticket Chat request timed out at 180 seconds before variable review, and three early exploratory timeouts remain in the local record.
+
+### What the checks establish
+
+* **Input binding.** For a two-variable linear system, two readings of the original source must agree on names, units, coefficient columns, equation totals and requested order. Equations can move with their right sides. The runtime recomputes the selected values before displaying them. Reversed order and asking for just one variable both worked.
+* **Completeness.** Lean can check an ordered selection of available results and supply both components for a supported operation. The new rules cover endpoint reflection and motion with constant acceleration. The model must still identify the requested quantities and premises. If both readings omit the same goal, checking agreement alone cannot recover it.
+* **Answer format.** One early chemistry response added a third output. Another had two correct results but the format reviewer rejected their names. The revised contract counts scalar components and keeps substance names with their amounts. It still rejects extra results. During a coordinate lesson, the independent check also caught a reversed direction of motion. A fresh rewrite passed.
+
+### Why the lessons stopped
+
+* **Theatre.** A rejection cited a field and an exact excerpt together. The old parser could not locate the citation, preventing a rewrite. The new parser checks both the field and the excerpt before allowing the normal rewrite and fresh review. Flash completed pages two and three after revisions.
+* **Altitude.** The Flash reviewer still disputed the goal on page three after the rewrite. It cited a claim about temperatures at the same altitude. The verdict supplied no explanation of which premise or inference it disputed. The evidence does not establish a mathematical error. The lesson stayed paused.
+* **Pie sector.** Flash stopped before page one. The two readings agreed on the values, units, absence of an explicit total and target sector but differed on the exact Chinese labels. An earlier run completed all three pages on both providers. This disagreement arose during input binding.
+* **Subtotal.** Flash spent the page-three generation budget on reasoning. A separate uncached API resume of the same interrupted stage finished in 103.58 seconds at a cap of 32,768. The original browser result remains 2/3. This retry tested recovery after truncation. It supplies no evidence that more tokens resolve a disagreement.
+* **Capacitors.** Both providers completed all three pages on an earlier targeted retry. The previously observed continuation disagreement did not recur in that run.
+
+### Verification and limits
+
+The pinned Lean consistency check passed. Independent comparisons agreed across native Lean, generated Python and Chrome on 336 vectors. The focused suite passed 48 tests on each backend, including both MCP handshakes. Of 1,089 tests in the full run, 22 failed, 253 errored and 5 were skipped. Every failing or erroring test name also appeared in the baseline. The browser interpreter's MCP run passed 20 of 21, with the existing unregistered `wb_reverse` invocation outstanding.
+
+The local index `tmp/recheck48/input-audit.html` links the selected runs, including earlier failures. The separate resume record is in `tmp/recheck48/depOrder/deepseek-flash/lessons/subtotal/resume-1.json`.
