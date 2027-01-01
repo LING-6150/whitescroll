@@ -1,6 +1,6 @@
 """Read-only subject indexes and shared rendering of exact and numerical worksheets."""
 from fractions import Fraction
-from math import isfinite, isqrt
+from math import isfinite, isqrt, pi
 
 from ..drawing.figures import fields, number, require
 from ..lean import runtime
@@ -10,6 +10,7 @@ from ..planner import verbatim
 from .calculations import display
 from . import reporting
 from .numerical import WORKSHEETS, KERNELS, NUMERICAL
+from .numerical._registry import PiFactors
 
 
 QUANTITIES = {op: tuple(p[0] for p in spec["inputs"]) for op, spec in WORKSHEETS.items()}
@@ -67,11 +68,15 @@ def _estimates(op, values):
     runtime.numerical_inputs(op, values)
     try:
         result = KERNELS[op](*values)
+        factors = None
+        if isinstance(result, PiFactors):
+            factors = result.values
+            result = tuple(pi * float(q) for q in factors)
     except ArithmeticError as exc:
         raise ValueError("Result outside numerical precision.") from exc
     require(isinstance(result, tuple) and len(result) == len(NUMERICAL[op]["outputs"])
             and all(type(x) is float and isfinite(x) for x in result), "Invalid numerical result.")
-    return result
+    return result, factors
 
 
 def evaluate(op, args):
@@ -83,13 +88,18 @@ def evaluate(op, args):
     values = [number(args[k]) for k in keys]
     require(all(10**12 % q.denominator == 0 for q in values), "Use at most twelve decimal places.")
     approximate = op in NUMERICAL
-    outputs = _estimates(op, values) if approximate else runtime.library(op, values)
+    if approximate:
+        outputs, factors = _estimates(op, values)
+    else:
+        outputs = runtime.library(op, values)
     readings = []
     for i,((symbol, unit, _), output) in enumerate(zip(spec["outputs"], outputs, strict=True)):
         unit = reporting.output_unit(spec,i,unit,length)
         if approximate:
             value = reporting.display_estimate(output, None)
             reading = dict(estimate=output)
+            if factors is not None and symbol not in rounding:
+                reading["piCoefficient"] = str(factors[i])
         else:
             factor, root = output
             value = exact_text(factor, root)
@@ -113,20 +123,34 @@ def formulas(op):
     return {symbol: f"{symbol} = {formula}" for symbol, _, formula in OUTPUTS[op]}
 
 
-def result_line(row, *, approximate=False):
+def result_line(row, *, approximate=False, compact=False):
     sign = "≈" if approximate else "="
     unit = " " + row["unit"] if row["unit"] else ""
     result = f"{row['symbol']} {sign} {row['value']}{unit}"
+    if "piCoefficient" in row:
+        q = Fraction(row["piCoefficient"])
+        exact = "0" if not q else ("π" if q.numerator == 1 else f"{q.numerator}π")
+        if q.denominator != 1:
+            exact += f"/{q.denominator}"
+        from ..lean.guards import SKETCH_CAPTION_LIMIT
+        equality = f"{row['symbol']} = {exact}{unit}"
+        combined = f"{result} ({equality})"
+        # Each measured result owns one caption. Keep the original estimate
+        # if even the rational form alone is too long for that caption.
+        if not compact or len(combined) <= SKETCH_CAPTION_LIMIT:
+            result = combined
+        elif len(equality) <= SKETCH_CAPTION_LIMIT:
+            result = equality
     if "rounded" in row:
         result += f" ≈ {row['rounded']}{unit}"
     return result
 
 
-def working(op, readings):
+def working(op, readings, *, compact=False):
     labels = formulas(op)
     lines = []
     for row in readings:
-        lines.extend([labels[row["symbol"]], result_line(row, approximate=op in NUMERICAL)])
+        lines.extend([labels[row["symbol"]], result_line(row, approximate=op in NUMERICAL, compact=compact)])
     return dict(answer=lines[-1], steps=lines[:-1])
 
 
@@ -143,14 +167,14 @@ def _givens(op, args):
     return givens
 
 
-def select_outputs(result, args, requested, *, include_givens=True):
+def select_outputs(result, args, requested, *, include_givens=True, compact=False):
     """Project verified worksheet readings by symbol. Never parse or recompute a displayed value."""
     from ..lean import guards
     op = result["op"]
     rows = {row["symbol"]: row for row in result["readings"]}
     require(requested and guards.selection(list(rows), requested), "Choose existing output symbols once.")
     readings = [rows[symbol] for symbol in requested]
-    lines = working(op, readings)
+    lines = working(op, readings, compact=compact)
     givens = _givens(op, args) if include_givens else []
     return dict(result, readings=readings, steps=givens + lines["steps"], answer=lines["answer"])
 

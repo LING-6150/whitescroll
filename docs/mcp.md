@@ -1350,6 +1350,16 @@ The `quadratic_roots` operation of `python_library` accepts real coefficients `a
 
 For a right triangle, call `python_library` with `op` set to `right_triangle` and supply the two positive lengths `legA` and `legB` in the same units. The worksheet labels the `hypotenuse` and `inradius` separately and returns both formulas. Both lengths use the input scale.
 
+For `circular_sector`, supply `radius` and `angleDeg` in degrees from 0 through 360.
+The unrounded output rows for arc length `s` and area `A` also include a
+`piCoefficient` rational string. Multiply it by π to get the exact measurement
+in the row's unit. The displayed equation gives the estimate followed by the exact form.
+A decimal rounding request for a symbol keeps just the requested decimal display
+and omits that symbol’s coefficient. A single drawing caption holds up to
+48 characters. When the combined form is longer, the drawing uses the exact form
+alone if it fits, then the estimate alone if needed. The full MCP and Chat text
+preserve the exact form and the estimate.
+
 Each numerical reading includes the floating-point `estimate` and a display string `value`. The reply identifies the calculation backend as `python`, sets `approximate` to true and records the backend for input and result checks in `guardBackend`. It checks declared bounds and agreement between the estimate and its default display. These checks cannot establish the accuracy of the floating-point function. All six modules work offline with the standard library. See [available calculations and numerical limits](lean-runtime.md#python-numerical-worksheets).
 
 ### Calculations on measurements

@@ -356,6 +356,10 @@ def affine(x, v, t):
     return (x + (v * t))
 
 
+def sector_factors(radius, share):
+    return ((radius * share) + (radius * share)), (radius * (radius * share))
+
+
 def sections(narrow, wide, left, half_height):
     return (left * half_height), (narrow * (half_height + half_height)), (((wide - narrow) - left) * half_height)
 

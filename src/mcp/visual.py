@@ -155,8 +155,8 @@ LIBRARY_RESULT = obj(op={"enum": list(library.LIBRARY)}, subject={"enum": list(l
 PYTHON_RESULT = obj(op={"enum": list(library.NUMERICAL)}, subject={"enum": list(library.PYTHON_SUBJECTS)},
                     backend={"const": "python"}, guardBackend={"enum": ["lean", "generated"]},
                     approximate={"const": True}, answer=STRING, steps=sequence(STRING, 1, 13),
-                    readings=sequence(obj(symbol=STRING, unit=STRING, value=STRING,
-                                          estimate={"type": "number"}), 1, 3))
+                    readings=sequence(optional(obj(symbol=STRING, unit=STRING, value=STRING,
+                                                   estimate={"type": "number"}), piCoefficient=STRING), 1, 3))
 
 
 def plot_schema():

@@ -99,6 +99,7 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
     return toJson (Geometry.endpointGap plane order l r span width gap)
   | "geometry", "spans_apart", [l, r, a, b, gap] =>
     return toJson (Geometry.spansApart plane order l r a b gap)
+  | "geometry", "sector_factors", [r, share] => return pair (Geometry.sectorFactors plane r share)
   | "geometry", "sections", [n, w, l, k] => return triple (Geometry.sections plane n w l k)
   | "geometry", "unit_normal", [t] => return triple (Geometry.unitNormal plane 1 t)
   | "geometry", "aligned", [a, b, p, q] => return toJson (Geometry.aligned order a b p q)

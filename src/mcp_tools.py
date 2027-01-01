@@ -619,7 +619,9 @@ TOOLS = {
     "python_library": Tool("Evaluate a numerical worksheet using the original measurements. Choose this tool "
                            "for a matching subset of results when the exact tool would require extra inputs. Use the declared "
                            "units, at most 12 decimal places and only supplied constants. Read whitescroll://python "
-                           "for operations, formulas and conditions. Results are numerical approximations. "
+                           "for operations, formulas and conditions. Results include estimates. For circular_sector "
+                           "give radius and angleDeg. Unrounded arc length s and sector area A also "
+                           "give exact multiples of π. "
                            "Optional args.report contains lengthUnit (shared length symbol or empty) and "
                            "rounding, a list of {symbol, places} with 0 to 9 decimal places per result.",
                            library_schema(library.NUMERICAL), PYTHON_RESULT, library.python_call),

@@ -425,6 +425,7 @@ def draw_orders(mode, ids):
 
 
 draw_weight = Rule("geometry", geometry_rules.draw_weight, 6, 2)
+sector_factors = Rule("geometry", geometry_rules.sector_factors, 2, 2)
 affine = Rule("geometry", geometry_rules.affine, 3, 1)
 motion_prefix = Rule("geometry", geometry_rules.motion_prefix, 5)
 sections = Rule("geometry", geometry_rules.sections, 4, 3)

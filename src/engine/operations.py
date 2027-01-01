@@ -500,6 +500,10 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confir
                                       cell=424, points=[x, 8 + (i + 0.5)*pitch]))
             marks.append(dict(type="text", color="blue", text=result["answer"], cell=720, points=[450,375]))
             return _figure(value["title"], marks)
+        if name == "python_library" and any("piCoefficient" in row for row in result["readings"]):
+            from ..subjects import library
+            result = library.select_outputs(result, value["args"],
+                                            [row["symbol"] for row in result["readings"]], compact=True)
         lines = result["steps"]
         require(all(len(s) <= 48 for s in [*lines, result["answer"]]),
                 "Calculation is too long for the board.")

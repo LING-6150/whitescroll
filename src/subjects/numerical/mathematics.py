@@ -1,7 +1,8 @@
 """Logarithms, normal probabilities and planar geometry."""
 from math import atan2, degrees, erfc, hypot, pi, sqrt, tan
 
-from ._registry import ln, worksheet
+from ...lean import runtime
+from ._registry import PiFactors, ln, worksheet
 
 
 @worksheet(("x₋", "", "(−b−√(b²−4ac))/(2a)"), ("x₊", "", "(−b+√(b²−4ac))/(2a)"))
@@ -60,5 +61,6 @@ def regular_polygon(sides, side):
 
 @worksheet(("s", "", "πrθ/180"), ("A", "", "πr²θ/360"))
 def circular_sector(radius, angleDeg):
-    """Arc length and area of a sector from radius and central angle in degrees"""
-    return pi * float(radius * angleDeg / 180), pi * float(radius**2 * angleDeg / 360)
+    """Arc length s and sector area A in terms of π from radius and central angle in degrees"""
+    share = runtime.ARITHMETIC["divide"](angleDeg, 360)
+    return PiFactors(runtime.sector_factors(radius, share))

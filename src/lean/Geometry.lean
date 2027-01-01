@@ -14,6 +14,11 @@ def radicand {A} (o : Ops A) (r h : A) := o.sub (o.mul r r) (o.mul h h)
 
 def affine {A} (o : Ops A) (x v t : A) := o.add x (o.mul v t)
 
+-- Coefficients of π in the arc length and area for a fraction of a full turn.
+def sectorFactors {A} (o : Ops A) (r share : A) :=
+  let scaled := o.mul r share
+  (o.add scaled scaled, o.mul r scaled)
+
 -- A perpendicular partition between parallel bases. The sides are
 -- independently specified by the overhang of the longer base on the left
 -- and the remaining width on the right. Height is supplied in half units.
@@ -104,6 +109,12 @@ def ops : Ops R := ⟨(· + ·), (· - ·), (· * ·)⟩
 theorem sector_degrees (total share part : R) (h : share * total = part) :
     affine ops 0 360 share * total = 360 * part := by
   simp only [affine, ops]
+  grind
+
+theorem sector_factors_correct (r angle share : R) (h : 360 * share = angle) :
+    let (arc, area) := sectorFactors ops r share
+    180 * arc = r * angle ∧ 360 * area = r * r * angle := by
+  simp only [sectorFactors, ops]
   grind
 
 -- Intersections with y = m*x + k reduce to roots of a single quadratic.
@@ -1357,6 +1368,7 @@ def python : String :=
   let checks := bars.map fun (key, test) =>
     "    '" ++ key ++ "': lambda a, b, value: " ++ test ++ ","
   let (w,h,area) := inset o "w" "h" "d"
+  let (sectorArc,sectorArea) := sectorFactors o "radius" "share"
   let (left,mid,right) := sections o "narrow" "wide" "left" "half_height"
   let factors := fun (rows : List (String × String × Nat)) => rows.map fun (name, family, factor) =>
     "    \"" ++ name ++ "\": (\"" ++ family ++ "\", " ++ toString factor ++ "),"
@@ -1448,6 +1460,7 @@ def python : String :=
   "def motion_prefix(start, rate, finish, cut, y):\n    return " ++
     motionPrefix o ord "0" "start" "rate" "finish" "cut" "y" ++ "\n\n\n" ++
   "def affine(x, v, t):\n    return " ++ affine o "x" "v" "t" ++
+  "\n\n\ndef sector_factors(radius, share):\n    return " ++ sectorArc ++ ", " ++ sectorArea ++
   "\n\n\ndef sections(narrow, wide, left, half_height):\n    return " ++ left ++ ", " ++ mid ++ ", " ++ right ++
   "\n\n\ndef aligned(a, b, p, q):\n    return " ++ aligned ord "a" "b" "p" "q" ++
   "\n\n\ndef between(s, b, r):\n    return " ++ between ord "s" "b" "r" ++

@@ -447,7 +447,7 @@ def solve(value):
     return finish(solution, "a x + b = c", f"x = ({display(c)} − ({b})) / ({a})")
 
 
-def worksheet_reading(op, args, outputs=None):
+def worksheet_reading(op, args, outputs=None, *, compact=False):
     if outputs is not None:
         choices = library.OUTPUT_CHOICES.get(op, ())
         require(isinstance(outputs, list) and 1 <= len(outputs) <= len(choices)
@@ -457,10 +457,11 @@ def worksheet_reading(op, args, outputs=None):
             result = dict(op=op, readings=library.evaluate(op, args)[0])
         else:
             result = solve(dict(op=op, title=op, args=args))
-        selected = library.select_outputs(result, args, outputs, include_givens=False)
+        selected = library.select_outputs(result, args, outputs, include_givens=False, compact=compact)
         return dict(steps=selected["steps"], answer=selected["answer"])
     if op in library.QUANTITIES:
-        return library.evaluate(op, args)[1]
+        rows, result = library.evaluate(op, args)
+        return library.working(op, rows, compact=True) if compact else result
     # Measured diagrams retain their complete ordered working and cue boundaries.
     result = solve(dict(op=op, title=op, args=args))
     return dict(steps=result["steps"], answer=result["answer"])
@@ -470,10 +471,10 @@ def worksheet(op, args, count, *, outputs=None, checked=None):
     """Each independent variable has a stable, selectable mark."""
     from ..drawing.figures import text
     if checked is None:
-        result = worksheet_reading(op, args, outputs)
+        result = worksheet_reading(op, args, outputs, compact=True)
     else:
         # Givens already have their own selectable marks on a measured page.
-        result = library.working(op, checked["readings"]) if "readings" in checked else checked
+        result = library.working(op, checked["readings"], compact=True) if "readings" in checked else checked
     inputs = [f"{input_label(op,k,args)} = {display(number(args[k]))}" for k in QUANTITIES[op]]
     rows = [*inputs, *result["steps"], result["answer"]]
     drawing = [text(200, 36+328*i/(len(rows)-1), label,

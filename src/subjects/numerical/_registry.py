@@ -1,5 +1,7 @@
 """Trusted numerical kernels share their argument order with the Lean declarations."""
+from fractions import Fraction
 from functools import wraps
+from typing import NamedTuple
 from inspect import signature
 from math import radians, sin, log, log1p
 
@@ -7,6 +9,11 @@ from ...lean.generated.numerical_rules import CONTRACTS, PRESENTATIONS
 
 KERNELS = {}
 NUMERICAL = {}
+
+
+class PiFactors(NamedTuple):
+    """Exact rational coefficients, before estimating the common factor π."""
+    values: tuple[Fraction, ...]
 
 
 def worksheet(*outputs):
