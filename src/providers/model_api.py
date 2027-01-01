@@ -186,10 +186,11 @@ class RemoteModel:
     key: str = field(repr=False)
     activity: Activity | None = field(default=None, repr=False, compare=False)
     lesson_index: int | None = field(default=None, kw_only=True)
+    truncations: int = field(default=0, kw_only=True)
 
     @property
     def output_limit(self):
-        return output_token_limit(self.provider, lesson_index=self.lesson_index)
+        return output_token_limit(self.provider, lesson_index=self.lesson_index, truncations=self.truncations)
 
     @property
     def identity(self):
@@ -545,13 +546,13 @@ def tokens(provider, response, *, visual_tools=False, verification_tool=None, on
                     stage = "Independent review" if verification_tool else "Planning"
                     if finished:
                         raise ModelError(f"{stage} received data after the tool call ended.")
+                    if reason not in (None, "tool_calls"):
+                        _record_stop(provider, reason, event, tool_started=call is not None or bool(parts))
+                        raise ModelError(f"{stage} stopped before completing the required tool call.")
                     if len(parts) > 1:
                         raise ModelError(f"{stage} returned multiple tool calls.")
                     if text.strip():
                         raise ModelError(f"{stage} returned text outside the required tool call.")
-                    if reason not in (None, "tool_calls"):
-                        _record_stop(provider, reason, event, tool_started=call is not None or bool(parts))
-                        raise ModelError(f"{stage} stopped before completing the required tool call.")
                     if parts:
                         if on_delta:
                             on_delta()

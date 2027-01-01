@@ -3,6 +3,7 @@ from contextlib import closing
 from copy import deepcopy
 import json
 
+from .. import lesson_diagnostics as diagnostics
 from ..drawing.figures import array, require
 from ..engine.completeness import Missing
 from ..lean.runtime import extends_path
@@ -81,6 +82,7 @@ def _check_structure(draft, revised, allowed):
 
 def read_page(data, complete, trace, *, compare_routes=False):
     """Read the current page independently of the slide proposal."""
+    diagnostics.stage("page requirements")
 
     def unique(pairs):
         result = dict(pairs)

@@ -162,8 +162,8 @@ KOKORO = CONFIG["kokoro"]
 SSD = CONFIG["ssd_kv"]
 
 
-def output_token_limit(provider, *, lesson_index=None):
-    """Budget each call by the validated page ordinal, including reviews and Resume."""
+def output_token_limit(provider, *, lesson_index=None, truncations=0):
+    """Increase only the stage that exhausted its allowance on this lesson request."""
     if provider != "deepseek":
         return MODEL_API["max_output_tokens"]
     base = MODEL_API["deepseek_max_output_tokens"]
@@ -171,7 +171,9 @@ def output_token_limit(provider, *, lesson_index=None):
         return base
     if not nonnegative(lesson_index):
         raise ValueError("Invalid lesson page index.")
-    return min(base * (lesson_index + 1), MODEL_API["deepseek_lesson_max_output_tokens"])
+    if not nonnegative(truncations):
+        raise ValueError("Invalid lesson truncation count.")
+    return min(base * (truncations + 1), MODEL_API["deepseek_lesson_max_output_tokens"])
 
 
 def runtime_path(name, override=None, base=ROOT):

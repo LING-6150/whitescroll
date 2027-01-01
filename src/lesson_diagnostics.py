@@ -46,6 +46,15 @@ def stage(name, *, operation=None):
             record["operation"] = operation
 
 
+def begin_call():
+    """Only the most recent provider call can report a length stop for Resume."""
+    record = _current.get()
+    if record is not None:
+        for field in ("finishReason", "tokenUsage", "toolStarted"):
+            record.pop(field, None)
+        return record["stage"]
+
+
 def problem(reason):
     """Only fixed descriptions from the rejecting branch. Never pass exception text."""
     record = _current.get()

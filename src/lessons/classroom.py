@@ -737,7 +737,7 @@ class Classroom:
             return
         yield from self.generate_with_model(kind, data, remote)
 
-    def generate_with_model(self, kind, data, remote=None, *, job=None):
+    def generate_with_model(self, kind, data, remote=None, *, job=None, budget=None):
         detailed = self.detailed or remote is not None
         request = request_for(kind, data, detailed, hosted=remote is not None)
         selected = kind == "chat" and object_question(data)
@@ -750,13 +750,13 @@ class Classroom:
         # Earlier headings still govern duplicate-title validation even when
         # checked diagram history replaces them in the model input.
         headings = data["outline"] if data.get("checkedLines") else None
-        # Bind the page to this request only. Nested reviews use the same completion
-        # function even when they replace the entire draft prompt.
+        # Bind the base limit once. A resumed stage can raise it for its own calls.
         cap = None
         if kind == "lesson" and isinstance(remote, RemoteModel) and remote.provider == "deepseek":
             remote = replace(remote, lesson_index=data["index"])
             cap = remote.output_limit
-        key = hashlib.sha256(encode([remote.identity if remote else None, request, headings, cap])).digest()
+        limits = list(budget.counts.items()) if budget else []
+        key = hashlib.sha256(encode([remote.identity if remote else None, request, headings, cap, limits])).digest()
         if kind != "chat":
             with self.lock:
                 hit = self.cache.get(key)
@@ -782,7 +782,12 @@ class Classroom:
                 self.planner.prefixes.activate(profile)
                 if job and job.cancelled:
                     raise InterruptedError
-            if job:
+            if budget:
+                def complete(req):
+                    model = budget.for_call(remote, req)
+                    trace["outputTokenCap"] = max(trace["outputTokenCap"], model.output_limit)
+                    return model.complete(req)
+            elif job:
                 complete = lambda req: completion(req, self.planner.key, job)
             else:
                 complete = remote.complete if remote else lambda req: completion(req, self.planner.key)

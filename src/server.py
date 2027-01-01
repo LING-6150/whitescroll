@@ -549,12 +549,16 @@ class Handler(BaseHTTPRequestHandler):
             identifier = self.headers.get(header)
             if identifier and len(identifier) <= 128:
                 job = LocalGeneration(identifier, background=kind == "lesson")
+        budget = None
+        if kind == "lesson" and remote and not isinstance(remote, CodexPlan) and remote.provider == "deepseek":
+            from .lessons.lesson_budget import LessonBudget
+            budget = LessonBudget(remote.identity, payload, self.headers.get("X-Whitescroll-Resume"))
         events = (PLANNER.generate(data, remote) if kind == "plan"
-                  else CLASSROOM.generate_with_model(kind, data, remote, job=job))
+                  else CLASSROOM.generate_with_model(kind, data, remote, job=job, budget=budget))
         chat_source = "model" if kind == "chat" else None
         with diagnostics.capture(kind == "lesson", payload.get("topic") if kind == "lesson" else None):
             if not job:
-                return self.stream_events(events, data, remote, chat_source=chat_source)
+                return self.stream_events(events, data, remote, chat_source=chat_source, budget=budget)
             finished = threading.Event()
             threading.Thread(target=self.watch_disconnect, args=(job, finished), daemon=True).start()
             try:
@@ -578,7 +582,7 @@ class Handler(BaseHTTPRequestHandler):
                 job.cancel()
             return
 
-    def stream_events(self, events, data, remote=None, *, chat_source=None):
+    def stream_events(self, events, data, remote=None, *, chat_source=None, budget=None):
         self.headers_for("application/x-ndjson", chat_source=chat_source)
         try:
             for event in events:
@@ -605,10 +609,12 @@ class Handler(BaseHTTPRequestHandler):
                 # Model IDs from arbitrary request headers must not be persisted.
                 model = remote.model if remote and (isinstance(remote, CodexPlan) or
                         remote.model in MODEL_CHOICES.get(provider, ())) else None
-                cap = (output_token_limit(provider, lesson_index=data.get("index"))
+                cap = (budget.cap if budget else output_token_limit(provider, lesson_index=data.get("index"))
                        if remote and provider != "codex-plan" else None)
                 entry = diagnostics.failure(data.get("index", 0) + 1, provider, category, model=model, cap=cap)
                 if entry:
+                    if budget:
+                        budget.paused(entry)
                     if not diagnostics.save(TMP / f"lesson-diagnostics-{PORT}.jsonl", entry):
                         self.log_error("Could not save lesson diagnostic %s", entry["id"])
                     event["diagnostic"] = entry

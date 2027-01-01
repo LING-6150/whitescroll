@@ -2,11 +2,13 @@ import {apiFetch} from '../shared/runtime.js';
 import {uid} from '../board/scene.js';
 import {modelHeaders} from '../models/model-settings.js';
 
-export async function stream(kind, data, signal, onEvent=()=>{}, {localOnly=false,backgroundId,interruptId}={}) {
+export async function stream(kind, data, signal, onEvent=()=>{}, {localOnly=false,backgroundId,interruptId,resumeId}={}) {
   const headers={'Content-Type':'application/json',Accept:'application/x-ndjson',
     'X-Whitescroll-Provider':'local',...(!localOnly&&modelHeaders())};
   if(localOnly)headers['X-Whitescroll-Local-Only']='1';
   if(backgroundId)headers['X-Whitescroll-Background']=backgroundId;
+  if(kind==='lesson'&&resumeId&&headers['X-Whitescroll-Provider']==='deepseek')
+    headers['X-Whitescroll-Resume']=resumeId;
   // A second question can arrive between slide attempts. A fresh ID lets
   // the server release a cancelled chat without targeting another slide.
   if(kind==='chat'&&!localOnly&&headers['X-Whitescroll-Provider']==='local')

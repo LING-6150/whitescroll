@@ -66,6 +66,9 @@ export function showLessonDiagnostic(error,saved,topic,background=false){
   if(d.lastReview)row('Last check',[d.lastReview.tool,d.lastReview.component,d.lastReview.state].filter(Boolean).join(' · '));
   row('Source',[d.provider,d.model].filter(Boolean).join(' · '));
   if(d.outputTokenCap)row('Output limit',d.outputTokenCap+' tokens');
+  if(d.resumeOutputTokenCap)
+    row('Retry limit',d.resumeOutputTokenCap+' tokens for the previously truncated stage on this slide'+
+      (d.resumeOutputTokenCap===d.outputTokenCap?' (maximum)':''));
   row('Elapsed',(d.elapsedMs/1000).toFixed(1)+' s');
   row('Reference',d.id);
   const copy=get('copyDiagnostic');

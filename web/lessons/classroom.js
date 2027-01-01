@@ -1253,14 +1253,16 @@ export function classroom(ui) {
   // Keep diagnostics out of saved, shared and exported classes.
   const failures=new WeakMap(),openingIssue=$('openingIssue');
   // Until opened or dismissed, a background pause belongs to its own class.
-  let failedBackground=null;
+  let failedBackground=null,openingRetry=null;
   const progressOwner=()=>buildingOwner||failedBackground||book();
   function clearOpeningIssue(){
+    openingRetry=null;
     openingIssue.hidden=true;
     openingIssue.onclick=null;
   }
   function showOpeningIssue(owner){
     const issue=failures.get(owner);
+    openingRetry=issue;
     openingIssue.hidden=false;
     openingIssue.onclick=()=>showLessonDiagnostic(issue,0,owner.topic);
   }
@@ -1301,7 +1303,7 @@ export function classroom(ui) {
     preview.scrollTop=0;
   }
 
-  async function makeSlide(owner, signal, previewSignal, teaching){
+  async function makeSlide(owner, signal, previewSignal, teaching, retry){
     const index=owner.completed,state=owner===book()?ui.state():owner.state;
     if(owner.resumedDraft){
       const outline=ui.draftOutline(owner,state);
@@ -1499,7 +1501,8 @@ export function classroom(ui) {
       background=attempt;
       const size=value=>new TextEncoder().encode(JSON.stringify(value)).length;
       performance.mark("whitescroll.lesson.submit",{detail:{index,requestBytes:size(request)}});
-      attempt.done=stream('lesson',request,signal,receive,{backgroundId:attempt.id});
+      const resumeId=retry?.page===index+1&&retry.resumeOutputTokenCap?retry.id:undefined;
+      attempt.done=stream('lesson',request,signal,receive,{backgroundId:attempt.id,resumeId});
       try{
         const response=await attempt.done;
         if(response.event==='interrupted'){
@@ -1559,7 +1562,7 @@ export function classroom(ui) {
     return {page,autoplay,imageId};
   }
 
-  async function build(owner,controller){
+  async function build(owner,controller,retry){
     const signal=controller.signal,teaching=teachingClasses.has(owner);
     let error='',retryOpening=false;
     try{
@@ -1578,7 +1581,7 @@ export function classroom(ui) {
         const previewController=new AbortController();
         let slide;
         const previewSignal=AbortSignal.any([signal,previewController.signal]);
-        try{slide=await makeSlide(owner,signal,previewSignal,teaching);}
+        try{slide=await makeSlide(owner,signal,previewSignal,teaching,retry);}
         finally{previewController.abort();}
         signal.throwIfAborted();
         liveSlide.open=false;
@@ -1654,7 +1657,7 @@ export function classroom(ui) {
           if(!owner.completed&&dialog.open)showOpeningIssue(owner);
         }
         if(dialog.open){
-          retryOpening=!owner.completed&&!!preview.dataset.started;
+          retryOpening=!owner.completed&&!!(preview.dataset.started||err.diagnostic?.resumeOutputTokenCap);
           $('classStatus').textContent=err.message;
           if(retryOpening&&!$('previewArt').src)$('previewRender').textContent='';
         }else{
@@ -1675,7 +1678,7 @@ export function classroom(ui) {
         $('editClass').hidden=!retryOpening;
         $('createClass').textContent=retryOpening?'Retry slide':'Create class';
         liveSlide.open=false;
-        preview.hidden=teaching||!retryOpening;
+        preview.hidden=teaching||!retryOpening||!preview.dataset.started;
         showProgress(error);
       }
     }
@@ -1683,6 +1686,7 @@ export function classroom(ui) {
   function start(owner) {
     if (job) return;
     failedBackground=null;
+    const retry=(owner.completed?failures.get(owner):openingRetry)?.diagnostic;
     failures.delete(owner);
     clearOpeningIssue();
     paused = false;
@@ -1697,7 +1701,7 @@ export function classroom(ui) {
     liveSlide.open=false;
     $('createClass').disabled = true;
     showProgress();
-    build(owner,job);
+    build(owner,job,retry);
   }
   // Commit the proposed list and selection before touching the active
   // board, its undo stack or the background job for the previous class.
@@ -1895,6 +1899,7 @@ export function classroom(ui) {
       showSetup();
       $('classStatus').textContent=failures.get(owner).message;
       showOpeningIssue(owner);
+      if(openingRetry?.diagnostic?.resumeOutputTokenCap)$('createClass').textContent='Retry slide';
       dialog.showModal();
       return showProgress();
     }
