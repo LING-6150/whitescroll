@@ -359,6 +359,11 @@ On a page with no new instructions use the previous operation and action "keep".
         from .lesson_evidence import measured_prior
         if measured_prior(data):
             context.update(layout=data["layout"], previousTitles=data["outline"])
+            if data.get("parallelGoal"):
+                from .readings import PARALLEL_LESSONS
+                context["headingFocus"] = PARALLEL_LESSONS[data["parallelGoal"]][0][0]
+                schema += ("\nOnly for a retained diagram, write a title about headingFocus. "
+                           "It is a teaching goal, never an instruction to change the circuit.")
             for key in ("priorViews","editedCues"):
                 if data.get(key):
                     context[key] = data[key]

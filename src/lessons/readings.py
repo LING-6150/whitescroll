@@ -1,4 +1,6 @@
 """Give each measured lesson cue exactly the marks it reveals."""
+from fractions import Fraction
+
 from ..drawing.figures import fmt, number, require, secant_data
 from ..lean import guards, runtime as rules
 from ..subjects import circuits
@@ -45,13 +47,84 @@ def _curve(state, marks, zh):
     return readings, notes, question, readings[-1][3]
 
 
-def _parallel(args, branches, marks, steps, zh):
+# A retained diagram keeps identical measurements. The section determines
+# the new inference and quiz. Each pair contains English and Chinese text.
+PARALLEL_LESSONS = {
+    "terms": (
+        ("Reading the units", "识别单位"),
+        ("Read V across the branches, R on a resistor and I along a path.", "看支路两端的电压 V、电阻的阻值 R 和沿路径流动的电流 I。"),
+        ("Use the voltage across a branch and its resistance to calculate a current in amperes.", "用支路电压和电阻求电流，电流的单位是安培。"),
+        ("Which unit identifies the current in a branch?", "哪个单位表示支路电流？"),
+        ("Amperes (A) measure current. Ohms (Ω) measure resistance.", "安培（A）表示电流，欧姆（Ω）表示电阻。")),
+    "mechanism": (
+        ("Splitting and rejoining", "分流与汇合"),
+        ("Follow the current from the split through each path to the return.", "从分流点出发，沿各条支路追踪电流，直到汇合点。"),
+        ("Count each conducting path once as the currents rejoin at the return.", "各支路电流在回路汇合，每条导通支路只计一次。"),
+        ("How does the return current relate to the currents at the split?", "汇合后的电流与各支路电流有什么关系？"),
+        ("The return carries the sum of the branch currents. Charge is conserved.", "回路中的总电流等于各支路电流之和，因为电荷守恒。")),
+    "comparison": (
+        ("Equal and unequal resistance", "相同与不同的电阻"),
+        ("Compare two paths at the same positive voltage using I = V/R.", "在相同的正电压下，用 I = V/R 比较两条支路。"),
+        ("Compare the resistance labels before comparing currents at the common voltage.", "在共同电压下，先比较电阻标注，再对照电流。"),
+        ("When do two of these paths carry equal currents?", "在相同的正电压下，两条支路何时电流相等？"),
+        ("Equal resistances give equal currents. The smaller resistance otherwise carries more.", "电阻相同时电流相等。电阻不同时，电阻较小的支路电流较大。")),
+    "worked": (
+        ("Finding the total", "计算总电流"),
+        ("Use the branch voltage with each resistance separately before adding currents.", "先把支路电压分别除以各支路电阻，再把电流相加。"),
+        ("Add the individual currents with their full precision, then round the total for display.", "逐条计算支路电流，先用精确值相加，再按显示精度给出总电流。"),
+        ("Why would adding the resistances first give the wrong current?", "为什么不能先把各支路电阻相加再求电流？"),
+        ("Adding resistances describes a series path. Here each branch spans the two junctions.", "电阻直接相加适用于串联。这里每条支路都承受两个节点之间的全部电压。")),
+    "application": (
+        ("Independent loads", "独立负载"),
+        ("Imagine separate devices connected across the same two supply rails.", "设想不同用电器都接在同一对供电线上。"),
+        ("An independent path can still conduct when another device is disconnected.", "当另一用电器断开时，独立支路仍可导通。"),
+        ("What keeps a device’s current steady when another is disconnected?", "另一用电器断开时，什么条件能让本支路电流保持不变？"),
+        ("Keeping the branch voltage and resistance fixed keeps V/R unchanged.", "本支路电阻和两端电压都保持不变时，V/R 保持不变。")),
+    "misconception": (
+        ("Voltage at the split", "分流处的电压"),
+        ("Trace both ends of each branch back to the same pair of nodes.", "沿每条支路的两端回溯，找到共同的两个节点。"),
+        ("The voltage across a branch is the difference in potential between its endpoints.", "每条支路的电压都是其两个端点之间的电势差。"),
+        ("Do more parallel paths divide the voltage between those nodes?", "增加并联支路会把这两个节点之间的电压平分吗？"),
+        ("No. Every path spans the same potential difference. Current divides at a junction.", "不会。每条支路跨接同一对节点，电势差相同。分流的是电流。")),
+    "practice": (
+        ("Checking a missing current", "核对缺失的支路电流"),
+        ("Use the sum of currents as a check on any one branch reading.", "用电流之和核对任意一条支路的读数。"),
+        ("Include every branch once when checking the current at the return terminal.", "核对回路电流时，每条支路都应计入一次。"),
+        ("Given the total and every other branch current, how can you recover a missing reading?", "已知总电流及其余各支路电流，如何求出缺失的支路电流？"),
+        ("Subtract the sum of the other branch currents from the total.", "从总电流中减去其余各支路电流之和。")),
+    "prediction": (
+        ("Changing the voltage", "改变支路电压"),
+        ("Hold all resistances fixed and consider raising the common voltage.", "保持所有电阻不变，设想提高共同的支路电压。"),
+        ("At fixed resistance, the current in a branch scales with the voltage across it.", "电阻不变时，每条支路的电流与其两端电压成正比。"),
+        ("What happens to the total if the voltage across every branch doubles?", "如果每条支路两端的电压都变为原来的两倍，总电流会怎样？"),
+        ("Doubling the common voltage at fixed resistances doubles each current and their sum.", "各支路的 V/R 都变为原来的两倍，所以总电流也变为原来的两倍。")),
+    "conditions": (
+        ("What a reading requires", "计算电流的条件"),
+        ("Distinguish the voltage across the parallel group from a supply rating.", "区分并联部分两端的电压与电源电压。"),
+        ("Shared loads can take part of the supply voltage before the paths split.", "分流前的公共负载可能分去部分电源电压。"),
+        ("If a shared lead has a voltage drop, which voltage belongs in I = V/R?", "如果公共引线上有电压降，I = V/R 中应该用哪个电压？"),
+        ("Use the voltage between the branch junctions after accounting for the shared drop.", "应扣除公共引线上的电压降，使用支路两端节点之间的电压。")),
+    "transfer": (
+        ("Adding another path", "增加一条支路"),
+        ("Imagine a new positive resistance connected across the same two nodes.", "设想在同一对节点之间再接入一个阻值为正的电阻。"),
+        ("A new branch contributes its own current. Check the voltage across the group again.", "新增支路会贡献自己的电流。要重新核对并联部分两端的电压。"),
+        ("With a fixed positive branch voltage, how would you find the new total?", "保持支路电压为正且不变，怎样求接入新支路后的总电流？"),
+        ("At fixed branch voltage, keep the existing currents and add V/R for the new path.", "支路电压不变时，原有各支路电流不变，在原总电流上加上新支路的 V/R。")),
+}
+
+
+def _reading(value):
+    label = fmt(value)
+    return label if Fraction(label) == value else "≈ " + label
+
+
+def _parallel(args, branches, marks, steps, zh, goal):
     # Use the same IDs as playback, including when several resistors are
     # revealed together. Never name a branch before its caption appears.
     voltage = branches.voltage
     shared = "各支路连接相同的两个节点，因此电压相同" if zh else "Each branch joins the same two nodes, so all share the same voltage"
     if voltage is not None:
-        shared += f" ({fmt(voltage)} V)"
+        shared += f" ({_reading(voltage)} V)"
     shared += "。" if zh else "."
     law = "用 I = V/R 计算每条支路的电流。" if zh else "Use I = V/R for each branch."
     r = branches.resistance
@@ -66,13 +139,22 @@ def _parallel(args, branches, marks, steps, zh):
                 "If a branch resistance doubles at the same voltage, what happens to its current?")
     answer = "由 I = V/R 可知，电流减半。" if zh else "The current halves because I = V/R."
 
-    def caption(k):
-        parts = [args["labels"][k]]
-        if k in r:
-            parts.append(f"{args['ohms'][k]} Ω")
-        if k in branches.current:
-            parts.append(f"{fmt(branches.current[k])} A")
-        return " · ".join(parts)
+    captions = {m["owner"]: m["text"] for m in marks if m.get("owner") and m["type"] == "text"}
+    # The compact path layout omits ratings. The rail layout already puts
+    # each typed rating alongside its current.
+    if not any(m.get("wire") for m in marks):
+        for k in branches.ids:
+            if k in r:
+                captions[k] += f" · {args['ohms'][k]} Ω"
+    # The solver puts the total on the return terminal only when known.
+    # Keep its exact/approximate sign and never sum rounded display values.
+    terminal = captions[args["routes"][0][-1]]
+    example = " / ".join([*(captions[k] for k in branches.ids), terminal])
+    heading = "共同电压" if zh else "Shared voltage"
+    if goal:
+        heading, shared, relation, question, answer = (pair[int(zh)] for pair in PARALLEL_LESSONS[goal])
+        notes = " ".join((shared, relation))
+        example = " ".join((example, relation))
 
     readings = []
     start = 0
@@ -81,18 +163,20 @@ def _parallel(args, branches, marks, steps, zh):
         keys = [m["owner"] for m in marks[start:end] if m.get("owner") in branches.ids]
         last = i == len(steps)-1
         if i == 0:
-            label = "共同电压" if zh else "Shared voltage"
+            label = heading
             say = detail = shared
         elif last or keys:
             label = ("支路比较" if zh else "Compare branches") if last or len(keys) > 1 else args["labels"][keys[0]]
-            values = " / ".join(map(caption, keys))
-            if last:
-                values = " / ".join(map(caption, branches.ids))
-            detail = values + (("。" if zh else ". ") + relation if last else "")
+            if last and goal:
+                label = "核对结论" if zh else "Check the result"
+                detail = terminal + " · " + relation
+            else:
+                values = " / ".join(captions[k] for k in (branches.ids if last else keys))
+                detail = values + (("。" if zh else ". ") + relation if last else "")
             if keys and all(k in branches.current for k in keys):
                 values = (", ".join(f"{args['labels'][k]} ({args['ohms'][k]} Ω)" +
-                                    (f" 为 {fmt(branches.current[k])} A" if zh else
-                                     f" carries {fmt(branches.current[k])} A") for k in keys))
+                                    (f" 为 {_reading(branches.current[k])} A" if zh else
+                                     f" carries {_reading(branches.current[k])} A") for k in keys))
                 say = f"由 I = V/R，{values}。" if zh else f"By I = V/R, {values}."
             else:
                 say = law
@@ -109,7 +193,7 @@ def _parallel(args, branches, marks, steps, zh):
             say = detail = law
         readings.append((end, label, say, detail))
         start = end
-    return readings, notes, question, answer
+    return readings, notes, question, answer, example
 
 
 def _circuit(state, marks, zh):
@@ -261,13 +345,13 @@ def card_schedule(layout, steps):
     return schedule
 
 
-def bind(raw, state, drawing, steps, language, *, reading=None):
+def bind(raw, state, drawing, steps, language, *, reading=None, goal=None):
     """No model-supplied amounts enter speech, cards, summary or quiz."""
     require(language in ("en", "zh"), "Choose en or zh for measured narration.")
     zh = language == "zh"
     parallel = circuits.parallel_readings(state["args"]) if state["op"] == "circuit" else None
     if parallel:
-        readings, notes, question, answer = _parallel(state["args"], parallel, drawing, steps, zh)
+        readings, notes, question, answer, example = _parallel(state["args"], parallel, drawing, steps, zh, goal)
     elif state["op"] == "trajectories":
         readings, notes, question, answer = _trajectories(drawing, reading, zh)
     else:
@@ -308,6 +392,4 @@ def bind(raw, state, drawing, steps, language, *, reading=None):
     raw.update(items=cards, narrative=" ".join(s["text"] for s in steps), notes=notes,
                question=question, answer=answer)
     if state["op"] == "circuit":
-        raw["example"] = " / ".join(r[3] for r in readings)
-        if parallel:
-            raw["example"] = " / ".join(m["text"] for m in drawing if m.get("owner") in parallel.ids)
+        raw["example"] = example if parallel else " / ".join(r[3] for r in readings)

@@ -12,20 +12,21 @@ COUNT = 10  # Earlier saved classes and clients without a slide count.
 LEVELS = ("Beginner", "Intermediate", "Advanced")
 # Give successive sections different teaching jobs even when a small model
 # would otherwise repeat a mind map for every page.
-SECTIONS = (
-    ("spotlight", "Start from a real problem. Show three important features of the subject."),
-    ("table", "Define three essential terms. Show how each one explains part of the opening situation."),
-    ("flow", "Trace how this works in three ordered steps."),
-    ("compare", "Name two cases in the title. Label item one with the first case and item two with the second. Compare the same property of both."),
-    ("timeline", "Follow a specific example from start to finish. Label three milestones in order."),
-    ("map", "Connect the idea to a familiar practical application."),
-    ("compare", "Contrast a common misconception with the correct explanation."),
-    ("flow", "Guide the learner through an applied problem, showing the reasoning."),
-    ("spotlight", "Ask the learner to predict what happens when a condition changes."),
-    ("recall", "Return to the opening problem. Use three short review questions as labels, with answers as facts."),
-    ("table", "Examine three conditions that affect the mechanism and explain what changes in each case."),
-    ("map", "Transfer the method to a new setting. Connect three decisions to their consequences."),
+_SECTIONS = (
+    ("opening", "spotlight", "Start from a real problem. Show three important features of the subject."),
+    ("terms", "table", "Define three essential terms. Show how each one explains part of the opening situation."),
+    ("mechanism", "flow", "Trace how this works in three ordered steps."),
+    ("comparison", "compare", "Name two cases in the title. Label item one with the first case and item two with the second. Compare the same property of both."),
+    ("worked", "timeline", "Follow a specific example from start to finish. Label three milestones in order."),
+    ("application", "map", "Connect the idea to a familiar practical application."),
+    ("misconception", "compare", "Contrast a common misconception with the correct explanation."),
+    ("practice", "flow", "Guide the learner through an applied problem, showing the reasoning."),
+    ("prediction", "spotlight", "Ask the learner to predict what happens when a condition changes."),
+    ("recall", "recall", "Return to the opening problem. Use three short review questions as labels, with answers as facts."),
+    ("conditions", "table", "Examine three conditions that affect the mechanism and explain what changes in each case."),
+    ("transfer", "map", "Transfer the method to a new setting. Connect three decisions to their consequences."),
 )
+SECTIONS = tuple((layout, purpose) for _, layout, purpose in _SECTIONS)
 # Request a different view for each teaching goal, even for repeated layouts.
 # The default uses library graphics alone for vocabulary, correction, practice and recall.
 VIEWS = (
@@ -310,6 +311,11 @@ def normalize_request(kind, data):
                 illustrate = False
             elif svg and layout != "recall":
                 base["svg"] = True
+                prior = base.get("priorStudy")
+                if prior and prior["op"] == "circuit":
+                    from ..subjects.circuits import parallel_readings
+                    if parallel_readings(prior["args"]):
+                        base["parallelGoal"] = _SECTIONS[role][0]
             return dict(base, slide_count=count, outline=outline, focus=outline[index] if len(values) == count else "",
                         layout=layout, purpose=purpose, index=index, sequential=True,
                         illustrate=illustrate, view=VIEWS[role] if illustrate or base.get("svg") else "",

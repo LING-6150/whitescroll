@@ -360,7 +360,8 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                             reading = None
                             if study["op"] == "trajectories":
                                 reading = calculation.track_reading(study, title, language, trace)
-                            bind(raw, study, drawing, steps, language, reading=reading)
+                            goal = data.get("parallelGoal") if contract and contract.get("action") == "keep" else None
+                            bind(raw, study, drawing, steps, language, reading=reading, goal=goal)
                             require_example = True
                     except (ValueError, TypeError, ArithmeticError) as exc:
                         raise SlideError("Invalid study. " + str(exc)) from None
