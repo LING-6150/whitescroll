@@ -872,9 +872,11 @@ compare the separate secants. Only a tangent entry means the tangent was drawn."
         return dict(request, grammar=grammar, messages=[
             {"role": "system", "content": instructions},
             {"role": "user", "content": as_text(context)}])
+    # Retain the page index for budgeting without changing legacy model inputs.
+    context = {k: v for k, v in data.items() if k != "index"}
     return dict(request, grammar=lesson_grammar(data["layout"], detailed),
                 messages=[{"role": "system", "content": LESSON + (DETAILED if detailed else "")},
-                          {"role": "user", "content": as_text(data)}])
+                          {"role": "user", "content": as_text(context)}])
 
 
 def compact_study(data):

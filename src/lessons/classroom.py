@@ -1,6 +1,7 @@
 """Variable-length classes and page-aware tutoring, sharing the diagram planner's slot."""
 from collections import OrderedDict
 from contextlib import closing, nullcontext
+from dataclasses import replace
 from itertools import chain
 import hashlib
 import json
@@ -8,6 +9,7 @@ import re
 import threading
 
 from .. import lesson_diagnostics as diagnostics
+from ..providers.model_api import RemoteModel
 from ..drawing.drawing_commands import sketch_stroke, slide_drawing
 from .lesson_events import COUNT_PREFIX, slide_events
 from .lesson_prompts import (
@@ -748,7 +750,13 @@ class Classroom:
         # Earlier headings still govern duplicate-title validation even when
         # checked diagram history replaces them in the model input.
         headings = data["outline"] if data.get("checkedLines") else None
-        key = hashlib.sha256(encode([remote.identity if remote else None, request, headings])).digest()
+        # Bind the page to this request only. Nested reviews use the same completion
+        # function even when they replace the entire draft prompt.
+        cap = None
+        if kind == "lesson" and isinstance(remote, RemoteModel) and remote.provider == "deepseek":
+            remote = replace(remote, lesson_index=data["index"])
+            cap = remote.output_limit
+        key = hashlib.sha256(encode([remote.identity if remote else None, request, headings, cap])).digest()
         if kind != "chat":
             with self.lock:
                 hit = self.cache.get(key)
@@ -764,6 +772,8 @@ class Classroom:
             yield {"event": "interrupted"}
             return
         result, trace = None, {}
+        if cap is not None:
+            trace["outputTokenCap"] = cap
         try:
             if job and job.cancelled:
                 raise InterruptedError

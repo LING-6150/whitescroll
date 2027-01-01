@@ -185,6 +185,11 @@ class RemoteModel:
     model: str
     key: str = field(repr=False)
     activity: Activity | None = field(default=None, repr=False, compare=False)
+    lesson_index: int | None = field(default=None, kw_only=True)
+
+    @property
+    def output_limit(self):
+        return output_token_limit(self.provider, lesson_index=self.lesson_index)
 
     @property
     def identity(self):
@@ -216,7 +221,7 @@ class RemoteModel:
                 verification_component=None):
         spec = PROVIDERS[self.provider]
         endpoint = spec.endpoint.format(self.model)
-        limit = output_token_limit(self.provider)
+        limit = self.output_limit
         system, turns = messages[0]["content"], messages[1:]
         headers = {"Content-Type": "application/json", "Accept": "text/event-stream", **self.auth_headers()}
         if self.provider == "claude":

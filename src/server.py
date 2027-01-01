@@ -605,7 +605,8 @@ class Handler(BaseHTTPRequestHandler):
                 # Model IDs from arbitrary request headers must not be persisted.
                 model = remote.model if remote and (isinstance(remote, CodexPlan) or
                         remote.model in MODEL_CHOICES.get(provider, ())) else None
-                cap = output_token_limit(provider) if remote and provider != "codex-plan" else None
+                cap = (output_token_limit(provider, lesson_index=data.get("index"))
+                       if remote and provider != "codex-plan" else None)
                 entry = diagnostics.failure(data.get("index", 0) + 1, provider, category, model=model, cap=cap)
                 if entry:
                     if not diagnostics.save(TMP / f"lesson-diagnostics-{PORT}.jsonl", entry):

@@ -59,6 +59,7 @@ SCHEMA = {
         "deepseek_claim_effort": lambda v: v in ("low", "high", "max"),
         "timeout_seconds": integer(1, 3600), "max_output_tokens": integer(256, 65536),
         "deepseek_max_output_tokens": integer(256, 65536),
+        "deepseek_lesson_max_output_tokens": integer(256, 65536),
     },
     "qwen": {
         "model": lambda v: nonempty(v) and (v in ("auto", "compact", "quality", "fast")
@@ -116,6 +117,8 @@ def load(path):
             api.setdefault("tool_idle_seconds", 30)
             api.setdefault("max_output_tokens", 8192)
             api.setdefault("deepseek_max_output_tokens", api["max_output_tokens"])
+            # Preserve the fixed cap of existing profiles until a lesson ceiling is specified.
+            api.setdefault("deepseek_lesson_max_output_tokens", api["deepseek_max_output_tokens"])
             api.setdefault("deepseek_reasoning_effort", "high")
             api.setdefault("deepseek_claim_effort", api["deepseek_reasoning_effort"])
             models = api.setdefault("models", {})
@@ -159,9 +162,16 @@ KOKORO = CONFIG["kokoro"]
 SSD = CONFIG["ssd_kv"]
 
 
-def output_token_limit(provider):
-    """Use the request's provider for both the upstream cap and the pause report."""
-    return MODEL_API["deepseek_max_output_tokens" if provider == "deepseek" else "max_output_tokens"]
+def output_token_limit(provider, *, lesson_index=None):
+    """Budget each call by the validated page ordinal, including reviews and Resume."""
+    if provider != "deepseek":
+        return MODEL_API["max_output_tokens"]
+    base = MODEL_API["deepseek_max_output_tokens"]
+    if lesson_index is None:
+        return base
+    if not nonnegative(lesson_index):
+        raise ValueError("Invalid lesson page index.")
+    return min(base * (lesson_index + 1), MODEL_API["deepseek_lesson_max_output_tokens"])
 
 
 def runtime_path(name, override=None, base=ROOT):

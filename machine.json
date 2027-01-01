@@ -27,7 +27,8 @@
     },
     "timeout_seconds": 240,
     "max_output_tokens": 8192,
-    "deepseek_max_output_tokens": 16384
+    "deepseek_max_output_tokens": 16384,
+    "deepseek_lesson_max_output_tokens": 65536
   },
   "qwen": {
     "model": "auto",

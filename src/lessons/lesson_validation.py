@@ -315,7 +315,7 @@ def normalize_request(kind, data):
                         illustrate=illustrate, view=VIEWS[role] if illustrate or base.get("svg") else "",
                         opening=opening, previous=previous)
         outline = titles(data.get("outline"), count)
-        return dict(base, outline=outline, focus=outline[index], layout=layout, purpose=purpose)
+        return dict(base, index=index, outline=outline, focus=outline[index], layout=layout, purpose=purpose)
     history = data.get("history", [])
     if not isinstance(history, list) or len(history) > 4:
         raise ValueError("Expected up to four previous exchanges.")
