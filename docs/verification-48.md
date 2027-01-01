@@ -235,3 +235,35 @@ The first three courses and the theatre, altitude and pie courses used `6c3c88b1
 The pinned Lean consistency check passed. Independent comparisons agreed across native Lean, generated Python and Chrome on 336 vectors. The focused suite passed 48 tests on each backend, including both MCP handshakes. Of 1,089 tests in the full run, 22 failed, 253 errored and 5 were skipped. Every failing or erroring test name also appeared in the baseline. The browser interpreter's MCP run passed 20 of 21, with the existing unregistered `wb_reverse` invocation outstanding.
 
 The local index `tmp/recheck48/input-audit.html` links the selected runs, including earlier failures. The separate resume record is in `tmp/recheck48/depOrder/deepseek-flash/lessons/subtotal/resume-1.json`.
+
+## Category labels and continuation review
+
+[73e0d6f](https://github.com/LING-6150/whitescroll/commit/73e0d6ff9976ffbc34163c46ffa52c374322b77a) adds shared instructions on phrase boundaries, lesson fields and quiz assumptions. A blind measurement reading checks the source amounts, total and unit before a generated pie chart can pass. The original graded assessment remains unchanged. Independent review cleared publication and recommended keeping #48 open.
+
+### Labels and units
+
+The final Chrome checks used fresh DeepSeek Flash and GPT-6.2 Sol requests with both supervision layers enabled. All ten browser sessions matched source fingerprint `3d284735cc49e77951e3cd574c602242d7310e6c8e24d4d176a778e11c32169f`. The label set contained nine valid Chat and Draw submissions per provider, plus two deliberately incompatible inputs per provider.
+
+* **17 of 18 valid submissions succeeded on the first attempt.** Both providers retained the intended Chinese actions, count unit and requested angle on the original Draw and Chat problem. The New class openings also agreed. The checks included a final particle inside a quoted label, parallel verb phrases, an English name at the 16-character boundary, bare counts, a stated total with a missing part and multiple requested angles. The existing 16-character limit still applies. Both providers rejected an 18-character name during development.
+* **One valid Flash Chat submission stopped.** The review reported a disagreement about the assignment of one occurrence. Its trace does not identify the disputed words. A fresh retry preserved the common verb, the classifier and the requested angle. Earlier diagnostic runs showed that some drafts omitted a shared verb, or copied a phrase ending used only to connect an action to its count. There is no automatic suffix removal.
+* **Incompatible measurements require a common unit.** During development both Flash readings once dropped different units and accepted an invalid partition. The new source-only reader returned unclear on that input in a separate live test. The final browser runs produced no invalid chart. Flash stopped at argument or schema checks before the specific measurement error could be shown. Sol asked for compatible quantities in both Chat and Draw. The browser harness timed out at the clarification dialogs. Saved responses and screenshots confirm both questions. The host cannot recover an omitted unit when all readings incorrectly classify the data as bare.
+
+### Lesson continuation
+
+Each entry below gives pages saved and elapsed seconds on the first browser submission. Recovery used the server's own resume identifier, fresh model calls and the public history of the same course.
+
+| Course | DeepSeek Flash | GPT-6.2 Sol | Separate Flash API follow-up |
+| --- | --- | --- | --- |
+| Altitude | 1/3 in 109.89 s | 3/3 in 250.88 s | Page two reviewed in 78.09 s. Page three completed in 140.03 s. |
+| Pie sector | 3/3 in 182.19 s | 3/3 in 273.29 s | None |
+| Theatre seating | 2/3 in 98.32 s | 3/3 in 387.19 s | Page three completed in 120.72 s. |
+
+Flash used high effort. In the two interrupted stages the entire initial allowance of 16,384 output tokens went to reasoning. The altitude review and theatre generation both resumed at 32,768. The next altitude page started at 16,384. These recoveries do not establish that the browser resumed or persisted the pages.
+
+The original comparison had five rewrites in ten attempted follow-up pages. The final browser run had four in eleven, including two interruptions. Two more rewrites occurred during API recovery and continuation. The trials do not establish a reliable reduction. Less restrictive drafts sometimes appeared to succeed without a rewrite while assuming a nonzero difference or treating an unchanged multiplier as growth. The final altitude quiz explicitly orders the reference temperatures and identifies the height differences. The recovered theatre quiz still leaves fixed row spacing implicit in the question, although the cards and notes give the assumption.
+
+### Checks and evidence
+
+The focused suite passed all 56 tests under the browser interpreter. Native Lean and generated Python each passed 55 with one browser-only schema skip. Independent review also checked five positive and thirteen rejected partitions per backend. The pinned Lean consistency check passed. The full run recorded 22 failures, 253 errors and five skips among 1,095 tests. The failure and error names match the baseline. The browser MCP run still has one failure in 21 tests due to the legacy `wb_reverse` invocation.
+
+Local evidence is indexed in `tmp/recheck48/annotation-audit.html` and `annotation-audit.json`. Browser submissions, retries and API recoveries are separate. Targeted checks cannot replace the fresh 30-question assessment required for closure.
