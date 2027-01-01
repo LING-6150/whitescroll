@@ -166,6 +166,25 @@ infer a count unit solely from the subject of the chart. For a requested scale c
 in an automatic plan, copy every original number unchanged, including the guide. Give
 the requested output symbol in unit. The verifier checks the original scales."""
 
+SECTION_ROLES = """Use these roles for the fields of the new section.
+Title names the relationship in a neutral phrase. Avoid a prediction or a restriction
+that applies only to one step. Every field must fit the scope of the title.
+Notes summarize the new inference with its assumptions. The example illustrates
+a teaching step using the same objects, reference point and rule. State what stays
+fixed and what varies in the example itself. Keep the final quiz solution separate.
+In recall, each spoken question and its label ask the same thing. Its fact gives the
+answer and reason. The example sets up a situation without giving the answers away.
+The final question and answer form a separate test. Identify the fixed inputs, the
+change and the conclusion in each question. Compare these roles with earlier cards
+and quizzes. Renaming objects or reversing a question can repeat the same inference.
+Name original objects explicitly when relying on their given properties. For new
+objects, distinct identities do not guarantee different measured values. Fixed values
+can be equal. Test ties before predicting a strict change in a gap, ratio or ranking.
+Equal differences may all vanish. A common multiplier can leave values unchanged.
+For a strict comparison, put the necessary nonzero or ordering premise directly in
+the question or cover the equality case in the answer. Check every reason as well
+as its conclusion. An assumption introduced in an answer cannot justify it."""
+
 CHART_WORK = """For a chart AND statistics, always include work in the same chart or bars
 arguments. Keep only the original readings on the axes. A separate mean, median, mode,
 range, sum, minimum, maximum, ascending or descending result belongs in work.queries
@@ -490,9 +509,24 @@ association shared by all pairs, use two IDs per edge unless the user requests e
 Keep labels for distinct relations, conditions, events and numbered legs.""",
     "pie": """pie chart with one labeled sector per category, amounts and percentages.
 args: total (number if stated, null if omitted), parts (2–5 objects {name,value} in source order),
-unit (verbatim shared measurement symbol or unit from the request, "" for simple counts).
-Copy each complete category name verbatim in listed order, including action qualifiers
-but excluding connecting grammar. Preserve amounts in that unit. For the one remaining category give
+unit (verbatim unit attached to the amounts, including an explicit count unit).
+Read each data clause by grammatical role before copying any text. Separate the
+category phrase, the grammatical link to the count, the amount and the count unit.
+Keep these roles internal. Only the category phrase becomes name.
+- An explicit label takes precedence. Copy the entire label including any particles.
+- In prose use the complete noun phrase or action phrase in the original list.
+  For an action keep its verb even when repeated across categories, its object and
+  all qualifiers. Keep internal grammar. Stop before a trailing nominalizer that
+  turns the action into a group of people, and exclude the link to the count.
+  Check the boundaries across parallel clauses. A later abbreviation can select
+  a part but cannot replace its original name. Never translate or shorten labels.
+- Identify the original unit of each amount before choosing a shared unit.
+  Preserve an explicit count suffix. When both classifier and noun follow an
+  amount use the classifier. For bare amounts use "" even if the topic names
+  what was counted. Never extract a suffix from the name of a quantity.
+  Incompatible units cannot form a partition. Never discard or convert units
+  to make them agree. Ask for amounts in one unit or return unclear in review.
+Preserve amounts in that unit. For the one remaining category give
 value null and the stated total. Never guess or calculate the remainder.
 For requested central angles give angles, the one-based positions of just those
 parts in source order. Otherwise use angles []. Do not compute angles. Use pie even if

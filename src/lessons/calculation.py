@@ -4,7 +4,7 @@ from fractions import Fraction
 from .. import lesson_diagnostics as diagnostics
 from ..lean import guards
 from ..engine.confirmation import decimal_literals, supplied_literals
-from ..engine.operation_spec import calculation_operations as operations, calculation_menu
+from ..engine.operation_spec import SECTION_ROLES, calculation_operations as operations, calculation_menu
 from .lesson_validation import SlideError, lesson_text, slide_field
 
 
@@ -88,12 +88,16 @@ several requested quantities.
 """ + calculation_menu(mode="calculation_cards")
 
 
+RECALL_EXAMPLE = "concrete setup with fixed conditions and one change, no numbers, solution or answer cues"
+
+
 CONTINUATION = """Teach a new conceptual section of the course in the requested language.
 The opening addressed the original task. Before choosing a heading, compare the proposed
 conclusion with previous (the preceding summary), earlier headings, pastSteps and priorQuestions.
 Use that coverage only to avoid repetition. The original request supplies the givens.
 Choose a new inference for the assigned purpose. When the learner asks how a change affects
 an outcome, keep that relationship central and apply it under a different stated condition.
+""" + SECTION_ROLES + """
 Swapping names, describing the original trend backwards or changing only the quiz
 leaves the teaching unchanged. For a comparison, ask how the same outcome differs
 across two stated situations. Compare magnitudes only for like quantities in compatible
@@ -682,7 +686,7 @@ def _replace_prose(raw, title, data, request, complete, *, section_issue=""):
                        label="same question without the answer" if recall else "short caption",
                        fact="answer and reason" if recall else "brief explanation")
     fields = dict(notes="one self-contained conclusion, aim for 12 to 150 characters",
-                  example="concrete nonnumerical situation",
+                  example=RECALL_EXAMPLE if recall and followup(data) else "concrete nonnumerical situation",
                   question="conceptual question", answer="brief reason")
     shape = {k:v for k,v in fields.items() if k in raw}
     shape["steps"] = []

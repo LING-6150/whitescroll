@@ -756,6 +756,7 @@ def confirm_qualitative(source, fields, read, trace=None, *, section=None, mathe
     scope = mathematical_scope + "\n" if mathematical_scope else ""
     goal = "Goal matches only if the response addresses the request and needs no computed result. "
     if section:
+        from .operation_spec import SECTION_ROLES
         # Keep the original source distinct from the section brief and the proposed text.
         context = dict(section=section, fields={f"f{i}": text for i, text in enumerate(fields, 1)},
                        request=source)
@@ -763,7 +764,7 @@ def confirm_qualitative(source, fields, read, trace=None, *, section=None, mathe
                 "computed result. A new application may ask a hypothetical question about a change "
                 "in conditions. It must distinguish this from the original givens and explain the "
                 "consequence correctly. Do not require the opening calculation again. ")
-        scope = ("Audit only the new page for section.purpose. Use section.fieldRoles to pair "
+        scope = (SECTION_ROLES + "\nAudit only the new page for section.purpose. Use section.fieldRoles to pair "
                  "each spoken step with its own caption and fact, and the final quiz with its answer. "
                  "The request supplies the original givens and subject. Its opening task is complete. "
                  "A self-contained hypothetical in the new page may explicitly change a condition. "
@@ -823,7 +824,11 @@ def confirm_qualitative(source, fields, read, trace=None, *, section=None, mathe
                  "for missing data. ")
         if section.get("layout") == "recall":
             goal += ("Try to refute each spoken question and fact pair before reading the "
-                     "summary. Use only premises in the question and original task. An "
+                     "summary. Test the final quiz separately. Try equal inputs in each "
+                     "comparison, a zero difference even when several differences match, "
+                     "and a scale factor leaving the input unchanged. Mark conditions "
+                     "mismatch if a strict claim or its reason fails in an allowed case. "
+                     "Use only premises in the question and original task. An "
                      "assumption appearing first in the answer cannot rescue the question. "
                      "For an ordered collection, test an item moving from below the selected "
                      "positions to above all of them and vice versa. Being outside a group at "
@@ -4610,8 +4615,7 @@ A percentage CHANGE between totals is not the percent operation on a derived bar
 If any bar requires arithmetic, use rows of {name,value} for stated amounts and
 {name,operation,left,right} for calculations. Use {"ref":"category name"} for another
 bar as an operand. Return unit, orientation and highlight. Never substitute computed points.
-For a pie chart use parts, total, unit and angles. Copy each complete category name
-verbatim in listed order, including action qualifiers but excluding connecting grammar.
+For a pie chart use parts, total, unit and angles. Use the pie name boundaries below.
 Copy total only when explicitly stated. Otherwise return null, never a calculated sum.
 Include only explicitly requested central angles as one-based part indices in original order. Return angles [] for
 a chart without a request for sector angles. For other requested pie calculations
@@ -4868,11 +4872,15 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
 
     def measure(horizontal=False):
         axis = plot_units.HORIZONTAL if horizontal else plot_units.INSTRUCTIONS
+        if kind == "pie":
+            axis = plot_units.PARTS
         result = clarified_read(kind, axis + plot_units.FIELDS + " " + _GEOMETRY_EXCERPT,
             dict(request=source), complete, verification_tool=OPERANDS_TOOL,
             component="plotMeasure", evidence=evidence, quote_source=source,
             clarification=axis + " Separate the subject from the input and output units. "
                           "Always copy the values before conversion. " + _GEOMETRY_EXCERPT)
+        if kind == "pie" and result.get("status") == "unclear":
+            raise GraphError("Supply the parts and total in a single common unit.")
         return plot_units.extract(source, result)
 
     def bind(data):
@@ -4907,6 +4915,8 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
         evidence["categoryPositions"] = len(slots)
     fixed = confirm_display(kind,args,reading,protected=inputs,
         choices=choices,reread=lambda: bind(read(read_marks())),revise=revise,evidence=evidence)
+    if kind == "pie":
+        plot_units.check_partition(fixed, measure(), evidence)
     if annotation:
         def alias(shown, unit):
             _confirm_unit_name(kind, source, shown, unit, complete, evidence)

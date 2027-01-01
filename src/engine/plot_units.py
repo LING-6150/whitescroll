@@ -17,6 +17,15 @@ ordinates or bar lengths in plotting order. Include a stated initial level first
 and signed changes as supplied. Exclude x coordinates and results. Reference is
 the original numeric reference level, or null if no guide was requested."""
 
+PARTS = """Read the source amounts of a partition independently of any chart.
+In values give each explicitly stated part amount in listed order, skipping the
+unknown part. Put an explicitly stated whole in reference, otherwise null. Do not
+sum, infer a remainder, include a sector angle or convert units. Check the unit of
+each amount including the whole. A shared heading can specify a common measurement
+unit. A noun naming the subject alone never supplies a suffix for bare counts.
+For incompatible dimensions or different scales return status unclear. A partition
+cannot mix scales or drop units. The following axis fields refer to the amounts."""
+
 HORIZONTAL = """Identify ONLY the horizontal numeric coordinates of the requested graph.
 Give the x values in plotting order, never the heights or elapsed differences. Use
 reference null. Copy the exact horizontal quantity name as subject, excluding the unit.
@@ -179,6 +188,24 @@ def extract(source, reading):
         if literal and not guards.quoted(source, literal):
             raise GraphError("Copy the original subject, units and their evidence verbatim.")
     return dict(facts, raw=(m["values"], m["reference"]))
+
+
+def check_partition(args, measure, evidence):
+    """Bind the confirmed parts to original quantities in one literal unit, without conversion."""
+    values = [str(_exact(p["value"])) for p in args["parts"] if p["value"] is not None]
+    total = args["total"]
+    reference = [] if total is None else [str(_exact(total))]
+    observed = [] if measure["reference"] is None else [measure["reference"]]
+    if (not guards.ordered_rows(values, measure["values"])
+            or not guards.ordered_rows(reference, observed)):
+        raise GraphError("The part amounts and any stated total must match the source in order.")
+    # extract has already checked the scale, source citations and count role.
+    # A partition has no conversion step. The display and every input must agree.
+    if not guards.ordered_rows([measure["target"], *measure["units"]],
+                               [args["unit"]] * (1 + len(values) + len(reference))):
+        raise GraphError("Supply the parts and total in a single common unit.")
+    if evidence is not None:
+        evidence["plotMeasure"] = {k: measure[k] for k in ("role", "subject", "target", "units")}
 
 
 def annotate(args, requested, reported_units, reread, alias, evidence, *, source, horizontal=False):

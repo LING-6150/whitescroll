@@ -946,6 +946,11 @@ def api_instructions(kind, data, detailed, *, compact_measured=False):
                      "For a prediction, include hold:true at the end of its step to delay revealing the new marks "
                      "until the sentence ends.")
             if calculation.followup(data):
+                if layout != "recall" and "title" in shape:
+                    shape["title"] = "neutral topic phrase covering all steps without stating a conclusion"
+                shape["notes"] = "one new inference with its assumptions"
+                shape["question"] = "new inference with explicit premises, including any required strict inequalities"
+                shape["answer"] = "conclusion and reason using only the stated conditions"
                 # The section brief and the sample JSON describe the same card sequence.
                 # A self-test uses a pair of cues so its final quiz can test a third idea.
                 if layout == "recall":
@@ -1083,6 +1088,8 @@ readings in your spoken steps, cards or quiz."""
             if "example" in prose:
                 prose["example"] = "concrete situation without numbers or computation"
             if calculation.followup(data):
+                if layout == "recall" and "example" in prose:
+                    prose["example"] = calculation.RECALL_EXAMPLE
                 return ("\nReturn one complete JSON object in this format with calculation set to null. "
                         "Use the assigned layout. Keep the total spoken length between 40 and 540 characters. "
                         "Use a distinct quiz question and a substantive answer. Use icon \"-\".\n" +
