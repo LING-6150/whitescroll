@@ -81,6 +81,37 @@ def _readings(source, count, request, complete, trace=None):
     return first, witness
 
 
+def confirm_sum_draw(args, source, request, complete, evidence, *, language=None):
+    """Confirm every interval and the sum event without exposing a proposed solution."""
+    from ..subjects.sampling import sum_schema
+    gap = Missing(instruction=(
+        "Read the original request independently. Require independent uniform draws "
+        "from consecutive nonnegative integer intervals, with a single probability "
+        "question about the sum. Reject uneven weights, dependent or conditional draws, "
+        "missing ranges or other tasks. Copy one inclusive {first,last} per draw in "
+        "source order, repeating an identical interval for each repetition. Keep the "
+        "original target. Use equal, below or above for equality or strict comparisons, "
+        "atLeast or atMost for inclusive bounds. Use the requested worksheet language "
+        "or that of the question. Copy a continuous excerpt of the request as evidence. "
+        "Never give a count or solution. Return null if unclear."))
+    gap.add(("population",), sum_schema())
+    gap.add(("evidence",), dict(type="string", minLength=1))
+
+    def read():
+        row = gap.fill({}, request, complete, dict(request=source))
+        if not guards.quoted(source, row["evidence"]):
+            raise GraphError("The sum event needs an exact source excerpt.")
+        return row["population"]
+
+    first, second = read(), read()
+    if not agree([source], [source], [first], [second], [args]):
+        raise GraphError("The independent draw intervals or sum comparison disagree.")
+    if language and language != args["language"]:
+        raise GraphError("The worksheet language differs from the requested language.")
+    evidence["sumDraw"] = dict(readings=2)
+    return args
+
+
 def confirm_integer_draw(args, source, request, complete, evidence, *, allow_change, language=None):
     """Keep every operand fixed. Only the connective and display language are repairable."""
     from ..subjects.sampling import integer_inputs, integer_schema

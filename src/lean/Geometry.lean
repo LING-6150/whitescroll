@@ -99,6 +99,13 @@ def unitNormal {A} (o : Ops A) (one t : A) :=
 variable {R : Type} [Lean.Grind.CommRing R]
 def ops : Ops R := ⟨(· + ·), (· - ·), (· * ·)⟩
 
+-- The host establishes total > 0 and computes an exact share. The marker
+-- uses the same share as the sector arc, before percentage rounding.
+theorem sector_degrees (total share part : R) (h : share * total = part) :
+    affine ops 0 360 share * total = 360 * part := by
+  simp only [affine, ops]
+  grind
+
 -- Intersections with y = m*x + k reduce to roots of a single quadratic.
 def residual {A} (o : Ops A) (b c m k : A) := (o.sub b m, o.sub c k)
 
@@ -923,6 +930,68 @@ def testBounds {A B} (o : TestOps A B) (one ten labelMax widthMax a b : A) :
 
 def validTest (t : NumberTest) : Bool :=
   ((testBounds testNat 1 10 labelLimit digitLimit t.2.1 t.2.2).lookup t.1).getD false
+-- One entry per ordered outcome. Repeated totals are distinct events in
+-- this list, even for identically distributed, independent draws.
+def jointLimit := 4096
+def sumDrawLimit := 4
+
+def sumTests {A B} (o : TestOps A B) (x t : A) : List (String × B) :=
+  [("equal", o.eq x t), ("below", o.lt x t), ("above", o.lt t x),
+   ("atMost", o.le x t), ("atLeast", o.le t x)]
+
+def addRows (xs ys : List Nat) :=
+  xs.flatMap fun x => ys.map fun y => x + y
+
+def totals : List (Nat × Nat) → List Nat
+  | [] => [0]
+  | (lo,hi)::more => addRows (List.range' lo (hi + 1 - lo)) (totals more)
+
+def spaceSize (bounds : List (Nat × Nat)) :=
+  bounds.foldr (fun b n => (b.2 + 1 - b.1) * n) 1
+
+theorem addRows_length (xs ys : List Nat) :
+    (addRows xs ys).length = xs.length * ys.length := by
+  induction xs with
+  | nil => simp [addRows]
+  | cons x xs ih =>
+    change (ys.map (fun y => x + y) ++ addRows xs ys).length = _
+    simp only [List.length_append, List.length_map, ih, List.length_cons, Nat.succ_mul]
+    omega
+
+theorem totals_size (bounds : List (Nat × Nat)) :
+    (totals bounds).length = spaceSize bounds := by
+  induction bounds with
+  | nil => rfl
+  | cons b more ih =>
+    rcases b with ⟨lo,hi⟩
+    rw [totals, addRows_length, List.length_range', ih]
+    rfl
+
+-- Partition by the first label without losing multiplicity in the tail.
+def sumRows (xs ys : List Nat) (p : Nat → Bool) :=
+  xs.map fun x => ys.countP (fun y => p (x + y))
+
+theorem sumRows_count (xs ys : List Nat) (p : Nat → Bool) :
+    (sumRows xs ys p).sum = (addRows xs ys).countP p := by
+  induction xs with
+  | nil => simp [sumRows, addRows]
+  | cons x xs ih =>
+    change ((ys.countP (fun y => p (x + y))) :: sumRows xs ys p).sum =
+      (ys.map (fun y => x + y) ++ addRows xs ys).countP p
+    rw [List.sum_cons, ih, List.countP_append, List.countP_map]
+    rfl
+
+def sumCounts (lo hi : Nat) (more : List (Nat × Nat)) (p : Nat → Bool) :=
+  let rows := sumRows (List.range' lo (hi + 1 - lo)) (totals more) p
+  [rows.sum, spaceSize ((lo,hi)::more)] ++ rows
+
+theorem sumCounts_correct (lo hi : Nat) (more : List (Nat × Nat)) (p : Nat → Bool) :
+    let outcomes := totals ((lo,hi)::more)
+    (sumCounts lo hi more p).take 2 =
+      [(outcomes.filter p).length, outcomes.length] := by
+  simp only [sumCounts, sumRows_count, List.countP_eq_length_filter, totals_size]
+  rfl
+
 def accepts (t : NumberTest) (x : Nat) : Bool :=
   ((numberTests testNat 1 10 x t.2.1 t.2.2).lookup t.1).getD false
 
@@ -1246,6 +1315,7 @@ def drawPython : String :=
   let bounds := testBounds o "1" "10" "LABEL_LIMIT" "DIGIT_LIMIT" "a" "b"
   let tests := numberTests o "1" "10" "x" "a" "b"
   let modes := drawModes o "0" "1" "hits" "total"
+  let sums := sumTests o "x" "target"
   let choices := fun (items : List (String × String)) =>
     String.join (items.map fun (key, test) =>
       "    if kind == '" ++ key ++ "':\n        return " ++ test ++ "\n") ++
@@ -1255,6 +1325,17 @@ def drawPython : String :=
   "PREDICATE_LIMIT = " ++ toString predicateLimit ++ "\n" ++
   "DIGIT_LIMIT = " ++ toString digitLimit ++ "\n" ++
   "DRAW_MODES = " ++ (Lean.toJson (modes.map Prod.fst)).compress ++ "\n\n\n" ++
+  "JOINT_LIMIT = " ++ toString jointLimit ++ "\n" ++
+  "SUM_DRAW_LIMIT = " ++ toString sumDrawLimit ++ "\n" ++
+  "SUM_COMPARISONS = " ++ (Lean.toJson (sums.map Prod.fst)).compress ++ "\n\n\n" ++
+  "def _sum_matches(kind, x, target):\n" ++ choices sums ++
+  "def sum_counts(draws, kind, target):\n" ++
+  "    tail = [0]\n" ++
+  "    for lo, hi in reversed(draws[1:]):\n" ++
+  "        tail = [x + y for x in range(lo, hi + 1) for y in tail]\n" ++
+  "    lo, hi = draws[0]\n" ++
+  "    rows = [sum(_sum_matches(kind, x + y, target) for y in tail) for x in range(lo, hi + 1)]\n" ++
+  "    return [sum(rows), len(rows) * len(tail), *rows]\n\n\n" ++
   "def valid_test(kind, a, b):\n" ++ choices bounds ++
   "def _label_matches(kind, a, b, x):\n" ++ choices tests ++
   "def _wins(kind, hits, total):\n" ++ choices modes ++

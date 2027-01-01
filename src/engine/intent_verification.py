@@ -114,7 +114,7 @@ _FORMAT = {"events": _ROUTE_LIMIT + _EVENTS + _NETWORK_FIELDS, "flow": _FLOW,
 _DATA_PLOTS = {
     "bars": ("readings", ("unit", "highlight", "orientation", "guide")),
     "ranges": ("bars", ("overlap",)),
-    "pie": ("parts", ("unit",)),
+    "pie": ("parts", ("unit","angles")),
     "scatter": ("samples", ("xLabel","yLabel","guide")),
     "chart": ("points", ("change",)),
 }
@@ -1188,14 +1188,22 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
                              "the named operand. Unit is the source unit and target is the converted "
                              "unit. Converting several inputs to a consistent system is permitted. "
                              "Reject spurious factors, wrong dimensions and missing or repeated conversions.")
-    if op == "chart" and lesson and bound_inputs:
+    if op in ("chart", "pie") and lesson and bound_inputs:
         # Ordered points, requested work and axes have already passed verify().
         instructions += (" The graph and the separate calculation cards are visible together. "
-                         "Check all required chart marks, units and requested statistics against "
+                         "Check all required chart marks, units, angles and requested statistics against "
                          "the inputs and the displayed worksheet rows.")
     elif not theorem and op != "calculate":
         inputs = proposal
-        if op in ("weighted_integer", "weighted_draws"):
+        if op == "sum_draw":
+            from .sampling_review import confirm_sum_draw
+            arguments = confirm_sum_draw(proposal["args"], source, request, complete, evidence,
+                                         language=teaching_language)
+            instructions += (" Require independent uniform intervals in draw order. The worksheet "
+                             "groups ordered outcomes by the first draw, counts sums satisfying "
+                             "the comparison and divides by total outcomes. Check the original "
+                             "intervals and event. Reject additional questions or unequal weights.")
+        elif op in ("weighted_integer", "weighted_draws"):
             from .sampling_review import confirm_weighted
             arguments = confirm_weighted(op, proposal["args"], source, request, complete, evidence,
                                          allow_change=can_clarify, language=teaching_language)
@@ -4575,7 +4583,13 @@ A percentage CHANGE between totals is not the percent operation on a derived bar
 If any bar requires arithmetic, use rows of {name,value} for stated amounts and
 {name,operation,left,right} for calculations. Use {"ref":"category name"} for another
 bar as an operand. Return unit, orientation and highlight. Never substitute computed points.
-For a pie chart use parts, total and unit. For an interval bar comparison use bars, unit and overlap.
+For a pie chart use parts, total, unit and angles. Copy each complete category name
+verbatim in listed order, including action qualifiers but excluding connecting grammar.
+Include only explicitly requested
+central angles as one-based part indices in original order. Return angles [] for
+a chart without a request for sector angles. For other requested pie calculations
+return unclear. Do not compute angles or percentages.
+For an interval bar comparison use bars, unit and overlap.
 For direct bars with an orientation, stated unit (including a count unit), reference line,
 consecutive changes or highlighted extrema use readings, initial, labels, unit, highlight,
 orientation and guide. For running levels
@@ -4694,6 +4708,8 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
                           "without making the original readings ambiguous.")
         if data.get("status") == "unclear":
             raise GraphError(_HINT[kind])
+        if kind == "pie" and "parts" in data and "angles" not in data:
+            raise GraphError("Specify the requested sector indices or an empty list.")
         if not guards.quoted(source, data.get("evidence")):
             raise GraphError("The source excerpt must be copied verbatim.")
         return data
@@ -4772,7 +4788,11 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
             if not guards.stage_labels(source, before, after):
                 raise GraphError("Use the original stage names in order, including the initial level.")
         elif not guards.label_series(source, before, after, numbered=kind == "bars"):
-            raise GraphError("The ordered data names must match the original request.")
+            # A short label may expand to a unique quoted caption in its own
+            # position. confirm_display requires a second blind reading of the
+            # complete names, amounts, units and requested angles before use.
+            if kind != "pie" or not guards.stage_labels(source, before, after):
+                raise GraphError("The ordered data names must match the original request.")
         for field in ("xLabel", "yLabel", "unit"):
             if field in display and data[field] and not guards.quoted(source,data[field]):
                 raise GraphError("Use the original axis name or measurement unit.")
@@ -4803,7 +4823,7 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
         return [unit, *[list(map(str, bounds(bar,unit))) for bar in data[key]]]
 
     def choices(data):
-        defaults = {"orientation":"horizontal", "guide":None, "change":NO_CHANGE}
+        defaults = {"orientation":"horizontal", "guide":None, "change":NO_CHANGE, "angles":[]}
         return [names(data), {k:data[k] if k in data else defaults[k] for k in display}]
 
     def revise(data, wanted):

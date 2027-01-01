@@ -470,7 +470,7 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confir
             if op in ("integer_draw", "weighted_integer"):
                 from ..subjects.sampling import board_lines
                 result = dict(result, steps=board_lines(result["steps"], 48))
-            if op == "weighted_draws":
+            if op in ("weighted_draws", "sum_draw"):
                 from ..subjects.sampling import weighted_lines
                 result = dict(result, steps=weighted_lines(result["steps"], 48))
             answers = output_lines(result)

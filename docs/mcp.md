@@ -233,6 +233,22 @@ The tool returns `steps`, ordered `results` and an `answer`. The example gives 8
 - Each event describes 1 to 4 draws. The listed sequence must be possible. Each calculation fits at most eight arithmetic steps, including any permutation factor and complement. A four-draw unordered event with multiple groups uses all eight steps before a complement. Arithmetic and display size limits also apply.
 - The operation covers one sequence or one composition per event and their complements. Conditional questions and unions of different compositions require a different calculation. A direct MCP call uses the supplied arguments as written.
 
+### Sums of independent uniform draws
+
+Use `solve_sampling` with `op` set to `sum_draw` and a worksheet title. Give
+`args.draws` as 2–4 inclusive integer intervals `{first,last}` in source order,
+repeating the interval for repeated draws. Each draw is independent and uniform.
+Each interval holds 1–1,000 consecutive labels from 0 through 9,999. The joint
+space can contain at most 4,096 ordered outcomes. Weighted and dependent draws
+are outside this operation.
+
+Give `args.language` as `en` or `zh`, an integer `args.target` from 0 through
+39,996, and `args.comparison` as `equal`, `below`, `above`, `atMost` or `atLeast`.
+The result includes `counts.matches`, `counts.total`, the reduced `counts.numerator`
+and `counts.denominator`, and `counts.byFirst` in ascending order of the first draw.
+Every matching ordered outcome contributes once. The worksheet also shows the
+breakdown by first draw when that line fits in 48 characters.
+
 ### Weighted draws
 
 Use `solve_sampling` for a draw in which items have different relative weights. Give
@@ -840,6 +856,14 @@ For a quadratic and one or two affine lines on the same axes, include `lines` in
 The line and parabola meet at (−1, 1) and (2, 4). A reading that omits the line or changes its coefficients fails verification. The same `curve` shape is accepted by `validate_operands` with verbatim evidence.
 
 For a pie chart, call `render_geometry` with `{"op":"pie","title":"Blend","args":{"total":50,"unit":"g","parts":[{"name":"Oats","value":35},{"name":"Seeds","value":null}]}}`. Give 2–5 distinct names in order. Use one unit throughout, or `""` for counts. Use `null` for an unstated total when every amount is known. A positive stated total permits one unknown amount. The renderer computes the remainder and percentages, then links each nonzero sector to its legend row. Zero amounts stay in the legend.
+
+For requested central angles, include `args.angles` as distinct one-based indices
+of parts in ascending source order. Omit it or use `[]` to display no angles.
+Each selected sector shows its exact share multiplied by 360°, including 0° for a
+zero amount. Rounded percentages carry an approximation sign. Lesson drawings
+place the same numbered legend below the circle. Their smaller radius can prevent
+a narrow sector from fitting. Each nonempty arc must be at least 5 drawing units
+long and adjacent number labels must be at least 38 units apart in either layout.
 
 For a labeled scatter plot, use `{"op":"scatter","title":"Field readings","args":{"samples":[{"name":"East","x":1,"y":3},{"name":"West","x":2,"y":6}],"xLabel":"day","yLabel":"rain (mm)","guide":{"axis":"y","value":3,"select":"ge"}}}` with `render_geometry`. Give 1–8 distinct names and use `""` for any unnamed axis. Use `null` to omit the guide, `x` for a vertical guide or `y` for a horizontal one. The comparison `lt`, `le`, `eq`, `ge` or `gt` selects points to circle. Use `none` for the line alone.
 

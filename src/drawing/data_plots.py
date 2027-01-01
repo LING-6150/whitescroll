@@ -33,10 +33,13 @@ def _unit(args):
 
 def partition(args):
     """Return exact amounts in declaration order. Never compute two unknowns."""
-    fields(args, "parts total unit")
+    fields(args, "parts total unit", "angles")
     _unit(args)
     rows = args["parts"]
     _named(rows, "value", 2, len(PALETTE))
+    angles = array(args.get("angles", []), 0, len(rows))
+    require(all(type(i) is int and 1 <= i <= len(rows) for i in angles)
+            and angles == sorted(set(angles)), "List angle positions once in part order.")
     amounts = [number(r["value"]) if r["value"] is not None else None for r in rows]
     known = sum((x for x in amounts if x is not None), Fraction())
     missing = amounts.count(None)
@@ -52,6 +55,8 @@ def partition(args):
         if amount is None:
             amount = rules.ARITHMETIC["subtract"](total, known)
         ratio, percent = share(amount, total)
+        if Fraction(percent[:-1]) != ratio * 100:
+            percent = "≈" + percent
         result.append((row["name"], exact(amount), ratio, percent))
     return result
 
@@ -276,9 +281,22 @@ def _bars(args, initial, readings, format_value=exact):
     return drawing, "\n".join([", ".join(facts), *steps])
 
 
-def pie(args):
+def sector_labels(args, rows):
+    """Use the exact share that determines the sector, never its rounded percentage."""
+    labels = {}
+    for index in args.get("angles", []):
+        ratio = rows[index-1][2]
+        angle = rules.affine(0, 360, ratio)
+        labels[index] = f"{rational_label(angle)}°"
+    return labels
+
+
+def pie(args, *, square=False):
     rows = partition(args)
-    cx, cy, radius = 208, 200, 146
+    angles = sector_labels(args, rows)
+    # Lesson sketches have a 400 × 400 viewport. Keep the circle round,
+    # with a separate, indexed legend below it instead of to its right.
+    cx, cy, radius, reach = (200, 116, 78, 97) if square else (208, 200, 146, 175)
 
     def radial(turn, r):
         angle = tau * float(turn)
@@ -287,7 +305,7 @@ def pie(args):
     drawing, facts, labels = [], [], []
     unit = args["unit"]
     if unit:
-        drawing.append(_label(745, 26, 180, unit))
+        drawing.append(_label(347, 27, 102, unit) if square else _label(745, 26, 180, unit))
     start = Fraction()
     for i, (name, amount, ratio, percent) in enumerate(rows):
         end = start + ratio
@@ -295,7 +313,7 @@ def pie(args):
         binding = {}
         if ratio:
             require(ratio * tau * radius >= 5, "A sector is too narrow to display.")
-            middle = radial((start + end)/2, radius+29)
+            middle = radial((start + end)/2, reach)
             require(all(dist(middle, p) >= 38 for p in labels), "Sector labels are too close.")
             labels.append(middle)
             steps = max(2, ceil(90*ratio))
@@ -304,13 +322,22 @@ def pie(args):
             drawing.append(mark("line", color, *outline, id=key))
             binding = dict(owner=key)
             drawing.append(_label(*middle, 36, str(i+1), color, **binding))
-        y = 200 + (i-(len(rows)-1)/2)*66
-        drawing.extend([_label(445, y, 40, str(i+1), color, **binding),
-                        _label(582, y, 228, name, color, **binding),
-                        _label(745, y, 94, amount, "ink", **binding),
-                        _label(845, y, 106, percent, color, **binding)])
+        if square:
+            y = 240 + 35*i
+            columns = ((15, 26), (88, 118), (188, 78), (267, 76), (352, 90)) if angles else (
+                (15, 26), (109, 158), (246, 110), (351, 96))
+        else:
+            y = 200 + (i-(len(rows)-1)/2)*66 - (12 if i+1 in angles else 0)
+            columns = ((445, 40), (582, 228), (745, 94), (845, 106))
+        if i+1 in angles:
+            x, width = columns[4] if square else columns[1]
+            drawing.append(_label(x, y if square else y+30, width, angles[i+1], color, **binding))
+        for (x, width), value, ink in zip(columns[:4], (str(i+1), name, amount, percent),
+                                         (color, color, "ink", color), strict=True):
+            drawing.append(_label(x, y, width, value, ink, **binding))
         quantity = f"{amount} {unit}" if unit else amount
-        facts.append(f"{name} {quantity} ({percent})")
+        detail = f"{percent}, {angles[i+1]}" if i+1 in angles else percent
+        facts.append(f"{name} {quantity} ({detail})")
         start = end
     return drawing, ", ".join(facts)
 

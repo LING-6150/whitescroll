@@ -217,6 +217,25 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     if !["oneOf","fixed","any"].contains m || xs.isEmpty || xs.length > 4 ||
         xs.any (fun i => i == 0 || i > 8) then throw "Invalid weighted event"
     return toJson (Geometry.drawOrders m xs)
+  | "geometry", "sum_counts", [input,comparison,target] =>
+    let raw ← input.getArr?
+    let kind ← comparison.getStr?
+    let t ← target.getNat?
+    if raw.size < 2 || raw.size > Geometry.sumDrawLimit ||
+        t > Geometry.sumDrawLimit * Geometry.labelLimit ||
+        !((Geometry.sumTests Geometry.testNat 0 0).map Prod.fst).contains kind then
+      throw "Invalid independent sum event"
+    let bounds ← raw.toList.mapM fun row => do
+      let [a,b] := (← row.getArr?).toList | throw "Supply two endpoints"
+      let lo ← a.getNat?
+      let hi ← b.getNat?
+      if lo > hi || hi > Geometry.labelLimit || hi + 1 - lo > Geometry.populationLimit then
+        throw "Invalid draw interval"
+      pure (lo,hi)
+    if Geometry.spaceSize bounds > Geometry.jointLimit then throw "Too many joint outcomes"
+    let (lo,hi)::more := bounds | throw "Missing draw interval"
+    return toJson (Geometry.sumCounts lo hi more fun x =>
+      ((Geometry.sumTests Geometry.testNat x t).lookup kind).getD false)
   | "geometry", "integer_draw", [first,last,selection,tests] =>
     let lo ← first.getNat?
     let hi ← last.getNat?

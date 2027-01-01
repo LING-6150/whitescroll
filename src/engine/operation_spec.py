@@ -67,7 +67,8 @@ OUTPUT_UNIT = ("Copy the complete requested result label into unit, up to 12 cha
                "its spacing. Do not shorten it to the numerator or include the answer.")
 
 ARITHMETIC = """arithmetic working and final result. For charts use the requested
-visual operation even when its values require arithmetic. For probability from a
+visual operation even when its values require arithmetic. For probabilities about a
+sum of independent uniform integer draws use sum_draw. For probability from a
 weighted population choose weighted_integer or weighted_draws. For a uniform
 finite group inventory choose finite_draws even if each draw is independent and
 the same event repeats. Never insert a derived population total. args: steps (1–8 ordered objects with
@@ -274,6 +275,13 @@ divisibility or a single divisor, anyOf for at least one (inclusive union). Neve
 derived common multiple, remainder, count or ratio. Shows the event, matching integers
 (abbreviated if long), both counts and the exact probability. Requires equal likelihood.
 Exclusive alternatives, weighted draws and additional constraints are outside this operation.""",
+    "sum_draw": """probability of a sum of independent uniform integer draws.
+Use args {draws,comparison,target,language}. Give 2–4 inclusive intervals {first,last},
+one per draw in source order. Repeat identical intervals. Bounds are nonnegative
+integers up to 9999, with at most 1000 labels per draw and 4096 ordered tuples.
+Use comparison equal, below, above, atMost or atLeast with the original integer
+target. Language en or zh. Never compute winning cases or totals yourself.
+Exclude dependent draws, unequal weights and conditional events.""",
     "integer_draw": """one uniform random draw from consecutive integer labels.
 For a single or joint divisibility event with any/all use divisibility_probability instead.
 Use op integer_draw with args {first,last,conditions,match,language}. Include both endpoints,
@@ -477,8 +485,11 @@ Keep labels for distinct relations, conditions, events and numbered legs.""",
     "pie": """pie chart with one labeled sector per category, amounts and percentages.
 args: total (number if stated, null if omitted), parts (2–5 objects {name,value} in source order),
 unit (verbatim shared measurement symbol or unit from the request, "" for simple counts).
-Copy the supplied names and amounts in that unit. For the one remaining category give
-value null and the stated total. Never guess or calculate the remainder. Use pie even if
+Copy each complete category name verbatim in listed order, including action qualifiers
+but excluding connecting grammar. Preserve amounts in that unit. For the one remaining category give
+value null and the stated total. Never guess or calculate the remainder.
+For requested central angles give angles, the one-based positions of just those
+parts in source order. Otherwise use angles []. Do not compute angles. Use pie even if
 calculations are needed. Do not substitute bars, shares or a text calculation.""",
     "scatter": """labeled scatter plot with optional reference line and circled subset.
 args: samples (1–8 {name,x,y} in source order with exact names and numbers), xLabel, yLabel
@@ -1070,7 +1081,7 @@ def calculation_operations(mode="calculation"):
     tools = set(planner_tools(mode)).intersection(CALCULATION_TOOLS)
     names = [op for op in OPERATIONS if OPERATION_TOOLS[op] in tools]
     if mode == "calculation_cards":
-        names.append("chart")
+        names.extend(("chart","pie"))
     return [*names, "polygon"] if mode in BOARD_CALCULATIONS else names
 
 

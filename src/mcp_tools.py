@@ -286,7 +286,7 @@ def planner_tools(mode):
     if mode == "multiple_results":
         return CALCULATION_TOOLS
     if mode == "calculation_cards":
-        return (*CALCULATION_TOOLS, OPERATION_TOOLS["chart"])
+        return (*CALCULATION_TOOLS, OPERATION_TOOLS["chart"], GEOMETRY_TOOL)
     if mode in ("calculation", "calculation_text"):
         return CALCULATION_TOOLS
     if mode == "object":
@@ -297,8 +297,8 @@ def planner_tools(mode):
 def planner_parameters(mode, name):
     """Narrow the registered schema to the already confirmed scope."""
     schema = TOOLS[name].input_schema
-    if mode == "calculation_cards" and name == OPERATION_TOOLS["chart"]:
-        mode = RequiredOperation("chart")
+    if mode == "calculation_cards" and name in (OPERATION_TOOLS["chart"], GEOMETRY_TOOL):
+        mode = RequiredOperation("pie" if name == GEOMETRY_TOOL else "chart")
     if mode in BOARD_CALCULATIONS and name == GEOMETRY_TOOL:
         from .mcp.visual import MEASURED_POLYGONS
         return operation_schema({"polygon":{"oneOf":[obj(**form) for form in MEASURED_POLYGONS]}})
@@ -383,7 +383,8 @@ def verification_contract(name, component=None):
         # Include competing visual forms so a reader can contradict the draft.
         marks = {"chartType", "lineStages", "readings", "changes", "rows", "samples", "parts", "bars"}
         choices = [row for row in OPERAND_READING["properties"]["reading"]["anyOf"]
-                   if marks.intersection(row["properties"])]
+                   if marks.intersection(row["properties"]) and
+                   ("parts" not in row["properties"] or "angles" in row["required"])]
         return reading_tool("Report the original plotted data, form, marks and verbatim evidence "
                             "or status unclear.", OPERAND_READING,
                             contract=obj(reading={"anyOf":[*choices, UNCLEAR]}))
@@ -527,7 +528,8 @@ TOOLS = {
                         "Use initial and signed changes only for one running total where each result becomes the "
                         "next starting value. Include the initial label. "
                         "Use labels [] for numbered items and copy the unit verbatim. "
-                        "Draw a pie chart with pie, or labeled scatter points and a threshold with scatter. "
+                        "Use pie for a pie chart. List one-based positions of requested sector angles "
+                        "in angles in part order, or [] if none. Use scatter for labeled scatter points. "
                         "Use polygon for named convex outlines or measured rectilinear plans including concave ones. "
                         "Supply original dimensions and corner cuts or directed steps. The tool computes missing sides. "
                         "Use attachments for hanging chains on a beam. List every support in supports "
@@ -621,7 +623,9 @@ TOOLS = {
                            "Optional args.report contains lengthUnit (shared length symbol or empty) and "
                            "rounding, a list of {symbol, places} with 0 to 9 decimal places per result.",
                            library_schema(library.NUMERICAL), PYTHON_RESULT, library.python_call),
-    "solve_sampling": Tool("Use integer_draw for one uniform draw from consecutive integer labels. "
+    "solve_sampling": Tool("Use sum_draw for the probability that independent uniform integer "
+                           "draws add to a target or meet a bound. Repeat each inclusive interval "
+                           "once per draw, in source order. Use integer_draw for one uniform draw from consecutive integer labels. "
                            "Supply inclusive bounds and conditions in source order. Multiples use "
                            "remainder zero. Keep endings as digit strings. Choose any for inclusive "
                            "or, exactlyOne for exclusive or, all or none. For disjoint finite groups "
@@ -635,6 +639,7 @@ TOOLS = {
                            "as its own condition, never a common multiple. "
                            "Do not compute totals or probabilities.",
         operation_schema(dict(integer_draw=sampling.integer_schema(), finite_draws=sampling.finite_schema(),
+                              sum_draw=sampling.sum_schema(),
                               weighted_integer=sampling.integer_schema(weighted=True),
                               weighted_draws=sampling.finite_schema(weighted=True))),
         sampling.output_schema(), sampling.solve),
@@ -668,7 +673,8 @@ TOOLS = {
                               blocked=sequence(SKETCH_ID,0,graphics.MAX_NODES))),
                           science.measure),
     "calculate": Tool("Calculate from original operands in ordered binary steps. For draws from groups "
-                      "use solve_sampling, including with replacement. Use r1 for the first result, "
+                      "use solve_sampling, including with replacement. Use its sum_draw operation "
+                      "for a probability about the sum of independent uniform integer draws. Use r1 for the first result, "
                       "r2 for the second and so on. For percent put the rate on the left, the whole on the right. For a spelled-out "
                       "answer choose format words_en or words_zh. Draw a rectangular array and total with one "
                       "multiply step, rows first. Choose dots_en or dots_zh for individual dots, grid_en or "

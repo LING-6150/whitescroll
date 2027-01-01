@@ -35,10 +35,12 @@ longer side. The calculator only shows arithmetic.
 Use density for mass in grams and volume in mL or cm³. Each mL is one cm³.
 Use volumeML for either volume unit. The ordinary lesson shows both g/mL and
 g/cm³ on its result card. Never put a unit in a format field.
-For a plot and calculations on the same observations use chart with work, never
+For a pie chart use pie with angles listing only requested central angles.
+For a line or bar plot and calculations on the same observations use chart with work, never
 statistics alone. Use type bar for categories. Include the matching shared measurement
 unit as yLabel and work.yUnit. Use the original category names and measurements.
 Use divisibility_probability for inclusive or joint uniform divisibility tests.
+Use sum_draw for a probability about the sum of independent uniform integer draws.
 Use integer_draw for exclusive conditions, endings and other supported integer tests.
 Use finite_draws for uniform draws from disjoint groups. Use weighted_integer for a weight
 rule on labels and weighted_draws for explicit per-item weights on groups or outcomes.
@@ -192,6 +194,11 @@ def _sample_principle(work, zh):
 
 def _principle(op, zh, readings=(), *, work=None):
     """Return the law and a conceptual check for a typed worksheet, independent of values."""
+    if op == "sum_draw":
+        return (("等可能的有序结果要逐个计数。将总和满足条件的结果数除以全部结果数。", "不同次序产生相同的总和时怎样计数？")
+                if zh else ("Count each equally likely ordered outcome once. Divide the number "
+                            "whose sum qualifies by the total number of outcomes.",
+                            "How should different orders giving the same sum be counted?"))
     if op == "weighted_integer":
         return (("把每个编号的权重计入总权重。将符合条件的所有编号的权重之和除以总权重，得到所求概率。", "为什么要按权重计算概率？")
                 if zh else ("Sum the weights of all winning labels and divide by the total weight of all labels.",
@@ -396,7 +403,7 @@ def _cards(result, layout, zh, *, op=None, work=None):
     working = " · ".join(lines)
     answer = " · ".join(lines[-2:]) if op in ("integer_draw", "weighted_integer") else working
     recall = op in ("parallel_dc", "divisibility_probability", "finite_draws",
-                    "weighted_integer", "weighted_draws") and layout == "recall"
+                    "weighted_integer", "weighted_draws", "sum_draw") and layout == "recall"
     if recall or (op == "series_dc" and len(working) > 250):
         # The cards and worked example already carry the full ordered calculation.
         # Ask for the method so the answer fits even at the worksheet limit.
@@ -1049,6 +1056,41 @@ def _chart_call(call, data, title, request, complete, trace, drawing):
     from ..mcp_tools import OPERATION_TOOLS, TOOLS
     if not uses_call(data) or data.get("priorStudy") or data["layout"] == "recall":
         raise SlideError("A plotted calculation needs a guided page without a previous study.")
+    if call["op"] == "pie":
+        from ..drawing import data_plots
+        proposal = dict(op="pie", title=title, args=call["args"])
+        proposal = verify(proposal, data["topic"], complete, trace) or proposal
+        if proposal["op"] != "pie":
+            raise SlideError("The confirmed chart type differs from the lesson.")
+        tool = OPERATION_TOOLS["pie"]
+        from ..engine.operations import validate_drawing
+        TOOLS[tool].call(proposal)
+        args = proposal["args"]
+        sketch, _ = data_plots.pie(args, square=True)
+        validate_drawing(sketch)
+        drawing.extend(sketch)
+        rows = data_plots.partition(args)
+        angles = data_plots.sector_labels(args, rows)
+        lines = []
+        for i, (name, amount, ratio, percent) in enumerate(rows, 1):
+            if angles and i not in angles:
+                continue
+            line = f"{name} · {amount} {args['unit']} · {percent}"
+            if i in angles:
+                line = f"{name} · 360° × ({ratio}) = {angles[i]}"
+            lines.append(line)
+        if trace is not None:
+            trace.update(tool=tool, operation="pie", calculation=dict(inputs=args, result=lines))
+        call["args"] = args
+
+        def pie_page(result, operands):
+            cards = _cards(result, data["layout"], call["language"] == "zh", op="pie")
+            return dict(layout=data["layout"], count=len(cards["steps"]), plot=bool(drawing),
+                        worksheetRows=lines)
+
+        return review_statement(proposal, data["topic"], request, complete, trace, lesson=True,
+                                result=dict(steps=lines[:-1], answer=lines[-1]), cards=pie_page,
+                                teaching_language=call["language"], bound_inputs=True)
     proposal = dict(op="chart", title=title, args=call["args"])
     graphics.normalize(proposal["args"], draft=True)
     proposal = verify(proposal,data["topic"],complete,trace) or proposal
@@ -1090,12 +1132,12 @@ def _chart_call(call, data, title, request, complete, trace, drawing):
 
 def bind(raw, call, data, title, request, complete, trace, *, fixed_layout=False):
     """Publish only the result of a validated call with a confirmed statement."""
-    if call["op"] == "chart":
+    if call["op"] in ("chart","pie"):
         if fixed_layout:
             raise SlideError("A chart needs a page with a drawing area.")
         drawing = []
         result = _chart_call(call, data, title, request, complete, trace, drawing)
-        raw.update(_cards(result, data["layout"], call["language"] == "zh", op="chart"))
+        raw.update(_cards(result, data["layout"], call["language"] == "zh", op=call["op"]))
         return drawing
     result = checked_call(call, data, title, request, complete, trace, fixed_layout=fixed_layout)
     raw.update(_cards(result, data["layout"], call["language"] == "zh", op=call["op"],

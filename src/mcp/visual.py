@@ -347,6 +347,8 @@ BAR_DISPLAY = dict(orientation={"type":"string","enum":list(data_plots.BAR_AXES)
                           "anyOf":[obj(value=OPERAND, label=text(16,0),
                                         pattern={"type":"string","enum":list(data_plots.LINE_PATTERNS)}),
                                    {"type":"null"}]})
+PIE_ANGLES = dict(sequence(dict(type="integer", minimum=1, maximum=len(figures.PALETTE)),
+                           0, len(figures.PALETTE)), uniqueItems=True)
 PIE = dict(total=AMOUNT, unit=text(12,0), parts=sequence(obj(name=text(16),value=AMOUNT),2,len(figures.PALETTE)))
 SCATTER = dict(samples=sequence(obj(name=text(16),x=OPERAND,y=OPERAND),1,8),
                xLabel=text(36,0), yLabel=text(36,0),
@@ -435,7 +437,7 @@ def geometry_schema():
         incline=INCLINE, refraction={"anyOf":[MIRROR,REFRACTION]},
         bars={"oneOf":[optional(obj(**form), **BAR_DISPLAY, work=graphics.work_schema(sample=True),
                                  scales=graphics.SCALES) for form in (BARS, LEVEL_BARS)]},
-        pie=obj(**PIE), scatter=obj(**SCATTER),
+        pie=optional(obj(**PIE), angles=PIE_ANGLES), scatter=obj(**SCATTER),
         polygon={"oneOf":[obj(**form) for form in (POLYGON, *MEASURED_POLYGONS)]},
         plane={"oneOf":[optional(obj(curve=CURVE), work=CURVE_WORK), obj(**LAYERS),
                         optional(obj(points=points), paths=PLANE_PATHS, work=POINT_WORK,

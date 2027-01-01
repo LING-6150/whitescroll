@@ -147,6 +147,34 @@ DIGIT_LIMIT = 4
 DRAW_MODES = ["any","all","exactlyOne","none"]
 
 
+JOINT_LIMIT = 4096
+SUM_DRAW_LIMIT = 4
+SUM_COMPARISONS = ["equal","below","above","atMost","atLeast"]
+
+
+def _sum_matches(kind, x, target):
+    if kind == 'equal':
+        return (x == target)
+    if kind == 'below':
+        return (x < target)
+    if kind == 'above':
+        return (target < x)
+    if kind == 'atMost':
+        return (x <= target)
+    if kind == 'atLeast':
+        return (target <= x)
+    raise ValueError('Unknown draw rule.')
+
+
+def sum_counts(draws, kind, target):
+    tail = [0]
+    for lo, hi in reversed(draws[1:]):
+        tail = [x + y for x in range(lo, hi + 1) for y in tail]
+    lo, hi = draws[0]
+    rows = [sum(_sum_matches(kind, x + y, target) for y in tail) for x in range(lo, hi + 1)]
+    return [sum(rows), len(rows) * len(tail), *rows]
+
+
 def valid_test(kind, a, b):
     if kind == 'remainder':
         return ((b < a) and (a <= LABEL_LIMIT))

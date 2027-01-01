@@ -10,7 +10,7 @@ from .core import Tool, sequence, text
 from .visual import (
     CAST, CATEGORY_PLOT, CROSSINGS, DEVIATIONS, INCLINE, MIRROR, RATE_TRACE, REFRACTION,
     BARS, BAR_DISPLAY, COMPUTED_BARS, COPY_ENDPOINT, COPY_FIELDS, CURVE, CURVE_WORK, POINT_WORK, DIMENSION_READINGS, INTERVALS, LAYERS,
-    GUIDE, GUIDES, INTERCEPTS, POINT_CUTS, LEVEL_BARS, LITERAL, LOCATION, LOGIC, MIRROR_LINE, OPERAND, PIE, TRAPEZOID_DISPLAY,
+    GUIDE, GUIDES, INTERCEPTS, POINT_CUTS, LEVEL_BARS, LITERAL, LOCATION, LOGIC, MIRROR_LINE, OPERAND, PIE, PIE_ANGLES, TRAPEZOID_DISPLAY,
     MEASURED_POLYGONS, PLANE_PATHS, POLYGON, POSITION, RANGES, REFERENCE_NOTES, ROUTES, SCATTER, SPAN_STYLE, report_schema, sample_schema,
 )
 
@@ -243,6 +243,7 @@ OPERAND_READING = obj(reading={"anyOf":[
     obj(**DIMENSION_READINGS["trapezoid"], **TRAPEZOID_DISPLAY, evidence=text(1024)),
     *(obj(**form,**display,evidence=text(1024)) for form in (BARS, LEVEL_BARS) for display in ({}, BAR_DISPLAY)),
     obj(**PIE,evidence=text(1024)),
+    obj(**PIE,angles=PIE_ANGLES,evidence=text(1024)),
     obj(**SCATTER,evidence=text(1024)),
     obj(**CHART_READING, change=graphics.CHANGE, categorySpan=text(256,0)), obj(**CHART_READING),
     obj(**RANGES,evidence=text(1024)),
@@ -703,7 +704,7 @@ def reading_tool(description, schema, *, contract=None, relations=None):
         elif "readings" in data or "changes" in data:
             data_plots.bar_data({k:v for k,v in data.items() if k != "evidence"})
         elif "parts" in data:
-            data_plots.partition({k:data[k] for k in PIE})
+            data_plots.partition({k:data[k] for k in (*PIE, "angles") if k in data})
         elif "samples" in data:
             data_plots.scatter_data({k:data[k] for k in SCATTER})
         elif "lineStages" in data:

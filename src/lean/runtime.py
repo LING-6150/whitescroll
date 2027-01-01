@@ -21,6 +21,9 @@ UNIFORM_MAGNITUDE = science_rules.UNIFORM_MAGNITUDE
 MAX_DIVISORS = science_rules.MAX_DIVISORS
 AXIS_COUNTS = tuple(geometry_rules.AXIS_COUNTS)
 SAMPLE_LIMIT = geometry_rules.SAMPLE_LIMIT
+JOINT_LIMIT = geometry_rules.JOINT_LIMIT
+SUM_DRAW_LIMIT = geometry_rules.SUM_DRAW_LIMIT
+SUM_COMPARISONS = tuple(geometry_rules.SUM_COMPARISONS)
 LABEL_LIMIT = geometry_rules.LABEL_LIMIT
 POPULATION_LIMIT = geometry_rules.POPULATION_LIMIT
 PREDICATE_LIMIT = geometry_rules.PREDICATE_LIMIT
@@ -128,6 +131,34 @@ def validate_draw(lo, hi, mode, tests):
             raise ValueError("Invalid integer condition.")
     if len(set(tests)) != len(tests):
         raise ValueError("Use distinct integer conditions.")
+
+
+def sum_counts(draws, comparison, target):
+    """Check the size of the Cartesian product before either backend builds it."""
+    if (not isinstance(draws, list) or not 2 <= len(draws) <= SUM_DRAW_LIMIT
+            or comparison not in SUM_COMPARISONS or type(target) is not int
+            or not 0 <= target <= SUM_DRAW_LIMIT * LABEL_LIMIT):
+        raise ValueError("Invalid independent sum event.")
+    total = 1
+    for pair in draws:
+        if (not isinstance(pair, tuple) or len(pair) != 2
+                or any(type(x) is not int for x in pair)
+                or not 0 <= pair[0] <= pair[1] <= LABEL_LIMIT
+                or pair[1] - pair[0] >= POPULATION_LIMIT):
+            raise ValueError("Invalid independent draw interval.")
+        total *= pair[1] - pair[0] + 1
+    if total > JOINT_LIMIT:
+        raise ValueError(f"Use at most {JOINT_LIMIT} joint outcomes.")
+    args = draws, comparison, target
+    counts = (geometry_rules.sum_counts(*args) if LEAN is None else
+              worker.call("geometry", "sum_counts", args))
+    width = draws[0][1] - draws[0][0] + 1
+    if (not isinstance(counts, list) or len(counts) != width + 2
+            or any(type(x) is not int or x < 0 for x in counts)
+            or counts[1] != total or counts[0] != sum(counts[2:])
+            or any(x > total // width for x in counts[2:])):
+        raise LeanError("Invalid independent draw counts from Lean.")
+    return counts
 
 
 def integer_draw(lo, hi, mode, tests):

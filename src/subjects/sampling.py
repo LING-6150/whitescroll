@@ -211,6 +211,49 @@ def integer_schema(*, weighted=False):
                language=dict(type="string", enum=["en", "zh"]))
 
 
+def sum_schema():
+    """Independent uniform integer intervals in source order, including repeats."""
+    from ..mcp.core import sequence
+    from ..planner import obj
+    label = dict(type="integer", minimum=0, maximum=rules.LABEL_LIMIT)
+    return obj(draws=sequence(obj(first=label, last=label), 2, rules.SUM_DRAW_LIMIT),
+               comparison=dict(type="string", enum=list(rules.SUM_COMPARISONS)),
+               target=dict(label, maximum=rules.LABEL_LIMIT * rules.SUM_DRAW_LIMIT),
+               language=dict(type="string", enum=["en", "zh"]))
+
+
+def _sum_draw(args):
+    fields(args, "draws comparison target language")
+    require(args["language"] in ("en", "zh"), "Choose a worksheet language.")
+    bounds = []
+    for draw in array(args["draws"], 2, rules.SUM_DRAW_LIMIT):
+        fields(draw, "first last")
+        bounds.append((draw["first"], draw["last"]))
+    comparison, target = args["comparison"], args["target"]
+    hits, total, *rows = rules.sum_counts(bounds, comparison, target)
+    ratio = _ratio(hits, total)
+    zh = args["language"] == "zh"
+    symbol = {"equal":"=", "below":"<", "above":">", "atMost":"≤", "atLeast":"≥"}[comparison]
+    domains = " × ".join(f"[{lo},{hi}]" for lo,hi in bounds)
+    widths = " × ".join(str(hi-lo+1) for lo,hi in bounds)
+    event = ("总和" if zh else "Sum") + f" {symbol} {target}"
+    steps = [domains, ("有序结果数" if zh else "Ordered outcomes") + f" = {widths} = {total}", event]
+    # List the number of matching continuations in ascending first-draw
+    # order when it fits. The structured result always includes every row.
+    detail = ("按首次数值顺序 " if zh else "By first draw ") + " + ".join(map(str, rows))
+    if len(detail) <= 48:
+        steps.append(detail)
+    steps.append(("符合条件" if zh else "Matching outcomes") + f" = {hits}")
+    value = f"{hits}/{total}"
+    if ratio.denominator != total or ratio.denominator == 1:
+        value += " = " + (str(ratio.numerator) if ratio.denominator == 1
+                          else f"{ratio.numerator}/{ratio.denominator}")
+    result = dict(name="概率" if zh else "Probability", value=value, unit="")
+    return dict(steps=steps, answer=output_lines(dict(results=[result]))[0], results=[result],
+                counts=dict(matches=hits, total=total, byFirst=rows,
+                            numerator=ratio.numerator, denominator=ratio.denominator))
+
+
 def output_schema():
     from ..mcp.core import sequence, text
     from ..planner import obj, STRING
@@ -222,7 +265,11 @@ def output_schema():
     outcomes = obj(groups=sequence(labels, 1, rules.PREDICATE_LIMIT), overlap=labels,
                    winners=labels, total=dict(count, minimum=1), numerator=dict(type="integer", minimum=0, maximum=LIMIT),
                    denominator=dict(type="integer", minimum=1, maximum=LIMIT))
+    joint = dict(type="integer", minimum=0, maximum=rules.JOINT_LIMIT)
     return dict(type="object", oneOf=[
+        obj(steps=sequence(STRING, 1, MAX_EVENTS), answer=STRING, results=sequence(row, 1, 1),
+            counts=obj(matches=joint, total=dict(joint, minimum=1), numerator=joint,
+                       denominator=dict(joint, minimum=1), byFirst=sequence(joint, 1, rules.POPULATION_LIMIT))),
         obj(steps=sequence(STRING, 1, MAX_EVENTS), answer=STRING, results=sequence(row, 1, MAX_EVENTS)),
         obj(steps=dict(type="array", items=STRING, minItems=1), answer=STRING,
             results=sequence(row, 1, 1), outcomes=outcomes),
@@ -336,6 +383,8 @@ def _integer_draw(args, *, weighted=False):
 def solve(value):
     fields(value,"op title args")
     verbatim(value["title"],110)
+    if value["op"] == "sum_draw":
+        return _sum_draw(value["args"])
     if value["op"] in ("integer_draw", "weighted_integer"):
         return _integer_draw(value["args"], weighted=value["op"] == "weighted_integer")
     require(value["op"] in ("finite_draws", "weighted_draws"), "Choose a supported sampling operation.")
