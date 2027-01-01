@@ -348,8 +348,16 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                     def check_worksheet(op, args):
                         call = dict(op=op, args=args, language=language)
                         schedule = card_schedule(raw["layout"], steps)
-                        return calculation.checked_call(call, data, title, request, complete, trace,
-                                                        measured_cards=sum(schedule))
+                        checked = calculation.checked_call(call, data, title, request, complete, trace,
+                                                           measured_cards=sum(schedule))
+                        # Persist the confirmed display policy alongside the same
+                        # operands used by the renderer and later measurements.
+                        if call["args"] is not args:
+                            if "report" in call["args"]:
+                                args["report"] = call["args"]["report"]
+                            else:
+                                args.pop("report", None)
+                        return checked
 
                     try:
                         study, drawing, facts = transition(change, data.get("priorStudy"), data["index"], steps,

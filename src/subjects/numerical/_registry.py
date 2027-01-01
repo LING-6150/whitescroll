@@ -20,6 +20,9 @@ def worksheet(*outputs):
                 or spec["subject"] != fn.__module__.rsplit(".", 1)[-1]
                 or list(params.parameters) != [p[0] for p in spec["inputs"]]):
             raise RuntimeError(f"Incorrect numerical signature for {op}.")
+        if "lengthInputs" in spec and (len(spec["lengthPowers"]) != len(outputs)
+                or any(power and row[1] for power,row in zip(spec["lengthPowers"],outputs))):
+            raise RuntimeError(f"Invalid output dimensions for {op}.")
         KERNELS[op] = fn
         NUMERICAL[op] = dict(spec, description=fn.__doc__, outputs=[list(row) for row in outputs])
 

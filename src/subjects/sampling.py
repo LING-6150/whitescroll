@@ -19,22 +19,24 @@ NAME_LIMIT = 64
 _ERROR = "The group counts, draw order or requested probabilities could not be confirmed."
 
 
-def event_fields(event, group_count):
+def event_fields(event, group_count, *, weighted=False):
     """Normalize only permutations declared immaterial by the operation."""
     if (not isinstance(event, dict) or event.keys() != {"sequence", "order", "complement"}
             or type(event["complement"]) is not bool):
         raise GraphError(_ERROR)
     ids, order = event["sequence"], event["order"]
-    if (not isinstance(ids, list) or not 1 <= len(ids) <= MAX_DRAWS or order not in ("any", "fixed")
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= MAX_DRAWS or order not in (("any", "fixed", "oneOf") if weighted else ("any", "fixed"))
             or not all(type(i) is int and 1 <= i <= group_count for i in ids)):
         raise GraphError(_ERROR)
+    if order == "oneOf" and len(set(ids)) != len(ids):
+        raise GraphError("List each one-draw alternative just once.")
     if len(set(ids)) == 1:
         order = "fixed"
     return dict(sequence=ids if order == "fixed" else sorted(ids), order=order,
                 complement=event["complement"])
 
 
-def operands(args):
+def operands(args, *, weighted=False):
     fields(args, "sizes replacement events")
     sizes = array(args["sizes"], 2, MAX_GROUPS)
     require(all(type(n) is int and 1 <= n <= LIMIT // MAX_GROUPS for n in sizes), _ERROR)
@@ -47,12 +49,148 @@ def operands(args):
         name = verbatim(row["name"], NAME_LIMIT)
         require(name.isprintable() and name == name.strip() and "=" not in name, _ERROR)
         names.append(name)
-        events.append(event_fields({k:v for k,v in row.items() if k != "name"},len(sizes)))
+        events.append(event_fields({k:v for k,v in row.items() if k != "name"},len(sizes),weighted=weighted))
     require(guards.distinct(names), "Use a distinct event label for each requested probability.")
     return sizes, replacement, names, events
 
 
-def integer_schema():
+# Relative weights use at most six decimal places. At most eight groups
+# of 125 items at weight 1000 fit the calculator's 10^12 integer ticks.
+WEIGHT_MAX = 1000
+WEIGHT_SCALE = 10**6
+WEIGHT_SIZE = LIMIT // (MAX_GROUPS * WEIGHT_MAX * WEIGHT_SCALE)
+
+
+def weight_schema():
+    return dict(type="number", minimum=0, maximum=WEIGHT_MAX)
+
+
+def finite_schema(*, weighted=False, names=True):
+    from ..mcp.core import sequence, text
+    from ..planner import obj
+
+    bound = WEIGHT_SIZE if weighted else LIMIT // MAX_GROUPS
+    orders = ["fixed", "any", "oneOf"] if weighted else ["fixed", "any"]
+    row = dict(sequence=sequence(dict(type="integer", minimum=1, maximum=MAX_GROUPS), 1, MAX_DRAWS),
+               order=dict(type="string", enum=orders), complement=dict(type="boolean"))
+    if names:
+        row["name"] = text(NAME_LIMIT)
+    extra = {"weights": sequence(weight_schema(), 2, MAX_GROUPS)} if weighted else {}
+    return obj(sizes=sequence(dict(type="integer", minimum=1, maximum=bound), 2, MAX_GROUPS),
+               replacement={"type": "boolean"}, events=sequence(obj(**row), 1, MAX_EVENTS), **extra)
+
+
+def _weights(values):
+    from .calculations import operand
+    numbers = []
+    for raw in values:
+        require(type(raw) in (float, int), "Weights must be finite numbers.")
+        n = operand(raw, {})
+        require(0 <= n <= WEIGHT_MAX and WEIGHT_SCALE % n.denominator == 0,
+                "Use nonnegative weights up to 1000 with at most six decimal places.")
+        numbers.append(n)
+    require(any(numbers), "At least one item must have positive weight.")
+    return numbers
+
+
+def weighted_fields(args):
+    fields(args, "sizes weights replacement events")
+    sizes, replacement, names, events = operands({k:v for k,v in args.items() if k != "weights"},
+                                                 weighted=True)
+    require(all(n <= WEIGHT_SIZE for n in sizes), f"Use at most {WEIGHT_SIZE} items per weighted group.")
+    weights = _weights(array(args["weights"], len(sizes), len(sizes)))
+    return sizes, weights, replacement, names, events
+
+
+def _mass(size, weight):
+    return rules.weighted_step(0, size, weight, 0, 0)[0]
+
+
+def _ratio(a, b):
+    """Check the exact division through the registered arithmetic tool as well."""
+    from ..mcp_tools import TOOLS
+    from math import lcm
+    require(0 <= a <= b and b > 0, "A draw needs positive remaining weight.")
+    scale = lcm(a.denominator, b.denominator)
+    left, right = int(a * scale), int(b * scale)
+    checked = TOOLS["calculate"].call(dict(op="calculate", title="Relative weight",
+        args=dict(steps=[dict(kind="divide", left=left, right=right)])))
+    probability = rules.ARITHMETIC["divide"](a, b)
+    require(guards.ordered_rows([checked["answer"]], [display(probability)]), _ERROR)
+    return probability
+
+
+def weighted_lines(steps, width):
+    """Keep conditional factors intact when wrapping long sums on a board."""
+    rows = []
+    for step in steps:
+        row = ""
+        for term in step.split(" "):
+            if len(row) + 1 + len(term) > width and row:
+                rows.append(row)
+                row = ""
+            row = f"{row} {term}" if row else term
+        rows.append(row)
+    return rows
+
+
+def _weighted_probability(sizes, weights, replacement, event):
+    """Sum disjoint ordered paths. Unequal weights forbid a permutation multiplier."""
+    add, multiply = (rules.ARITHMETIC[k] for k in ("add", "multiply"))
+    total = Fraction()
+    for size, weight in zip(sizes, weights, strict=True):
+        total = add(total, _mass(size, weight))
+    paths = rules.draw_orders(event["order"], event["sequence"])
+    if not replacement:
+        support = sum(n for n, w in zip(sizes, weights, strict=True) if w)
+        require(len(paths[0]) <= support, "More draws than positive-weight items.")
+    prob = Fraction()
+    parts = []
+    for path in paths:
+        seen = Counter()
+        remaining, product = total, Fraction(1)
+        terms = []
+        for i in path:
+            mass, after = rules.weighted_step(remaining, sizes[i-1], weights[i-1],
+                                              seen[i], int(not replacement))
+            product = multiply(product, _ratio(mass, remaining))
+            terms.append(f"({display(mass)}/{display(remaining)})")
+            if not product:
+                break
+            remaining = after
+            seen[i] += 1
+        prob = add(prob, product)
+        parts.append(" × ".join(terms))
+    if event["complement"]:
+        prob = rules.ARITHMETIC["subtract"](1, prob)
+    require(0 <= prob <= 1, _ERROR)
+    expression = " + ".join(parts)
+    if event["complement"]:
+        expression = "1 − (" + expression + ")"
+    return expression, display(prob)
+
+
+def _weighted_labels(args, winners, total):
+    weighting = args["weighting"]
+    fields(weighting, "condition matched otherwise")
+    yes, no = _weights([weighting["matched"], weighting["otherwise"]])
+    condition = weighting["condition"]
+    first, last, _, tests = integer_inputs(dict(args, conditions=[condition], match="any"), weighted=True)
+    labels = rules.integer_draw(first, last, "any", tests)[-1]
+    matched = set(labels)
+    hits = sum(label in matched for label in winners)
+    add = rules.ARITHMETIC["add"]
+    def mass(count, selected):
+        return add(_mass(selected, yes), _mass(count - selected, no))
+    a, b = mass(len(winners), hits), mass(total, len(labels))
+    ratio = _ratio(a, b)
+    zh = args["language"] == "zh"
+    line = _condition_name(tests[0], zh) + " → " + display(yes)
+    line += ("，其余 " if zh else ", others ") + display(no)
+    return line, display(a), display(b), ratio
+
+
+def integer_schema(*, weighted=False):
     """The model and independent readers share the same closed operand schema."""
     from ..mcp.core import sequence, text
     from ..planner import obj
@@ -64,7 +202,10 @@ def integer_schema():
         test("remainder", divisor=dict(label, minimum=1), remainder=label),
         test("ending", digits=dict(text(rules.DIGIT_LIMIT), pattern="^[0-9]+$")),
         test("range", first=label, last=label)])
-    return obj(first=label, last=label,
+    extra = {}
+    if weighted:
+        extra["weighting"] = obj(condition=condition, matched=weight_schema(), otherwise=weight_schema())
+    return obj(first=label, last=label, **extra,
                conditions=dict(sequence(condition, 1, rules.PREDICATE_LIMIT), uniqueItems=True),
                match=dict(type="string", enum=list(rules.DRAW_MODES)),
                language=dict(type="string", enum=["en", "zh"]))
@@ -79,16 +220,19 @@ def output_schema():
     labels = dict(sequence(dict(type="integer", minimum=0, maximum=rules.LABEL_LIMIT),
                            0, rules.POPULATION_LIMIT), uniqueItems=True)
     outcomes = obj(groups=sequence(labels, 1, rules.PREDICATE_LIMIT), overlap=labels,
-                   winners=labels, total=dict(count, minimum=1), numerator=count,
-                   denominator=dict(count, minimum=1))
+                   winners=labels, total=dict(count, minimum=1), numerator=dict(type="integer", minimum=0, maximum=LIMIT),
+                   denominator=dict(type="integer", minimum=1, maximum=LIMIT))
     return dict(type="object", oneOf=[
         obj(steps=sequence(STRING, 1, MAX_EVENTS), answer=STRING, results=sequence(row, 1, MAX_EVENTS)),
         obj(steps=dict(type="array", items=STRING, minItems=1), answer=STRING,
-            results=sequence(row, 1, 1), outcomes=outcomes)])
+            results=sequence(row, 1, 1), outcomes=outcomes),
+        obj(steps=dict(type="array", items=STRING, minItems=1), answer=STRING,
+            results=sequence(row, 1, 1), outcomes=outcomes,
+            mass=obj(winning=STRING, total=STRING))])
 
 
-def integer_inputs(args):
-    fields(args, "first last conditions match language")
+def integer_inputs(args, *, weighted=False):
+    fields(args, "first last conditions match language" + (" weighting" if weighted else ""))
     require(args["language"] in ("en", "zh"), "Choose a worksheet language.")
     tests = []
     for row in array(args["conditions"], 1, rules.PREDICATE_LIMIT):
@@ -154,19 +298,20 @@ def board_lines(steps, width):
     return rows
 
 
-def _integer_draw(args):
-    from ..mcp_tools import TOOLS
-
-    first, last, mode, tests = integer_inputs(args)
+def _integer_draw(args, *, weighted=False):
+    first, last, mode, tests = integer_inputs(args, weighted=weighted)
     *groups, overlap, winners = rules.integer_draw(first, last, mode, tests)
     total = int(rules.ARITHMETIC["add"](rules.ARITHMETIC["subtract"](last, first), 1))
     count = len(winners)
-    answer = TOOLS["calculate"].call(dict(op="calculate", title="Uniform probability",
-        args=dict(steps=[dict(kind="divide", left=count, right=total)])))
-    ratio = Fraction(count, total)
-    require(guards.ordered_rows([answer["answer"]], [display(ratio)]), _ERROR)
     zh = args["language"] == "zh"
-    steps = []
+    steps, extra = [], {}
+    if weighted:
+        line, numerator, denominator, ratio = _weighted_labels(args, winners, total)
+        steps.append(line)
+        extra["mass"] = dict(winning=numerator, total=denominator)
+    else:
+        numerator, denominator = str(count), str(total)
+        ratio = _ratio(count, total)
     for test, labels in zip(tests, groups, strict=True):
         steps.append(_set_line(_condition_name(test, zh), labels, interval=test[0] == "range"))
     if len(groups) > 1:
@@ -178,12 +323,12 @@ def _integer_draw(args):
     selected = {"any": ("Any match", "至少一项"), "all": ("All match", "全部满足"),
                 "exactlyOne": ("Exactly one", "恰好一项"), "none": ("No matches", "均不满足")}[mode][zh]
     steps.append(_set_line(selected, winners))
-    value = f"{count}/{total}"
+    value = f"{numerator}/{denominator}"
     reduced = f"{ratio.numerator}/{ratio.denominator}"
     if value != reduced:
         value += " = " + reduced
     results = [dict(name="概率" if zh else "Probability", unit="", value=value)]
-    return dict(steps=steps, results=results, answer=output_lines(dict(results=results))[0],
+    return dict(steps=steps, results=results, **extra, answer=output_lines(dict(results=results))[0],
                 outcomes=dict(groups=groups, overlap=overlap, winners=winners, total=total,
                               numerator=ratio.numerator, denominator=ratio.denominator))
 
@@ -191,16 +336,23 @@ def _integer_draw(args):
 def solve(value):
     fields(value,"op title args")
     verbatim(value["title"],110)
-    if value["op"] == "integer_draw":
-        return _integer_draw(value["args"])
-    require(value["op"] == "finite_draws", "Choose a supported sampling operation.")
-    sizes, replacement, names, events = operands(value["args"])
+    if value["op"] in ("integer_draw", "weighted_integer"):
+        return _integer_draw(value["args"], weighted=value["op"] == "weighted_integer")
+    require(value["op"] in ("finite_draws", "weighted_draws"), "Choose a supported sampling operation.")
+    weights = None
+    if value["op"] == "weighted_draws":
+        sizes, weights, replacement, names, events = weighted_fields(value["args"])
+    else:
+        sizes, replacement, names, events = operands(value["args"])
     total = 0
     for size in sizes:
         total = rules.ARITHMETIC["add"](total,size)
     steps, results = [], []
     for name, event in zip(names,events,strict=True):
-        expression, answer, _ = probability(sizes,total,replacement,event)
+        if weights is not None:
+            expression, answer = _weighted_probability(sizes, weights, replacement, event)
+        else:
+            expression, answer, _ = probability(sizes,total,replacement,event)
         steps.append(f"{expression} = {answer}")
         results.append(dict(name=name,unit="",value=answer))
     return dict(steps=steps, results=results, answer=" · ".join(output_lines(dict(results=results))))

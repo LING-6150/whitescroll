@@ -898,24 +898,25 @@ function component(o){
 
 function circuitWire(edge,a,b){
   let x=a.x+a.w/2,y=a.y+a.h/2,u=b.x+b.w/2,v=b.y+b.h/2;
+  const direction=u<x?-1:1;
   if(a.symbol&&b.symbol){
     y+=24;
     v+=24;
-  }else if(edge.wire==='out')u=b.x;
-  else if(edge.wire==='in')x=a.x+a.w;
+  }else if(edge.wire==='out')u-=direction*b.w/2;
+  else if(edge.wire==='in')x+=direction*a.w/2;
   if(edge.wire==='cell'){
     const m=(x+u)/2,t=Math.min(y,v)-136;
-    return path('M'+x+' '+y+' h-100 V'+t+' H'+(m-7)+' M'+(m-7)+' '+(t-24)+' v48 '+
-      'M'+(m+7)+' '+(t-13)+' v26 M'+(m+7)+' '+t+' H'+(u+100)+' V'+v+' H'+u+
-      ' M'+(m-36)+' '+(t-16)+' h14 m-7 -7 v14 M'+(m+22)+' '+(t-16)+' h14',edge.color,3);
+    const positive=m-7*direction,negative=m+7*direction;
+    return path('M'+x+' '+y+' h'+(-100*direction)+' V'+t+' H'+positive+' M'+positive+' '+(t-24)+' v48 '+
+      'M'+negative+' '+(t-13)+' v26 M'+negative+' '+t+' H'+(u+100*direction)+' V'+v+' H'+u+
+      ' M'+(m-29*direction-7)+' '+(t-16)+' h14 m-7 -7 v14 M'+(m+29*direction-7)+' '+(t-16)+' h14',edge.color,3);
   }
-  if(Object.hasOwn(circuitParts,a.symbol))x+=32;
-  if(Object.hasOwn(circuitParts,b.symbol))u-=32;
+  if(Object.hasOwn(circuitParts,a.symbol))x+=32*direction;
+  if(Object.hasOwn(circuitParts,b.symbol))u-=32*direction;
   const level=edge.wire==='out'?v:y;
   let d='M'+x+' '+y+' V'+level+' H'+u+' V'+v;
   if(edge.arrow){
-    const sign=Math.sign(u-x);
-    d+=' M'+((x+u)/2-6*sign)+' '+(level-7)+' l'+12*sign+' 7 '+(-12*sign)+' 7';
+    d+=' M'+((x+u)/2-6*direction)+' '+(level-7)+' l'+12*direction+' 7 '+(-12*direction)+' 7';
   }
   return path(d,edge.color,3);
 }

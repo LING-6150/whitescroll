@@ -120,6 +120,84 @@ def confirm_integer_draw(args, source, request, complete, evidence, *, allow_cha
     return updated
 
 
+def confirm_weighted(op, args, source, request, complete, evidence, *, allow_change, language=None):
+    """Protect weights and event membership when restoring source predicates."""
+    from ..subjects import sampling
+    integer = op == "weighted_integer"
+    if integer:
+        if language and not guards.ordered_rows([language], [args["language"]]):
+            raise GraphError("The weighted worksheet must use the teaching language.")
+        schema = sampling.integer_schema(weighted=True)
+        domain = (
+            "One nonuniform draw from a consecutive integer interval. Use 1–4 conditions in "
+            "mention order for the requested event only. Multiples use remainder zero. "
+            "Use match all when each must hold, any for inclusive OR or one condition, "
+            "exactlyOne for exclusive OR and none for no matches. Keep the weight rule in "
+            "weighting only. Use matched for the relative weight of each label satisfying "
+            "weighting.condition and otherwise for each other label. Preserve a comparison "
+            "to one as stated. Use the requested teaching language or the question language.")
+    else:
+        schema = sampling.finite_schema(weighted=True, names=False)
+        domain = (
+            "Finite draws with explicit per-item relative weights. Give the sizes and weights "
+            "of ALL groups in source order. One group for each supplied category, with "
+            "its original count. Never split a group into separate entries per item. Only "
+            "individually named outcomes without a count have size 1. Use one event per "
+            "requested probability, never separate events for its possible paths. No "
+            "conversion from group totals to per-item weights. Number groups from 1. "
+            "Keep all events in question order. Give each sequence as group IDs, one per draw. "
+            "Use fixed for specified order or a repeated group, any for all distinct orders, "
+            "oneOf for alternative groups on a single draw. Use complement only for the "
+            "exclusion of the entire event. Replacement means returning the item before "
+            "the next draw. For one draw alone with no stated replacement use false.")
+    gap = Missing(instruction=(
+        "Read the original request independently. Never calculate an answer. " + domain +
+        " Copy the given weights exactly, with no normalization. Return null for uniform "
+        "sampling, unclear or missing weights, unsupported additional tasks, or conditional "
+        "questions. Use one verbatim excerpt containing the weight relationship as evidence."))
+    gap.add(("population",), schema)
+    gap.add(("evidence",), dict(type="string", minLength=1))
+
+    def facts(data, *, proposed=False):
+        if integer:
+            sampling.solve(dict(op=op, title="Check", args=data))
+            weighting = data["weighting"]
+            a, b = sampling._weights([weighting["matched"], weighting["otherwise"]])
+            return dict(data, weighting=dict(weighting, matched=str(a), otherwise=str(b)))
+        if not proposed:
+            from ..mcp.readings import _conforms
+            if not _conforms(data, schema):
+                raise GraphError("Supply exactly the original weighted groups and events.")
+            data = dict(data, events=[dict(row, name=str(i)) for i,row in enumerate(data["events"])])
+        sizes, weights, replacement, _, events = sampling.weighted_fields(data)
+        return dict(sizes=sizes, weights=list(map(str,weights)), replacement=replacement, events=events)
+
+    expected = facts(args, proposed=True)
+    def read():
+        response = gap.fill({}, request, complete, dict(request=source))
+        if not guards.quoted(source, response["evidence"]):
+            raise GraphError("The weight rule needs a verbatim source excerpt.")
+        return facts(response["population"])
+
+    first, second = read(), read()
+    updated = args
+    if integer and allow_change and not same_facts([first], [expected]):
+        # Restore separately stated tests only if the entire set of winning
+        # labels is identical on the original domain. Preserve all weights.
+        def fixed(row):
+            inputs = sampling.integer_inputs(row, weighted=True)
+            return [{k:v for k,v in row.items() if k not in ("conditions","match")},
+                    rules.integer_draw(*inputs)[-1]]
+        updated = dict(args, conditions=first["conditions"], match=first["match"])
+        if not same_facts(fixed(args), fixed(updated)):
+            raise GraphError("The weighted event selects different labels from the source.")
+    projected = expected if updated is args else facts(updated, proposed=True)
+    if not agree([source], [source], [first], [second], [projected]):
+        raise GraphError("The original weights, population or event could not be confirmed.")
+    evidence["weighted"] = dict(readings=2, corrected=updated is not args)
+    return updated
+
+
 def confirm_draws(args, source, request, complete, evidence, *, allow_change):
     """Reconcile the event description while protecting the supplied population and labels."""
     sizes, replacement, names, events = operands(args)

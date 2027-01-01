@@ -390,8 +390,8 @@ def verification_contract(name, component=None):
     elif name == OPERANDS_TOOL and component in (
             "itemCount", "exchanges", "categoryPlot", "layers", "rows", "deviations", "mirror",
             "chartType", "readings", "chartWork", "plotMeasure", "sample", "quantities", "outputs", "switchState", "studyAction", "branchQuestion",
-            "traces", "turnsOnly", "segments", "rightAngle", "intervals", "curve", "translations", "feet", "incline", "refraction", "cast",
-            "cuts", "steps", "boundary"):
+            "traces", "turnsOnly", "segments", "rightAngle", "curveWork", "pointWork", "intervals", "curve", "translations", "feet", "incline", "refraction", "cast",
+            "cuts", "steps", "boundary", "numericalReport"):
         schema = OPERAND_READING
     elif name == MARKS_TOOL and component in ("characters", "literals"):
         schema = MARK_READING
@@ -532,6 +532,10 @@ TOOLS = {
                         "Supply original dimensions and corner cuts or directed steps. The tool computes missing sides. "
                         "Use attachments for hanging chains on a beam. List every support in supports "
                         "with position and label (empty for unnamed). Keep supports out of anchors. Use interval for a union of intervals and rays on one number line. "
+                        "For a plane with measured points use work with unit and measures for "
+                        "distance or triangleArea. A measurement alone needs no path. Only connect the "
+                        "points for requested segments or shapes. "
+                        "For a quadratic use work with symbols, units and solve. "
                         "Use plane for a quadratic together with affine lines, Cartesian paths and named constructions, projection "
                         "for the perpendicular from a supplied point to a line equation, including the foot, "
                         "right angle and distance. Use point, a,b,c for a*x+b*y=c or point, axis,value "
@@ -607,12 +611,15 @@ TOOLS = {
                          "or biology worksheet. Use the declared units and supplied constants. Beta is v/c. "
                          "Prefer a worksheet matching the supplied inputs directly, even for a single requested "
                          "result. Never add auxiliary inputs. Use at most 12 decimal places. Read whitescroll://lean for subjects and conditions. "
-                         "Each exact value is factor times the square root of radicand.",
+                         "Each exact value is factor times the square root of radicand. For supported geometry "
+                         "worksheets use args.report for one shared lengthUnit and optional decimals per symbol.",
                          library_schema(library.LIBRARY), LIBRARY_RESULT, library.call),
     "python_library": Tool("Evaluate a numerical worksheet using the original measurements. Choose this tool "
                            "for a matching subset of results when the exact tool would require extra inputs. Use the declared "
                            "units, at most 12 decimal places and only supplied constants. Read whitescroll://python "
-                           "for operations, formulas and conditions. Results are numerical approximations.",
+                           "for operations, formulas and conditions. Results are numerical approximations. "
+                           "Optional args.report contains lengthUnit (shared length symbol or empty) and "
+                           "rounding, a list of {symbol, places} with 0 to 9 decimal places per result.",
                            library_schema(library.NUMERICAL), PYTHON_RESULT, library.python_call),
     "solve_sampling": Tool("Use integer_draw for one uniform draw from consecutive integer labels. "
                            "Supply inclusive bounds and conditions in source order. Multiples use "
@@ -620,16 +627,16 @@ TOOLS = {
                            "or, exactlyOne for exclusive or, all or none. For disjoint finite groups "
                            "use finite_draws. Copy original group sizes in source order, replacement and each "
                            "event's concise name (1 to 64 characters), sequence of one-based group IDs, order (fixed or any) and "
-                           "complement flag. Do not compute probabilities, totals or multipliers.",
-        operation_schema(dict(integer_draw=sampling.integer_schema(), finite_draws=obj(
-            sizes=sequence({"type":"integer","minimum":1,"maximum":calculations.LIMIT // sampling.MAX_GROUPS},
-                           2,sampling.MAX_GROUPS),
-            replacement={"type":"boolean"},
-            events=sequence(obj(name=text(sampling.NAME_LIMIT),
-                                sequence=sequence({"type":"integer","minimum":1,"maximum":sampling.MAX_GROUPS},
-                                                  1,sampling.MAX_DRAWS),
-                                order={"type":"string","enum":["fixed","any"]},
-                                complement={"type":"boolean"}),1,sampling.MAX_EVENTS)))),
+                           "complement flag. For weighted integer labels use weighted_integer with a separate "
+                           "weighting.condition, matched and otherwise weights. For weighted groups use "
+                           "weighted_draws with sizes and per-item weights in given order. Individual "
+                           "outcomes have size 1. Order oneOf means alternatives in ONE draw. "
+                           "Use any for a composition in either order. Preserve every original divisor "
+                           "as its own condition, never a common multiple. "
+                           "Do not compute totals or probabilities.",
+        operation_schema(dict(integer_draw=sampling.integer_schema(), finite_draws=sampling.finite_schema(),
+                              weighted_integer=sampling.integer_schema(weighted=True),
+                              weighted_draws=sampling.finite_schema(weighted=True))),
         sampling.output_schema(), sampling.solve),
     "solve_science": Tool("For one list of observations use statistics with all requested queries in order. "
                           "For a uniform integer draw use divisibility_probability with inclusive lower and "
@@ -639,7 +646,8 @@ TOOLS = {
                           "ordered ohms array for one resistor per branch. For branch and total currents use parallel_dc. "
                           "Use the declared units. Pass original "
                           "measurements only. Constant acceleration returns named readings for final velocity v "
-                          "and displacement Δx. For a replacement use the original series order and zero-based index.",
+                          "and displacement Δx. For a replacement use the original series order and zero-based index. "
+                          "Where supported, args.report specifies empty lengthUnit and rounding per symbol.",
                           science_schema(), SCIENCE_RESULT, science.solve),
     "measure_study": Tool("Read a point, resistor, switch, constant speed or worksheet input. For a conducting "
                           "parallel resistor use branch current, resistance or compare. Supply peer only for an "
@@ -665,7 +673,8 @@ TOOLS = {
                       "answer choose format words_en or words_zh. Draw a rectangular array and total with one "
                       "multiply step, rows first. Choose dots_en or dots_zh for individual dots, grid_en or "
                       "grid_zh for empty cells. Choose diagram to illustrate each operation with operand boxes, "
-                      "an arrow and its result. For multiple quantities supply results in request order, "
+                      "an arrow and its result. For one final quantity omit results even with many steps. "
+                      "For multiple quantities supply results in request order, "
                       "each with step, name and unit. Use working and omit the shared unit. "
                       "Use render_plot for charts.",
                       calculation_schema(), optional(obj(answer=STRING,

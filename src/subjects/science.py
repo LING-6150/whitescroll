@@ -3,7 +3,7 @@ from fractions import Fraction
 
 from ..lean import guards, runtime as rules
 from .calculations import display
-from . import circuits, library, trajectories
+from . import circuits, library, reporting, trajectories
 from .circuits import load_ids
 from ..drawing.figures import array, fields, index, number, require, secant_data
 from ..planner import verbatim
@@ -36,8 +36,8 @@ SYMBOLS = {
 }
 
 
-def input_label(op, key):
-    return library.label(op, key) if op in library.QUANTITIES else SYMBOLS[key]
+def input_label(op, key, args=None):
+    return library.label(op, key, args) if op in library.QUANTITIES else SYMBOLS[key]
 
 
 def quantity(key, value):
@@ -88,11 +88,12 @@ def trend(metric, old, new):
                 direction={-1:"lower", 0:"same", 1:"higher"}[direction])
 
 
-def series_result(volts, resistors, names, change=None, *, track_current=False):
+def series_result(volts, resistors, names, change=None, *, track_current=False, worked=False):
     def reading(values):
         total, current, drops = series(volts, values)
         return [f"ΣR = {display(total)} Ω", f"I = U / ΣR = {display(current)} A",
-                *(f"{key} · {display(r)} Ω → {display(u)} V"
+                *((f"U({key}) = {display(current)} A × {display(r)} Ω = {display(u)} V" if worked else
+                   f"{key} · {display(r)} Ω → {display(u)} V")
                   for key, r, u in zip(names, values, drops, strict=True))], current
 
     lines, original = reading(resistors)
@@ -400,39 +401,50 @@ def solve(value):
         if "change" in args:
             fields(args["change"], "index ohms")
         return series_result(quantity("volts", args["volts"]), resistors,
-                             [f"R{i+1}" for i in range(len(resistors))], args.get("change"))
+                             [f"R{i+1}" for i in range(len(resistors))], args.get("change"),
+                             worked="change" not in args)
     require(isinstance(op, str) and op in SCIENCE_INPUTS, "Choose a supported science operation.")
     keys = QUANTITIES[op]
-    fields(args, " ".join(keys))
+    fields(args, " ".join(keys), "report")
+    _, rounding = reporting.policy(library.REPORTS[op],args["report"]) if "report" in args else ("",{})
+
+    def reading(symbol, unit, q):
+        row = dict(symbol=symbol, unit=unit, value=display(q), factor=str(q), radicand="1")
+        if symbol in rounding:
+            row["rounded"] = reporting.display_exact(q, 1, rounding[symbol])
+        return row
+
+    def finish(q, *steps):
+        (symbol, unit, _), = library.OUTPUTS[op]
+        return dict(steps=list(steps), answer=library.result_line(reading(symbol, unit, q)))
     x, y, *other = [quantity(k, args[k]) for k in keys]
     a, b = display(x), display(y)
     if op in ("amount", "molarity"):
-        symbol, formula, unit = ("n", "m / M", "mol") if op == "amount" else ("c", "n / V", "mol/L")
-        result = rules.ratio(x, 1 / y)
-        return dict(steps=[f"{symbol} = {formula}", f"{a} ÷ {b}"], answer=f"{symbol} = {display(result)} {unit}")
+        formula, = library.formulas(op).values()
+        return finish(rules.ratio(x, 1 / y), formula, f"{a} ÷ {b}")
     if op == "dilution":
         final, = other
         require(final >= y, "Dilution requires a final volume at least as large as the initial volume.")
         result = rules.dilute(x, y, 1 / final)
-        return dict(steps=["c₁ V₁ = c₂ V₂", f"c₂ = {a} × {b} / {display(final)}"],
-                    answer=f"c₂ = {display(result)} mol/L")
+        return finish(result, "c₁ V₁ = c₂ V₂", f"c₂ = {a} × {b} / {display(final)}")
     if op == "net_force":
-        return dict(steps=["F = m a", f"{a} kg × ({b} m/s²)"], answer=f"F = {display(rules.product(x,y))} N")
+        return finish(rules.product(x,y), library.formulas(op)["F"], f"{a} kg × ({b} m/s²)")
     if op == "kinetic_energy":
-        return dict(steps=["K = m v² / 2", f"{a} × ({b})² / 2"], answer=f"K = {display(rules.energy(x,y,HALF))} J")
+        return finish(rules.energy(x,y,HALF), library.formulas(op)["K"], f"{a} × ({b})² / 2")
     if op == "motion_1d":
         t, = other
         v, s = rules.motion(x, y, t, HALF)
-        readings = [dict(symbol=symbol, unit=unit, value=display(q), factor=str(q), radicand="1")
+        readings = [reading(symbol, unit, q)
                     for (symbol, unit, _), q in zip(library.OUTPUTS[op], (v, s), strict=True)]
+        if rounding:
+            return dict(op=op, readings=readings, **library.working(op,readings))
         return dict(op=op, readings=readings,
                     steps=[f"v = u + a t = {display(v)} m/s", "Δx = (u + v) t / 2"],
                     answer=f"Δx = {display(s)} m")
     c, = other
     require(x, "No unique solution for a zero coefficient.")
     solution = rules.solve(1 / x, y, c)
-    return dict(steps=["a x + b = c", f"x = ({display(c)} − ({b})) / ({a})"],
-                answer=f"x = {display(solution)}")
+    return finish(solution, "a x + b = c", f"x = ({display(c)} − ({b})) / ({a})")
 
 
 def worksheet_reading(op, args, outputs=None):
@@ -462,7 +474,7 @@ def worksheet(op, args, count, *, outputs=None, checked=None):
     else:
         # Givens already have their own selectable marks on a measured page.
         result = library.working(op, checked["readings"]) if "readings" in checked else checked
-    inputs = [f"{input_label(op,k)} = {display(number(args[k]))}" for k in QUANTITIES[op]]
+    inputs = [f"{input_label(op,k,args)} = {display(number(args[k]))}" for k in QUANTITIES[op]]
     rows = [*inputs, *result["steps"], result["answer"]]
     drawing = [text(200, 36+328*i/(len(rows)-1), label,
                     "blue" if i < len(inputs) else "green" if i == len(rows)-1 else "ink",
@@ -552,7 +564,7 @@ def measure(value):
         key = keys[target]
         updated = {**data,key:args["value"]}
         result = worksheet_reading(op, updated, study.get("outputs"))
-        symbol = input_label(op, key)
+        symbol = input_label(op, key, data)
         result["before"] = [f"{symbol} = {display(number(data[key]))}", *original["steps"],original["answer"]]
         result["steps"].insert(0, f"{symbol} = {display(number(updated[key]))}")
         return comparison(result, updated)

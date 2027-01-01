@@ -773,6 +773,11 @@ def clarify_worksheet(op, args, source, request, complete, trace, *, selected=Fa
         return op, clarify_numeric_types(args, source, request, complete, trace)
     if op not in QUANTITIES or not isinstance(args, dict):
         return op, args
+    if "report" in args:
+        # Decimal places are never operands. Require a complete, unchanged
+        # worksheet signature before clarifying its display options.
+        from .numerical_review import clarify_report
+        return op, args if selected else clarify_report(op,args,source,request,complete,trace)
     required, supplied = list(QUANTITIES[op]), list(args)
     require(len(supplied) <= 8 and all(isinstance(k, str) and len(k) <= 64 for k in supplied),
             "Invalid worksheet fields.")

@@ -10,6 +10,13 @@ from .confirmation import agree, confirm, decimal_literals, same_counts, same_fa
 _WORK = """Independently identify the requested chart and ALL additional calculations.
 Return chartView (bar, line, scatter, unspecified for an unspecified plot, or sample
 if no plot is requested), chartWork, observations, rateUnit, scales and verbatim evidence.
+First separate the chart's own tasks from extra queries. Plotting, highlighting
+an extreme, guides, largest adjacent rise or fall and percentage change have
+dedicated fields checked separately. Percentage increase or decrease is supported
+there. Never encode a percent comparison as a rate or netChange here.
+If ONLY these chart tasks are requested, return the requested chartView and
+a full chartWork containing queries:[]. Set top-level observations:[] and rateUnit:"".
+Otherwise include every additional requested calculation in queries.
 Use scales [] unless the question explicitly requests BOTH limits AND a tick step
 on a numeric axis. Then include {axis:"x" or "y",lower,upper,step} for EACH such axis.
 Never infer scale instructions from the measurements or sampling interval alone.
@@ -20,7 +27,9 @@ only in prose leave rateUnit empty. Never assemble a unit from separate words. K
 chartWork is {language,queries,xUnit,yUnit,resultsOnly}. Use resultsOnly true ONLY
 for an explicit request to give final results without working. Otherwise use false. Choose en or zh from the requested output
 language or the language of the question. Keep the original measurement scales.
-Use yUnit for the measured values. For statistics or ordering use the exact original unit
+Limit xUnit and yUnit to 12 characters each. Copy the unit alone. For counts,
+use only the counted unit without the surrounding description, verbs or time period.
+Never truncate a unit to fit. For statistics or ordering use the exact original unit
 as written, preferring a supplied symbol. Set xUnit to "" unless calculating intervals.
 For interval calculations use the horizontal scale as xUnit and the vertical scale as
 yUnit. Keep explicit unit symbols verbatim. For rate calculations requested in words
@@ -51,10 +60,8 @@ calculation method. If area is the method to find distance travelled, use distan
 alone for that result, even on an entirely positive trace. Only include both
 area and distance if both signed and absolute results are independently requested.
 Use all intervals of the piecewise linear trace for rates, area and distance.
-Do not turn the span of an axis into a range calculation. Plotting, highlighting
-an extreme, drawing a guide, reporting largest adjacent rise or fall and percentage
-change have their own chart fields. Exclude these from queries. When there are no
-additional calculations use [] for BOTH queries and observations. Otherwise copy
+Do not turn the span of an axis into a range calculation.
+With empty queries use observations:[]. With nonempty queries copy
 all original numeric observations (vertical readings) in original order including
 repeats. For a line, give one vertical reading at EACH plotted point. A value held constant
 through an interval is present at both endpoints. Never include horizontal values, sort
@@ -231,8 +238,9 @@ def review_work(kind, args, source, complete, evidence, *, allow_change=True):
                 _numbers(values),_numbers(original["observations"])):
             raise GraphError("The measurements or their order differ from the request.")
         hint = {
-            "observations": "Without calculations leave observations and queries empty. "
-                            "For calculations include every plotted reading in order.",
+            "observations": "Observations are required only for nonempty queries. "
+                            "For those include every plotted reading in order. "
+                            "For chart tasks alone leave both lists empty.",
             "yUnit": "Read the physical unit of each plotted value before taking a slope. "
                      "Give the requested derivative unit separately in rateUnit.",
             "rateUnit": "Use only a verbatim requested slope symbol, with its complete denominator. "
@@ -290,8 +298,9 @@ def review_work(kind, args, source, complete, evidence, *, allow_change=True):
     def read():
         try:
             data = clarified_read("chart",_WORK,dict(request=source),complete,**boundary,
-                quote_source=source,clarification="Separate graph marks from requested arithmetic. "
-                "Check every original observation and preserve duplicate readings.")
+                quote_source=source,clarification="Separate dedicated chart fields including percentage "
+                "change from extra queries. Only for nonempty queries copy all "
+                "observations including duplicates.")
         except ChartWorkFormat as dispute:
             data = clarify(dispute)
         else:

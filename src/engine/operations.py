@@ -467,11 +467,14 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confir
             return dict(answer=answer, expand=False)
         if name in ("calculate", "solve_sampling") and "results" in result:
             from ..subjects.calculations import output_lines
-            if op == "integer_draw":
+            if op in ("integer_draw", "weighted_integer"):
                 from ..subjects.sampling import board_lines
                 result = dict(result, steps=board_lines(result["steps"], 48))
+            if op == "weighted_draws":
+                from ..subjects.sampling import weighted_lines
+                result = dict(result, steps=weighted_lines(result["steps"], 48))
             answers = output_lines(result)
-            if op == "finite_draws":
+            if op in ("finite_draws", "weighted_draws"):
                 from ..subjects.sampling import answer_lines
                 answers = answer_lines(answers, 48)
             rows = result["steps"] + answers
@@ -485,6 +488,17 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confir
             marks.extend(dict(type="text", color="ink" if i < len(result["steps"]) else "blue",
                               text=line, cell=800, points=[450, (i+0.5)*pitch])
                          for i, line in enumerate(rows))
+            return _figure(value["title"], marks)
+        if op == "series_dc" and "before" in result:
+            # Keep a replacement aligned with its original resistor in each row.
+            marks = [dict(type="line", color="ink", points=[450,10,450,350])]
+            pitch = 336 / (len(result["steps"]) + 1)
+            for x, heading, rows in ((226, "Original", result["before"]), (674, "Updated", result["steps"])):
+                for i, line in enumerate([heading, *rows]):
+                    require(len(line) <= 26, "The comparison cannot fit in two columns.")
+                    marks.append(dict(type="text", color="ink" if i else "blue", text=line,
+                                      cell=424, points=[x, 8 + (i + 0.5)*pitch]))
+            marks.append(dict(type="text", color="blue", text=result["answer"], cell=720, points=[450,375]))
             return _figure(value["title"], marks)
         lines = result["steps"]
         require(all(len(s) <= 48 for s in [*lines, result["answer"]]),
@@ -509,6 +523,12 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confir
 
 def _prepare(proposal, *, hosted, chat, ramp, trace, selection):
     """Bind original text before review. Only the confirmed marks consume layout space."""
+    if (hosted and selection is None and isinstance(proposal, dict) and proposal.get("op") == "plane"
+            and isinstance(proposal.get("args"), dict) and "layers" not in proposal["args"]):
+        fields(proposal, "op title args")
+        verbatim(proposal["title"], 110)
+        constructions.plane(proposal["args"], validate_only=True)
+        return None
     if hosted and isinstance(proposal, dict) and proposal.get("op") == "annotate":
         args = proposal.get("args")
         if isinstance(args, dict) and "lines" in args and "example" not in args:

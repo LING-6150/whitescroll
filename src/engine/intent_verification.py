@@ -8,7 +8,7 @@ from time import monotonic
 from .. import lesson_diagnostics as diagnostics
 from ..lean import guards, runtime as rules
 from ..drawing.graphics import GraphError, MAX_EDGES, MAX_NODES
-from ..drawing import measurements, polygons, routes
+from ..drawing import measurements, plane_work, polygons, routes
 from ..planner import encode
 from . import text_verification as text
 from . import occurrences, spatial
@@ -1021,8 +1021,8 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
     """A revised presentation requires a new tool result and a separate, complete verdict."""
     from ..lean.linear import Statement
     from ..mcp_tools import STATEMENT_TOOL
-    from ..subjects.library import OUTPUT_CHOICES, formulas, select_outputs
-    from ..subjects.numerical import WORKSHEETS
+    from ..subjects.library import OUTPUT_CHOICES, REPORTS, formulas, select_outputs
+    from ..subjects.numerical import NUMERICAL, WORKSHEETS
     from .operation_spec import LINEAR_STATEMENT, OPERATIONS
 
     op = proposal["op"]
@@ -1194,7 +1194,22 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
                          "Check all required chart marks, units and requested statistics against "
                          "the inputs and the displayed worksheet rows.")
     elif not theorem and op != "calculate":
-        if op in ("integer_draw", "finite_draws"):
+        inputs = proposal
+        if op in ("weighted_integer", "weighted_draws"):
+            from .sampling_review import confirm_weighted
+            arguments = confirm_weighted(op, proposal["args"], source, request, complete, evidence,
+                                         allow_change=can_clarify, language=teaching_language)
+            # Review the projected result type without exposing a calculated probability.
+            data["probabilityOutputs"] = [row["name"] for row in result["results"]]
+            instructions += (" The tool computes and visibly prints the exact probability for "
+                             "each requested event. It sums winning weights and divides by total "
+                             "weight. For successive draws it multiplies the conditional factors "
+                             "and sums the distinct requested paths. probabilityOutputs lists "
+                             "the result labels. No answer or denominator belongs in the inputs. "
+                             "Check the per-item weights, their group or condition, replacement, "
+                             "all events and each event name. Distinguish the weighting rule from "
+                             "the winning condition. Check that all requested probabilities are shown.")
+        elif op in ("integer_draw", "finite_draws"):
             from .sampling_review import confirm_integer_draw, confirm_draws
             verifier = confirm_integer_draw if op == "integer_draw" else confirm_draws
             arguments = verifier(proposal["args"], source, request, complete, evidence,
@@ -1204,8 +1219,25 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
                              "replacement, complement and the meaning of each displayed event name. "
                              "Reject weighted draws and any unsupported additional question.")
         else:
-            requested, arguments = _review_inputs(source, proposal, OPERATIONS[op], read, evidence,
+            if op in REPORTS and "report" in proposal["args"]:
+                inputs = dict(proposal,args={k:v for k,v in proposal["args"].items() if k!="report"})
+            requested, arguments = _review_inputs(source, inputs, OPERATIONS[op], read, evidence,
                                                   outputs, selected, unit_request=request if can_clarify else None)
+        if op in REPORTS:
+            if arguments is inputs["args"]:
+                arguments = proposal["args"]
+            elif inputs is not proposal:
+                arguments = dict(arguments,report=proposal["args"]["report"])
+            if can_clarify or (bound_inputs and request.get("json_object") and selected is None):
+                from .numerical_review import review_report
+                arguments = review_report(source, REPORTS[op], arguments, requested, read, evidence)
+            instructions += (" The worksheet prints input values and calculation steps. In "
+                             "arguments.report, lengthUnit applies to every shared length "
+                             "input and length result and its square to every area. Each rounding row "
+                             "applies only to its symbol and sets the exact number of decimal places. "
+                             "Verify the requested scales and rounding as well as the mathematical roles.")
+            instructions += (" The default for estimates is twelve significant digits." if op in NUMERICAL
+                             else " The tool prints exact results plus any requested rounded values.")
         if arguments is not proposal["args"]:
             # Stage a new tool result. Publish the corrected call only after
             # the independent statement verdict also accepts these operands.
@@ -1437,10 +1469,12 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
                 before = proposal["args"]["work"]
                 changed_fields = ["work." + k for k, v in corrected["work"].items()
                                   if before.get(k, False) != v]
-            elif op in ("integer_draw", "finite_draws"):
+            elif op in ("integer_draw", "finite_draws", "weighted_integer"):
                 changed_fields = [k for k, value in corrected.items() if proposal["args"][k] != value]
             else:
-                changed_fields = evidence["unitClarifications"]
+                changed_fields = list(evidence.get("unitClarifications", ()))
+                if corrected.get("report") != proposal["args"].get("report"):
+                    changed_fields.append("report")
             trace.setdefault("repaired", []).extend("args." + key for key in changed_fields)
         proposal["args"] = corrected
     if concise:
@@ -1562,7 +1596,7 @@ def selected_value(source, args, complete, *, explain=False, trace=None):
                          "positions and duration are fixed.", duration=data["duration"],
                          inputs={f"v{i}": row for i, row in enumerate(data["tracks"])})
     elif op in QUANTITIES:
-        reference.update(inputs={f"q{i}": dict(field=k, label=input_label(op, k), value=data[k])
+        reference.update(inputs={f"q{i}": dict(field=k, label=input_label(op, k, data), value=data[k])
                                  for i, k in enumerate(QUANTITIES[op])})
     else:
         raise GraphError("Select a measured input.")
@@ -4399,8 +4433,11 @@ unsupported requirements.
     else:
         instructions = """Identify the requested diagram from the source alone. Return original
 operands directly under reading with evidence copied verbatim. Do not calculate answers.
-Use status unclear for direct measurements, unrelated requests, ambiguous inputs or extra
-requirements that the form cannot represent. Choose one form without op, title or args.
+The renderer automatically computes and shows each named crossing with its coordinates.
+Labels, coordinates and the axes are supported even though the inputs contain no answers.
+Use status unclear for unrelated requests, ambiguous inputs or extra requirements
+that the form cannot represent. Choose one form without op, title or args. For evidence
+copy a short continuous phrase exactly as written, preserving spaces and minus signs.
 """ + OPERATIONS["intercepts"]
     def read(*, initial=False):
         data = _read(kind, instructions, dict(request=source), complete,
@@ -4593,10 +4630,12 @@ mean, median, mode and range. Return just the original marks here.
         instructions += """
 A separate reader handles statistics on the original observations and calculations
 across line intervals. Ignore those tasks here. They do not add any bars or points.
-For a bar chart with named direct measurements, return only the JSON object
-{"reading":{"readings":[...],"initial":null,"labels":[...],"unit":"...",
-"highlight":"none","orientation":"vertical","guide":null,"evidence":"..."}}.
-Use the actual requested highlight, orientation, guide and unit or the defaults above.
+Put fields directly inside the single reading object. Never nest a second reading.
+For a requested percentage change or largest rise or fall use chartType, points,
+change, categorySpan and evidence. For direct named bars without such a comparison,
+use readings, initial, labels, unit, highlight, orientation, guide and evidence.
+Use initial null for direct values, unit "" if dimensionless, highlight "none",
+orientation "vertical" and guide null unless explicitly requested otherwise.
 Never include work, scales, extra calculations, title or args in this marks reading."""
         if kind == "chart" and args["type"] == "line":
             instructions = STAGE_INSTRUCTIONS + instructions
@@ -4877,19 +4916,141 @@ def _verify_polygon(args, source, complete, evidence):
     return "polygon", len(requested)
 
 
-def _plane_defaults(reading, wanted):
+_CURVE_WORK = """Read ONLY the requested axes and calculations for a quadratic plot.
+Return curveWork {symbols:[horizontal,vertical],units:[horizontal,vertical],solve:[]}
+and evidence (one verbatim excerpt). Use the independent variable first and the dependent
+variable second. For function notation put the argument first and the BARE function name
+second even when the vertical axis is not separately described. Copy each symbol and unit
+exactly from the source, preserving words and
+plural forms. Use "" for each absent item. No function notation or values in symbols.
+In solve list the requested calculations in order. Use maximum or minimum for an extreme
+and its position together, vertex for turning coordinates alone, zeros for all roots,
+laterZero for a return to zero after the interval starts, yIntercept for the value at 0.
+A label alone requires no calculation. Use [] for a plot with no requested solving.
+Only explicit domain intervals support solving. Reject unspecified domains for solving.
+Never compute or suggest values. Return status unclear for unsupported calculations."""
+
+_POINT_WORK = """Read ONLY given Cartesian coordinates and requested measurements.
+Return coordinates (one {name,xy:[x,y]} per given point), pointWork {unit,measures:[]}
+and lengthUnit plus evidence (one verbatim excerpt). Omit constructed points. Preserve point names and
+coordinate order. For each requested calculation in order give {kind,refs}, with kind
+distance for a length (two endpoint names), triangleArea for an area (three vertex names).
+Give each requested final measurement once. Omit intermediate measurements. For lengthUnit
+copy only the first complete coordinate length unit word or symbol verbatim from the request.
+In pointWork.unit use the standard length symbol at the identical scale (""" + ", ".join(plane_work.LENGTHS) + """).
+Return status unclear for unregistered length scales, mixed scales, or constructed operands.
+If no length unit is given or no measurements requested, use "" in BOTH unit fields. Mere
+drawing, labeling, joining, reflecting or constructing points does not request a measurement.
+In those cases use measures:[]. Do not compute an answer.
+Return status unclear for unsupported measurements or missing operands."""
+
+
+def _verify_plane_work(args, source, complete, evidence):
+    """Only the requested working may change. Geometry and operands remain fixed."""
+    from ..drawing.figures import number
+    from ..mcp_tools import OPERANDS_TOOL
+
+    curve = "curve" in args
+    extremum = start_value = None
+    spelling = []
+    if curve:
+        from ..drawing.constructions import curve_data
+        coeff, domain, _, _ = curve_data(args["curve"])
+        if domain != "auto":
+            lo, hi = domain
+            _, (vertex,_), _ = rules.library("quadratic_vertex",coeff)
+            extremum = plane_work.turning_extremum(coeff[0],lo,hi,vertex)
+            start_value = rules.library("quadratic_derivative",(*coeff,lo))[0][0]
+    component = "curveWork" if curve else "pointWork"
+    empty = (dict(symbols=["",""],units=["",""],solve=[]) if curve
+             else dict(unit="",measures=[]))
+
+    def coordinates(points):
+        return [(name, *map(str,map(number,xy))) for name,xy in points]
+
+    def read():
+        prompt = _CURVE_WORK if curve else _POINT_WORK
+        result = clarified_read("plane", prompt, dict(request=source),
+            complete, verification_tool=OPERANDS_TOOL, component=component, evidence=evidence,
+            quote_source=source, clarification="Read the original givens and each requested result again. "
+            "Distinguish plotting from solving. Copy a continuous supporting quotation.")
+        if component not in result or not guards.quoted(source,result.get("evidence")):
+            raise GraphError("Cannot establish requested coordinate calculations.")
+        work = result[component]
+        if curve:
+            literals = [*work["symbols"], *work["units"]]
+        else:
+            observed = coordinates((row["name"],row["xy"]) for row in result["coordinates"])
+            if not same_facts(coordinates(args["points"].items()), observed):
+                raise GraphError("The original named coordinates and plotted inputs disagree.")
+            literals = [result["lengthUnit"]]
+            spelling.append(result["lengthUnit"])
+        if any(value and not guards.quoted(source,value) for value in literals):
+            raise GraphError("The axes and units must use the original spelling.")
+        return work
+
+    def facts(work):
+        # Each measurement is symmetric in its vertices. Keep the order of
+        # separate questions, the two axes and every source unit significant.
+        if curve:
+            return [plane_work.curve_facts(work,extremum,start_value)]
+        return [(work["unit"], [(r["kind"], sorted(r["refs"])) for r in work["measures"]])]
+
+    requested = read()
+    proposed = facts(args.get("work",empty))
+    witness = None
+    if not curve and (spelling[0] != requested["unit"] or not same_facts(proposed, facts(requested))):
+        witness = read()
+        if not same_facts(facts(requested), facts(witness)) or not guards.ordered_rows(spelling[:1],spelling[1:]):
+            raise GraphError("The coordinate measurements or length units disagree.")
+        if spelling[0] != requested["unit"]:
+            _confirm_unit_name("plane", source, requested["unit"], spelling[0], complete, evidence)
+    if curve and not same_facts(proposed, facts(requested)):
+        witness = read()
+        if not same_facts(facts(requested), facts(witness)):
+            raise GraphError("Independent readings disagree on coordinate calculations.")
+
+    def revise(data):
+        if requested == empty:
+            data.pop("work",None)
+        else:
+            data["work"] = requested
+        return data
+
+    return confirm_facts("coordinate calculations", args, facts(requested),
+        project=lambda data:facts(data.get("work",empty)),
+        protected=lambda data:[{k:v for k,v in data.items() if k!="work"}],
+        reread=lambda:facts(witness if witness is not None else read()), revise=revise, evidence=evidence)
+
+
+def _plane_defaults(reading, wanted, work=None):
     """Only whole, unrequested image connectors and automatic axes are optional."""
     from ..drawing import constructions
     defaults = [("paths",*sorted((item["original"],item["image"])))
                 for kind in constructions.TRANSFORMS for item in reading.get(kind+"s",[])]
     defaults.extend(("guides",axis,str(value)) for axis,value in constructions.AXIS_LINES.values())
+    # A measurement can prompt an extra segment or closed triangle.
+    # Only two agreeing geometry readings can remove a complete stroke.
+    for measure in (work or {}).get("measures", []):
+        names = measure["refs"]
+        if measure["kind"] == "distance":
+            defaults.append(("paths", *sorted(names)))
+        elif measure["kind"] == "triangleArea":
+            edges = [("paths", *sorted((a, b))) for a, b in zip(names, names[1:] + names[:1])]
+            if not any(pair in wanted for pair in edges):
+                defaults.extend(edges)
+                for first in names:
+                    defaults.append(("paths", *sorted([first, *names])))
     allowed = [encode(key).decode() for key in defaults if key not in wanted]
 
     def fixed(data):
         guides = data.get("guides",[])
         keys = [("guides",axis,str(v)) for axis,v in constructions.guide_lines(guides)]
         paths = data.get("paths",[])
-        pairs = [("paths",*sorted(path)) for path in paths]
+        # A complete cycle must close on its first point. An open chain is
+        # a separate requested shape even when its vertex multiset matches.
+        pairs = [("paths", *sorted(path)) if len(path) == 2 or path[0] == path[-1]
+                 else ("chain", *path) for path in paths]
         def keep(rows, labels):
             return [row for row,key in zip(rows,labels,strict=True)
                     if not allowed or not guards.selection(allowed,[encode(key).decode()])]
@@ -4953,7 +5114,8 @@ def _verify_plane(args, source, complete, evidence):
             'primes and subscripts. '
             'In paths list every requested chain of adjacent named vertices as an array of two or '
             'more names. Never include singleton points, bare strings or empty paths. Use paths:[] '
-            'if no segments were requested. '
+            'if no segments were requested. Measuring a distance or area alone does not request '
+            'a path. Draw a closed path for a requested triangle, not for three isolated points. '
             'Include original and transformed sides when both are requested. Repeat the first name '
             'to close a polygon. Exclude implicit construction strokes, axes and guides. '
             'A midpoint supplies its parent segment automatically. Use the two ends of a '
@@ -4983,9 +5145,14 @@ def _verify_plane(args, source, complete, evidence):
             'these lines from zeros (x-intercepts). List only requested vertex, zeros, yIntercept, '
             'endpoints, intersections and symmetryAxis in features. Bounds alone do not request '
             'endpoint labels. Quote evidence verbatim. Return status unclear for other geometry.')
-        instructions = ('Classify only the geometry to display. Ignore excluded shapes. Return status '
-                        'unclear for ambiguous or unsupported requests, calibrated scales or computed '
-                        'area labels. Do not omit shapes to fit the available fields. ')
+        instructions = ('Classify only the geometry to display. A separate reading handles '
+                        'axes, lengths, triangle areas and quadratic calculations. Do not '
+                        'infer extra paths or marks from those calculations. A length unit '
+                        'for coordinates alone does not specify a calibrated scale. '
+                        'For isolated points with a distance calculation and no requested '
+                        'connections, guides or transforms, give four empty lists and '
+                        'quote the point data as evidence. Return status '
+                        'unclear for calibrated scales, ambiguous or unsupported geometry. ')
         if feet:
             straight += (
                 ' Also return feet, one entry per requested perpendicular to a line defined by '
@@ -5058,7 +5225,7 @@ def _verify_plane(args, source, complete, evidence):
     wanted = facts(reading)
     # A requested segment can coexist with an unrequested default connector.
     # Freeze the actual rows (including order and polyline grouping) separately.
-    fixed = _plane_defaults(reading, wanted)
+    fixed = _plane_defaults(reading, wanted, args.get("work"))
     original = fixed(args)
 
     def protected(data):
@@ -5086,7 +5253,12 @@ def _verify_plane(args, source, complete, evidence):
     extras = [key for key in facts(original) if key not in wanted]
     if extras:
         field,a,b = extras[0]
-        subject += f" (unconfirmed segment {a}–{b})" if field=="paths" else f" (unconfirmed guide {a}={b})"
+        if field == "paths":
+            subject += f" (unconfirmed segment {a}–{b})"
+        elif (a, Fraction(b)) in constructions.guide_defaults(reading.get("paths", []), points):
+            subject += f" (a segment alone does not require the full line {a}={b})"
+        else:
+            subject += f" (unconfirmed guide {a}={b})"
     result = confirm_facts(subject,args,wanted,project=facts,
         protected=protected,reread=reread,revise=revise,evidence=evidence)
     return (None if result is args else result), ("plane",len(wanted)+len(reading["transforms"])+len(feet))
@@ -5610,6 +5782,11 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
             fixed, comparison = _verify_data_plot(kind, args, source, complete, evidence)
         elif kind == "plane":
             fixed, comparison = _verify_plane(args, source, complete, evidence)
+            if "layers" not in args:
+                current = args if fixed is None else fixed
+                checked = _verify_plane_work(current, source, complete, evidence)
+                if checked is not current:
+                    fixed = checked
         elif kind == "polygon":
             comparison = _verify_polygon(args, source, complete, evidence)
         elif kind == "circuit":

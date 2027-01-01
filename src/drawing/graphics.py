@@ -1014,20 +1014,23 @@ def _wire_svg(mark, a, b):
     # Match scene.js. The symbols sit 24 units below the centre of the label box.
     x,y = a["x"],a["y"]+24
     u,v = b["x"],b["y"]+24
+    # Face both terminals along the ordered edge, even in a mirrored layout.
+    direction = -1 if u < x else 1
     if mark["wire"] == "cell":
         m,t = (x+u)/2,min(y,v)-136
-        d = (f"M{x} {y} h-100 V{t} H{m-7} M{m-7} {t-24} v48 "
-             f"M{m+7} {t-13} v26 M{m+7} {t} H{u+100} V{v} H{u} "
-             f"M{m-36} {t-16} h14 m-7 -7 v14 M{m+22} {t-16} h14")
+        positive,negative = m-7*direction,m+7*direction
+        d = (f"M{x} {y} h{-100*direction} V{t} H{positive} M{positive} {t-24} v48 "
+             f"M{negative} {t-13} v26 M{negative} {t} H{u+100*direction} V{v} H{u} "
+             f"M{m-29*direction-7} {t-16} h14 m-7 -7 v14 M{m+29*direction-7} {t-16} h14")
     else:
         if a["symbol"] in PARTS:
-            x += 32
+            x += 32*direction
         if b["symbol"] in PARTS:
-            u -= 32
+            u -= 32*direction
         level = v if mark["wire"] == "out" else y
         d = f"M{x} {y} V{level} H{u} V{v}"
         if mark["arrow"]:
-            d += f"M{(x+u)/2-6} {level-7} l12 7 -12 7"
+            d += f"M{(x+u)/2-6*direction} {level-7} l{12*direction} 7 {-12*direction} 7"
     return f'<path d="{d}" fill="none" stroke="{mark["color"]}" stroke-width="3"/>'
 
 

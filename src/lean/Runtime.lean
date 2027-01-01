@@ -89,6 +89,8 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
     let p := Geometry.rateEndpoint plane x y d r
     return Json.arr #[number p.1, number p.2]
   | "geometry", "span_values", [first, last] => return triple (Geometry.spanValues plane first last)
+  | "geometry", "weighted_step", [total, size, weight, seen, remove] =>
+    return pair (Geometry.weightedStep plane total size weight seen remove)
   | "geometry", "draw_weight", [total, group, drawn, seen, remove, permute] =>
     return pair (Geometry.drawWeight plane 1 total group drawn seen remove permute)
   | "geometry", "affine", [x, v, t] => return number (Geometry.affine plane x v t)
@@ -179,6 +181,14 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     return toJson (← Gates.run (← name.getStr?) (← fromJson? values))
   | "guard", name, rows =>
     return toJson (← Guards.check name (← rows.mapM (fromJson? (α := Guards.Ids))))
+  | "geometry", "above_root", [d, gap] =>
+    return toJson (Geometry.aboveRoot plane order 0 (← rational d) (← rational gap))
+  | "geometry", "root_floor", [n, d, k] =>
+    return toJson (Geometry.rootFloor plane order 0 1
+      (← rational n) (← rational d) (← rational k))
+  | "geometry", "nearest_magnitude", [n, d, k] =>
+    return toJson (Geometry.nearestMagnitude plane order 0
+      (← rational n) (← rational d) (← rational k))
   | "geometry", "unit_scale", [x, p, y, q] =>
     return toJson (Geometry.unitScale plane order 0
       (← rational x) (← rational p) (← rational y) (← rational q))
@@ -201,6 +211,12 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     let ds : List Int ← fromJson? divisors
     if !(Science.Uniform.domain lo hi ds) then return Json.null
     return Json.arr #[toJson (Science.Uniform.favorable lo hi every ds), toJson (Science.Uniform.size lo hi)]
+  | "geometry", "draw_orders", [mode, ids] =>
+    let m ← mode.getStr?
+    let xs ← fromJson? (α := List Nat) ids
+    if !["oneOf","fixed","any"].contains m || xs.isEmpty || xs.length > 4 ||
+        xs.any (fun i => i == 0 || i > 8) then throw "Invalid weighted event"
+    return toJson (Geometry.drawOrders m xs)
   | "geometry", "integer_draw", [first,last,selection,tests] =>
     let lo ← first.getNat?
     let hi ← last.getNat?

@@ -360,6 +360,39 @@ quadratic_line = Rule("algebra", history_rules.quadratic_line, 5, 2)
 toward = Rule("algebra", history_rules.toward, 2, 1)
 rate_endpoint = Rule("geometry", geometry_rules.rate_endpoint, 4, 2)
 span_values = Rule("geometry", geometry_rules.span_values, 2, 3)
+weighted_step = Rule("geometry", geometry_rules.weighted_step, 5, 2)
+
+
+def draw_orders(mode, ids):
+    """Only bounded sequences of group IDs cross the worker boundary."""
+    if (mode not in ("fixed", "any", "oneOf") or not isinstance(ids, list)
+            or not 1 <= len(ids) <= 4 or not all(type(x) is int and 1 <= x <= 8 for x in ids)
+            or mode == "oneOf" and len(set(ids)) != len(ids)):
+        raise ValueError("Invalid weighted event.")
+    rows = (geometry_rules.draw_orders(mode, ids) if LEAN is None else
+            worker.call("geometry", "draw_orders", (mode, ids)))
+    if (not isinstance(rows, list) or not 1 <= len(rows) <= 24
+            or not all(isinstance(row, list) and len(row) == (1 if mode == "oneOf" else len(ids))
+                       and all(type(i) is int and i in ids for i in row) for row in rows)
+            or len(set(map(tuple, rows))) != len(rows)):
+        raise LeanError("Invalid weighted draw paths from Lean.")
+    # Independently validate the worker's finite enumeration before summing it.
+    # Every returned path must be disjoint and every legal path accounted for.
+    from math import factorial
+    if mode == "any":
+        count = factorial(len(ids))
+        for i in set(ids):
+            count //= factorial(ids.count(i))
+        valid = len(rows) == count and all(sorted(row) == sorted(ids) for row in rows)
+    elif mode == "oneOf":
+        valid = sorted(rows) == sorted([i] for i in ids)
+    else:
+        valid = rows == [ids]
+    if not valid:
+        raise LeanError("Weighted draw paths do not cover the event.")
+    return sorted(rows)
+
+
 draw_weight = Rule("geometry", geometry_rules.draw_weight, 6, 2)
 affine = Rule("geometry", geometry_rules.affine, 3, 1)
 motion_prefix = Rule("geometry", geometry_rules.motion_prefix, 5)
@@ -407,6 +440,9 @@ suspended = Rule("geometry", geometry_rules.suspended, 9)
 UNITS = geometry_rules.UNITS
 WORKSHEET_SCALES = geometry_rules.WORKSHEET_SCALES
 WORKSHEET_BASES = geometry_rules.WORKSHEET_BASES
+above_root = Rule("geometry", geometry_rules.above_root, 2)
+root_floor = Rule("geometry", geometry_rules.root_floor, 3)
+nearest_magnitude = Rule("geometry", geometry_rules.nearest_magnitude, 3)
 unit_scale = Rule("geometry", geometry_rules.unit_scale, 4)
 inset = Rule("geometry", geometry_rules.inset, 3, 3)
 shared = Rule("geometry", geometry_rules.shared, 4, 3)

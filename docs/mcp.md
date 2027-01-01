@@ -54,7 +54,7 @@ Use `tools/list` to discover the [tools and their schemas](https://modelcontextp
 | `render_geometry` | Pass a [measured diagram](#measured-diagrams) as `op`, `title` and `args`. The tool computes the drawing locally. |
 | `render_plot` | Choose `chart`, `wave`, `square`, `rotary`, `secant` or `vectors`. Charts return a graphic. Other plots return editable marks. |
 | `calculate` | Calculate ordered [arithmetic steps](#arithmetic-and-plots) with exact rational intermediates. |
-| `solve_sampling` | Compute [uniform draws](#uniform-draws) from disjoint groups or consecutive integer labels. |
+| `solve_sampling` | Compute [uniform](#uniform-draws) and [weighted draws](#weighted-draws) from disjoint groups or consecutive integer labels. |
 | `solve_science` | Calculate a [science or algebra problem](#science-and-measured-objects) from quantities in specified units. |
 | `measure_study` | Read a measured object or preview a change with synchronized diagram and narration cues. |
 | `compose_board` | Validate an image suggestion, message sequence, text annotation or free sketch. |
@@ -233,6 +233,36 @@ The tool returns `steps`, ordered `results` and an `answer`. The example gives 8
 - Each event describes 1 to 4 draws. The listed sequence must be possible. Each calculation fits at most eight arithmetic steps, including any permutation factor and complement. A four-draw unordered event with multiple groups uses all eight steps before a complement. Arithmetic and display size limits also apply.
 - The operation covers one sequence or one composition per event and their complements. Conditional questions and unions of different compositions require a different calculation. A direct MCP call uses the supplied arguments as written.
 
+### Weighted draws
+
+Use `solve_sampling` for a draw in which items have different relative weights. Give
+the original weights as nonnegative numbers up to 1,000 with at most six decimal
+places. A zero weight makes an item unselectable. At least one available item must
+have positive weight. Weighting all items by the same positive factor preserves the
+probability within the supported input limits.
+
+| Operation | Population and weights | Event |
+| --- | --- | --- |
+| `weighted_integer` | Give the same interval and language as `integer_draw`. In `weighting`, supply one `condition` in the integer predicate format, the weight `matched` of each label passing it and the weight `otherwise` of every other label. | Keep the separate original event tests in `conditions` and their connective in `match`. The response includes the label sets, reduced probability and `mass` with exact `winning` and `total` weights as strings. |
+| `weighted_draws` | Give `sizes`, `weights`, `replacement` and `events`. The two arrays describe the same 2–8 groups in the same order. Each group has 1–125 members and one per-item weight. Use size 1 for an individually named outcome. | Use 1–6 events with the same names, one-based IDs and complement flags as `finite_draws`. `fixed` and `any` take 1–4 IDs, one per draw. `oneOf` takes 1–4 distinct alternative IDs for a single draw. |
+
+For example, this call compares two different paths to the same composition.
+
+```json
+{"name":"solve_sampling","arguments":{"op":"weighted_draws","title":"Sampling","args":{"sizes":[2,3],"weights":[2,1],"replacement":false,"events":[{"name":"Different groups","order":"any","sequence":[1,2],"complement":false}]}}}
+```
+
+The probability is `(4/7) × (3/5) + (3/7) × (4/6) = 22/35`. Without replacement,
+each step removes the weight of the selected item. Each distinct ordering gets its
+own probability. A valid experiment can have an impossible event with probability
+zero. Asking for more draws than the positive-weight population without replacement
+is invalid. Complement applies once to the entire event.
+
+These forms cover specified weights and fixed draw rules. Conditional questions,
+weight formulas outside the single integer predicate, and conversions from group
+totals to per-item weights are unsupported. Long exact workings can exceed the
+12-row board or lesson display limits. A rejected rendering does not certify a board.
+
 ### Science and measured objects
 
 For a resistor in a completed parallel circuit study, call `measure_study` with
@@ -275,7 +305,7 @@ Pass `op`, `title` and `args` to `solve_science`. Supply all listed quantities a
 
 For `divisibility_probability`, supply signed integer endpoints within ±1,000,000 spanning 1–4,096 integers. Include 1–8 original positive integer divisors up to 1,000,000 in source order. Use `allOf` for divisibility by every listed divisor and `anyOf` for divisibility by at least one. A repeated divisor or a match on several divisors contributes only once per integer. Zero is divisible by every permitted divisor. When the list would be too long, the worksheet shows three examples using ∈ E. The ratio always uses the entire set. Weighted sampling and exclusive alternatives require a different calculation.
 
-Both DC operations take a positive voltage and an ordered array of resistances. Keep repeated values when two devices have the same rating. The single-path operation shows each drop as the common current times the corresponding resistance. The parallel operation shows the common voltage and the current through each resistance in array order. The first branch is I₁. The answer I is the sum of all branch currents. A diagram or a custom label requires a circuit schematic. Use `parallel_dc` only for this topology. Switches, mixed networks and resistance changes are outside its contract.
+Both DC operations take a positive voltage and an ordered array of resistances. Keep repeated values when two devices have the same rating. The single-path operation shows each drop as the common current times the corresponding resistance. A replacement comparison keeps a compact row per resistor with its resistance and voltage drop in each state. The parallel operation shows the common voltage and the current through each resistance in array order. The first branch is I₁. The answer I is the sum of all branch currents. A diagram or a custom label requires a circuit schematic. Use `parallel_dc` only for this topology. Switches, mixed networks and resistance changes are outside its contract.
 
 For `series_dc`, supply `ohms` as an array. Optionally include `"change":{"index":0,"ohms":8}` in `args` to compare the circuit with an 8 Ω first resistor. Guided lessons use a `circuit` study with component IDs for this case.
 

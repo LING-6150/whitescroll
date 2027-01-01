@@ -1,5 +1,5 @@
 """Typed inputs and results for drawings, calculations and measured figures."""
-from ..drawing import constraints, constructions, data_plots, figures, graphics, layers, physics, polygons
+from ..drawing import constraints, constructions, data_plots, figures, graphics, layers, physics, plane_work, polygons
 from ..drawing.locations import MAX_NOTES
 from ..drawing.plots import MAX_LINE_POINTS
 from ..engine import text_verification
@@ -8,7 +8,7 @@ from ..engine.operations import MAX_MARKS
 from ..lean import guards, runtime
 from ..lessons.classroom import INKS
 from ..planner import STRING, VISUAL_CARDS, obj
-from ..subjects import calculations, library, logic, optics, science
+from ..subjects import calculations, library, logic, optics, reporting, science
 from .core import operation_schema, optional, row, sequence, text
 
 STROKE = optional(
@@ -92,7 +92,8 @@ def science_schema():
         if key in science.NONNEGATIVE:
             n.update(minimum=0)
         return n
-    choices = {name: obj(**{k: parameter(k) for k in keys}) for name, keys in science.SCIENCE_INPUTS.items()}
+    choices = {name: optional(obj(**{k: parameter(k) for k in keys}), report=report_schema(library.REPORTS[name]))
+               for name, keys in science.SCIENCE_INPUTS.items()}
     choices["statistics"] = sample_schema()
     bound = {"type": "integer", "minimum": -runtime.UNIFORM_MAGNITUDE, "maximum": runtime.UNIFORM_MAGNITUDE}
     divisors = sequence({**bound, "minimum": 1}, 1, runtime.MAX_DIVISORS)
@@ -108,11 +109,22 @@ def science_schema():
 
 
 READING = optional(obj(answer=STRING, steps=sequence(STRING,1,8)), before=sequence(STRING,1,8))
-EXACT_READINGS = sequence(obj(symbol=STRING, unit=STRING, value=STRING, factor=STRING, radicand=STRING), 1, 3)
+EXACT_READINGS = sequence(optional(obj(symbol=STRING, unit=STRING, value=STRING, factor=STRING,
+                                       radicand=STRING), rounded=STRING), 1, 3)
 SCIENCE_RESULT = {"type":"object", "oneOf":[
     optional(READING, steps=sequence(STRING, 0, 8)),
-    obj(op={"enum":list(library.SCIENCE_OUTPUTS)}, answer=STRING, steps=sequence(STRING,1,8),
+    obj(op={"enum":[op for op in library.SCIENCE_OUTPUTS if op in library.OUTPUT_CHOICES]},
+        answer=STRING, steps=sequence(STRING,1,8),
         readings=EXACT_READINGS)]}
+
+
+def report_schema(spec=None):
+    symbols = text(48) if spec is None else {"type":"string","enum":[s for s,_,_ in spec["outputs"]]}
+    maximum = 3 if spec is None else len(spec["outputs"])
+    lengths = reporting.LENGTHS if spec is None or spec.get("lengthInputs") else ()
+    return obj(lengthUnit={"type":"string","enum":["",*lengths]},
+               rounding=sequence(obj(symbol=symbols,places={"type":"integer","minimum":0,
+                                 "maximum":reporting.MAX_PLACES}),0,maximum))
 
 
 def library_schema(entries):
@@ -130,7 +142,10 @@ def library_schema(entries):
         description = entry["description"]
         if len(entry["outputs"]) > 1:
             description += ". Available results: " + ", ".join(row[0] for row in entry["outputs"])
-        choices[name] = {**obj(**args), "description": description}
+        inputs = obj(**args)
+        if name in library.REPORTS:
+            inputs = optional(inputs, report=report_schema(entry))
+        choices[name] = {**inputs, "description": description}
     return operation_schema(choices)
 
 
@@ -387,6 +402,12 @@ CURVE_FIELDS = dict(coefficients=sequence(OPERAND,3,3),
 CURVE = {"anyOf":[obj(**CURVE_FIELDS),
                   obj(**CURVE_FIELDS,lines=sequence(obj(slope=OPERAND,intercept=OPERAND),
                                                     1,constructions.LINE_LIMIT))]}
+CURVE_WORK = obj(symbols=sequence(text(5,0),2,2), units=sequence(text(12,0),2,2),
+                 solve=sequence({"type":"string","enum":list(plane_work.CURVE_TASKS)},0,plane_work.MAX_QUERIES))
+POINT_WORK = obj(unit={"type":"string","enum":["",*plane_work.LENGTHS]}, measures=sequence(
+    obj(kind={"type":"string","enum":list(plane_work.POINT_ARITY)}, refs=sequence(text(8),2,3)),
+    0,plane_work.MAX_QUERIES))
+
 LOWER = dict(lower=OPERAND,includeLower={"type":"boolean"})
 UPPER = dict(upper=OPERAND,includeUpper={"type":"boolean"})
 BOUNDED = obj(**LOWER,**UPPER)
@@ -416,8 +437,8 @@ def geometry_schema():
                                  scales=graphics.SCALES) for form in (BARS, LEVEL_BARS)]},
         pie=obj(**PIE), scatter=obj(**SCATTER),
         polygon={"oneOf":[obj(**form) for form in (POLYGON, *MEASURED_POLYGONS)]},
-        plane={"oneOf":[obj(curve=CURVE), obj(**LAYERS),
-                        optional(obj(points=points), paths=PLANE_PATHS,
+        plane={"oneOf":[optional(obj(curve=CURVE), work=CURVE_WORK), obj(**LAYERS),
+                        optional(obj(points=points), paths=PLANE_PATHS, work=POINT_WORK,
                                  origin=name, construct=sequence(construct,0,4), guides=GUIDES)]},
         attachments={"oneOf":[
             optional(obj(anchors=sequence(station,1,5)),pivot=obj(position=ratio,label=text(16))),

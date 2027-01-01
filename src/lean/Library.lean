@@ -275,9 +275,14 @@ def laws : List Law :=
       (quad ++ [val "lower" "u",val "upper" "v"])
       [out "∫f dx" "" ((e-d)*(2*a*(sq d+d*e+sq e)+3*b*(d+e)+6*c)) 6],
     law "vector_products" "Planar dot product and signed determinant of ordered vectors"
-      vectors [out "u·v" "" (dot a b c d),out "det" "" (det a b c d)],
+      vectors [out "u·v" "" (dot a b c d),out "det" "" (det a b c d)]
+      (lengths := vectors.map Input.name) (powers := [2,2]),
+    law "vector_magnitude" "Exact magnitude from two Cartesian components. No origin or direction required"
+      [val "x" "x", val "y" "y"] [radical "r" "" 1 (norm a b)]
+      (lengths := ["x","y"]) (powers := [1]),
     law "point_distance" "Euclidean distance between two points in the plane"
-      vectors [radical "d" "" 1 (norm (c-a) (d-b))],
+      vectors [radical "d" "" 1 (norm (c-a) (d-b))]
+      (lengths := vectors.map Input.name) (powers := [1]),
     law "line_slope" "Slope and intercept of a nonvertical line through two points"
       vectors [out "m" "" (d-b) (c-a),out "k" "" (b*c-a*d) (c-a)],
     law "rectangle_area" "Area of a rectangle from two perpendicular side lengths in metres"
@@ -285,7 +290,7 @@ def laws : List Law :=
     law "triangle_area" "Heron area from three sides of a nondegenerate triangle"
       [pos "sideA" "a",pos "sideB" "b",pos "sideC" "c"]
       [radical "A" "" 1 ((a+b+c)*(b+c-a)*(a+c-b)*(a+b-c)) 16]
-      (triangleChecks a b c),
+      (triangleChecks a b c) (lengths := ["sideA","sideB","sideC"]) (powers := [2]),
     law "complex_product" "Complex multiplication of a+bi by c+di"
       matrix [out "Re" "" (a*c-b*d),out "Im" "" (a*d+b*c)],
     law "arithmetic_series" "Nth term and partial sum of an arithmetic progression"

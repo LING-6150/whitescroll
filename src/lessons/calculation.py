@@ -40,7 +40,8 @@ statistics alone. Use type bar for categories. Include the matching shared measu
 unit as yLabel and work.yUnit. Use the original category names and measurements.
 Use divisibility_probability for inclusive or joint uniform divisibility tests.
 Use integer_draw for exclusive conditions, endings and other supported integer tests.
-Use finite_draws for explicit disjoint group sizes and ordered or unordered draws.
+Use finite_draws for uniform draws from disjoint groups. Use weighted_integer for a weight
+rule on labels and weighted_draws for explicit per-item weights on groups or outcomes.
 Give the inclusive endpoints and original divisors. Let the worksheet count the outcomes.
 The kinetic energy worksheet explains the square law at fixed mass. The series_dc
 worksheet includes a labelled circuit, current, individual drops and their explanation
@@ -191,6 +192,15 @@ def _sample_principle(work, zh):
 
 def _principle(op, zh, readings=(), *, work=None):
     """Return the law and a conceptual check for a typed worksheet, independent of values."""
+    if op == "weighted_integer":
+        return (("把每个编号的权重计入总权重。将符合条件的所有编号的权重之和除以总权重，得到所求概率。", "为什么要按权重计算概率？")
+                if zh else ("Sum the weights of all winning labels and divide by the total weight of all labels.",
+                            "How does each label contribute to the winning probability?"))
+    if op == "weighted_draws":
+        return (("将选中组的权重除以总权重。不放回时扣除抽中物品的权重，放回则不变。各步相乘，不同路径相加。",
+                 "每次抽取怎样按权重计算概率？") if zh else
+                ("Divide group weight by total weight. Subtract the item's weight only without replacement. "
+                 "Multiply along a path and add distinct paths.", "How do weights give each draw's probability?"))
     if op == "finite_draws":
         return (("按次序相乘各次的条件概率。顺序不限时，计入每一种不同的排列。", "怎样计算连续抽取的概率？")
                 if zh else ("Multiply conditional probabilities in draw order. Count every distinct "
@@ -377,10 +387,17 @@ def _cards(result, layout, zh, *, op=None, work=None):
         else:
             say = (f"请核对第 {i} 步的运算结果和单位，{group}。" if zh else
                    f"Check the values in step {i}. {group}.")
+        if op == "series_dc" and "before" in result and len(say) > 178:
+            # Keep the electrical readings intact on each comparison card.
+            say = (("先核对原电路的总电阻、电流和各个电阻上的电压。", "替换后再逐项比较电流和各个电阻上的电压变化。") if zh else
+                   ("Check the original current and voltage drops.",
+                    "Compare the current and voltage drops after the replacement."))[i-1]
         steps.append(dict(say=say, label=label, fact=group, icon="-"))
     working = " · ".join(lines)
-    answer = " · ".join(lines[-2:]) if op == "integer_draw" else working
-    if op in ("parallel_dc", "divisibility_probability", "finite_draws") and layout == "recall":
+    answer = " · ".join(lines[-2:]) if op in ("integer_draw", "weighted_integer") else working
+    recall = op in ("parallel_dc", "divisibility_probability", "finite_draws",
+                    "weighted_integer", "weighted_draws") and layout == "recall"
+    if recall or (op == "series_dc" and len(working) > 250):
         # The cards and worked example already carry the full ordered calculation.
         # Ask for the method so the answer fits even at the worksheet limit.
         question, answer = quiz, note
@@ -548,7 +565,16 @@ def confirm_review(study, op, args):
     if kind == op and op in QUANTITIES:
         def quantities(values):
             return [(key, exact(values[key])) for key in QUANTITIES[op]]
-        agrees = same_facts(quantities(prior), quantities(args))
+        from ..subjects import reporting, library
+        def facts(values):
+            rows = quantities(values)
+            if "report" in values:
+                unit, places = reporting.policy(library.REPORTS[op],values["report"])
+                if unit:
+                    rows.append(("lengthUnit",unit))
+                rows.extend(("rounding",s,p) for s,p in places.items())
+            return rows
+        agrees = same_facts(facts(prior), facts(args))
     elif kind == "circuit" and op in ("series_dc", "parallel_dc"):
         if op == "series_dc":
             path = series_path(prior)
@@ -876,6 +902,9 @@ def checked_call(call, data, title, request, complete, trace, *, fixed_layout=Fa
         prior = None if measured else review_diagram(data)
         if not measured and not prior:
             op, args = clarify_worksheet(op, args, data["topic"], request, complete, trace)
+        else:
+            from ..engine.numerical_review import clarify_report
+            args = clarify_report(op,args,data["topic"],request,complete,trace)
         formats = ()
         if op == "calculate":
             # Fixed-layout and older clients can reach the binder without a page envelope.

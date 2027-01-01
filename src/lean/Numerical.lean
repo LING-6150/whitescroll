@@ -47,8 +47,9 @@ private def near (x target : Poly) : Check :=
 private def signOf (y x : Poly) : Check := .le 0 (y*x)
 
 private def kernel (name : String) (outputs : List Domain) (inputs : List Input)
-    (conditions : List Check := []) (limits : List Check := []) : Kernel :=
-  ⟨contract name inputs conditions, outputs, limits⟩
+    (conditions : List Check := []) (limits : List Check := [])
+    (lengths : List String := []) (powers : List Nat := []) : Kernel :=
+  ⟨contract name inputs conditions lengths powers, outputs, limits⟩
 
 -- Twelve significant decimal digits incur at most 5·10⁻¹² relative error.
 -- The squared form handles negative readings and requires zero to stay zero.
@@ -153,11 +154,13 @@ def mathematics := [
     [.le (sq (1000000000000*(a*(d+e)+b))) (sq (a*d)+sq (a*e)+sq b),
      near (a*d*e) c, .le 0 (a*(e-d)), near (sq (a*(e-d))) (sq b-4*a*c)],
   kernel "right_triangle" [.positive, .positive] [pos "legA" "a", pos "legB" "b"]
-    [] [near (sq c) (sq a+sq b), near (d*(a+b+c)) (a*b)],
+    [] [near (sq c) (sq a+sq b), near (d*(a+b+c)) (a*b)]
+    (lengths := ["legA","legB"]) (powers := [1,1]),
   kernel "log_base" [.signed] [pos "value" "x", pos "base" "b"] [.ne b 1]
     [signOf c ((a-1)*(b-1))],
   kernel "polar_coordinates" [.positive, .signed] [val "x" "x", val "y" "y"] [.lt 0 (a*a+b*b)]
-    [near (sq c) (sq a+sq b), .le (0-180) d, .le d 180],
+    [near (sq c) (sq a+sq b), .le (0-180) d, .le d 180]
+    (lengths := ["x","y"]) (powers := [1,0]),
   -- The standard normal lower tail stays in the normal binary64 range.
   kernel "normal_cdf" [.probability] [val "value" "x", val "mean" "μ", pos "stdDev" "σ"] [.le (b-37*c) a]
     -- Write z = (x-μ)/σ. The density on [0,1] lies between 1/6 and 1/2.
@@ -167,10 +170,13 @@ def mathematics := [
      .le (sq (1000000000000*(a-b)))
        (9*(sq (a-b)+sq c)*(sq (1000000000000*(2*d-1))+1))],
   kernel "triangle_angle" [.nonnegative] [pos "sideA" "a", pos "sideB" "b", pos "opposite" "c"] (triangleChecks a b c)
-    [.le d 180, signOf (90-d) (sq a+sq b-sq c)],
-  kernel "regular_polygon" [.positive] [⟨"sides", "n", "", .index⟩, pos "side" "a"] [.le 3 a],
+    [.le d 180, signOf (90-d) (sq a+sq b-sq c)]
+    (lengths := ["sideA","sideB","opposite"]) (powers := [0]),
+  kernel "regular_polygon" [.positive] [⟨"sides", "n", "", .index⟩, pos "side" "a"] [.le 3 a]
+    (lengths := ["side"]) (powers := [2]),
   kernel "circular_sector" [.nonnegative, .nonnegative] [pos "radius" "r", angle] [.le b 360]
-    [near (2*d) (a*c), .le (3*a*b) (180*c), .le (180*c) (4*a*b)]]
+    [near (2*d) (a*c), .le (3*a*b) (180*c), .le (180*c) (4*a*b)]
+    (lengths := ["radius"]) (powers := [1,2])]
 
 def chemistry :=
   let temp := pos "temperatureK" "T" "K"
@@ -223,6 +229,10 @@ def validate (exact : List Contract) : Except String Unit := do
         (entry.limits.flatMap Check.slots).all (· < n) &&
         entry.limits.all (fun check => check.slots.any (· ≥ k.inputs.length)) do
       throw ("Invalid numerical output contract " ++ k.name)
+    unless k.lengths.eraseDups == k.lengths && k.lengths.isEmpty == k.powers.isEmpty &&
+        (k.powers.isEmpty || k.powers.length == entry.outputs.length) &&
+        k.lengths.all (fun key => k.inputs.any (fun i => i.name == key && i.unit == "")) &&
+        k.powers.all (· ≤ 2) do throw ("Invalid shared length scale " ++ k.name)
     let keys := k.inputs.map Input.name
     unless keys.length > 0 && keys.length ≤ 8 && keys.eraseDups == keys &&
         (k.checks.flatMap Check.slots).all (· < keys.length) do

@@ -1,17 +1,17 @@
 """Schemas and validation for independent readings of a source request."""
-from ..drawing import constructions, data_plots, figures, graphics, layers, measurements, physics, polygons, routes
+from ..drawing import constructions, data_plots, figures, graphics, layers, measurements, physics, plane_work, polygons, routes
 from ..engine import occurrences, spatial, text_verification
 from ..engine.confirmation import supplied_literals
 from ..engine.operations import MAX_MARKS
 from ..lean import guards, linear, runtime
 from ..planner import VISUAL_CARDS, encode, obj
-from ..subjects import calculations, circuits, logic, optics, science, theorems
+from ..subjects import calculations, circuits, logic, optics, reporting, science, theorems
 from .core import Tool, sequence, text
 from .visual import (
     CAST, CATEGORY_PLOT, CROSSINGS, DEVIATIONS, INCLINE, MIRROR, RATE_TRACE, REFRACTION,
-    BARS, BAR_DISPLAY, COMPUTED_BARS, COPY_ENDPOINT, COPY_FIELDS, CURVE, DIMENSION_READINGS, INTERVALS, LAYERS,
+    BARS, BAR_DISPLAY, COMPUTED_BARS, COPY_ENDPOINT, COPY_FIELDS, CURVE, CURVE_WORK, POINT_WORK, DIMENSION_READINGS, INTERVALS, LAYERS,
     GUIDE, GUIDES, INTERCEPTS, POINT_CUTS, LEVEL_BARS, LITERAL, LOCATION, LOGIC, MIRROR_LINE, OPERAND, PIE, TRAPEZOID_DISPLAY,
-    MEASURED_POLYGONS, PLANE_PATHS, POLYGON, POSITION, RANGES, REFERENCE_NOTES, ROUTES, SCATTER, SPAN_STYLE, sample_schema,
+    MEASURED_POLYGONS, PLANE_PATHS, POLYGON, POSITION, RANGES, REFERENCE_NOTES, ROUTES, SCATTER, SPAN_STYLE, report_schema, sample_schema,
 )
 
 UNCLEAR = obj(status={"type": "string", "enum": ["unclear"]})
@@ -208,6 +208,7 @@ LINE_STAGES = obj(xStart=graphics.NUMBER, yStart=graphics.NUMBER,
                                   1, runtime.SAMPLE_LIMIT - 1))
 
 OPERAND_READING = obj(reading={"anyOf":[
+    obj(numericalReport=report_schema(), lengthWord=text(24,0), evidence=text(1024)),
     obj(lineStages=LINE_STAGES, stageWork=graphics.work_schema(reading=True, detailed=True),
         scales=graphics.SCALES, evidence=text(1024)),
     *(obj(chartWork=graphics.work_schema(reading=True,detailed="scales" in extra),
@@ -246,6 +247,9 @@ OPERAND_READING = obj(reading={"anyOf":[
     obj(**CHART_READING, change=graphics.CHANGE, categorySpan=text(256,0)), obj(**CHART_READING),
     obj(**RANGES,evidence=text(1024)),
     obj(curve=CURVE,evidence=text(1024)), obj(**LAYERS, evidence=text(1024)),
+    obj(curveWork=CURVE_WORK,evidence=text(1024)),
+    obj(pointWork=POINT_WORK,lengthUnit=text(12,0),coordinates=sequence(obj(name=text(8),xy=sequence(OPERAND,2,2)),1,8),
+        evidence=text(1024)),
     obj(incline=INCLINE,evidence=text(1024)),
     obj(refraction=REFRACTION,evidence=text(1024)), obj(mirror=MIRROR,evidence=text(1024)),
     obj(cast=CAST,evidence=text(1024)),
@@ -356,6 +360,14 @@ class FlowEvidenceFormat(graphics.GraphError):
         self.reading = reading
 
 
+class PlanePathsFormat(graphics.GraphError):
+    """An isolated vertex cannot stand for a segment."""
+
+    def __init__(self, reading, singles):
+        super().__init__("Each Cartesian path must contain at least two names.")
+        self.reading, self.singles = reading, singles
+
+
 class ConnectorFormat(graphics.GraphError):
     """A well-typed connection has no excerpt for its reported part."""
 
@@ -408,6 +420,14 @@ def reading_tool(description, schema, *, contract=None, relations=None):
     def validate(args):
         if not _conforms(args, contract):
             reading = args.get("reading")
+            if schema is OPERAND_READING and isinstance(reading,dict) and isinstance(reading.get("paths"),list):
+                paths = reading["paths"]
+                singles = [p[0] for p in paths if isinstance(p,list) and len(p)==1]
+                valid = dict(reading,paths=[p for p in paths if not isinstance(p,list) or len(p)!=1])
+                if (singles and len(paths) <= PLANE_PATHS["maxItems"]
+                        and all(isinstance(s,str) and s.strip() and len(s)<=8 for s in singles)
+                        and _conforms(dict(args,reading=valid),contract)):
+                    raise PlanePathsFormat(valid,singles)
             quote = reading.get("evidence") if isinstance(reading, dict) else None
             if isinstance(quote, str) and ("\n" in quote or "\r" in quote):
                 # Diagnose only the format. Never publish a joined or trimmed excerpt.
@@ -743,8 +763,23 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             physics.footprint(data["cast"]["projection"])
         elif "intervals" in data:
             figures.interval_rows(dict(intervals=data["intervals"]))
+        elif "numericalReport" in data:
+            report = data["numericalReport"]
+            names = [r["symbol"] for r in report["rounding"]]
+            if not (reporting.unit_binding(data["lengthWord"],report["lengthUnit"])
+                    and guards.distinct(names) and all(s.strip() for s in names)):
+                raise ValueError("Supply a supported length scale and one precision per symbol.")
         elif schema is OPERAND_READING and "layers" in data:
             layers.frame({k:data[k] for k in LAYERS})
+        elif "curveWork" in data:
+            plane_work.curve_fields(data["curveWork"])
+        elif "pointWork" in data:
+            names = [r["name"] for r in data["coordinates"]]
+            if not guards.distinct(names) or not all(k.strip() for k in names):
+                raise ValueError("Supply each given point exactly once.")
+            plane_work.point_fields(data["pointWork"], names)
+            if not plane_work.unit_binding(data["lengthUnit"],data["pointWork"]["unit"]):
+                raise ValueError("The plotted length unit and its scale disagree.")
         elif "curve" in data:
             constructions.curve_data(data["curve"])
         elif "guides" in data:

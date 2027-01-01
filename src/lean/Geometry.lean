@@ -250,6 +250,77 @@ def contains {A B} (o : Order A B) (lo hi : A) (left right : B) (x : A) :=
 def intOrder : Order Int Bool :=
   ⟨fun a b => decide (a < b), (· == ·), (· || ·), (· && ·)⟩
 
+-- For an irrational root the signed distance to a rational endpoint
+-- can never equal the radical. Compare before rounding the mark.
+def aboveRoot {A B} (o : Ops A) (ord : Order A B) (zero d gap : A) :=
+  ord.both (ord.lt zero gap) (ord.lt d (o.mul gap gap))
+
+theorem above_root_spec (d gap : Int) :
+    aboveRoot ops intOrder 0 d gap = true ↔ 0 < gap ∧ d < gap * gap := by
+  simp [aboveRoot, ops, intOrder]
+
+theorem above_square (root gap : Int) (h : 0 ≤ root) :
+    aboveRoot ops intOrder 0 (root * root) gap = true ↔ root < gap := by
+  rw [above_root_spec]
+  constructor
+  · rintro ⟨hg, hsq⟩
+    apply Int.lt_of_not_ge
+    intro hn
+    have h₁ := Int.mul_le_mul_of_nonneg_left hn (Int.le_of_lt hg)
+    have h₂ := Int.mul_le_mul_of_nonneg_right hn h
+    omega
+  · intro hlt
+    refine ⟨by omega, ?_⟩
+    have h₁ := Int.mul_le_mul_of_nonneg_left (Int.le_of_lt hlt) h
+    have h₂ := Int.mul_lt_mul_of_pos_right hlt (show 0 < gap by omega)
+    omega
+
+-- A rational square root lies in [k, k + 1) precisely when its
+-- nonnegative square lies between the corresponding integer squares.
+def rootFloor {A B} (o : Ops A) (ord : Order A B) (zero one n d k : A) :=
+  let square := fun x => o.mul (o.mul x x) d
+  ord.both (ord.lt zero d)
+    (ord.both (ord.either (ord.lt zero k) (ord.eq zero k))
+      (ord.both (ord.either (ord.lt (square k) n) (ord.eq (square k) n))
+        (ord.lt n (square (o.add k one)))))
+
+theorem root_floor_spec (n d k : Int) :
+    rootFloor ops intOrder 0 1 n d k = true ↔
+      0 < d ∧ 0 ≤ k ∧ k*k*d ≤ n ∧ n < (k+1)*(k+1)*d := by
+  simp [rootFloor, ops, intOrder]
+  omega
+
+-- The host supplies a nonnegative rational magnitude n/d in display ticks
+-- and an integer candidate k. At the halfway point increase the magnitude.
+def nearestMagnitude {A B} (o : Ops A) (ord : Order A B) (zero n d k : A) :=
+  let delta := o.sub n (o.mul k d)
+  let twice := o.add delta delta
+  let low := o.sub zero d
+  ord.both (ord.lt zero d)
+    (ord.both (ord.either (ord.lt zero n) (ord.eq zero n))
+      (ord.both (ord.either (ord.lt low twice) (ord.eq low twice)) (ord.lt twice d)))
+
+theorem nearest_magnitude_spec (n d k : Int) :
+    nearestMagnitude ops intOrder 0 n d k = true ↔
+      0 < d ∧ 0 ≤ n ∧ 2 * (k*d) ≤ 2*n + d ∧ 2*n + d < 2 * (k*d) + 2*d := by
+  simp [nearestMagnitude, ops, intOrder]
+  omega
+
+theorem nearest_magnitude_unique (n d k j : Int)
+    (hk : nearestMagnitude ops intOrder 0 n d k = true)
+    (hj : nearestMagnitude ops intOrder 0 n d j = true) : k = j := by
+  rw [nearest_magnitude_spec] at hk hj
+  have ordered (u v : Int) (h : u < v) : u*d + d ≤ v*d := by
+    have step := Int.mul_le_mul_of_nonneg_right (show u+1 ≤ v by omega) (show 0 ≤ d by omega)
+    simpa [Int.add_mul] using step
+  by_cases h : k < j
+  · have := ordered k j h
+    omega
+  by_cases h' : j < k
+  · have := ordered j k h'
+    omega
+  omega
+
 -- Closed projections of two label boxes, or two runs on a routing lane.
 -- A positive gap separates every pair of points on the two spans.
 def spansApart {A B} (o : Ops A) (ord : Order A B) (l r a b gap : A) :=
@@ -931,6 +1002,67 @@ theorem excluded_winner (x : Nat) (ts : List NumberTest) :
   change (hitCount ts x == 0) = true ↔ _
   simp [hitCount, List.filter_eq_nil_iff]
 
+-- Each item has a nonnegative mass. Removing an item reduces both
+-- its group's mass and the total by the mass of that particular item.
+def weightedStep {A} (o : Ops A) (total size weight seen remove : A) :=
+  let remaining := o.sub size (o.mul remove seen)
+  (o.mul remaining weight, o.sub total (o.mul remove weight))
+
+theorem weighted_replacement (total size weight seen : R) :
+    weightedStep ops total size weight seen 0 = (size * weight, total) := by
+  apply Prod.ext <;> simp only [weightedStep, ops] <;> grind
+
+theorem weighted_removal (rest size weight seen : R) :
+    let mass := (size - seen) * weight
+    let step := weightedStep ops (rest + mass) size weight seen 1
+    step.1 = mass ∧ step.2 = rest + (size - (seen + 1)) * weight := by
+  simp only [weightedStep, ops]
+  grind
+
+-- A common positive scale cancels. Normalization is defined only when
+-- the two totals have inverses, including a zero-mass selected group.
+theorem weighted_scale (mass total scale inv scaledInv : R)
+    (h : total * inv = 1) (hs : total * scale * scaledInv = 1) :
+    mass * scale * scaledInv = mass * inv := by
+  calc
+    _ = mass * scale * scaledInv * (total * inv) := by rw [h]; grind
+    _ = mass * inv * (total * scale * scaledInv) := by grind
+    _ = _ := by rw [hs]; grind
+
+-- Inserting the next group in each position generates all the orders.
+-- Repeated IDs do not make distinct events. OneOf denotes a single draw.
+def insertPositions (x : Nat) : List Nat → List (List Nat)
+  | [] => [[x]]
+  | y::ys => (x::y::ys) :: (insertPositions x ys).map (y :: ·)
+
+theorem insert_preserves (x : Nat) (xs ys : List Nat)
+    (h : ys ∈ insertPositions x xs) : ys.Perm (x :: xs) := by
+  induction xs generalizing ys with
+  | nil => simp [insertPositions] at h; subst ys; exact .refl _
+  | cons k ks ih =>
+    simp only [insertPositions, List.mem_cons, List.mem_map] at h
+    rcases h with eq | ⟨tail, ht, eq⟩
+    · subst ys; exact .refl _
+    · subst ys; exact (List.Perm.cons k (ih tail ht)).trans (.swap x k ks)
+
+def allOrders : List Nat → List (List Nat)
+  | [] => [[]]
+  | x::xs => (allOrders xs).flatMap (insertPositions x)
+
+def drawOrders (mode : String) (ids : List Nat) : List (List Nat) :=
+  if mode == "oneOf" then ids.map (fun i => [i])
+  else if mode == "any" then (allOrders ids).eraseDups
+  else [ids]
+
+theorem order_preserves (ids path : List Nat) (h : path ∈ allOrders ids) :
+    path.Perm ids := by
+  induction ids generalizing path with
+  | nil => simp [allOrders] at h; subst path; exact .refl _
+  | cons k ks ih =>
+    rw [allOrders, List.mem_flatMap] at h
+    obtain ⟨tail, ht, hp⟩ := h
+    exact (insert_preserves k tail path hp).trans (.cons k (ih tail ht))
+
 -- A draw has weight remaining-in-group / remaining-total. For an
 -- unordered composition the insertion count is (drawn+1)/(seen+1).
 -- A replacement or an ordered sequence suppresses the respective change.
@@ -1163,6 +1295,7 @@ def python : String :=
     "2" "x" "y" "u" "v"
   let (nextX,nextY) := rateEndpoint o "x" "y" "duration" "rate"
   let (firstY,lastY,deltaY) := spanValues o "first" "last"
+  let (mass,rest) := weightedStep o "total" "size" "weight" "seen" "remove"
   let (drawNum,drawDen) := drawWeight o "1" "total" "group" "drawn" "seen" "remove" "permute"
   "# Generated by src/lean/Geometry.lean. Run python -B -m src.lean write after editing.\n\n\n" ++
   "UNITS = {\n" ++ String.intercalate "\n" (factors units) ++ "\n}\n\n\n" ++
@@ -1182,9 +1315,17 @@ def python : String :=
   "def span_values(first, last):\n    return " ++ firstY ++ ", " ++ lastY ++ ", " ++ deltaY ++ "\n\n\n" ++
   "def interval(x, y, u, v):\n    return " ++ rate ++ ", " ++ integral ++ ", " ++ distance ++ "\n\n\n" ++
   drawPython ++
+  "def weighted_step(total, size, weight, seen, remove):\n    return " ++ mass ++ ", " ++ rest ++ "\n\n\n" ++
+  "def draw_orders(mode, ids):\n    from itertools import permutations\n" ++
+  "    if mode == 'oneOf':\n        return [[i] for i in ids]\n" ++
+  "    if mode == 'any':\n        return list(map(list, dict.fromkeys(permutations(ids))))\n" ++
+  "    return [ids]\n\n\n" ++
   "def draw_weight(total, group, drawn, seen, remove, permute):\n    return " ++ drawNum ++ ", " ++ drawDen ++ "\n\n\n" ++
   "def modes(values):\n    return [x for x in values if values.count(x) > 1 and\n" ++
   "            all(values.count(y) <= values.count(x) for y in values)]\n\n\n" ++
+  "def above_root(d, gap):\n    return " ++ aboveRoot o ord "0" "d" "gap" ++ "\n\n\n" ++
+  "def root_floor(n, d, k):\n    return " ++ rootFloor o ord "0" "1" "n" "d" "k" ++ "\n\n\n" ++
+  "def nearest_magnitude(n, d, k):\n    return " ++ nearestMagnitude o ord "0" "n" "d" "k" ++ "\n\n\n" ++
   "def unit_scale(x, p, y, q):\n    return " ++ unitScale o ord "0" "x" "p" "y" "q" ++ "\n\n\n" ++
   "def small_text(pixels):\n    return " ++ smallText ord o.mul toString "pixels" "1" ++ "\n\n\n" ++
   "def spans_apart(l, r, a, b, gap):\n    return " ++

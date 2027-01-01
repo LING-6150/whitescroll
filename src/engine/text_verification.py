@@ -132,7 +132,11 @@ RANGE_ONLY = """Return only {"span":[role,firstID,lastID,exact text]} for the gi
 Use the unmarked fragment IDs. Select the full requested constituent, including determiners and
 modifiers for a complete phrase. For a single word exclude neighboring particles. If the role is
 not requested or not a label for a requested endpoint, or the occurrence is unclear, return null."""
-SOURCES_ONLY = """Separate the material being annotated from the instructions about it.
+SOURCES_ONLY = """Submit exactly one field called reading. For provided passages use
+{"reading":{"directive":"...","lines":[{"literal":"...","wrapped":true}]}}.
+Never combine this with status at any level. A passage with arrows or marks remains
+a text annotation. For uncertain passage boundaries use only reading with status unclear.
+Separate the material being annotated from the instructions about it.
 First give directive, the shortest verbatim action phrase telling what to mark.
 Never include the passage or a reference to it in directive. Then give lines, one per
 passage to display, in the original order. Keep consecutive sentences between the

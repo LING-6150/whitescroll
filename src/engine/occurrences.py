@@ -16,6 +16,9 @@ return notes:[{term,referent}] with both locations in the original text. Use {li
 for each, even when using character ranges for other marks. Copy each complete literal
 into exact. Give its one-based line and first c ID as at, or at:"" when unique. No added
 words, brackets or arrows for a written note alone. Include any separately requested marks.
+An interpretation supplied by the requester tells you where an arrow points.
+It does not ask you to print a written explanation. If only an arrow or other marks
+are requested, use notes:[] even when the source explicitly states the referent.
 Use notes:[] if no written explanation is requested."""
 
 MARK_KEYS = """A role is an internal range identifier. A separate check decides which captions

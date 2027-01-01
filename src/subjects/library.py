@@ -8,11 +8,14 @@ from ..lean.generated.library_rules import LIBRARY
 from ..lean.generated.science_rules import SCIENCE_OUTPUTS
 from ..planner import verbatim
 from .calculations import display
+from . import reporting
 from .numerical import WORKSHEETS, KERNELS, NUMERICAL
 
 
 QUANTITIES = {op: tuple(p[0] for p in spec["inputs"]) for op, spec in WORKSHEETS.items()}
 OUTPUTS = {**{op: spec["outputs"] for op, spec in WORKSHEETS.items()}, **SCIENCE_OUTPUTS}
+REPORTS = {**NUMERICAL, **{op:spec for op,spec in LIBRARY.items() if spec.get("lengthInputs")},
+           **{op:dict(outputs=rows) for op,rows in SCIENCE_OUTPUTS.items()}}
 OUTPUT_CHOICES = {op: [row[0] for row in rows] for op, rows in OUTPUTS.items() if len(rows) > 1}
 
 
@@ -41,8 +44,11 @@ def resources():
         yield root, (name + " subject index", dict(tool=tool, subjects=index))
 
 
-def label(op, key):
-    _, symbol, unit, _ = WORKSHEETS[op]["inputs"][QUANTITIES[op].index(key)]
+def label(op, key, args=None):
+    spec = WORKSHEETS[op]
+    _, symbol, unit, _ = spec["inputs"][QUANTITIES[op].index(key)]
+    if args and key in spec.get("lengthInputs",()):
+        unit = args.get("report",{}).get("lengthUnit","")
     return f"{symbol} ({unit})" if unit else symbol
 
 
@@ -71,28 +77,34 @@ def _estimates(op, values):
 def evaluate(op, args):
     require(isinstance(op, str) and op in WORKSHEETS, "Choose a declared worksheet operation.")
     keys = QUANTITIES[op]
-    fields(args, " ".join(keys))
+    spec = WORKSHEETS[op]
+    fields(args, " ".join(keys), "report" if op in REPORTS else "")
+    length, rounding = reporting.policy(spec,args["report"]) if "report" in args else ("",{})
     values = [number(args[k]) for k in keys]
     require(all(10**12 % q.denominator == 0 for q in values), "Use at most twelve decimal places.")
     approximate = op in NUMERICAL
     outputs = _estimates(op, values) if approximate else runtime.library(op, values)
     readings = []
-    for (symbol, unit, _), output in zip(WORKSHEETS[op]["outputs"], outputs, strict=True):
+    for i,((symbol, unit, _), output) in enumerate(zip(spec["outputs"], outputs, strict=True)):
+        unit = reporting.output_unit(spec,i,unit,length)
         if approximate:
-            value = format(output, ".12g") if output else "0"
-            # A rounded integer can hide a strict bound. In that case keep
-            # the shortest decimal that round-trips to the kernel's result.
-            if not output.is_integer() and float(value).is_integer():
-                value = repr(output)
+            value = reporting.display_estimate(output, None)
             reading = dict(estimate=output)
         else:
             factor, root = output
             value = exact_text(factor, root)
             reading = dict(factor=str(factor), radicand=str(root))
+            if symbol in rounding:
+                reading["rounded"] = reporting.display_exact(factor, root, rounding[symbol])
         readings.append(dict(symbol=symbol, unit=unit, value=value, **reading))
     if approximate:
+        # Validate the original kernel output and its normal precision before
+        # applying a separately checked, caller-selected decimal display.
         runtime.numerical_results(op, values, [Fraction.from_float(x) for x in outputs],
                                   [Fraction(row["value"]) for row in readings])
+        for row in readings:
+            if row["symbol"] in rounding:
+                row["value"] = reporting.display_estimate(row["estimate"], rounding[row["symbol"]])
     return readings, working(op, readings)
 
 
@@ -101,13 +113,20 @@ def formulas(op):
     return {symbol: f"{symbol} = {formula}" for symbol, _, formula in OUTPUTS[op]}
 
 
+def result_line(row, *, approximate=False):
+    sign = "≈" if approximate else "="
+    unit = " " + row["unit"] if row["unit"] else ""
+    result = f"{row['symbol']} {sign} {row['value']}{unit}"
+    if "rounded" in row:
+        result += f" ≈ {row['rounded']}{unit}"
+    return result
+
+
 def working(op, readings):
     labels = formulas(op)
-    sign = "≈" if op in NUMERICAL else "="
     lines = []
     for row in readings:
-        symbol, unit, value = row["symbol"], row["unit"], row["value"]
-        lines.extend([labels[symbol], f"{symbol} {sign} {value}" + (" " + unit if unit else "")])
+        lines.extend([labels[row["symbol"]], result_line(row, approximate=op in NUMERICAL)])
     return dict(answer=lines[-1], steps=lines[:-1])
 
 
@@ -116,7 +135,7 @@ def _givens(op, args):
     from .science import QUANTITIES as inputs, input_label
     givens = []
     for key in inputs[op]:
-        item = f"{input_label(op, key)} = {display(number(args[key]))}"
+        item = f"{input_label(op, key, args)} = {display(number(args[key]))}"
         if givens and len(givens[-1]) + len(item) + 3 <= 48:
             givens[-1] += "   " + item
         else:

@@ -68,6 +68,7 @@ OUTPUT_UNIT = ("Copy the complete requested result label into unit, up to 12 cha
 
 ARITHMETIC = """arithmetic working and final result. For charts use the requested
 visual operation even when its values require arithmetic. For probability from a
+weighted population choose weighted_integer or weighted_draws. For a uniform
 finite group inventory choose finite_draws even if each draw is independent and
 the same event repeats. Never insert a derived population total. args: steps (1–8 ordered objects with
 kind, left, right) and optional unit (short label only). kind is add, subtract, multiply, divide,
@@ -75,7 +76,9 @@ power (integer exponent −12 to 12), or percent (left is the percentage in perc
 amount regardless of mention order). Never reverse these roles. Each operand is a supplied
 number or the string r1 for the first result, r2 for the second, etc. Never supply precomputed answers.
 Use the original operands and one step for each operation. The tool computes all intermediate values.
-For several arithmetic answers use format working, omit the shared unit, and provide results
+Use a single shared unit and OMIT results for ONE requested quantity, even when many
+steps or separate components are needed to derive it. Intermediate values are shown
+automatically. For several answers use format working, omit the shared unit, and provide results
 in request order. Use only original operands for named calculations. Do not invent a
 unit conversion factor absent from the supplied quantities.
 Each step has ONLY kind, left and right. Put name and unit only in the separate
@@ -280,6 +283,22 @@ Use op integer_draw with args {first,last,conditions,match,language}. Include bo
 Use match "any" for inclusive OR or a single test, "all" for every condition, "exactlyOne"
 for precisely one, "none" for zero. Use language en or zh. The tool lists matches,
 overlaps and favorable labels and gives the exact reduced probability. Never derive counts.""",
+    "weighted_integer": """one weighted draw from consecutive integer labels. Use
+integer_draw fields first, last, conditions, match and language, plus weighting
+{condition,matched,otherwise}. condition is ONE remainder, ending or range rule
+assigning matched weight to each qualifying item and otherwise weight to every
+other item. Express parity with divisor 2. A relative multiple compares that
+weight to 1. Keep this rule separate from the event conditions. Never infer
+weights from counts or supply totals. Use match all for joint divisibility.
+Copy EACH original divisor separately. Never combine them into a new divisor.""",
+    "weighted_draws": """draws from a list of outcomes or disjoint groups with
+explicit relative weights. Use finite_draws fields sizes, replacement and events
+plus weights in source order. Include one size (1–125) and one per-item weight
+(0–1000, up to six decimal places) per group. Keep group counts intact. Never
+expand a category into individual items. Standalone named outcomes have size 1.
+Use order fixed, any for unordered compositions or oneOf for alternative IDs in
+a SINGLE draw. For one draw with replacement unspecified set replacement false.
+No normalization, group-total weights, hidden populations or conditional tasks.""",
     "finite_draws": """probabilities for uniform random draws from explicit disjoint groups.
 Use op finite_draws with args {sizes,replacement,events}.
 sizes lists 2–8 given group counts in original order. replacement is true only if each
@@ -477,7 +496,8 @@ Copy the original line data. Do not derive an equation from supplied points. Kee
 This includes a vertical or horizontal line crossing the other axis. For y=m*x+k
 use a=-m,b=1,c=k. Give the requested labels verbatim. Use X or Y for a
 requested but unnamed crossing and "" for an omitted crossing. Set drawLine true only if drawing
-the line itself is requested. Never calculate coordinates.""",
+the line itself is requested. The tool computes each requested intercept and visibly
+labels its exact coordinates beside its name. Supply only line data and display choices.""",
     "bars": """vertical or horizontal bars with units alongside values, highlights and optional reference lines.
 For explicit axis labels use chart with xLabel or yLabel instead.
 Use computed_bars if any category requires arithmetic or refers to another category's height.
@@ -548,20 +568,35 @@ closed endpoint. Keep every component on the same number line. Never replace inf
 Give the final solution set. Apply any exclusions before listing components. Check each new
 boundary against all conditions. Write a short topic title in the requested language.""",
     "plane": PLANE_LAYERS + """\nFor a quadratic, including a graph with straight lines,
-args contains only curve {coefficients:[a,b,c], domain:[lower,upper] or "auto", features:[]}
+args contains curve {coefficients:[a,b,c], domain:[lower,upper] or "auto", features:[]}
 for ax²+bx+c. Use "auto" when no domain was given. Include curve.lines for one or two
 additional lines y=m*x+k as [{slope:m,intercept:k}]. A horizontal line has slope zero.
 Use features vertex, zeros (x-intercepts), yIntercept, endpoints (explicit domain only),
 symmetryAxis and intersections (with the supplied lines) only when requested. Never substitute
 zeros for line intersections. The tool computes all coordinates. Never approximate a curve
-with a path, scatter plot or chart. For straight segments or isolated points use
+with a path, scatter plot or chart. For custom axes or quadratic calculations add
+work:{symbols:[horizontal,vertical],units:[horizontal,vertical],solve:[]} beside curve.
+Keep the original variable names and axis units. For function notation use the
+argument and bare function symbol. Use empty strings for unspecified labels.
+Only on an explicit interval list up to 3 requested calculations in solve, in order:
+vertex, minimum, maximum, zeros, laterZero (strictly after the left endpoint),
+yIntercept. A label alone does not request solving. Do not calculate values.
+For straight segments or isolated points use
 equal scale axes. args: points (map of short
 names to [x,y]), optional origin (label), paths (list of lists of point names, repeat first to close).
 Use the point name alone as the key. Put its coordinate pair only in the value, even
 when the pair immediately follows the name in the input. The tool prints the coordinates.
 Preserve the exact case, punctuation, primes and subscripts of each name in points, construct
 and paths. List only the requested segments, including each edge of a transformed figure.
-Omit paths for unconnected points.
+Omit paths for unconnected points. A request to calculate a distance does not by
+itself require a connecting segment. A calculation of area on three plotted points
+does not by itself request a polygon. Include paths when connections or figures
+are requested, including a request to draw a triangle.
+When measurements are requested include
+work:{unit,measures:[{kind,refs}]}. Use at most 3 requests in order. Use distance
+with two names or triangleArea with three names. Reference given points only.
+Supply a shared length symbol from the registered scales or "" when unitless.
+The renderer derives the area unit. No work for layers.
 Optional construct list of {kind,name,refs} defining new named points. refs are existing names in order:
 midpoint [A,B], foot [point,A,B] onto line AB, intersection [A,B,C,D] of lines AB and CD.
 Use foot only when two specified points define the supporting line. For a perpendicular
@@ -836,22 +871,33 @@ All beta values are signed speeds divided by c, with magnitude below 1. Use the 
 and field units. born_probability requires normalized amplitudes. qubit_weights normalizes weights.
 For gravitational_time and gravitational_redshift use a stationary Schwarzschild exterior.
 """ + _signatures(EXACT)
-_NUMERICAL = "Numerical estimates. Deg means degrees, Rad means radians.\n" + _signatures(NUMERICAL)
+_NUMERICAL = ("Numerical estimates. Deg means degrees, Rad means radians. "
+              "Use original inputs. Never round inputs or supply a precomputed result.\n"
+              + _signatures(NUMERICAL))
 WORKSHEET_ROLES = """Match every given by quantity and unit before choosing a worksheet. Never put
-a requested unknown among inputs, even as a placeholder. Preserve case. When exactly two
+a requested unknown among inputs, even as a placeholder. For exact lengths use an exact formula
+with only the given coordinates. For polar angles use polar coordinates. Give only the declared
+inputs. A separate reader checks display units and decimal precision. Do not generate report or
+use units as result symbols. Preserve case. When exactly two
 mutually exclusive alternatives exhaust a whole, the fraction for the other alternative
 is one minus the given fraction. Supply the fraction for the precise named input."""
 WORKSHEETS = _EXACT + "\n" + _NUMERICAL
 LIBRARY_SIGNATURES = ("Use lean_library for the following operations. " + _EXACT +
                       "\nUse python_library for the following operations. " + _NUMERICAL)
 
-OPERATIONS.update({
-    op: entry["description"] + ". args: " + ", ".join(
-        f"{key} ({unit or 'dimensionless'}, {domain})" for key, _, unit, domain in entry["inputs"]) +
-        ". Available results: " + ", ".join(f"{symbol} ({unit or 'dimensionless'})"
-                                       for symbol, unit, _ in entry["outputs"])
-    for op, entry in LIBRARY.items()
-})
+def _worksheet_contract(entry):
+    lengths = entry.get("lengthInputs",())
+    inputs = [f"{k} ({'shared length' if k in lengths else u or 'dimensionless'}, {domain})"
+              for k,_,u,domain in entry["inputs"]]
+    results = []
+    for i,(symbol,unit,_) in enumerate(entry["outputs"]):
+        power = entry["lengthPowers"][i] if lengths else 0
+        dimension = ("dimensionless","shared length","shared length squared")[power]
+        results.append(f"{symbol} ({unit or dimension})")
+    return entry["description"] + ". args: " + ", ".join(inputs) + ". Available results: " + ", ".join(results)
+
+
+OPERATIONS.update({op:_worksheet_contract(entry) for op,entry in LIBRARY.items()})
 
 NETWORK_SCOPE = """Use sequence for messages ordered in time between participants.
 A network shows named entities and their connections. Names identify nodes,

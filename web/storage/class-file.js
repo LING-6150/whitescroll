@@ -6,7 +6,7 @@ import {dependents} from '../board/board.js';
 import {inclineLesson} from '../lessons/classroom.js';
 import * as guards from './guard-rules.js';
 import {libraryInputs} from './library-rules.js';
-import {worksheetInputs,worksheetOutputs} from './worksheet-outputs.js';
+import {worksheetInputs,worksheetOutputs,worksheetReports,worksheetLengthUnits,worksheetMaxPlaces} from './worksheet-outputs.js';
 
 export const CLASS_FILE_LIMIT=2*1024*1024;
 export const RECOVERY_FILE_LIMIT=16*1024*1024;
@@ -556,6 +556,21 @@ function graphData(source,title){
   return graph;
 }
 
+function worksheetReport(op,source){
+  const spec=worksheetReports.get(op);
+  const {lengthUnit,rounding}=record(source);
+  check(spec&&guards.permutation(['lengthUnit','rounding'],Object.keys(source)));
+  check(worksheetLengthUnits.includes(lengthUnit)&&(spec.length||lengthUnit===''));
+  const rows=list(rounding,spec.symbols.length).map(row=>{
+    const {symbol,places}=record(row);
+    check(guards.permutation(['symbol','places'],Object.keys(row))&&typeof symbol==='string');
+    check(Number.isInteger(places)&&places>=0&&places<=worksheetMaxPlaces);
+    return {symbol,places};
+  });
+  check(guards.selection(spec.symbols,rows.map(row=>row.symbol)));
+  return {lengthUnit,rounding:rows};
+}
+
 // Only typed public operands belong in a file. Never copy a study, selection,
 // prediction, conversation, or temporary comparison wholesale.
 function measuredInputs(op,source){
@@ -587,20 +602,22 @@ function measuredInputs(op,source){
     check(points.length||args.tangent);
     return {args,type:'circle',names:['anchor',...points.map((_,i)=>'p'+i)]};
   }
-  const inputs=libraryInputs(op,a);
+  const {report,...quantities}=a;
+  const display=report===undefined?{}:{report:worksheetReport(op,report)};
+  const inputs=libraryInputs(op,quantities);
   check(inputs!==null,'Invalid quantities for this worksheet.');
   if(inputs){
     const args=Object.fromEntries(inputs.map(k=>[k,number(a[k])]));
-    return {args,type:'text',names:inputs.map((_,i)=>'q'+i)};
+    return {args:{...args,...display},type:'text',names:inputs.map((_,i)=>'q'+i)};
   }
   if(worksheetInputs.has(op)){
     const keys=worksheetInputs.get(op);
-    check(guards.permutation(keys,Object.keys(a)),'Invalid quantities for this worksheet.');
+    check(guards.permutation(keys,Object.keys(quantities)),'Invalid quantities for this worksheet.');
     const args=Object.fromEntries(keys.map(k=>[k,number(a[k])]));
     for(const k of ['massKg','volumeL','molarMassGPerMol','initialML','finalML'])if(k in args)check(args[k]>0);
     for(const k of ['massG','moles','initialMolPerL','seconds'])if(k in args)check(args[k]>=0);
     if(op==='linear_equation')check(args.a!==0);
-    return {args,type:'text',names:keys.map((_,i)=>'q'+i)};
+    return {args:{...args,...display},type:'text',names:keys.map((_,i)=>'q'+i)};
   }
   check(op==='circuit'||op==='flow'||op==='workflow','Unsupported study in this class.');
   const names=Object.keys(record(a.labels));

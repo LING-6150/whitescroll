@@ -188,6 +188,19 @@ def integer_draw(lo, hi, mode, tests):
     return [*groups, overlap, winners]
 
 
+def weighted_step(total, size, weight, seen, remove):
+    return ((size - (remove * seen)) * weight), (total - (remove * weight))
+
+
+def draw_orders(mode, ids):
+    from itertools import permutations
+    if mode == 'oneOf':
+        return [[i] for i in ids]
+    if mode == 'any':
+        return list(map(list, dict.fromkeys(permutations(ids))))
+    return [ids]
+
+
 def draw_weight(total, group, drawn, seen, remove, permute):
     return ((group - (remove * seen)) * (1 + (permute * drawn))), ((total - (remove * drawn)) * (1 + (permute * seen)))
 
@@ -195,6 +208,18 @@ def draw_weight(total, group, drawn, seen, remove, permute):
 def modes(values):
     return [x for x in values if values.count(x) > 1 and
             all(values.count(y) <= values.count(x) for y in values)]
+
+
+def above_root(d, gap):
+    return ((0 < gap) and (d < (gap * gap)))
+
+
+def root_floor(n, d, k):
+    return ((0 < d) and (((0 < k) or (0 == k)) and (((((k * k) * d) < n) or (((k * k) * d) == n)) and (n < (((k + 1) * (k + 1)) * d)))))
+
+
+def nearest_magnitude(n, d, k):
+    return ((0 < d) and (((0 < n) or (0 == n)) and ((((0 - d) < ((n - (k * d)) + (n - (k * d)))) or ((0 - d) == ((n - (k * d)) + (n - (k * d))))) and (((n - (k * d)) + (n - (k * d))) < d))))
 
 
 def unit_scale(x, p, y, q):
