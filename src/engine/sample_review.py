@@ -63,7 +63,10 @@ Use status unclear if other calculations, conversions, subsets, or scope are unc
 
 
 STAGE_INSTRUCTIONS = """First distinguish direct measurements from a line DEFINED by
-successive durations and constant rates. ONLY for the latter, use this alternative
+successive durations and constant rates. Explicit coordinate pairs are direct
+measurements even if the graph is straight and a rate or distance is requested.
+Use chartType and points for those. Never derive a duration or a rate from endpoints.
+ONLY for given durations and rates use this alternative
 instead of chartType or points. Return lineStages {xStart,yStart,stages}, stageWork
 {queries,language,xUnit,yUnit,resultsOnly}, scales and evidence. Never calculate
 vertices. Give the numeric starting coordinates (xStart zero for elapsed time),

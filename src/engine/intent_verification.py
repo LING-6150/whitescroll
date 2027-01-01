@@ -119,6 +119,7 @@ _DATA_PLOTS = {
     "chart": ("points", ("change",)),
 }
 _HINT = {
+    "secant": "Use a line chart with both axis units for a measured slope.",
     "cards": "Give the requested number of distinct entries.",
     "sequence": "Identify the sender, recipient and content for each message in order.",
     "shadow": "Identify the light source, blocker, receiver and shadow regions.",
@@ -167,7 +168,7 @@ def scope(op, args):
         return op
     if op in measurements.READERS or op in _DATA_PLOTS or op in (
             "sequence", "sketch", "attachments", "plane", "polygon", "series", "piecewise", "interval", "incline", "refraction", "logic", "routes",
-            "cards", "computed_bars", "intercepts", "projection"):
+            "cards", "computed_bars", "intercepts", "projection", "secant"):
         return op
     if op == "network" and args.get("directed", True) and (args.get("stays") or (
             "ordered" not in args["checks"] and ("return" in args["checks"] or not args.get("legend"))
@@ -4480,6 +4481,42 @@ requirements that the form cannot represent. Choose one form without op, title o
     return (None if fixed is args else fixed), (kind, count)
 
 
+def _verify_secant(args, source, complete, evidence):
+    """The function diagram only shows unitless coordinates and slopes."""
+    from ..mcp_tools import STATEMENT_TOOL
+    # Keep a mismatching verdict final, including when it cites the draft.
+    # Only a full approval may be asked for a better source excerpt.
+    reading = clarified_read("statement", """Check the proposed unitless function
+diagram against the entire request. The fields describe the exact renderer inputs.
+Coefficients [a,b,c] denote y = ax² + bx + c. Anchor and samples are x coordinates,
+not y values. The tool calculates each ordinate, draws each noncoincident secant
+through the anchor and a sample, and labels the points and numerical slopes.
+Names default to A for the anchor and B for the sample. Tangent controls only the
+extra tangent. A domain containing all required points is a display choice unless
+the user specified limits. Verify the function, positions, names and requested lines.
+The tool cannot show physical units on axes or results. Any required measurement
+unit, physical slope or dimensioned result must make units mismatch.
+Return {"reading":{"goal":"match","givens":"match","conditions":"match",
+"units":"match","evidence":"..."}} using match, mismatch or unclear for each verdict.
+For evidence copy one SHORT continuous phrase from request naming the operation.
+Prefer words without formula notation. Preserve all spaces, spelling and Unicode
+characters exactly. Do not add punctuation, translate, paraphrase, or calculate.""",
+        dict(request=source, operation="secant", fields=args), complete,
+        verification_tool=STATEMENT_TOOL, component="verdict", evidence=evidence,
+        clarification="Check whether a unitless plot can show every requested result. "
+                      "Copy an exact, short substring of request into evidence. "
+                      "Do not surround the excerpt with extra quotation marks.")
+    approved, checks = _statement_checks(reading)
+    if approved and not guards.quoted(source, reading.get("evidence")):
+        raise GraphError("The function diagram review needs an exact excerpt from the request.")
+    if not approved:
+        if not checks["units"]:
+            raise GraphError(_HINT["secant"])
+        raise GraphError("The function diagram does not establish the requested points and slopes.")
+    evidence["checks"] = checks
+    return "secant", len(args["samples"])
+
+
 def _verify_data_plot(kind, args, source, complete, evidence):
     """Compare the form and ordered operands before reconciling any display field."""
     from fractions import Fraction
@@ -5567,6 +5604,8 @@ def verify(proposal, source, complete, trace=None, *, drawing=None):
                     trace["verification"] = dict(kind=comparison[0], relations=comparison[1],
                         originalOperation=kind, ms=round((monotonic()-start)*1000), **evidence)
                 return dict(proposal, op=comparison[0], args=fixed)
+        elif kind == "secant":
+            comparison = _verify_secant(args, source, complete, evidence)
         elif kind in _DATA_PLOTS:
             fixed, comparison = _verify_data_plot(kind, args, source, complete, evidence)
         elif kind == "plane":

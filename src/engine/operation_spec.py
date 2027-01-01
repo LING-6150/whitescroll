@@ -162,7 +162,9 @@ range, sum, minimum, maximum, ascending or descending result belongs in work.que
 in request order, even if equal to a plotted value. Set work.language to en or zh,
 work.xUnit to "" for categories and work.yUnit to the exact common measurement unit.
 Set work.resultsOnly true only if explicitly requested. For numeric lines use the
-original axis units. Interval tasks also allow rates, decreaseRates, area, distance,
+original axis units. For slopes between measured points use type line and
+work.queries ["rates"], with xUnit and yUnit from the respective axes. Never
+supply the ratio as yUnit. Other interval tasks allow decreaseRates, area, distance,
 initialValue, finalValue, netChange and averageRate. Supply scales [{axis,lower,upper,step}]
 only for explicit tick specifications. For a line defined by rates and durations supply
 the start and each segment endpoint in order. Omit work when no calculation is requested."""
@@ -521,8 +523,9 @@ whole cycles over four seconds), optional chinese boolean. Determine starting va
     "square": """graph the parabola y = x². args: domain [integer lower,integer upper].
 For the curve alone use square, which needs no extra sample points.""",
     "rotary": "rotary position vectors. args: optional chinese boolean.",
-    "secant": """only for a requested secant, slope, derivative or tangent to a quadratic or linear
-function. Never invent a secant for a plain curve. args: coefficients [a,b,c] in descending powers,
+    "secant": """only for a requested unitless secant, slope, derivative or tangent to a
+quadratic or linear function. For measurements, axis units or a slope in physical
+units use a line chart with work.queries ["rates"] and original axis units. Never invent a secant for a plain curve. args: coefficients [a,b,c] in descending powers,
 anchor (x coordinate), samples (array of 1–4 x coordinates), tangent (boolean). Optional domain
 [low,high] and names [anchorName,movingName] defaulting to A and B. Do not calculate y or slopes. Use for varying sample points and derivatives.""",
     "incline": """Free-body diagram of a released block sliding on an inclined plane. Use this for

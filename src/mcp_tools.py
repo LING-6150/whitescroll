@@ -597,7 +597,9 @@ TOOLS = {
                         "It displays the signed difference too, including at a zero baseline. "
                         "Keep a zero baseline. The chart reports the percentage as undefined. "
                         "Put physical units on yLabel. Leave change.unit empty, even for percentages. Use square for "
-                        "the graph of y = x². Use secant only for requested secants, tangents or slopes. "
+                        "the graph of y = x². Use secant only for unitless secants, tangents or slopes. "
+                        "For physical slopes between supplied points use chart with type line, "
+                        "work.queries ['rates'], and the original xUnit and yUnit. "
                         "Copy the inputs. The tool computes the coordinates.",
                         plot_schema(), {"type":"object", "oneOf":[MEASURED,obj(graphic=graphics.OUTPUT)]},
                         render_plot),
