@@ -1217,6 +1217,18 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
                              "Check the per-item weights, their group or condition, replacement, "
                              "all events and each event name. Distinguish the weighting rule from "
                              "the winning condition. Check that all requested probabilities are shown.")
+            if op == "weighted_draws":
+                instructions += (
+                    " Bind the first group in the request to ID 1, then continue in source order."
+                    " Each sizes entry counts items and the parallel weights entry is for ONE"
+                    " item of that group. Reject group totals in place of per-item weights."
+                    " Event sequence entries are group IDs, not counts or weights. Check each"
+                    " name against its event. Order fixed specifies the path, any includes"
+                    " every distinct ordering of the entire sequence, and oneOf means any"
+                    " listed group on a single draw. With replacement=false only the selected"
+                    " item leaves the population after each draw. With true the population"
+                    " is restored. Reject disagreement on any count, weight, group identity,"
+                    " replacement rule, event, exclusion or requested order.")
         elif op in ("integer_draw", "finite_draws"):
             from .sampling_review import confirm_integer_draw, confirm_draws
             verifier = confirm_integer_draw if op == "integer_draw" else confirm_draws
