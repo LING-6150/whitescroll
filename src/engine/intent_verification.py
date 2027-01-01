@@ -388,6 +388,8 @@ def _read(kind, instructions, data, complete, *, verification_tool=None, compone
             subject = {
                 "literals":"text ranges and links", "characters":"character ranges and links",
                 "styles":"annotation styles", "traces":"series measurements",
+                "plotMarks":"chart marks", "chartWork":"chart calculations",
+                "chartWorkSymbols":"chart units", "plotMeasure":"axis measurements",
                 "turnsOnly":"series measurements and vertex labels",
             }.get(component)
             if subject:
@@ -630,7 +632,7 @@ def _review_sample(source, proposal, read, evidence, reference):
             'Return {"reading":{"sample":{"values":[...],"work":{"queries":[...],"xUnit":"",'
             '"yUnit":"...","language":"en","resultsOnly":false}},"evidence":"..."}}. '
             'Choose distinct queries from ascending, descending, minimum, maximum, sum, mean, '
-            'median and range. Copy verbatim evidence of the goal. '
+            'median, mode (most frequent repeated values) and range. Copy verbatim evidence of the goal. '
             "Copy the full raw list of observations in source order, preserving duplicates. "
             "Exclude labels, identifiers, sample sizes and calculated results. List only the "
             "requested queries, in order. Set xUnit to an empty string and yUnit to the shared "
@@ -1032,7 +1034,14 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
     requested = None
     start = monotonic()
     data = dict(request=source)
-    read_unit = (op == "calculate" and result is not None and "unit" not in proposal["args"]
+    named = op == "calculate" and "results" in proposal["args"]
+    if named:
+        from .completeness import bind_targets, scalar_targets
+        targets = scalar_targets(proposal["args"], source, request, complete, trace)
+        if not targets or result is None:
+            raise GraphError("The named worksheet needs multiple independently established goals.")
+        bind_targets(targets, proposal, result, source, request, complete, trace)
+    read_unit = (op == "calculate" and not named and result is not None and "unit" not in proposal["args"]
                  and guards.shows_unit(proposal["args"].get("format", "working")))
     if theorem:
         statement = Statement.parse(proposal["args"])
@@ -1109,7 +1118,13 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
                          "cannot deliver multiple named results.")
         if not formats:
             instructions += " A missing required visual makes goal mismatch."
-        if style == "working":
+        if named:
+            instructions += (" The display shows all equations and a separate answer for each "
+                             "results entry in order. Its name and unit are visible. Verify the "
+                             "step referenced by each row, the exact object, unit and requested "
+                             "quantity. Reject swapped references, missing labels, an invented "
+                             "step or a request for a different presentation.")
+        elif style == "working":
             instructions += (" The output shows numeric equations and the final result. It supplies "
                              "no equation names, symbolic variables or custom step labels. Check "
                              "every requested part of the presentation, even for correct arithmetic.")
@@ -1162,7 +1177,7 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
         # check needs that label to verify the direction of the last step.
         if scale_reading is None and not (can_clarify and read_unit):
             scale_reading = arithmetic_units(proposal["args"], source, request if can_clarify else None,
-                                             read, lesson=lesson or extended)
+                                             read, lesson=lesson or extended or named)
         if scale_reading:
             data["conversions"] = scale_reading
             evidence["unitClarifications"] = list(scale_reading)
@@ -1172,9 +1187,24 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
                              "the named operand. Unit is the source unit and target is the converted "
                              "unit. Converting several inputs to a consistent system is permitted. "
                              "Reject spurious factors, wrong dimensions and missing or repeated conversions.")
-    if not theorem and op != "calculate":
-        requested, arguments = _review_inputs(source, proposal, OPERATIONS[op], read, evidence,
-                                              outputs, selected, unit_request=request if can_clarify else None)
+    if op == "chart" and lesson and bound_inputs:
+        # Ordered points, requested work and axes have already passed verify().
+        instructions += (" The graph and the separate calculation cards are visible together. "
+                         "Check all required chart marks, units and requested statistics against "
+                         "the inputs and the displayed worksheet rows.")
+    elif not theorem and op != "calculate":
+        if op in ("integer_draw", "finite_draws"):
+            from .sampling_review import confirm_integer_draw, confirm_draws
+            verifier = confirm_integer_draw if op == "integer_draw" else confirm_draws
+            arguments = verifier(proposal["args"], source, request, complete, evidence,
+                                 allow_change=can_clarify,
+                                 **({"language": teaching_language} if op == "integer_draw" else {}))
+            instructions += (" Require a uniform draw. Check every requested event, exact order, "
+                             "replacement, complement and the meaning of each displayed event name. "
+                             "Reject weighted draws and any unsupported additional question.")
+        else:
+            requested, arguments = _review_inputs(source, proposal, OPERATIONS[op], read, evidence,
+                                                  outputs, selected, unit_request=request if can_clarify else None)
         if arguments is not proposal["args"]:
             # Stage a new tool result. Publish the corrected call only after
             # the independent statement verdict also accepts these operands.
@@ -1183,6 +1213,22 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
             data["arguments"] = corrected = arguments
         if requested and result is not None and not concise:
             result = select_outputs(result, arguments, requested)
+    if op == "linear_system" and result is not None:
+        # A symbolic worksheet displays no legend. Require the task to ask
+        # for those variables, with no implicit real-world quantity or unit.
+        from .completeness import Missing
+        goals = Missing(instruction=(
+            "Independently list the requested unknowns. Copy each variable identifier "
+            "verbatim from the original equations. Return null for unnamed unknowns, "
+            "word problems asking for quantities by name or any required output unit. "
+            "Do not assign variables yourself or provide a solution."))
+        goals.add(("symbols",), dict(type="array", minItems=1, maxItems=2,
+                                    items=dict(type="string", minLength=1, maxLength=16)))
+        names = goals.fill({}, request, complete, dict(request=source))["symbols"]
+        shown = [row["symbol"] for row in result["readings"]]
+        if (not isinstance(names, list) or not all(isinstance(k, str) and guards.quoted(source,k) for k in names)
+                or not guards.permutation(shown, names)):
+            raise GraphError("The displayed variables cannot identify the requested quantities and units.")
     if op in WORKSHEETS and result is not None:
         # Only show symbolic formulas for the projected outputs, never calculated values.
         labels = formulas(op)
@@ -1289,6 +1335,7 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
         fixed = dict(proposal, args=arguments)
         candidate = TOOLS["calculate"].call(fixed)
         continuation = field == "args.steps"
+        roles = field == "args.percentRoles"
         conversions = scale_reading if field == "args.format" else None
         if continuation:
             from .completeness import check_continuation, scalar_targets
@@ -1303,8 +1350,8 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
         checked = review_statement(fixed, source, request, complete, trace, lesson=lesson, on_board=on_board,
                                    cards=cards, result=candidate, unit_source=unit_source,
                                    teaching_language=teaching_language, selected=selected,
-                                   bound_inputs=bound_inputs, extended=extended or continuation,
-                                   formats=formats if continuation else (),
+                                   bound_inputs=bound_inputs, extended=extended or continuation or roles,
+                                   formats=formats if continuation or roles else (),
                                    scale_reading=conversions)
         proposal["args"] = fixed["args"]
         if trace is not None:
@@ -1361,7 +1408,17 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
                                      score=sum(scores.values()) / len(scores), checks=scores,
                                      ms=round((monotonic()-start)*1000), **evidence)
     disputed = [key for key, agreed in scores.items() if not agreed]
-    if not approved and op == "calculate" and can_clarify and not extended:
+    if (not approved and named and can_clarify and not extended
+            and reading.get("givens") == "mismatch"
+            and all(reading.get(k) in ("match", "mismatch") for k in ("givens", "conditions"))
+            and all(reading.get(k) == "match" for k in ("goal", "units"))):
+        from .completeness import confirm_percent_roles
+        revised = confirm_percent_roles(args, source, request, complete, evidence)
+        if revised is not args:
+            if trace is not None:
+                trace["percentReview"] = dict(initial=scores, confirmations=evidence["confirmations"])
+            return recheck(revised, "args.percentRoles")
+    if not approved and op == "calculate" and not named and can_clarify and not extended:
         from .completeness import continue_calculation, unfinished_calculation
         # Preserve the rejection. Only a new, longer call can supply a missing goal.
         if unfinished_calculation(args, source, reading, scale_reading or {}):
@@ -1379,6 +1436,8 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
                 before = proposal["args"]["work"]
                 changed_fields = ["work." + k for k, v in corrected["work"].items()
                                   if before.get(k, False) != v]
+            elif op in ("integer_draw", "finite_draws"):
+                changed_fields = [k for k, value in corrected.items() if proposal["args"][k] != value]
             else:
                 changed_fields = evidence["unitClarifications"]
             trace.setdefault("repaired", []).extend("args." + key for key in changed_fields)
@@ -4427,8 +4486,9 @@ def _verify_data_plot(kind, args, source, complete, evidence):
     from ..mcp_tools import OPERANDS_TOOL
     from ..drawing.graphics import chart_points, NO_CHANGE
     from ..drawing.figures import bounds, number
-    from .operation_spec import OPERATIONS
+    from .operation_spec import OPERATIONS, CHART_WORK
     from . import plot_units
+    from .sample_review import STAGE_INSTRUCTIONS, review_stages, review_work
 
     instructions = """Identify the requested visual form without seeing the proposed diagram.
 Return one reading. Include evidence copied verbatim from the request. Copy data names
@@ -4446,8 +4506,13 @@ For direct bars with an orientation, stated unit (including a count unit), refer
 consecutive changes or highlighted extrema use readings, initial, labels, unit, highlight,
 orientation and guide. For running levels
 from signed events use changes in place of readings, with the initial stage first in labels. Include the exact
-requested reference value and lettering, and its solid or dashed pattern. Always include
-orientation and guide for bars, using null if there is no guide.
+requested reference value and lettering, and its solid or dashed pattern. Use vertical
+with guide null for a plain bar chart unless the source requests a specific orientation
+or guide. Preserve an explicit horizontal orientation.
+For a numeric axis such as time or position, use numbers in the stated scale, even
+when the unit is written out. For regular sampling with explicit bounds and spacing,
+expand the numeric coordinates. Keep category names as strings. For a quantity constant
+over an interval, include the same ordinate at both endpoints.
 For scatter with named points or a requested reference line use samples, xLabel, yLabel and
 guide. Copy each axis name as a verbatim phrase from the request, or "" for an unnamed axis.
 Use the following argument fields directly inside reading alongside evidence, without op or args.
@@ -4458,13 +4523,15 @@ string or numeric coordinate and y the original ordinate. For the largest increa
 decrease between adjacent samples give change as {kind:"rise" or "fall",unit} with the
 literal unit or "". For a percentage increase, decrease or change from first to last
 return {kind:"percent",unit:""} with the original points. For any other requested
-comparison that cannot be expressed return status unclear. Only use {kind:"none",unit:""}
+comparison that cannot be expressed return status unclear. Use {kind:"none",unit:""}
 when no comparison is required. Never supply computed changes.
 If only the bounds of a consecutive category sequence are given, copy the exact interval
 from first label through last into categorySpan and expand the unambiguous labels in points.
-For individually supplied labels and numeric axes use categorySpan "". Never interpolate values.
+For individually supplied labels and ALL numeric axes use categorySpan "". Never interpolate values.
+A line chart with requested calculations is still a line. Report the raw points of the line.
+Reserve rows for charts showing a separate computed bar for each category.
 For incompatible requirements, ambiguous data or any other form return status unclear.
-""" + "\n".join(OPERATIONS[k] for k in _DATA_PLOTS if k != "chart")
+""" + "\n".join(OPERATIONS[k].replace(CHART_WORK, "") for k in _DATA_PLOTS if k != "chart")
 
     key, display = _DATA_PLOTS[kind]
     # Keep all values in their original scales through the independent
@@ -4478,11 +4545,26 @@ For incompatible requirements, ambiguous data or any other form return status un
     if kind == "bars" and key == "readings":
         instructions = """Read the request independently. Can a single bar series show the
 requested observations or changes from a baseline? Return status unclear for another
-chart type, an extra comparison, derived categories, a sequence of signed increments,
+chart type, derived categories, a sequence of signed increments,
 incompatible dimensions or ambiguous data. Return readings, initial, labels, unit, highlight,
 orientation, guide and verbatim evidence directly in reading. Check the unit on each
 amount including any reference line before deciding whether a unit is absent.
-""" + OPERATIONS["bars"] + plot_units.ORIGINALS
+A separate reader handles requests to summarize the same observations, including
+mean, median, mode and range. Return just the original marks here.
+""" + OPERATIONS["bars"].replace(CHART_WORK, "") + plot_units.ORIGINALS
+    if kind in ("bars", "chart"):
+        instructions += """
+A separate reader handles statistics on the original observations and calculations
+across line intervals. Ignore those tasks here. They do not add any bars or points.
+For a bar chart with named direct measurements, return only the JSON object
+{"reading":{"readings":[...],"initial":null,"labels":[...],"unit":"...",
+"highlight":"none","orientation":"vertical","guide":null,"evidence":"..."}}.
+Use the actual requested highlight, orientation, guide and unit or the defaults above.
+Never include work, scales, extra calculations, title or args in this marks reading."""
+        if kind == "chart" and args["type"] == "line":
+            instructions = STAGE_INSTRUCTIONS + instructions
+    else:
+        instructions += "\nReturn status unclear for any additional unsupported calculation."
 
     def names(data):
         if kind == "bars":
@@ -4527,11 +4609,10 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
                 not rules.bounded_series(source, quoted, after, enumeration.get("orderedLabels", []))):
             raise GraphError("The independent readings disagree on the ordered categories.")
 
-    def read():
+    def read_marks():
         data = clarified_read(kind, instructions, dict(request=source), complete,
-            verification_tool=OPERANDS_TOOL, evidence=evidence,
-            component="chartType" if kind == "chart" and args["type"] == "line" else None,
-            quote_source=source if kind in ("bars", "chart") else None,
+            verification_tool=OPERANDS_TOOL, component="plotMarks", evidence=evidence,
+            quote_source=source,
             clarification="Check which values are actually plotted and which are comparisons. "
                           "Retain all original units and marks. A comparison may be undefined "
                           "without making the original readings ambiguous.")
@@ -4539,6 +4620,11 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
             raise GraphError(_HINT[kind])
         if not guards.quoted(source, data.get("evidence")):
             raise GraphError("The source excerpt must be copied verbatim.")
+        return data
+
+    def read(data):
+        if "lineStages" in data:
+            raise GraphError("The independent readings disagree on how the line is defined.")
         if kind == "chart" and "rows" in data:
             data = _clarify_percentage_chart(args, data, source, complete, evidence)
         # A plain point series carries neither a unit nor a bar direction.
@@ -4575,6 +4661,24 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
                     raise GraphError("The reader omitted the requested chart comparison.")
                 data = _confirm_bar_comparison(args, source, complete, evidence, original=data)
             span = data.get("categorySpan","")
+            if span and all(type(p["x"]) in (int,float) for p in data["points"]):
+                # A continuous interval is not a list of categorical names.
+                # Re-read every point before letting a reader clear that field.
+                if not guards.quoted(source,span):
+                    raise GraphError("Quote the original axis bounds.")
+                new = _read(kind,instructions+"\nFor numeric positions use an empty categorySpan. "
+                            "Keep all data points, their order and the requested marks.",
+                            dict(request=source),complete,verification_tool=OPERANDS_TOOL,
+                            component="chartType",evidence=evidence)
+                def axis_facts(reading):
+                    return [dict(kind=reading.get("chartType"),points=reading.get("points"),
+                                 change=reading.get("change",NO_CHANGE))]
+                if (new.get("categorySpan")!="" or not guards.quoted(source,new.get("evidence"))
+                        or not same_facts(axis_facts(data),axis_facts(new))):
+                    raise GraphError("Clarification changed the plotted coordinates or marks.")
+                data,span = new,""
+                if evidence is not None:
+                    evidence.setdefault("formatClarifications",[]).append(["categorySpan"])
             change = data.get("change",NO_CHANGE)
             if change["unit"] and not guards.quoted(source,change["unit"]):
                 raise GraphError("Copy the original change unit.")
@@ -4661,7 +4765,11 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
         return data
 
     original = args
-    reading = read()
+    raw = read_marks()
+    if "lineStages" in raw:
+        fixed = review_stages(kind, args, source, complete, evidence, raw, read_marks)
+        return (None if fixed == original else fixed), (kind, len(args[key]))
+    reading = read(raw)
     annotation = measure() if kind in ("bars", "chart") else None
     horizontal = None
     if annotation:
@@ -4675,7 +4783,7 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
     if replace_slots and evidence is not None:
         evidence["categoryPositions"] = len(slots)
     fixed = confirm_display(kind,args,reading,protected=inputs,
-        choices=choices,reread=lambda: bind(read()),revise=revise,evidence=evidence)
+        choices=choices,reread=lambda: bind(read(read_marks())),revise=revise,evidence=evidence)
     if annotation:
         def alias(shown, unit):
             _confirm_unit_name(kind, source, shown, unit, complete, evidence)
@@ -4685,6 +4793,16 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
         if horizontal:
             fixed = plot_units.annotate(fixed, horizontal, [], lambda: measure(True), alias, evidence,
                                         horizontal=True, source=source)
+    if kind in ("chart", "bars"):
+        fixed = review_work(kind, fixed, source, complete, evidence)
+        if "work" in fixed:
+            from ..subjects.samples import checks_axis
+            for axis, measure in (("y", annotation), ("x", horizontal)):
+                if not measure or not checks_axis(fixed["work"], axis):
+                    continue
+                if not guards.ordered_rows(
+                        [measure["target"]], [fixed["work"][axis + "Unit"]]):
+                    raise GraphError("The calculation and plotted measurement units disagree.")
     return (None if fixed == original else fixed), (kind,len(args[key]))
 
 

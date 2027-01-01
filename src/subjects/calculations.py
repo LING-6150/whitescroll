@@ -157,12 +157,49 @@ def display(value):
     return str(value)
 
 
+def validate_plan(args):
+    """Validate the dependency graph and all output slots before arithmetic."""
+    fields(args, "steps", "unit format results")
+    steps = array(args["steps"], 1, MAX_STEPS)
+    used = []
+    for i, step in enumerate(steps):
+        fields(step, "kind left right")
+        require(isinstance(step["kind"], str) and step["kind"] in SYMBOLS, "Unknown arithmetic operation.")
+        for side in ("left", "right"):
+            value = step[side]
+            if isinstance(value, str):
+                require(value in REFERENCES[:i], "Only reference an earlier step, starting at r1.")
+                used.append(value)
+            else:
+                operand(value, {})
+    if "results" not in args:
+        return
+    require("unit" not in args and args.get("format", "working") == "working",
+            "Named results each supply their own unit and require working format.")
+    rows = array(args["results"], 2, MAX_STEPS)
+    names, outputs = [], []
+    for row in rows:
+        fields(row, "step name unit")
+        ref = verbatim(row["step"], 2)
+        name = verbatim(row["name"], 32)
+        unit = verbatim(row["unit"], 12, True)
+        require(name.isprintable() and name == name.strip() and unit.isprintable()
+                and unit == unit.strip() and "=" not in name and "=" not in unit,
+                "Use plain names and units without equations.")
+        # Both fields are printable, so a control separator preserves their boundaries.
+        names.append(name + "\0" + unit)
+        outputs.append(ref)
+    refs = list(REFERENCES[:len(steps)])
+    require(guards.result_coverage(refs, used, names, outputs),
+            "Use distinct name/unit pairs and steps. Expose every result that does not feed a later step.")
+
+
 def calculate(value):
     fields(value, "op title args")
     require(value["op"] == "calculate", "Choose calculate for arithmetic.")
     verbatim(value["title"], 110)
     args = value["args"]
-    fields(args, "steps", "unit format")
+    validate_plan(args)
     style = args.get("format", "working")
     require(style in FORMATS, "Choose a supported arithmetic output format.")
     # An explicitly unitless calculation has the same representation as an omitted unit.
@@ -170,10 +207,8 @@ def calculate(value):
     if unit != "":
         verbatim(unit, 12)
     results, steps = {}, []
-    for i, step in enumerate(array(args["steps"], 1, MAX_STEPS)):
-        fields(step, "kind left right")
+    for i, step in enumerate(args["steps"]):
         kind = step["kind"]
-        require(isinstance(kind, str) and kind in SYMBOLS, "Unknown arithmetic operation.")
         a, b = (operand(step[k], results) for k in ("left", "right"))
         try:
             result = ARITHMETIC[kind](a, b)
@@ -189,6 +224,11 @@ def calculate(value):
             right = f"({right})"
         steps.append((left, SYMBOLS[kind], right, display(result)))
     lines = [f"{left} {symbol} {right} = {total}" for left, symbol, right, total in steps]
+    if "results" in args:
+        output = dict(steps=lines, results=[
+            dict(row, value=display(results[row["step"]])) for row in args["results"]])
+        output["answer"] = " · ".join(output_lines(output))
+        return output
     number = _words(result, style == "words_zh") if style in WORDS else display(result)
     answer = number + (" " + unit if unit and guards.shows_unit(style) else "")
     output = dict(answer=answer, steps=lines)
@@ -198,3 +238,9 @@ def calculate(value):
         require(len(lines) == 1 and kind == "multiply", "An array requires one row-by-column product.")
         output["drawing"] = _grid(a, b, result, answer, style)
     return output
+
+
+def output_lines(result):
+    """Project each exact tool reading once in the requested display order."""
+    return [f'{r["name"]} = {r["value"]}' + (f' {r["unit"]}' if r["unit"] else "")
+            for r in result["results"]]

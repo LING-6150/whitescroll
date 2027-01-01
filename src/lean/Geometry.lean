@@ -807,9 +807,160 @@ def constraintJS : String :=
   "export const onScreen=(lo,hi,x)=>" ++ contains ord "lo" "hi" "true" "true" "x" ++ ";\n" ++
   "export const descends=(y,v)=>" ++ descends ord "y" "v" ++ ";\n"
 
--- Bound a single data worksheet to twelve observations for the board.
-def sampleLimit : Nat := 12
-def sampleQueries := ["ascending","descending","minimum","maximum","sum","mean","median","range"]
+-- A uniform draw from an inclusive interval of nonnegative integer labels.
+-- Enumerate each label once, independently of how many predicates accept it.
+-- Bounds keep the enumerated response and decimal suffix widths finite.
+def labelLimit := 9999
+def populationLimit := 1000
+def predicateLimit := 4
+def digitLimit := 4
+
+abbrev NumberTest := String × Nat × Nat
+
+structure TestOps (A B : Type) where
+  eq : A → A → B
+  lt : A → A → B
+  le : A → A → B
+  both : B → B → B
+  either : B → B → B
+  mul : A → A → A
+  rem : A → A → A
+  pow : A → A → A
+
+-- For a decimal ending a is the digit value, b is its original width.
+-- A shorter unpadded label cannot match a longer suffix with leading zeros.
+def numberTests {A B} (o : TestOps A B) (one ten x a b : A) : List (String × B) :=
+  let base := o.pow ten b
+  [("remainder", o.eq (o.rem x a) b),
+   ("ending", o.both (o.either (o.eq b one) (o.le base (o.mul ten x)))
+      (o.eq (o.rem x base) a)),
+   ("range", o.both (o.le a x) (o.le x b))]
+
+def drawModes {A B} (o : TestOps A B) (zero one hits total : A) : List (String × B) :=
+  [("any", o.le one hits), ("all", o.eq hits total),
+   ("exactlyOne", o.eq hits one), ("none", o.eq hits zero)]
+
+def testNat : TestOps Nat Bool :=
+  ⟨(· == ·), (fun a b => decide (a < b)), (fun a b => decide (a ≤ b)), (· && ·), (· || ·), (· * ·), (· % ·), (fun a b => a ^ min b digitLimit)⟩
+
+-- Inputs are natural numbers at both transport boundaries.
+def testBounds {A B} (o : TestOps A B) (one ten labelMax widthMax a b : A) :
+    List (String × B) :=
+  [("remainder", o.both (o.lt b a) (o.le a labelMax)),
+   ("ending", o.both (o.both (o.le one b) (o.le b widthMax)) (o.lt a (o.pow ten b))),
+   ("range", o.both (o.le a b) (o.le b labelMax))]
+
+def validTest (t : NumberTest) : Bool :=
+  ((testBounds testNat 1 10 labelLimit digitLimit t.2.1 t.2.2).lookup t.1).getD false
+def accepts (t : NumberTest) (x : Nat) : Bool :=
+  ((numberTests testNat 1 10 x t.2.1 t.2.2).lookup t.1).getD false
+
+theorem remainder_spec (x a b : Nat) :
+    accepts ("remainder", a, b) x = true ↔ x % a = b := by
+  change (x % a == b) = true ↔ _
+  exact beq_iff_eq
+
+theorem ending_spec (x digits width : Nat) (h : width ≤ digitLimit) :
+    accepts ("ending", digits, width) x = true ↔
+    (width = 1 ∨ 10 ^ width ≤ 10 * x) ∧ x % 10 ^ width = digits := by
+  change ((width == 1 || decide (10 ^ min width digitLimit ≤ 10*x)) &&
+          (x % (10 ^ min width digitLimit) == digits)) = true ↔ _
+  simp [Nat.min_eq_left h]
+
+theorem subrange_spec (x a b : Nat) :
+    accepts ("range", a, b) x = true ↔ a ≤ x ∧ x ≤ b := by
+  change (decide (a ≤ x) && decide (x ≤ b)) = true ↔ _
+  simp
+
+def hitCount (ts : List NumberTest) (x : Nat) :=
+  (ts.filter (fun t => accepts t x)).length
+
+def wins (mode : String) (ts : List NumberTest) (x : Nat) : Bool :=
+  ((drawModes testNat 0 1 (hitCount ts x) ts.length).lookup mode).getD false
+
+def labelsWhere (lo hi : Nat) (p : Nat → Bool) :=
+  (List.range' lo (hi + 1 - lo)).filter p
+
+def integerDraw (lo hi : Nat) (mode : String) (ts : List NumberTest) : List (List Nat) :=
+  let labels := labelsWhere lo hi
+  ts.map (fun t => labels (accepts t)) ++
+    [labels (fun x => decide (2 ≤ hitCount ts x)), labels (wins mode ts)]
+
+theorem labels_where_spec (lo hi x : Nat) (p : Nat → Bool) :
+    x ∈ labelsWhere lo hi p ↔ lo ≤ x ∧ x ≤ hi ∧ p x = true := by
+  simp only [labelsWhere, List.mem_filter, List.mem_range', Nat.one_mul]
+  constructor
+  · rintro ⟨⟨i, bound, h⟩, hp⟩
+    exact ⟨by omega, by omega, hp⟩
+  · rintro ⟨h₁, h₂, hp⟩
+    exact ⟨⟨x-lo, by omega, by omega⟩, hp⟩
+
+theorem overlap_spec (lo hi x : Nat) (ts : List NumberTest) :
+    x ∈ labelsWhere lo hi (fun n => decide (2 ≤ hitCount ts n)) ↔
+    lo ≤ x ∧ x ≤ hi ∧ 2 ≤ hitCount ts x := by
+  simp only [labels_where_spec, decide_eq_true_eq]
+
+theorem labels_unique (lo hi : Nat) (p : Nat → Bool) :
+    (labelsWhere lo hi p).Nodup :=
+  List.Nodup.sublist List.filter_sublist (List.nodup_range' 1)
+
+theorem winners_bounded (lo hi : Nat) (mode : String) (ts : List NumberTest) :
+    (labelsWhere lo hi (wins mode ts)).length ≤ hi + 1 - lo := by
+  unfold labelsWhere
+  simpa using List.length_filter_le (wins mode ts) (List.range' lo (hi + 1 - lo))
+
+theorem any_winner (x : Nat) (ts : List NumberTest) :
+    wins "any" ts x = true ↔ ∃ t ∈ ts, accepts t x = true := by
+  change (decide (1 ≤ hitCount ts x) = true) ↔ _
+  rw [decide_eq_true_eq]
+  exact List.length_filter_pos_iff
+
+theorem all_winner (x : Nat) (ts : List NumberTest) :
+    wins "all" ts x = true ↔ ∀ t ∈ ts, accepts t x = true := by
+  change (hitCount ts x == ts.length) = true ↔ _
+  rw [beq_iff_eq]
+  exact List.length_filter_eq_length_iff
+
+theorem sole_winner (x : Nat) (ts : List NumberTest) :
+    wins "exactlyOne" ts x = true ↔ hitCount ts x = 1 := by
+  change (hitCount ts x == 1) = true ↔ _
+  exact beq_iff_eq
+
+theorem excluded_winner (x : Nat) (ts : List NumberTest) :
+    wins "none" ts x = true ↔ ∀ t ∈ ts, accepts t x = false := by
+  change (hitCount ts x == 0) = true ↔ _
+  simp [hitCount, List.filter_eq_nil_iff]
+
+-- A draw has weight remaining-in-group / remaining-total. For an
+-- unordered composition the insertion count is (drawn+1)/(seen+1).
+-- A replacement or an ordered sequence suppresses the respective change.
+def drawWeight {A} (o : Ops A) (one total group drawn seen remove permute : A) :=
+  (o.mul (o.sub group (o.mul remove seen)) (o.add one (o.mul permute drawn)),
+   o.mul (o.sub total (o.mul remove drawn)) (o.add one (o.mul permute seen)))
+
+-- A complement is authorized only for a partition of the same sample space.
+theorem draw_complement (ways rest total inv : R)
+    (partition : ways + rest = total) (normalization : total * inv = 1) :
+    1 - ways * inv = rest * inv := by grind
+
+theorem draw_fixed (total group drawn seen : R) :
+    drawWeight ops 1 total group drawn seen 1 0 = (group - seen, total - drawn) := by
+  apply Prod.ext <;> simp only [drawWeight, ops] <;> grind
+
+theorem draw_replaced (total group drawn seen : R) :
+    drawWeight ops 1 total group drawn seen 0 0 = (group, total) := by
+  apply Prod.ext <;> simp only [drawWeight, ops] <;> grind
+
+-- Double counting insertions of one marked item into all shorter words:
+-- each longer word is obtained once per occurrence of the selected group.
+theorem draw_composition (total group drawn seen remove prior next : R)
+    (insertions : next * (1 + seen) = prior * (1 + drawn)) :
+    let w := drawWeight ops 1 total group drawn seen remove 1
+    w.1 * prior = (group - remove * seen) * next * (1 + seen) ∧
+    w.2 = (total - remove * drawn) * (1 + seen) := by
+  simp only [drawWeight, ops]
+  grind
+
 
 -- Samples preserve every occurrence. The midpoint ranks below use
 -- zero-based indices, even when adjacent observations are equal.
@@ -833,6 +984,155 @@ theorem middle_ranks_spec (n : Nat) (positive : 0 < n) :
 def sampleResults {A} (o : Ops A) (div : A → A → A)
     (two n total low high left right : A) :=
   (div total n, div (o.add left right) two, o.sub high low)
+
+-- Net change and the slope across the entire domain are endpoint
+-- quantities. An interior sample can split either interval recursively.
+def spanResults {A} (o : Ops A) (div : A → A → A) (x y u v : A) :=
+  let delta := o.sub v y
+  (delta, div delta (o.sub u x))
+
+theorem span_refinement (x y t w u v first second average : R)
+    (left : first * (t - x) = w - y) (right : second * (u - t) = v - w) :
+    (w - y) + (v - w) = v - y ∧
+    (average * (u - x) = v - y ↔
+     average * (u - x) = first * (t - x) + second * (u - t)) := by
+  rw [left, right]
+  have telescope : (w - y) + (v - w) = v - y := by grind
+  rw [telescope]
+  simp
+
+-- Signed rates act on durations in source order. Include both ends of
+-- a flat stage even when the vertical values are equal.
+def rateEndpoint {A} (o : Ops A) (x y duration rate : A) : A × A :=
+  (o.add x duration, affine o y rate duration)
+
+theorem rate_endpoint_spec (x y d r u v : R) :
+    rateEndpoint ops x y d r = (u,v) ↔ u - x = d ∧ v - y = r * d := by
+  simp only [rateEndpoint, affine, ops, Prod.mk.injEq]
+  grind
+
+def spanValues {A} (o : Ops A) (first last : A) : A × A × A :=
+  (first, last, o.sub last first)
+
+theorem span_values_spec (a b first last change : R) :
+    spanValues ops a b = (first, last, change) ↔
+    first = a ∧ last = b ∧ change + first = last := by
+  simp only [spanValues, ops, Prod.mk.injEq]
+  grind
+
+-- The rate on an interval is signed. The trapezoid integral is signed
+-- too. For absolute area a sign change splits it at the zero crossing.
+def intervalResults {A} (o : Ops A) (div : A → A → A) (abs : A → A)
+    (choose : A → (Unit → A) → A → A) (two x y u v : A) :=
+  let dx := o.sub u x
+  let integral := div (o.mul dx (o.add y v)) two
+  let squares := o.add (o.mul y y) (o.mul v v)
+  let heights := o.add (abs y) (abs v)
+  let split := fun (_ : Unit) => div (o.mul dx squares) (o.mul two heights)
+  ((spanResults o div x y u v).2, integral, choose (o.mul y v) split (abs integral))
+
+theorem line_rate_spec (x y u v slope : R) :
+    slope * (u-x) = v-y ↔ y + slope * (u-x) = v := by grind
+
+theorem trapezoid_spec (x u y v area : R) :
+    2*area = (u-x)*(y+v) ↔ 2*area = 2*((u-x)*y) + (u-x)*(v-y) := by grind
+
+theorem split_area_spec (dx left right a b twice : R)
+    (first : left * (a+b) = dx*a) (last : right * (a+b) = dx*b)
+    (triangles : twice = left*a + right*b) :
+    twice * (a+b) = dx * (a*a+b*b) := by grind
+
+-- A speed integrated over its own time scale has length units. Generate
+-- admissible pairs from registered speeds, without rescaling either axis.
+def distanceAxes (scales : List (String × String × Nat)) : List (String × String) :=
+  scales.filterMap fun (unit, family, _) =>
+    if family = "speed" then
+      match unit.splitOn "/" with
+      | [_, time] => some (time, unit)
+      | _ => none
+    else none
+
+theorem distance_axes_spec (scales : List (String × String × Nat)) (x y : String) :
+    (x,y) ∈ distanceAxes scales ↔
+    ∃ n length, (y,"speed",n) ∈ scales ∧ y.splitOn "/" = [length,x] := by
+  rw [distanceAxes, List.mem_filterMap]
+  constructor
+  · rintro ⟨⟨u,f,n⟩, mem, pair⟩
+    dsimp only at pair
+    split at pair
+    · subst f
+      split at pair
+      · rename_i length time h
+        simp only [Option.some.injEq, Prod.mk.injEq] at pair
+        rcases pair with ⟨rfl,rfl⟩
+        exact ⟨n,length,mem,h⟩
+      · contradiction
+    · contradiction
+  · rintro ⟨n,length,mem,h⟩
+    exact ⟨(y,"speed",n),mem,by simp [h]⟩
+
+-- Every numeric chart axis can display at most eleven labeled ticks.
+-- Each admissible interval count produces both endpoints exactly, with
+-- the same positive increment between consecutive marks.
+def axisCounts : List Nat := (List.range 10).map (· + 1)
+
+theorem axis_count_spec (n : Nat) : n ∈ axisCounts ↔ 1 ≤ n ∧ n ≤ 10 := by
+  simp only [axisCounts, List.mem_map, List.mem_range]
+  constructor
+  · rintro ⟨k,h,rfl⟩
+    omega
+  · intro h
+    exact ⟨n-1,by omega,by omega⟩
+
+theorem axis_tick_spec (lo hi step count i : R) (last : affine ops lo step count = hi) :
+    affine ops lo step 0 = lo ∧
+    affine ops lo step (i+1) - affine ops lo step i = step ∧
+    hi - lo = step * count := by
+  simp only [affine, ops] at *
+  grind
+
+-- A worksheet uses whole-sample queries and, on numeric line graphs,
+-- queries for all consecutive intervals. The display fits 12 observations.
+def sampleLimit : Nat := 12
+def sampleQueries := ["ascending","descending","minimum","maximum","sum","mean","median","mode","range"]
+def spanQueries := ["initialValue","finalValue","netChange","averageRate"]
+def intervalQueries := ["rates","decreaseRates","area","distance"] ++ spanQueries
+
+-- Each mode is a repeated value of maximal multiplicity. Keep occurrences
+-- here so both renderers can show the common frequency without recounting.
+def modes {A} [BEq A] (xs : List A) :=
+  xs.filter fun x => decide (1 < xs.count x) && xs.all fun y => decide (xs.count y ≤ xs.count x)
+
+theorem modes_spec {A} [BEq A] (xs : List A) (x : A) :
+    x ∈ modes xs ↔ x ∈ xs ∧ 1 < xs.count x ∧ ∀ y ∈ xs, xs.count y ≤ xs.count x := by
+  simp [modes]
+
+def drawPython : String :=
+  let o : TestOps String String :=
+    ⟨bin "==", bin "<", bin "<=", bin "and", bin "or", bin "*", bin "%",
+      fun a b => bin "**" a ("min(" ++ b ++ ", DIGIT_LIMIT)")⟩
+  let bounds := testBounds o "1" "10" "LABEL_LIMIT" "DIGIT_LIMIT" "a" "b"
+  let tests := numberTests o "1" "10" "x" "a" "b"
+  let modes := drawModes o "0" "1" "hits" "total"
+  let choices := fun (items : List (String × String)) =>
+    String.join (items.map fun (key, test) =>
+      "    if kind == '" ++ key ++ "':\n        return " ++ test ++ "\n") ++
+    "    raise ValueError('Unknown draw rule.')\n\n\n"
+  "LABEL_LIMIT = " ++ toString labelLimit ++ "\n" ++
+  "POPULATION_LIMIT = " ++ toString populationLimit ++ "\n" ++
+  "PREDICATE_LIMIT = " ++ toString predicateLimit ++ "\n" ++
+  "DIGIT_LIMIT = " ++ toString digitLimit ++ "\n" ++
+  "DRAW_MODES = " ++ (Lean.toJson (modes.map Prod.fst)).compress ++ "\n\n\n" ++
+  "def valid_test(kind, a, b):\n" ++ choices bounds ++
+  "def _label_matches(kind, a, b, x):\n" ++ choices tests ++
+  "def _wins(kind, hits, total):\n" ++ choices modes ++
+  "def integer_draw(lo, hi, mode, tests):\n" ++
+  "    domain = range(lo, hi + 1)\n" ++
+  "    groups = [[x for x in domain if _label_matches(*t, x)] for t in tests]\n" ++
+  "    counts = [sum(_label_matches(*t, x) for t in tests) for x in domain]\n" ++
+  "    overlap = [x for x, n in zip(domain, counts) if n >= 2]\n" ++
+  "    winners = [x for x, n in zip(domain, counts) if _wins(mode, n, len(tests))]\n" ++
+  "    return [*groups, overlap, winners]\n\n\n"
 
 def python : String :=
   let o := Ops.mk (bin "+") (bin "-") (bin "*")
@@ -858,15 +1158,33 @@ def python : String :=
     (toString linkClearance) (toString preferredHeight)
   let (avg,midpoint,spread) := sampleResults o (bin "/") "2" "n" "total"
     "ordered[0]" "ordered[-1]" "ordered[(n-1)//2]" "ordered[n//2]"
+  let (rate,integral,distance) := intervalResults o (bin "/") (fun a => "abs(" ++ a ++ ")")
+    (fun sign yes no => "(" ++ yes () ++ " if " ++ sign ++ " < 0 else " ++ no ++ ")")
+    "2" "x" "y" "u" "v"
+  let (nextX,nextY) := rateEndpoint o "x" "y" "duration" "rate"
+  let (firstY,lastY,deltaY) := spanValues o "first" "last"
+  let (drawNum,drawDen) := drawWeight o "1" "total" "group" "drawn" "seen" "remove" "permute"
   "# Generated by src/lean/Geometry.lean. Run python -B -m src.lean write after editing.\n\n\n" ++
   "UNITS = {\n" ++ String.intercalate "\n" (factors units) ++ "\n}\n\n\n" ++
   "WORKSHEET_SCALES = {\n" ++ String.intercalate "\n" (factors worksheetScales) ++ "\n}\n\n\n" ++
   "WORKSHEET_BASES = {\n" ++ String.intercalate "\n" (worksheetBases.map fun (name, powers) =>
     "    \"" ++ name ++ "\": " ++ (Lean.toJson powers).compress ++ ",") ++ "\n}\n\n\n" ++
+  "AXIS_COUNTS = " ++ (Lean.toJson axisCounts).compress ++ "\n" ++
+  "AXIS_TICK = \"" ++ affine o "lo" "step" "i" ++ "\"\n" ++
   "SAMPLE_LIMIT = " ++ toString sampleLimit ++ "\n" ++
-  "SAMPLE_QUERIES = " ++ (Lean.toJson sampleQueries).compress ++ "\n\n\n" ++
+  "SAMPLE_QUERIES = " ++ (Lean.toJson sampleQueries).compress ++ "\n" ++
+  "DISTANCE_AXES = " ++ (Lean.toJson (distanceAxes worksheetScales)).compress ++ "\n" ++
+  "SPAN_QUERIES = " ++ (Lean.toJson spanQueries).compress ++ "\n" ++
+  "INTERVAL_QUERIES = " ++ (Lean.toJson intervalQueries).compress ++ "\n\n\n" ++
   "def sample(values):\n    ordered = sorted(values)\n    total = sum(values)\n    n = len(values)\n" ++
   "    return ordered, total, " ++ avg ++ ", " ++ midpoint ++ ", " ++ spread ++ "\n\n\n" ++
+  "def rate_endpoint(x, y, duration, rate):\n    return " ++ nextX ++ ", " ++ nextY ++ "\n\n\n" ++
+  "def span_values(first, last):\n    return " ++ firstY ++ ", " ++ lastY ++ ", " ++ deltaY ++ "\n\n\n" ++
+  "def interval(x, y, u, v):\n    return " ++ rate ++ ", " ++ integral ++ ", " ++ distance ++ "\n\n\n" ++
+  drawPython ++
+  "def draw_weight(total, group, drawn, seen, remove, permute):\n    return " ++ drawNum ++ ", " ++ drawDen ++ "\n\n\n" ++
+  "def modes(values):\n    return [x for x in values if values.count(x) > 1 and\n" ++
+  "            all(values.count(y) <= values.count(x) for y in values)]\n\n\n" ++
   "def unit_scale(x, p, y, q):\n    return " ++ unitScale o ord "0" "x" "p" "y" "q" ++ "\n\n\n" ++
   "def small_text(pixels):\n    return " ++ smallText ord o.mul toString "pixels" "1" ++ "\n\n\n" ++
   "def spans_apart(l, r, a, b, gap):\n    return " ++

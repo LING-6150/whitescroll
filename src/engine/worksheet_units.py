@@ -70,13 +70,18 @@ def denominator_steps(conversion):
     return choices
 
 
-def source_amount(source, row, raw, *, context=False):
+def source_amount(source, row, raw, *, context=False, verified_suffix=None):
     """Validate only the model-selected evidence. Never locate a quantity by scanning the task."""
     if not isinstance(row, dict) or set(row) != {"quote", "unit"}:
         return False
     quote, unit = row["quote"], row["unit"]
-    if not (isinstance(unit, str) and unit in rules.WORKSHEET_SCALES
-            and isinstance(quote, str) and len(quote) <= 80 and quote.isprintable()
+    if verified_suffix is not None:
+        if unit != "ratio" or not isinstance(verified_suffix, str) or not verified_suffix:
+            return False
+        unit = verified_suffix
+    elif not isinstance(unit, str) or unit not in rules.WORKSHEET_SCALES:
+        return False
+    if not (isinstance(quote, str) and len(quote) <= 80 and quote.isprintable()
             and quote.endswith(unit) and guards.quoted(source, quote) and source.count(quote) == 1):
         return False
     if context:
@@ -98,7 +103,12 @@ def source_amount(source, row, raw, *, context=False):
         return False
     if right.lstrip().startswith(("/", "·", "*", "^", "²", "³")):
         return False
-    if right and not (right[0].isspace() or right[0] in ",.;:!?)]}，。；：！？、）"):
+    # A confirmed group noun can touch the next word in unsegmented
+    # writing. Preserve the full numeric boundary and reject digit tails.
+    adjacent_word = (verified_suffix and right and not verified_suffix[-1].isascii()
+                     and verified_suffix[-1].isalpha() and not right[0].isascii()
+                     and right[0].isalpha() and not right[0].isnumeric())
+    if right and not (adjacent_word or right[0].isspace() or right[0] in ",.;:!?)]}，。；：！？、）"):
         return False
     literal = quote.removesuffix(unit).rstrip().replace("−", "-")
     unsigned = literal[1:] if literal.startswith(("+", "-")) else literal

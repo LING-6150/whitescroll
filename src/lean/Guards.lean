@@ -53,8 +53,21 @@ def sameIds (o : Ops L B) (xs ys : L) : B :=
 def permutation (o : Ops L B) (names order : L) : B :=
   o.both (o.distinct order) (sameIds o names order)
 
+-- For a rate-defined line the proposed ordinate may be the local
+-- signed change. Both alternatives must use the same verified abscissa.
+def stageVertex (o : Ops L B) (proposed endpoint delta : L) : B :=
+  o.both (o.pairCount endpoint) (o.both (o.pairCount delta)
+    (o.both (o.equal (o.first endpoint) (o.first delta))
+      (o.either (o.equal proposed endpoint) (o.equal proposed delta))))
+
 def selection (o : Ops L B) (names selected : L) : B :=
   o.both (o.distinct selected) (o.subset selected names)
+
+-- Every computation feeds a later step or a uniquely named visible result.
+def resultCoverage (o : Ops L B) (steps used names outputs : L) : B :=
+  o.both (o.distinct names)
+    (o.both (selection o steps outputs)
+      (sameIds o steps (o.append used outputs)))
 
 -- A subject may own several labels and participate in several edges.
 -- References may repeat, but each name must have a unique declaration.
@@ -459,6 +472,17 @@ theorem stage_order (names order : Ids) :
     order.Nodup ∧ names ⊆ order ∧ order ⊆ names := by
   simp [permutation, sameIds, native]
 
+theorem result_coverage_spec (steps used names outputs : Ids) :
+    resultCoverage native steps used names outputs = true ↔
+      names.Nodup ∧ (outputs.Nodup ∧ outputs ⊆ steps) ∧
+      steps ⊆ used ++ outputs ∧ used ++ outputs ⊆ steps := by
+  simp only [resultCoverage, selection, sameIds, native, Bool.and_eq_true, decide_eq_true_eq]
+
+theorem stage_vertex_spec (proposed : Ids) (x y t d : String) :
+    stageVertex native proposed [x,y] [t,d] = true ↔
+      x = t ∧ (proposed = [x,y] ∨ proposed = [x,d]) := by
+  by_cases h : x = t <;> simp [stageVertex, native, h]
+
 theorem authorized_selection (names selected : Ids) :
     selection native names selected = true ↔ selected.Nodup ∧ selected ⊆ names := by
   simp [selection, native]
@@ -853,6 +877,10 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
   ⟨"axis_labels", ["labels"], fun | [xs] => some (o.bounded axisLabelLimit xs) | _ => none⟩,
   ⟨"framing", ["views"], fun | [xs] => some (framing o xs) | _ => none⟩,
   ⟨"same_ids", ["left", "right"], fun | [x,y] => some (sameIds o x y) | _ => none⟩,
+  ⟨"result_coverage", ["steps", "used", "names", "outputs"],
+    fun | [s,u,n,r] => some (resultCoverage o s u n r) | _ => none⟩,
+  ⟨"stage_vertex", ["proposed", "endpoint", "delta"],
+    fun | [p,f,d] => some (stageVertex o p f d) | _ => none⟩,
   ⟨"selection", ["names", "selected"], fun | [x,y] => some (selection o x y) | _ => none⟩,
   ⟨"switch_change", ["switches", "target", "before", "after", "requested"],
     fun | [s,t,b,a,r] => some (switchChange o s t b a r) | _ => none⟩,

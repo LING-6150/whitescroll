@@ -35,7 +35,12 @@ longer side. The calculator only shows arithmetic.
 Use density for mass in grams and volume in mL or cm³. Each mL is one cm³.
 Use volumeML for either volume unit. The ordinary lesson shows both g/mL and
 g/cm³ on its result card. Never put a unit in a format field.
-Use divisibility_probability for a uniform integer draw with a divisibility condition.
+For a plot and calculations on the same observations use chart with work, never
+statistics alone. Use type bar for categories. Include the matching shared measurement
+unit as yLabel and work.yUnit. Use the original category names and measurements.
+Use divisibility_probability for inclusive or joint uniform divisibility tests.
+Use integer_draw for exclusive conditions, endings and other supported integer tests.
+Use finite_draws for explicit disjoint group sizes and ordered or unordered draws.
 Give the inclusive endpoints and original divisors. Let the worksheet count the outcomes.
 The kinetic energy worksheet explains the square law at fixed mass. The series_dc
 worksheet includes a labelled circuit, current, individual drops and their explanation
@@ -45,6 +50,9 @@ of the branches. Never split requested outputs between pages.
 For a vector quantity, preserve any given direction of the input in the heading,
 including its physical reference. When a positive direction is given, state that
 convention explicitly in the heading. A signed number alone does not name a direction.
+When op is calculate, each item in args.steps has exactly kind, left, right.
+For multiple answers, put the separate list of {step,name,unit} in args.results
+alongside args.steps. The tool supplies every result value.
 Never calculate in prose, supply computed operands or put an answer in a heading.
 For a calculation keep the same opening fields through layout and imageCue if needed,
 then end the JSON object with "calculation":{"op":"operation","args":{},"language":"code"}.
@@ -159,6 +167,7 @@ def _sample_principle(work, zh):
         "maximum": ("取最大的数", "take the greatest value"),
         "sum": ("把所有观测值相加", "add all values"),
         "mean": ("总和除以个数", "divide the sum by the count"),
+        "mode": ("比较每个数出现的次数", "compare how often each value occurs"),
         "median": ("排序后取正中间的数或中间两个数的平均值",
                    "sort and take the middle value or the mean of the middle pair"),
         "range": ("用最大值减去最小值", "subtract the minimum from the maximum"),
@@ -182,6 +191,10 @@ def _sample_principle(work, zh):
 
 def _principle(op, zh, readings=(), *, work=None):
     """Return the law and a conceptual check for a typed worksheet, independent of values."""
+    if op == "finite_draws":
+        return (("按次序相乘各次的条件概率。顺序不限时，计入每一种不同的排列。", "怎样计算连续抽取的概率？")
+                if zh else ("Multiply conditional probabilities in draw order. Count every distinct "
+                            "order for an unordered event.", "How do we find the probability of successive draws?"))
     if op == "divisibility_probability":
         return (("每个整数等可能。把符合条件的整数各数一次，再除以区间内整数的总数，两个端点都要计入。",
                  "怎样从符合条件的整数个数求出概率？") if zh else
@@ -334,6 +347,12 @@ def _cards(result, layout, zh, *, op=None, work=None):
         note = "Check the operations, values and units in order."
         question = "What does each step give from the supplied quantities?"
         labels = ("Working", "Result")
+    if op == "integer_draw":
+        note = ("逐个检查编号。符合要求的编号只计一次，再除以编号总数。" if zh else
+                "Check each label against the conditions. Count each favorable label once "
+                "and divide by the number of labels.")
+        question = ("哪些编号符合要求？抽中的概率是多少？" if zh else
+                    "Which labels qualify and what is the probability of drawing one?")
     concept = _principle(op, zh, result.get("readings", ()), work=work)
     if concept:
         note, quiz = concept
@@ -360,8 +379,8 @@ def _cards(result, layout, zh, *, op=None, work=None):
                    f"Check the values in step {i}. {group}.")
         steps.append(dict(say=say, label=label, fact=group, icon="-"))
     working = " · ".join(lines)
-    answer = working
-    if op in ("parallel_dc", "divisibility_probability") and layout == "recall":
+    answer = " · ".join(lines[-2:]) if op == "integer_draw" else working
+    if op in ("parallel_dc", "divisibility_probability", "finite_draws") and layout == "recall":
         # The cards and worked example already carry the full ordered calculation.
         # Ask for the method so the answer fits even at the worksheet limit.
         question, answer = quiz, note
@@ -869,7 +888,8 @@ def checked_call(call, data, title, request, complete, trace, *, fixed_layout=Fa
         diagnostics.stage("worksheet", operation=op)
         result = TOOLS[tool].call(proposal)
         targets = []
-        if op == "calculate" and not measured and not prior and request.get("json_object"):
+        if (op == "calculate" and "results" not in args and not measured and not prior
+                and request.get("json_object")):
             targets = scalar_targets(args, data["topic"], request, complete, trace)
             if targets:
                 from ..engine.operations import calculation_proposal
@@ -963,8 +983,91 @@ def _series_figure(args, title):
                      ohms=spec["ohms"], shown=["current", "resistance", "voltage drop"])
 
 
+def _plot_drawing(graph, marks):
+    """Project the tool's chart primitives into the square lesson viewport."""
+    from ..drawing import graphics
+    from ..drawing.figures import mark, text
+    from ..engine.operations import validate_drawing
+    sx, sy = 400 / graphics.CHART_WIDTH, 400 / graphics.CHART_HEIGHT
+    drawing = []
+    for row in marks:
+        kind = row["type"]
+        color = graph["color"] if row["color"] == graphics.COLORS[graph["color"]] else "ink"
+        if kind == "line":
+            stroke = mark("line",color,*(v * (sy if i % 2 else sx)
+                                        for i,v in enumerate(row["points"])))
+        else:
+            x, y = row["x"] * sx, row["y"] * sy
+            if kind == "text":
+                stroke = text(x,y,row["text"],color,cell=row["w"]*sx)
+            elif kind == "dot":
+                stroke = mark("circle",color,x,y,row["w"]*sx/2)
+            elif kind == "bar":
+                w, h = row["w"]*sx, row["h"]*sy
+                stroke = (mark("box",color,x-w/2,y-h/2,w,h) if h else
+                          mark("line",color,x-w/2,y,x+w/2,y))
+            else:
+                raise SlideError("Unsupported chart mark in a guided lesson.")
+        drawing.append(stroke)
+    if len(drawing) > 64:
+        raise SlideError("Reduce the chart to fit the lesson drawing limit.")
+    return validate_drawing(drawing)
+
+
+def _chart_call(call, data, title, request, complete, trace, drawing):
+    from ..drawing import graphics
+    from ..engine.intent_verification import review_statement, verify
+    from ..mcp_tools import OPERATION_TOOLS, TOOLS
+    if not uses_call(data) or data.get("priorStudy") or data["layout"] == "recall":
+        raise SlideError("A plotted calculation needs a guided page without a previous study.")
+    proposal = dict(op="chart", title=title, args=call["args"])
+    graphics.normalize(proposal["args"], draft=True)
+    proposal = verify(proposal,data["topic"],complete,trace) or proposal
+    if proposal["op"] != "chart":
+        raise SlideError("The confirmed calculation requires a different chart.")
+    tool = OPERATION_TOOLS["chart"]
+    graphic = TOOLS[tool].call(proposal)["graphic"]
+    graph, marks = graphic["graph"], graphic["marks"]
+    if "work" in graph and graph["work"]["language"] != call["language"]:
+        raise SlideError("The chart and lesson languages must agree.")
+    lines = graphics.chart_captions(graph)
+    if (not lines or marks[0]["type"] != "title" or
+            not guards.ordered_rows(lines,[row.get("text","") for row in marks[-len(lines):]])):
+        raise SlideError("A plotted worksheet requires matching chart results.")
+    # The heading and answer cards already have their own places on the page.
+    drawing.extend(_plot_drawing(graph,marks[1:-len(lines)]))
+    if trace is not None:
+        trace.update(tool=tool,operation="chart",calculation=dict(inputs=proposal["args"],result=lines))
+    call["args"] = proposal["args"]
+
+    def presentation(result, operands):
+        cards = _cards(result,data["layout"],call["language"]=="zh",op="chart")
+        page = dict(layout=data["layout"],count=len(cards["steps"]),plot=bool(drawing))
+        if "work" in graph:
+            from ..subjects.samples import result_unit
+            work = graph["work"]
+            if page["plot"]:
+                page["axes"] = {a:dict(caption=graphics.axis_caption(graph,a),unit=work[a+"Unit"])
+                                for a in ("x","y")}
+            page["resultUnits"] = [dict(query=q,unit=result_unit(work,q)) for q in work["queries"]]
+            # Interval queries can produce several rows, including a total.
+            page["worksheetRows"] = lines
+        return page
+
+    return review_statement(proposal,data["topic"],request,complete,trace,lesson=True,
+                            result=dict(steps=lines[:-1],answer=lines[-1]),cards=presentation,
+                            teaching_language=call["language"],bound_inputs=True)
+
+
 def bind(raw, call, data, title, request, complete, trace, *, fixed_layout=False):
     """Publish only the result of a validated call with a confirmed statement."""
+    if call["op"] == "chart":
+        if fixed_layout:
+            raise SlideError("A chart needs a page with a drawing area.")
+        drawing = []
+        result = _chart_call(call, data, title, request, complete, trace, drawing)
+        raw.update(_cards(result, data["layout"], call["language"] == "zh", op="chart"))
+        return drawing
     result = checked_call(call, data, title, request, complete, trace, fixed_layout=fixed_layout)
     raw.update(_cards(result, data["layout"], call["language"] == "zh", op=call["op"],
                       work=call["args"].get("work")))

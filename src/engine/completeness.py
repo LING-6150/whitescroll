@@ -607,7 +607,7 @@ def scalar_targets(args, source, request, complete, trace):
     """Read goals without showing any operands, steps or proposed result."""
     # Unitless quantities still need their own named results. A scalar
     # calculation cannot serve several goals via anonymous intermediate steps.
-    if not guards.branching([str(i) for i in range(len(args["steps"]))]):
+    if "results" not in args and not guards.branching([str(i) for i in range(len(args["steps"]))]):
         return []
     gaps = Missing(instruction="Identify the final quantities requested in the original task. "
                    "Give one distinct name per requested quantity or object, including its unit "
@@ -648,8 +648,73 @@ def bind_targets(targets, proposal, result, source, request, complete, trace):
     ids = [labels[str(i)] for i in range(len(targets))]
     require(all(isinstance(k, str) and len(k) <= 32 for k in ids) and guards.selection(list(slots), ids),
             "Use a distinct worksheet output for each requested quantity.")
+    if "results" in proposal["args"]:
+        require(guards.ordered_rows(list(slots), ids),
+                "Provide exactly the requested outputs in order, with visible names and units.")
+    if proposal["op"] == "linear_system":
+        # The fixed equation renderer has no legend or units. Its symbols can
+        # represent only goals actually requested by those exact variable names.
+        require(guards.ordered_rows(targets, [slots[k]["name"] for k in ids]),
+                "The equation symbols cannot label the requested quantities and units.")
     if trace is not None:
         trace["targetBindings"] = ids
+
+
+def confirm_percent_roles(args, source, request, complete, evidence):
+    """Only exchange the two original literals of an unambiguous percent step."""
+    from fractions import Fraction
+    from .confirmation import confirm
+
+    positions = [i for i, step in enumerate(args["steps"]) if step["kind"] == "percent"]
+    if len(positions) != 1:
+        return args
+    index, = positions
+    step = args["steps"][index]
+    if not all(type(step[k]) in (int, float) for k in ("left", "right")):
+        return args
+    gap = Missing(instruction=(
+        "Read the original task alone. Identify the one explicit percentage applied to a "
+        "given base amount. Copy the percentage as stated, in percentage points, and the "
+        "full base quantity before taking the percentage. Quote the exact source for each. "
+        "Return null for multiple percentages, a derived base, a missing value, or uncertainty. "
+        "Never calculate the answer."))
+    for key in ("rate", "base"):
+        gap.add((key,), dict(type="number"))
+        gap.add((key + "Quote",), "Verbatim excerpt including the amount and its role.")
+
+    def exact(n):
+        return str(Fraction(str(n)))
+
+    def read():
+        from .confirmation import decimal_literals
+        row = gap.fill({}, request, complete, dict(request=source))
+        for key in ("rate", "base"):
+            quote = row[key + "Quote"]
+            require(type(row[key]) in (int, float) and isinstance(quote, str)
+                    and guards.quoted(source, quote)
+                    and Fraction(str(row[key])) in {Fraction(q) for q in decimal_literals(quote)},
+                    "Each percentage operand requires direct source evidence.")
+        return [("rate", exact(row["rate"])), ("base", exact(row["base"]))]
+
+    def project(plan):
+        row = plan["steps"][index]
+        return [("rate", exact(row["left"])), ("base", exact(row["right"]))]
+
+    def protected(plan):
+        # Keep the entire graph and results, including the exact pair of
+        # operands at this occurrence. Only their roles can be exchanged.
+        steps = list(plan["steps"])
+        row = steps[index]
+        steps[index] = dict(kind=row["kind"], operands=sorted([exact(row["left"]), exact(row["right"])]))
+        return [dict(source=source, plan=dict(plan, steps=steps))]
+
+    def swap(plan):
+        row = plan["steps"][index]
+        row["left"], row["right"] = row["right"], row["left"]
+        return plan
+
+    return confirm("percentage operand roles", args, read(), project=project, protected=protected,
+                   reread=read, revise=swap, evidence=evidence)
 
 
 def clarify_numeric_types(args, source, request, complete, trace):
@@ -658,7 +723,7 @@ def clarify_numeric_types(args, source, request, complete, trace):
     from ..drawing.figures import array, fields
     from ..subjects.calculations import MAX_STEPS, REFERENCES, SYMBOLS, operand
 
-    fields(args, "steps", "unit format")
+    fields(args, "steps", "unit format results")
     gaps = Missing(instruction="Return JSON numbers for the indicated operands only. Match the "
                    "original task and the exact signed value. Keep all references unchanged. "
                    "Return null for an absent, conflicting or ambiguous quantity.")

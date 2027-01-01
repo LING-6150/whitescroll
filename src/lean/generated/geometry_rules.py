@@ -112,8 +112,13 @@ WORKSHEET_BASES = {
 }
 
 
+AXIS_COUNTS = [1,2,3,4,5,6,7,8,9,10]
+AXIS_TICK = "(lo + (step * i))"
 SAMPLE_LIMIT = 12
-SAMPLE_QUERIES = ["ascending","descending","minimum","maximum","sum","mean","median","range"]
+SAMPLE_QUERIES = ["ascending","descending","minimum","maximum","sum","mean","median","mode","range"]
+DISTANCE_AXES = [["s","m/s"],["s","cm/s"],["h","km/h"],["s","km/s"]]
+SPAN_QUERIES = ["initialValue","finalValue","netChange","averageRate"]
+INTERVAL_QUERIES = ["rates","decreaseRates","area","distance","initialValue","finalValue","netChange","averageRate"]
 
 
 def sample(values):
@@ -121,6 +126,75 @@ def sample(values):
     total = sum(values)
     n = len(values)
     return ordered, total, (total / n), ((ordered[(n-1)//2] + ordered[n//2]) / 2), (ordered[-1] - ordered[0])
+
+
+def rate_endpoint(x, y, duration, rate):
+    return (x + duration), (y + (rate * duration))
+
+
+def span_values(first, last):
+    return first, last, (last - first)
+
+
+def interval(x, y, u, v):
+    return ((v - y) / (u - x)), (((u - x) * (y + v)) / 2), ((((u - x) * ((y * y) + (v * v))) / (2 * (abs(y) + abs(v)))) if (y * v) < 0 else abs((((u - x) * (y + v)) / 2)))
+
+
+LABEL_LIMIT = 9999
+POPULATION_LIMIT = 1000
+PREDICATE_LIMIT = 4
+DIGIT_LIMIT = 4
+DRAW_MODES = ["any","all","exactlyOne","none"]
+
+
+def valid_test(kind, a, b):
+    if kind == 'remainder':
+        return ((b < a) and (a <= LABEL_LIMIT))
+    if kind == 'ending':
+        return (((1 <= b) and (b <= DIGIT_LIMIT)) and (a < (10 ** min(b, DIGIT_LIMIT))))
+    if kind == 'range':
+        return ((a <= b) and (b <= LABEL_LIMIT))
+    raise ValueError('Unknown draw rule.')
+
+
+def _label_matches(kind, a, b, x):
+    if kind == 'remainder':
+        return ((x % a) == b)
+    if kind == 'ending':
+        return (((b == 1) or ((10 ** min(b, DIGIT_LIMIT)) <= (10 * x))) and ((x % (10 ** min(b, DIGIT_LIMIT))) == a))
+    if kind == 'range':
+        return ((a <= x) and (x <= b))
+    raise ValueError('Unknown draw rule.')
+
+
+def _wins(kind, hits, total):
+    if kind == 'any':
+        return (1 <= hits)
+    if kind == 'all':
+        return (hits == total)
+    if kind == 'exactlyOne':
+        return (hits == 1)
+    if kind == 'none':
+        return (hits == 0)
+    raise ValueError('Unknown draw rule.')
+
+
+def integer_draw(lo, hi, mode, tests):
+    domain = range(lo, hi + 1)
+    groups = [[x for x in domain if _label_matches(*t, x)] for t in tests]
+    counts = [sum(_label_matches(*t, x) for t in tests) for x in domain]
+    overlap = [x for x, n in zip(domain, counts) if n >= 2]
+    winners = [x for x, n in zip(domain, counts) if _wins(mode, n, len(tests))]
+    return [*groups, overlap, winners]
+
+
+def draw_weight(total, group, drawn, seen, remove, permute):
+    return ((group - (remove * seen)) * (1 + (permute * drawn))), ((total - (remove * drawn)) * (1 + (permute * seen)))
+
+
+def modes(values):
+    return [x for x in values if values.count(x) > 1 and
+            all(values.count(y) <= values.count(x) for y in values)]
 
 
 def unit_scale(x, p, y, q):

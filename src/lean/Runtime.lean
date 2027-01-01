@@ -85,6 +85,12 @@ def calculate (subject op : String) (inputs : List Json) : Result := do
   | "geometry", "axis_turn", [a, b] => return toJson (Geometry.axisTurn order a b)
   | "geometry", "box_gap", [l, r, t, b, x, y, u, v] =>
     return toJson (Geometry.boxGap order l r t b x y u v)
+  | "geometry", "rate_endpoint", [x, y, d, r] =>
+    let p := Geometry.rateEndpoint plane x y d r
+    return Json.arr #[number p.1, number p.2]
+  | "geometry", "span_values", [first, last] => return triple (Geometry.spanValues plane first last)
+  | "geometry", "draw_weight", [total, group, drawn, seen, remove, permute] =>
+    return pair (Geometry.drawWeight plane 1 total group drawn seen remove permute)
   | "geometry", "affine", [x, v, t] => return number (Geometry.affine plane x v t)
   | "geometry", "residual", [b, c, m, k] => return pair (Geometry.residual plane b c m k)
   | "geometry", "endpoint_gap", [l, r, span, width, gap] =>
@@ -195,6 +201,23 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     let ds : List Int ← fromJson? divisors
     if !(Science.Uniform.domain lo hi ds) then return Json.null
     return Json.arr #[toJson (Science.Uniform.favorable lo hi every ds), toJson (Science.Uniform.size lo hi)]
+  | "geometry", "integer_draw", [first,last,selection,tests] =>
+    let lo ← first.getNat?
+    let hi ← last.getNat?
+    let mode ← selection.getStr?
+    let rows ← tests.getArr?
+    if lo > hi || hi > Geometry.labelLimit || hi + 1 - lo > Geometry.populationLimit ||
+        rows.isEmpty || rows.size > Geometry.predicateLimit ||
+        !((Geometry.drawModes Geometry.testNat 0 1 0 0).map Prod.fst).contains mode then
+      throw "Invalid integer draw domain"
+    let ts ← rows.toList.mapM fun raw => do
+      let [key, left, right] := (← raw.getArr?).toList | throw "Invalid predicate"
+      let k ← key.getStr?
+      let a ← left.getNat?
+      let b ← right.getNat?
+      if !Geometry.validTest (k, a, b) then throw "Invalid draw condition"
+      pure (k, a, b)
+    return toJson (Geometry.integerDraw lo hi mode ts)
   | "geometry", "sample", [data] =>
     let values ← (← data.getArr?).toList.mapM rational
     let n := values.length
@@ -205,6 +228,16 @@ def dispatch (subject op : String) (args : List Json) : Result := do
     let stats := Geometry.sampleResults plane (· / ·) 2 (mkRat (Int.ofNat n) 1) total
       xs[0]! xs[n-1]! xs[i]! xs[j]!
     return Json.arr #[Json.arr (xs.map number).toArray, number total, triple stats]
+  | "geometry", "interval", [a,b,c,d] =>
+    let x ← rational a
+    let u ← rational c
+    if !Rat.lt x u then throw "Interval must increase"
+    return triple (Geometry.intervalResults plane (· / ·) (fun q => if Rat.lt q 0 then 0-q else q)
+      (fun sign yes no => if Rat.lt sign 0 then yes () else no) 2 x (← rational b) u (← rational d))
+  | "geometry", "modes", [data] =>
+    let values ← (← data.getArr?).toList.mapM rational
+    if values.isEmpty || values.length > Geometry.sampleLimit then throw "Invalid sample size"
+    return Json.arr ((Geometry.modes values).map number).toArray
   | "geometry", "percent_change", [first, last] =>
     let start ← rational first
     let finish ← rational last

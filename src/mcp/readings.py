@@ -3,7 +3,7 @@ from ..drawing import constructions, data_plots, figures, graphics, layers, meas
 from ..engine import occurrences, spatial, text_verification
 from ..engine.confirmation import supplied_literals
 from ..engine.operations import MAX_MARKS
-from ..lean import guards, linear
+from ..lean import guards, linear, runtime
 from ..planner import VISUAL_CARDS, encode, obj
 from ..subjects import calculations, circuits, logic, optics, science, theorems
 from .core import Tool, sequence, text
@@ -201,7 +201,21 @@ SERIES_READING = dict(traces=sequence({"anyOf":[RATE_TRACE,
     obj(name=text(guards.SERIES_NAME_LIMIT),samples=sequence(obj(x=OPERAND,y=OPERAND),2,16))]},1,3),
     intersection=CROSSINGS,evidence=text(1024))
 CARD_ITEMS = VISUAL_CARDS["properties"]["items"]
+# One origin and one endpoint per phase must fit the worksheet sample limit.
+LINE_STAGES = obj(xStart=graphics.NUMBER, yStart=graphics.NUMBER,
+                  stages=sequence(obj(duration={**graphics.NUMBER, "exclusiveMinimum": 0},
+                                      rate=graphics.NUMBER, excerpt=text(256)),
+                                  1, runtime.SAMPLE_LIMIT - 1))
+
 OPERAND_READING = obj(reading={"anyOf":[
+    obj(lineStages=LINE_STAGES, stageWork=graphics.work_schema(reading=True, detailed=True),
+        scales=graphics.SCALES, evidence=text(1024)),
+    *(obj(chartWork=graphics.work_schema(reading=True,detailed="scales" in extra),
+          chartView={"type":"string","enum":["sample","bar","line","scatter","unspecified"]},
+          observations=sequence(graphics.NUMBER,0,graphics.MAX_POINTS), evidence=text(1024), **extra)
+      for extra in ({},dict(rateUnit=text(28,0)),dict(scales=graphics.SCALES,
+          rateUnit={**text(28,0),"description":
+          "Quote a literal requested slope unit, otherwise use an empty string."}))),
     obj(itemCount={"anyOf":[{"type":"integer","minimum":CARD_ITEMS["minItems"],
                              "maximum":CARD_ITEMS["maxItems"]},{"type":"null"}]}, evidence=text(1024)),
     obj(exchanges=sequence(obj(sender=text(16),recipient=text(16),content=text(96)),
@@ -361,6 +375,15 @@ class JunctionFormat(graphics.GraphError):
 
 class QuestionFormat(graphics.GraphError):
     """A complete clarification question violates the no-quantity format."""
+
+
+class ChartWorkFormat(graphics.GraphError):
+    """Only a complete typed reading can ask to clarify its measurement roles."""
+
+    def __init__(self, reading, field):
+        super().__init__("Check the plotted observations and distinguish measured units from rate units.")
+        self.reading = reading
+        self.field = field
 
 
 class EditListFormat(graphics.GraphError):
@@ -663,6 +686,37 @@ def reading_tool(description, schema, *, contract=None, relations=None):
             data_plots.partition({k:data[k] for k in PIE})
         elif "samples" in data:
             data_plots.scatter_data({k:data[k] for k in SCATTER})
+        elif "lineStages" in data:
+            from ..subjects import samples
+            samples.stage_points(data["lineStages"])
+            samples.validate(data["stageWork"], allow_empty=True)
+            if data["scales"]:
+                graphics.axis_ticks(data["scales"], {"x": [], "y": []})
+        elif "chartWork" in data:
+            from ..subjects import samples as stats
+            queries = stats.validate(data["chartWork"],allow_empty=True)
+            if data.get("scales"):
+                if data["chartView"] == "sample":
+                    raise ValueError("A sample without a plot has no axes.")
+                graphics.axis_ticks(data["scales"],{"x":[],"y":[]})
+            if bool(queries) != bool(data["observations"]):
+                raise ChartWorkFormat(data,"observations")
+            unit = data.get("rateUnit")
+            if unit:
+                work = data["chartWork"]
+                if not {"rates","decreaseRates","averageRate"}.intersection(queries):
+                    raise ValueError("A requested rate unit requires a rate calculation.")
+                derived = stats.derived_unit(work["xUnit"],work["yUnit"],True)
+                if not guards.ordered_rows([derived],[unit]):
+                    # A single word or denominator cannot bind a complete
+                    # compound rate. Require the full ratio or an empty field.
+                    if "/" not in unit and "/" in derived:
+                        raise ChartWorkFormat(data,"rateUnit")
+                    if guards.ordered_rows([work["yUnit"]],[unit]):
+                        raise ChartWorkFormat(data,"yUnit")
+                    if work["xUnit"] and work["xUnit"] not in runtime.WORKSHEET_SCALES:
+                        raise ChartWorkFormat(data,"xUnit")
+                    raise ValueError("The slope unit differs from the requested scale.")
         elif "chartType" in data:
             graph = dict(points=graphics.chart_points(data))
             if data["chartType"] != "unspecified":

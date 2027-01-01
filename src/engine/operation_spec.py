@@ -67,11 +67,27 @@ OUTPUT_UNIT = ("Copy the complete requested result label into unit, up to 12 cha
                "its spacing. Do not shorten it to the numerator or include the answer.")
 
 ARITHMETIC = """arithmetic working and final result. For charts use the requested
-visual operation even when its values require arithmetic. args: steps (1–8 ordered objects with
+visual operation even when its values require arithmetic. For probability from a
+finite group inventory choose finite_draws even if each draw is independent and
+the same event repeats. Never insert a derived population total. args: steps (1–8 ordered objects with
 kind, left, right) and optional unit (short label only). kind is add, subtract, multiply, divide,
-power (integer exponent −12 to 12), or percent (left percent of right). Each operand is a supplied
+power (integer exponent −12 to 12), or percent (left is the percentage in percentage points, right is the original base
+amount regardless of mention order). Never reverse these roles. Each operand is a supplied
 number or the string r1 for the first result, r2 for the second, etc. Never supply precomputed answers.
-Use the original operands and one step for each operation. The tool computes all intermediate values.""" + " " + OUTPUT_UNIT
+Use the original operands and one step for each operation. The tool computes all intermediate values.
+For several arithmetic answers use format working, omit the shared unit, and provide results
+in request order. Use only original operands for named calculations. Do not invent a
+unit conversion factor absent from the supplied quantities.
+Each step has ONLY kind, left and right. Put name and unit only in the separate
+results array. Each result has step (r1, r2, etc.), name (short quantity or object in the requested
+language, no equation or answer), unit (its exact unit or counting noun, empty only
+for a dimensionless value). A requested result may also feed a later
+step. Copy short quantity names from the question when possible. Preserve the language
+of the requested answer and every explicit count in a name. Keep results inside args
+with steps. Use a separate step for each requested answer.
+Exclude unrequested working from results. Every step must feed another step or be a
+requested answer. For counts, put the object distinction in name and just the counting
+noun in unit. Use earlier step references for subtotals instead of calculated literals.""" + " " + OUTPUT_UNIT
 
 TEXT_FORMAT_GUIDE = """working shows one numeric equation per operation and the final number with any unit (default).
 Each line contains the operands, operator and result. Step references are internal. The calculator
@@ -139,6 +155,17 @@ counts are bare numbers, use "" unless the user explicitly requests a suffix. Ne
 infer a count unit solely from the subject of the chart. For a requested scale conversion
 in an automatic plan, copy every original number unchanged, including the guide. Give
 the requested output symbol in unit. The verifier checks the original scales."""
+
+CHART_WORK = """For a chart AND statistics, always include work in the same chart or bars
+arguments. Keep only the original readings on the axes. A separate mean, median, mode,
+range, sum, minimum, maximum, ascending or descending result belongs in work.queries
+in request order, even if equal to a plotted value. Set work.language to en or zh,
+work.xUnit to "" for categories and work.yUnit to the exact common measurement unit.
+Set work.resultsOnly true only if explicitly requested. For numeric lines use the
+original axis units. Interval tasks also allow rates, decreaseRates, area, distance,
+initialValue, finalValue, netChange and averageRate. Supply scales [{axis,lower,upper,step}]
+only for explicit tick specifications. For a line defined by rates and durations supply
+the start and each segment endpoint in order. Omit work when no calculation is requested."""
 
 BAR_FORMS = """For direct vertical bar heights with a requested axis title or axis unit,
 use render_plot with op chart, type bar and xLabel or yLabel for the named axis.
@@ -242,13 +269,35 @@ divisibility or a single divisor, anyOf for at least one (inclusive union). Neve
 derived common multiple, remainder, count or ratio. Shows the event, matching integers
 (abbreviated if long), both counts and the exact probability. Requires equal likelihood.
 Exclusive alternatives, weighted draws and additional constraints are outside this operation.""",
+    "integer_draw": """one uniform random draw from consecutive integer labels.
+For a single or joint divisibility event with any/all use divisibility_probability instead.
+Use op integer_draw with args {first,last,conditions,match,language}. Include both endpoints,
+0 through 9999, up to 1000 labels. Give 1–4 conditions in source order. Each is exactly
+{kind:"remainder",divisor,remainder} (zero remainder for multiples), {kind:"ending",digits}
+(digits is a string preserving leading zeros), or {kind:"range",first,last} inclusive.
+Use match "any" for inclusive OR or a single test, "all" for every condition, "exactlyOne"
+for precisely one, "none" for zero. Use language en or zh. The tool lists matches,
+overlaps and favorable labels and gives the exact reduced probability. Never derive counts.""",
+    "finite_draws": """probabilities for uniform random draws from explicit disjoint groups.
+Use op finite_draws with args {sizes,replacement,events}.
+sizes lists 2–8 given group counts in original order. replacement is true only if each
+drawn item is put back before the next draw. events lists 1–6 requested probabilities
+in order. Each event has name (up to 64 characters, concise in the requested language,
+no answer), sequence (1–4 group IDs, one per draw, using 1 for the first supplied group,
+2 for the second, etc., repeating the ID for repeated draws), order ("fixed" for one
+specified order, "any" for all arrangements), complement (true only for exclusion of
+that entire pattern, otherwise false). Preserve each specific group even if a broader
+description seems similar. Do not calculate totals, depleted counts or multiplicities.
+Use only for exact sequences, compositions or their complements. No conditional
+probability, open populations or additional required visualizations. Keep each event
+within eight binary steps including the ordering factor and complement.""",
     "statistics": """Descriptive statistics or sorting of one sample without a plot.
 Return args with exactly two keys: values and work. values is a list of 1–12 original
 observations in source order, retaining duplicates. Do not sort or precompute them.
 work is an object. Always include all four required keys inside work, even if the
 surrounding request also has a language field:
 - queries: list of 1–6 distinct requested results in order from ascending, descending,
-  minimum, maximum, sum, mean, median, range. Use at most one sorting direction.
+  minimum, maximum, sum, mean, median, mode, range. Mode reports all tied most frequent repeated values or no repeats. Use at most one sorting direction.
 - language: "en" or "zh". Match the question unless another language was requested.
 - xUnit: always the empty string "".
 - yUnit: verbatim shared unit or counted noun with the original spelling and plurality,
@@ -431,7 +480,7 @@ the line itself is requested. Never calculate coordinates.""",
 For explicit axis labels use chart with xLabel or yLabel instead.
 Use computed_bars if any category requires arithmetic or refers to another category's height.
 Changing display units alone uses bars with the original numbers.
-""" + BAR_UNIT + """
+""" + BAR_UNIT + "\n" + CHART_WORK + """
 For running totals starting with an original amount use initial and changes IN PLACE OF
 readings. Supply 1–7 signed changes in event order. A loss is negative, a gain positive.
 Do not compute levels. Include the initial stage and every following stage in labels,
@@ -451,7 +500,7 @@ never precomputed differences. Require an explicit starting value for changes. F
 amounts set initial to null. Use [] for unnamed or sequentially numbered items starting at 1,
 otherwise copy one distinct short label per reading. Select min for the smallest displayed
 quantity (including shortest duration), max for largest, none if no highlight is requested.""",
-    "chart": """plain bar, line or unlabeled scatter chart. """ + BAR_FORMS + """
+    "chart": """bar, line or unlabeled scatter chart. """ + BAR_FORMS + "\n" + CHART_WORK + """
 Use pie for pie charts and scatter
 for named points or guides. args: type bar/line/scatter, points as [x,y] pairs, optional xLabel, yLabel, color,
 showValues. For an axis without a label, omit the optional field. Use xLabel and yLabel
@@ -971,6 +1020,8 @@ def calculation_operations(mode="calculation"):
     from ..mcp_tools import BOARD_CALCULATIONS, CALCULATION_TOOLS, OPERATION_TOOLS, planner_tools
     tools = set(planner_tools(mode)).intersection(CALCULATION_TOOLS)
     names = [op for op in OPERATIONS if OPERATION_TOOLS[op] in tools]
+    if mode == "calculation_cards":
+        names.append("chart")
     return [*names, "polygon"] if mode in BOARD_CALCULATIONS else names
 
 
@@ -978,6 +1029,10 @@ def calculation_menu(*, mode="calculation"):
     contracts = OPERATIONS
     if mode in ("calculation_cards", "calculation_text"):
         contracts = dict(OPERATIONS, calculate=TEXT_ARITHMETIC)
+    if mode == "calculation_cards":
+        contracts["chart"] = ("For a chart together with calculations use chart even for "
+                              "named bars with units. Use yLabel for their unit. Include work. "
+                              "Never use bars for a lesson. " + OPERATIONS["chart"].replace(BAR_FORMS, ""))
     names = calculation_operations(mode)
     if "polygon" in names:
         contracts = dict(contracts, polygon=MEASURED_OUTLINE)

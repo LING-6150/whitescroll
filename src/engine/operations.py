@@ -195,7 +195,7 @@ def render_plot(value):
     op, args = value["op"], value["args"]
     title = verbatim(value["title"], 110)
     if op == "chart":
-        fields(args, "type points", "color xLabel yLabel showValues change")
+        fields(args, "type points", "color xLabel yLabel showValues change work scales")
         return {"graphic": graphics.model_graph(dict(args, title=title))}
     if op == "secant":
         return _figure(title, *FIGURES[op](args))
@@ -465,6 +465,27 @@ def execute(value, *, chat=False, ramp=False, trace=None, selection=None, confir
                 trace["computed"] = dict(requestId=selection["selection"]["requestId"], tool=name,
                                          operation=op, inputs=deepcopy(value["args"]), answer=answer)
             return dict(answer=answer, expand=False)
+        if name in ("calculate", "solve_sampling") and "results" in result:
+            from ..subjects.calculations import output_lines
+            if op == "integer_draw":
+                from ..subjects.sampling import board_lines
+                result = dict(result, steps=board_lines(result["steps"], 48))
+            answers = output_lines(result)
+            if op == "finite_draws":
+                from ..subjects.sampling import answer_lines
+                answers = answer_lines(answers, 48)
+            rows = result["steps"] + answers
+            require(len(rows) <= 12 and all(len(s) <= 48 for s in rows),
+                    "The working and named answers do not fit on one board.")
+            pitch = 390 / len(rows)
+            # Separate working from answers, or underline the final list when
+            # the user requested just the results. A figure needs visible geometry.
+            baseline = len(result["steps"]) * pitch if result["steps"] else len(rows) * pitch
+            marks = [dict(type="line", color="ink", points=[132,baseline,768,baseline])]
+            marks.extend(dict(type="text", color="ink" if i < len(result["steps"]) else "blue",
+                              text=line, cell=800, points=[450, (i+0.5)*pitch])
+                         for i, line in enumerate(rows))
+            return _figure(value["title"], marks)
         lines = result["steps"]
         require(all(len(s) <= 48 for s in [*lines, result["answer"]]),
                 "Calculation is too long for the board.")
@@ -506,7 +527,9 @@ def calculation_proposal(request, complete, source, trace, *, mode="calculation"
     if multiple:
         mode = "multiple_results"
     output = {"multiple_results": "Select a worksheet that supplies every requested quantity with "
-                                  "its own label and unit. Use the original givens only.",
+                                  "its own label and unit. Use the original givens only. For ordinary "
+                                  "arithmetic choose calculate with one named result per target. "
+                                  "Do not introduce anonymous variables.",
               "measured_review": "Choose a formula with named inputs for the requested quantities. "
                                  "The renderer supplies the quiz. Omit format, drawing and layout.",
               "calculation_cards": "Use the requested text format on the cards. Omit drawing and layout.",
@@ -607,7 +630,10 @@ def confirmed_calculation(proposal, source, request, complete, trace, chat, sele
     def confirm(result):
         from .completeness import bind_targets, scalar_targets
         nonlocal series_format, targets
-        if selection is None and proposal["op"] == "calculate" and request.get("json_object"):
+        if (selection is None and proposal["op"] == "calculate" and "results" not in proposal["args"]
+                and request.get("json_object")):
+            if targets:
+                raise graphics.GraphError("Every requested quantity needs a named result.")
             targets = scalar_targets(proposal["args"], source, request, complete, trace)
             if targets:
                 raise _NeedsWorksheet
@@ -617,6 +643,7 @@ def confirmed_calculation(proposal, source, request, complete, trace, chat, sele
         checked = review_statement(proposal, source, reference, complete, trace, result=result,
                                    unit_source=selection.get("question", "") if selection else None,
                                    formats=formats, on_board=not chat, series_format=series_format, selected=selected)
+        # A replacement must still cover the original independent goal list.
         bind_targets(targets, proposal, checked, source, request, complete, trace)
         return checked
 

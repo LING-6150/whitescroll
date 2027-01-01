@@ -172,6 +172,14 @@ def same_ids(left, right):
     return (set(left) <= set(right) and set(right) <= set(left))
 
 
+def result_coverage(steps, used, names, outputs):
+    return (len(set(names)) == len(names) and ((len(set(outputs)) == len(outputs) and set(outputs) <= set(steps)) and (set(steps) <= set((used + outputs)) and set((used + outputs)) <= set(steps))))
+
+
+def stage_vertex(proposed, endpoint, delta):
+    return (len(endpoint) == 2 and (len(delta) == 2 and (endpoint[:1] == delta[:1] and (proposed == endpoint or proposed == delta))))
+
+
 def selection(names, selected):
     return (len(set(selected)) == len(selected) and set(selected) <= set(names))
 

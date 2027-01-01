@@ -229,7 +229,7 @@ Call `solve_sampling` with `op` set to `finite_draws`. The list of group sizes p
 
 The tool returns `steps`, ordered `results` and an `answer`. The example gives 8/15 for either order and 4/15 for just the named order. Use a repeated group number for another draw from the same group. Set `complement` to true to subtract the selected probability from one. A client that already initialized a legacy session can omit `_meta`.
 
-- Supply 2 to 8 positive integer sizes, each at most 125,000,000,000. Give 1 to 6 events distinct names of up to 32 printable characters, without an equals sign or outer whitespace.
+- Supply 2 to 8 positive integer sizes, each at most 125,000,000,000. Give 1 to 6 events distinct names of up to 64 printable characters, without an equals sign or outer whitespace.
 - Each event describes 1 to 4 draws. The listed sequence must be possible. Each calculation fits at most eight arithmetic steps, including any permutation factor and complement. A four-draw unordered event with multiple groups uses all eight steps before a complement. Arithmetic and display size limits also apply.
 - The operation covers one sequence or one composition per event and their complements. Conditional questions and unions of different compositions require a different calculation. A direct MCP call uses the supplied arguments as written.
 
@@ -1237,7 +1237,7 @@ For example, if the request mentions “average speed” and omits the duration,
 
 ### Lean subject library
 
-When the Lean target count requires separate results, the correction request uses the same worksheet scope for the operation list, provider tools, local grammar and result check. It excludes the single-result `calculate` tool. The worksheet must supply a distinct named output for each confirmed target. A missing output blocks the response.
+When the Lean target count requires separate results, the correction request uses the same worksheet scope for the operation list, provider tools, local grammar and result check. For `calculate`, the correction requires ordered `results`, with a separate step reference, name and unit for each output. The worksheet must supply a distinct named output for each confirmed target. A missing output blocks the response. Generated named calculations require the original numerical operands. Implicit conversion factors between units are unsupported in these plans.
 
 For a worksheet with multiple outputs, the app asks two model calls to identify the requested symbols in order. Each call receives the list of available symbols. The first reports `outputs` alongside `quantities` through `validate_operands`. The second reports `outputs` with the four checks in `validate_statement`. Both readings require a verbatim excerpt. Use the exact symbols in the subject resource, including case and subscripts.
 
@@ -1308,9 +1308,11 @@ Keep the observations in their original order, including duplicates. Choose the 
 | `render_geometry` with `bars` | Add `work` to direct readings with `initial` set to null. Match `yUnit` to the shared bar unit. |
 | `render_plot` with `chart` | Add `work` to the original points. Calculations use the vertical readings. A numeric line can also use consecutive intervals. |
 
-For `solve_science` with `op="statistics"`, provide 1–12 observations and 1–6 distinct queries in the requested order. Choose from `ascending`, `descending`, `minimum`, `maximum`, `sum`, `mean`, `median` and `range`. Choose at most one sort direction. Set `work.xUnit` to the empty string. Set `work.yUnit` to the original shared unit, including the counted noun for counts, or the empty string for unlabeled observations. Keep repeated values.
+For `solve_science` with `op="statistics"`, provide 1–12 observations and 1–6 distinct queries in the requested order. Choose from `ascending`, `descending`, `minimum`, `maximum`, `sum`, `mean`, `median`, `mode` and `range`. Choose at most one sort direction. Set `work.xUnit` to the empty string. Set `work.yUnit` to the original shared unit, including the counted noun for counts, or the empty string for unlabeled observations. Keep repeated values.
 
 For independent review, `validate_operands` accepts `reading.sample` in the same shape as the calculation's `args` and a verbatim `reading.evidence` excerpt. The reader must specify the Boolean `work.resultsOnly`. The calculation itself defaults to showing steps. Explicit tool arguments are validated as supplied.
+
+The `mode` query reports every repeated value tied for the highest frequency in ascending order. A sample with no repeated values has no mode. The same rule applies to calculations shown on a chart.
 
 For example, send this to `solve_science` to sort a sample and find its median and range.
 
@@ -1331,7 +1333,7 @@ For a velocity trace that crosses zero, send this to `render_plot`.
 The slope is −1 m/s². Signed area gives 4 m of displacement. The two triangles on either side of the zero crossing contribute 4.5 m and 0.5 m to the distance of 5 m.
 
 - Use `en` or `zh`. Give the measured unit in `yUnit` and the horizontal unit in `xUnit` for interval work. Use an empty string for an unused unit. Each unit allows up to 12 characters.
-- For a whole sample, request `ascending`, `descending`, `minimum`, `maximum`, `sum`, `mean`, `median` or `range`. Choose at most one ordering.
+- For a whole sample, request `ascending`, `descending`, `minimum`, `maximum`, `sum`, `mean`, `median`, `mode` or `range`. Choose at most one ordering.
 - On a numeric line, `initialValue` and `finalValue` return the first and last vertical readings in their measured unit. `netChange` returns the last vertical reading minus the first. `averageRate` divides this signed change by the entire horizontal span, including any flat sections. Each takes one line of working. For cumulative distance over time these give the distance covered and average speed. For signed position they give displacement and average velocity. Supply the original axis units. All horizontal coordinates must strictly increase.
 - For a line specified by successive constant rates, the source reader can submit `lineStages` with `xStart`, `yStart` and ordered `stages` containing `duration`, signed `rate` and a verbatim `excerpt` per interval. Include `stageWork` with both original axis units, `queries`, `language` and `resultsOnly`, plus `scales` and `evidence`. Two source readings must agree. Each interval contributes one endpoint, including holds. For a model proposal only, the verifier can convert the exact signed change of an interval to its absolute level at the same position. A different origin, moved point, missing endpoint or unrelated value fails verification. Direct `render_plot` arguments still require explicit points and retain the submitted values.
 - On a line with strictly increasing numeric coordinates, use `rates` for signed slopes, `decreaseRates` for their negatives, `area` for signed integrals or `distance` for absolute area under a velocity graph. Distance requires a registered speed unit with the matching horizontal time unit. Convert inconsistent scales before making the call.

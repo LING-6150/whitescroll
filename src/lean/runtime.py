@@ -19,8 +19,17 @@ BAR_CHOICES = ("none", "min", "max")
 UNIFORM_LIMIT = science_rules.UNIFORM_LIMIT
 UNIFORM_MAGNITUDE = science_rules.UNIFORM_MAGNITUDE
 MAX_DIVISORS = science_rules.MAX_DIVISORS
+AXIS_COUNTS = tuple(geometry_rules.AXIS_COUNTS)
 SAMPLE_LIMIT = geometry_rules.SAMPLE_LIMIT
+LABEL_LIMIT = geometry_rules.LABEL_LIMIT
+POPULATION_LIMIT = geometry_rules.POPULATION_LIMIT
+PREDICATE_LIMIT = geometry_rules.PREDICATE_LIMIT
+DIGIT_LIMIT = geometry_rules.DIGIT_LIMIT
+DRAW_MODES = tuple(geometry_rules.DRAW_MODES)
 SAMPLE_QUERIES = tuple(geometry_rules.SAMPLE_QUERIES)
+INTERVAL_QUERIES = tuple(geometry_rules.INTERVAL_QUERIES)
+SPAN_QUERIES = tuple(geometry_rules.SPAN_QUERIES)
+DISTANCE_AXES = tuple(map(tuple, geometry_rules.DISTANCE_AXES))
 MAX_BARS = 8
 MAX_CATEGORIES = 12
 MAX_NODES = graph_rules.MAX_NODES
@@ -106,6 +115,35 @@ def divisibility(lower, upper, all_of, divisors):
     return result[0], result[1]
 
 
+def validate_draw(lo, hi, mode, tests):
+    """Validate the wire form before allocating the label domain on either backend."""
+    if (type(lo) is not int or type(hi) is not int or not 0 <= lo <= hi <= LABEL_LIMIT
+            or hi - lo >= POPULATION_LIMIT or mode not in DRAW_MODES
+            or not isinstance(tests, list) or not 1 <= len(tests) <= PREDICATE_LIMIT):
+        raise ValueError("Invalid numbered population or selection.")
+    for t in tests:
+        if (not isinstance(t, tuple) or len(t) != 3 or not isinstance(t[0], str)
+                or any(type(n) is not int or n < 0 for n in t[1:])
+                or not geometry_rules.valid_test(*t)):
+            raise ValueError("Invalid integer condition.")
+    if len(set(tests)) != len(tests):
+        raise ValueError("Use distinct integer conditions.")
+
+
+def integer_draw(lo, hi, mode, tests):
+    """Return one sorted set per condition, then the overlap and favorable set."""
+    validate_draw(lo, hi, mode, tests)
+    args = lo, hi, mode, tests
+    rows = (geometry_rules.integer_draw(*args) if LEAN is None else
+            worker.call("geometry", "integer_draw", args))
+    if (not isinstance(rows, list) or len(rows) != len(tests) + 2
+            or any(not isinstance(row, list) or len(row) > hi - lo + 1
+                   or any(type(x) is not int or not lo <= x <= hi for x in row)
+                   or row != sorted(set(row)) for row in rows)):
+        raise LeanError("Invalid integer sets from Lean.")
+    return rows
+
+
 def sample(values):
     """Return the ordered multiset, total, arithmetic mean, median and range."""
     if not 1 <= len(values) <= SAMPLE_LIMIT or not all(isinstance(q,Fraction) for q in values):
@@ -117,6 +155,31 @@ def sample(values):
             or len(result[0]) != len(values) or not isinstance(result[2],list) or len(result[2]) != 3):
         raise LeanError("Invalid sample output from Lean.")
     return list(map(_fraction,result[0])), _fraction(result[1]), *map(_fraction,result[2])
+
+
+def interval(x, y, u, v):
+    """Return the slope, signed integral and absolute area of a line segment."""
+    values = x,y,u,v
+    if not all(isinstance(q,Fraction) for q in values) or not x < u:
+        raise ValueError("Use strictly increasing horizontal coordinates for interval calculations.")
+    if LEAN is None:
+        return geometry_rules.interval(*values)
+    result = worker.call("geometry","interval",[q.as_integer_ratio() for q in values])
+    if not isinstance(result,list) or len(result) != 3:
+        raise LeanError("Invalid interval output from Lean.")
+    return tuple(map(_fraction,result))
+
+
+def modes(values):
+    """Return all occurrences of every repeated maximum-frequency value."""
+    if not 1 <= len(values) <= SAMPLE_LIMIT or not all(isinstance(q, Fraction) for q in values):
+        raise ValueError("Supply a nonempty sample of exact measurements.")
+    if LEAN is None:
+        return geometry_rules.modes(values)
+    result = worker.call("geometry", "modes", ([q.as_integer_ratio() for q in values],))
+    if not isinstance(result, list) or len(result) > len(values):
+        raise LeanError("Invalid mode output from Lean.")
+    return list(map(_fraction, result))
 
 
 def percent_change(start, finish, *, allow_undefined=False):
@@ -295,6 +358,9 @@ solve = Rule("algebra", science_rules.solve, 3, 1)
 direction = Rule("algebra", science_rules.direction, 2, 1)
 quadratic_line = Rule("algebra", history_rules.quadratic_line, 5, 2)
 toward = Rule("algebra", history_rules.toward, 2, 1)
+rate_endpoint = Rule("geometry", geometry_rules.rate_endpoint, 4, 2)
+span_values = Rule("geometry", geometry_rules.span_values, 2, 3)
+draw_weight = Rule("geometry", geometry_rules.draw_weight, 6, 2)
 affine = Rule("geometry", geometry_rules.affine, 3, 1)
 motion_prefix = Rule("geometry", geometry_rules.motion_prefix, 5)
 sections = Rule("geometry", geometry_rules.sections, 4, 3)

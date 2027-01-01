@@ -54,11 +54,18 @@ POSITION = obj(line={"type":"integer", "minimum":1, "maximum":2},
 REFERENCE_NOTES = sequence(obj(term=LOCATION, referent=LOCATION), 0, MAX_NOTES)
 
 
+def result_binding():
+    return obj(step={"type":"string", "enum":list(calculations.REFERENCES)},
+               name=text(32), unit=text(12, 0))
+
+
 def calculation_schema():
     operand = {"oneOf": [{"type": "number", "minimum": -calculations.LIMIT, "maximum": calculations.LIMIT},
                          {"type": "string", "enum": list(calculations.REFERENCES[:-1])}]}
     step = obj(kind={"type": "string", "enum": list(calculations.SYMBOLS)}, left=operand, right=operand)
     args = optional(obj(steps=sequence(step, 1, calculations.MAX_STEPS)),
+                    results={**sequence(result_binding(), 2, calculations.MAX_STEPS),
+                             "description":"Ordered named outputs for working. Omit top-level unit."},
                     unit={**text(12, 0), "description": OUTPUT_UNIT},
                     format={"type": "string", "enum": list(calculations.FORMATS)})
     return obj(op={"type": "string", "enum": ["calculate"]}, title=text(110), args=args)
@@ -405,7 +412,8 @@ def geometry_schema():
     movement = obj(direction={"enum":list(figures.DIRECTIONS)},distance={**n,"minimum":0})
     kinds = dict(
         incline=INCLINE, refraction={"anyOf":[MIRROR,REFRACTION]},
-        bars={"oneOf":[optional(obj(**form), **BAR_DISPLAY) for form in (BARS, LEVEL_BARS)]},
+        bars={"oneOf":[optional(obj(**form), **BAR_DISPLAY, work=graphics.work_schema(sample=True),
+                                 scales=graphics.SCALES) for form in (BARS, LEVEL_BARS)]},
         pie=obj(**PIE), scatter=obj(**SCATTER),
         polygon={"oneOf":[obj(**form) for form in (POLYGON, *MEASURED_POLYGONS)]},
         plane={"oneOf":[obj(curve=CURVE), obj(**LAYERS),

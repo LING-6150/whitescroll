@@ -166,7 +166,9 @@ def dc_outputs(op, resistors):
 
 def output_slots(proposal, result):
     """Project only named displayed results. Keep values hidden from the reader."""
-    if proposal["op"] == "statistics":
+    if "results" in result:
+        entries = [(r["name"], r["unit"]) for r in result["results"]]
+    elif proposal["op"] == "statistics":
         work = proposal["args"]["work"]
         entries = [(query, work["yUnit"]) for query in work["queries"]]
     elif proposal["op"] in ("series_dc", "parallel_dc") and "before" not in result:
@@ -251,6 +253,7 @@ def series_schematic(proposal):
 MAX_STATISTICS = 6
 _STAT_LABELS = {
     "ascending": ("Ascending", "升序"), "descending": ("Descending", "降序"),
+    "mode": ("Mode", "众数"),
     "median": ("Median", "中位数"), "mean": ("Mean", "平均值"), "sum": ("Sum", "总和"),
     "range": ("Range", "极差"), "minimum": ("Min", "最小值"), "maximum": ("Max", "最大值"),
 }
@@ -347,6 +350,9 @@ def statistics(args):
         label = statistic_label(query, work["language"])
         if query in ("ascending", "descending"):
             return label + "  " + series(ordered if query == "ascending" else reversed(ordered))
+        if query == "mode":
+            from .samples import mode_line
+            return mode_line(label, values, unit, zh, brief)
         body = display(answers[query]) + unit
         if not brief:
             n = len(values)

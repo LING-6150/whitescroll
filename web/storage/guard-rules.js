@@ -368,6 +368,25 @@ export function same_ids(left, right) {
 }
 
 /**
+ * @param {readonly string[]} steps
+ * @param {readonly string[]} used
+ * @param {readonly string[]} names
+ * @param {readonly string[]} outputs
+ */
+export function result_coverage(steps, used, names, outputs) {
+  return (new Set(names).size === names.length && ((new Set(outputs).size === outputs.length && outputs.every(id => steps.includes(id))) && (steps.every(id => used.concat(outputs).includes(id)) && used.concat(outputs).every(id => steps.includes(id)))));
+}
+
+/**
+ * @param {readonly string[]} proposed
+ * @param {readonly string[]} endpoint
+ * @param {readonly string[]} delta
+ */
+export function stage_vertex(proposed, endpoint, delta) {
+  return (endpoint.length === 2 && (delta.length === 2 && (endpoint.slice(0, 1).length === delta.slice(0, 1).length && endpoint.slice(0, 1).every((x, i) => x === delta.slice(0, 1)[i]) && (proposed.length === endpoint.length && proposed.every((x, i) => x === endpoint[i]) || proposed.length === delta.length && proposed.every((x, i) => x === delta[i])))));
+}
+
+/**
  * @param {readonly string[]} names
  * @param {readonly string[]} selected
  */
