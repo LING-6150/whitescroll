@@ -816,7 +816,9 @@ def confirm_qualitative(source, fields, read, trace=None, *, section=None, mathe
                  "givens. Check all assertions for consistency with the original constraints. "
                  "Teaching steps may explain the reasoning behind a quiz. Reject a quiz that "
                  "simply asks for a supplied fact or repeats a previous inference. ")
-        goal += ("Check the teaching task in section.purpose, including the order and number of "
+        goal += ("Check that the explanation, example and quiz address the title, including the "
+                 "direction of any specified change. An inverse direction alone is a different task. "
+                 "Check the teaching task in section.purpose, including the order and number of "
                  "steps it specifies. A learner answering a quiz is distinct from a request "
                  "for missing data. ")
         if section.get("layout") == "recall":
@@ -865,7 +867,9 @@ def confirm_qualitative(source, fields, read, trace=None, *, section=None, mathe
         + (' For four matches, copy a short exact phrase from the top-level "request" string '
            'that identifies the subject. Check it occurs there verbatim. The teaching brief '
            'in section.purpose, prior lessons and draft fields cannot supply evidence of a pass. '
-           'For a draft mismatch, cite the exact disputed words from that field when possible.'
+           'For a draft mismatch, copy just the disputed words without a field ID or added punctuation. '
+           'A proportionality for an unspecified factor is a general law. Reject evaluated factors '
+           'and any proportionality that fails under the stated conditions.'
            if section else
            ' For four matches, copy one continuous quote from request exactly as written. '
            'Do not quote fields or add punctuation to support an approval.'),
@@ -893,7 +897,8 @@ def confirm_qualitative(source, fields, read, trace=None, *, section=None, mathe
                              ", ".join(disputed) + ".")
         if (disputed and guards.selection(["goal", "conditions"], disputed)
                 and all(reading.get(k) == "mismatch" for k in disputed)
-                and any(guards.quoted(text, quote) for text in [source, *fields])):
+                and (any(guards.quoted(text, quote) for text in [source, *fields])
+                     or (section and guards.field_citation(context["fields"], quote) is not None))):
             if section:
                 diagnostics.problem("Section disagreement")
                 raise ProseConflict("The section review rejected " + ", ".join(disputed) +
@@ -1266,7 +1271,17 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
             data["arguments"] = corrected = arguments
         if requested and result is not None and not concise:
             result = select_outputs(result, arguments, requested)
-    if op == "linear_system" and result is not None:
+    if op == "linear_system" and can_clarify:
+        from .variable_mapping import bind
+        result, roles = bind(source, arguments, result, request, complete)
+        data["variableLabels"] = roles
+        evidence["variableCount"] = len(roles)
+        instructions += (
+            " The renderer prints the variable symbol, its source name and unit from variableLabels"
+            " next to each selected result. Check identities, signs and units against the source."
+            " In each equation a bare variable has coefficient one. For a named word problem x"
+            " and y follow source mention order. Reject a missing quantity, method or explanation.")
+    elif op == "linear_system" and result is not None:
         # A symbolic worksheet displays no legend. Require the task to ask
         # for those variables, with no implicit real-world quantity or unit.
         from .completeness import Missing
@@ -4597,8 +4612,8 @@ If any bar requires arithmetic, use rows of {name,value} for stated amounts and
 bar as an operand. Return unit, orientation and highlight. Never substitute computed points.
 For a pie chart use parts, total, unit and angles. Copy each complete category name
 verbatim in listed order, including action qualifiers but excluding connecting grammar.
-Include only explicitly requested
-central angles as one-based part indices in original order. Return angles [] for
+Copy total only when explicitly stated. Otherwise return null, never a calculated sum.
+Include only explicitly requested central angles as one-based part indices in original order. Return angles [] for
 a chart without a request for sector angles. For other requested pie calculations
 return unclear. Do not compute angles or percentages.
 For an interval bar comparison use bars, unit and overlap.

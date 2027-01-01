@@ -609,14 +609,17 @@ def scalar_targets(args, source, request, complete, trace):
     # calculation cannot serve several goals via anonymous intermediate steps.
     if "results" not in args and not guards.branching([str(i) for i in range(len(args["steps"]))]):
         return []
-    gaps = Missing(instruction="Identify the final quantities requested in the original task. "
-                   "Give one distinct name per requested quantity or object, including its unit "
-                   "if specified. Expand requests for each object separately. A single quantity "
-                   "with a compound unit is one target. For a requested collection, count "
-                   "its individual members when the requested multiplicity is explicit. "
-                   "A plural quantity with multiple requested values must not become one "
-                   "collective label. Exclude intermediate steps and givens. "
-                   "Do not solve the problem. If ambiguous return null.")
+    gaps = Missing(instruction=(
+        "Read the original task independently. List one target per requested final NUMBER, "
+        "in request order. Give a distinct description of each quantity, its object and "
+        "its requested unit together. The identity of the object whose amount is asked for "
+        "belongs in that same target, even when the identity must be determined. A name or "
+        "unit alone is never a numerical target. Do not infer the identity or solve. "
+        "Give separate targets for each requested quantity of an object, each member of "
+        "a requested collection with explicit multiplicity, and each scalar component of "
+        "a tuple or point in coordinate order. Keep a compound unit intact. Omit givens "
+        "and intermediate steps. If any goal cannot be expressed as a named measurement "
+        "or its identity, or the request is ambiguous, return null."))
     gaps.add(("targets",), dict(type="array", minItems=1, maxItems=16,
                                items=dict(type="string", minLength=1, maxLength=80)))
     gaps.add(("evidence",), "Copy one continuous, verbatim excerpt stating the goal.")
@@ -651,7 +654,8 @@ def bind_targets(targets, proposal, result, source, request, complete, trace):
     if "results" in proposal["args"]:
         require(guards.ordered_rows(list(slots), ids),
                 "Provide exactly the requested outputs in order, with visible names and units.")
-    if proposal["op"] == "linear_system":
+    if proposal["op"] == "linear_system" and not all(
+            "displayName" in row for row in result["readings"]):
         # The fixed equation renderer has no legend or units. Its symbols can
         # represent only goals actually requested by those exact variable names.
         require(guards.ordered_rows(targets, [slots[k]["name"] for k in ids]),

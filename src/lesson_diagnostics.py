@@ -113,6 +113,10 @@ def _citation(data, quote):
     roles = section.get("fieldRoles", {}) if isinstance(section, dict) else {}
     fields = data.get("fields")
     if isinstance(roles, dict) and isinstance(fields, dict):
+        from .lean.guards import field_citation
+        field = field_citation(fields, quote)
+        if field is not None and roles.get(field) in ROLES:
+            return roles[field]
         hits = [roles.get(key) for key, text in fields.items()
                 if isinstance(text, str) and quote in text
                 and isinstance(roles.get(key), str) and roles[key] in ROLES]

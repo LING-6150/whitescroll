@@ -126,7 +126,8 @@ def formulas(op):
 def result_line(row, *, approximate=False, compact=False):
     sign = "≈" if approximate else "="
     unit = " " + row["unit"] if row["unit"] else ""
-    result = f"{row['symbol']} {sign} {row['value']}{unit}"
+    label = row.get("displayName", row["symbol"])
+    result = f"{label} {sign} {row['value']}{unit}"
     if "piCoefficient" in row:
         q = Fraction(row["piCoefficient"])
         exact = "0" if not q else ("π" if q.numerator == 1 else f"{q.numerator}π")
@@ -154,7 +155,7 @@ def working(op, readings, *, compact=False):
     return dict(answer=lines[-1], steps=lines[:-1])
 
 
-def _givens(op, args):
+def givens(op, args):
     # The lesson renderer already creates a selectable mark per given.
     from .science import QUANTITIES as inputs, input_label
     givens = []
@@ -175,8 +176,8 @@ def select_outputs(result, args, requested, *, include_givens=True, compact=Fals
     require(requested and guards.selection(list(rows), requested), "Choose existing output symbols once.")
     readings = [rows[symbol] for symbol in requested]
     lines = working(op, readings, compact=compact)
-    givens = _givens(op, args) if include_givens else []
-    return dict(result, readings=readings, steps=givens + lines["steps"], answer=lines["answer"])
+    inputs = givens(op, args) if include_givens else []
+    return dict(result, readings=readings, steps=inputs + lines["steps"], answer=lines["answer"])
 
 
 def _call(value, catalogue):
@@ -189,7 +190,7 @@ def _call(value, catalogue):
     source = (dict(backend="python", guardBackend=guard, approximate=True)
               if catalogue is NUMERICAL else dict(backend=guard))
     return dict(op=op, subject=catalogue[op]["subject"], readings=readings,
-                steps=_givens(op, args) + result["steps"], answer=result["answer"], **source)
+                steps=givens(op, args) + result["steps"], answer=result["answer"], **source)
 
 
 def call(value):

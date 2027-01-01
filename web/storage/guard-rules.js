@@ -368,6 +368,18 @@ export function same_ids(left, right) {
 }
 
 /**
+ * @param {readonly string[]} slots
+ * @param {readonly string[]} declared
+ * @param {readonly string[]} facts
+ * @param {readonly string[]} witness
+ * @param {readonly string[]} requested
+ * @param {readonly string[]} shown
+ */
+export function role_projection(slots, declared, facts, witness, requested, shown) {
+  return (declared.length === facts.length && ((new Set(slots).size === slots.length && (new Set(declared).size === declared.length && (slots.every(id => declared.includes(id)) && declared.every(id => slots.includes(id))))) && ((new Set(facts).size === facts.length && (new Set(witness).size === witness.length && (facts.every(id => witness.includes(id)) && witness.every(id => facts.includes(id))))) && ((new Set(requested).size === requested.length && requested.every(id => slots.includes(id))) && (new Set(requested.slice(0, 1)).size === 1 && requested.length === shown.length && requested.every((x, i) => x === shown[i]))))));
+}
+
+/**
  * @param {readonly string[]} steps
  * @param {readonly string[]} used
  * @param {readonly string[]} names

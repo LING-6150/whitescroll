@@ -172,6 +172,10 @@ def same_ids(left, right):
     return (set(left) <= set(right) and set(right) <= set(left))
 
 
+def role_projection(slots, declared, facts, witness, requested, shown):
+    return (len(declared) == len(facts) and ((len(set(slots)) == len(slots) and (len(set(declared)) == len(declared) and (set(slots) <= set(declared) and set(declared) <= set(slots)))) and ((len(set(facts)) == len(facts) and (len(set(witness)) == len(witness) and (set(facts) <= set(witness) and set(witness) <= set(facts)))) and ((len(set(requested)) == len(requested) and set(requested) <= set(slots)) and (len(set(requested[:1])) == 1 and requested == shown)))))
+
+
 def result_coverage(steps, used, names, outputs):
     return (len(set(names)) == len(names) and ((len(set(outputs)) == len(outputs) and set(outputs) <= set(steps)) and (set(steps) <= set((used + outputs)) and set((used + outputs)) <= set(steps))))
 

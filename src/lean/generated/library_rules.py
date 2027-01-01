@@ -9,6 +9,7 @@ LIBRARY = {
     "impulse": {"subject":"classical","outputs":[["J","N·s","F·t"]],"inputs":[["forceN","F","N","signed"],["seconds","t","s","nonnegative"]],"description":"Impulse of constant or mean force","checks":["0 ≤ t"]},
     "relative_velocity": {"subject":"classical","outputs":[["v′","m/s","v-u"]],"inputs":[["velocityMps","v","m/s","signed"],["frameMps","u","m/s","signed"]],"description":"Galilean velocity in a moving frame","checks":[]},
     "force_components": {"subject":"classical","outputs":[["Fₓ","N","X₁+X₂"],["Fᵧ","N","Y₁+Y₂"],["|F|","N","√((X₁+X₂)²+(Y₁+Y₂)²)"]],"inputs":[["fx1N","X₁","N","signed"],["fy1N","Y₁","N","signed"],["fx2N","X₂","N","signed"],["fy2N","Y₂","N","signed"]],"description":"Resultant of two planar forces","checks":["0 ≤ (X₁+X₂)²+(Y₁+Y₂)²"]},
+    "velocity_interval": {"subject":"classical","outputs":[["Δx","m","(u+v)·t/2"],["a","m/s²","(v-u)/t"]],"inputs":[["initialMps","u","m/s","signed"],["finalMps","v","m/s","signed"],["seconds","t","s","positive"]],"description":"Signed displacement and acceleration from initial and final velocities (rest means zero) and elapsed time at constant acceleration along one axis","checks":["0 < t","2 ≠ 0","t ≠ 0"]},
     "acceleration": {"subject":"classical","outputs":[["a","m/s²","F/m"]],"inputs":[["netForceN","F","N","signed"],["massKg","m","kg","positive"]],"description":"Signed acceleration from net force","checks":["0 < m","m ≠ 0"]},
     "projectile": {"subject":"classical","outputs":[["Δx","m","uₓ·t"],["Δy","m","(2·uᵧ·t-g·t²)/2"],["vᵧ","m/s","uᵧ-g·t"]],"inputs":[["vxMps","uₓ","m/s","signed"],["vyMps","uᵧ","m/s","signed"],["gravityMps2","g","m/s²","positive"],["seconds","t","s","nonnegative"]],"description":"Constant gravity, up positive, no drag, displacement from launch","checks":["0 < g","0 ≤ t","2 ≠ 0"]},
     "work_2d": {"subject":"classical","outputs":[["W","J","Fₓ·x+Fᵧ·y"]],"inputs":[["fxN","Fₓ","N","signed"],["fyN","Fᵧ","N","signed"],["dxM","x","m","signed"],["dyM","y","m","signed"]],"description":"Work by a constant planar force","checks":[]},
@@ -52,6 +53,7 @@ LIBRARY = {
     "quadratic_integral": {"subject":"mathematics","outputs":[["∫f dx","","(v-u)·(2·a·(u²+u·v+v²)+3·b·(u+v)+6·c)/6"]],"inputs":[["a","a","","signed"],["b","b","","signed"],["c","c","","signed"],["lower","u","","signed"],["upper","v","","signed"]],"description":"Signed definite integral of ax²+bx+c from u to v","checks":["6 ≠ 0"]},
     "vector_products": {"subject":"mathematics","outputs":[["u·v","","x₁·x₂+y₁·y₂"],["det","","x₁·y₂-y₁·x₂"]],"lengthPowers":[2,2],"lengthInputs":["x1","y1","x2","y2"],"inputs":[["x1","x₁","","signed"],["y1","y₁","","signed"],["x2","x₂","","signed"],["y2","y₂","","signed"]],"description":"Planar dot product and signed determinant of ordered vectors","checks":[]},
     "vector_magnitude": {"subject":"mathematics","outputs":[["r","","√(x²+y²)"]],"lengthPowers":[1],"lengthInputs":["x","y"],"inputs":[["x","x","","signed"],["y","y","","signed"]],"description":"Exact magnitude from two Cartesian components. No origin or direction required","checks":["0 ≤ x²+y²"]},
+    "point_reflection": {"subject":"mathematics","outputs":[["x","","mₓ+mₓ-pₓ"],["y","","mᵧ+mᵧ-pᵧ"]],"lengthPowers":[1,1],"lengthInputs":["centerX","centerY","pointX","pointY"],"inputs":[["centerX","mₓ","","signed"],["centerY","mᵧ","","signed"],["pointX","pₓ","","signed"],["pointY","pᵧ","","signed"]],"description":"Find the opposite endpoint given a planar segment midpoint and one endpoint, equivalently the reflection of a point through a center. Return both coordinates for a requested point","checks":[]},
     "point_distance": {"subject":"mathematics","outputs":[["d","","√((x₂-x₁)²+(y₂-y₁)²)"]],"lengthPowers":[1],"lengthInputs":["x1","y1","x2","y2"],"inputs":[["x1","x₁","","signed"],["y1","y₁","","signed"],["x2","x₂","","signed"],["y2","y₂","","signed"]],"description":"Euclidean distance between two points in the plane","checks":["0 ≤ (x₂-x₁)²+(y₂-y₁)²"]},
     "line_slope": {"subject":"mathematics","outputs":[["m","","(y₂-y₁)/(x₂-x₁)"],["k","","(y₁·x₂-x₁·y₂)/(x₂-x₁)"]],"inputs":[["x1","x₁","","signed"],["y1","y₁","","signed"],["x2","x₂","","signed"],["y2","y₂","","signed"]],"description":"Slope and intercept of a nonvertical line through two points","checks":["x₂-x₁ ≠ 0"]},
     "rectangle_area": {"subject":"mathematics","outputs":[["A","m²","L·W"]],"inputs":[["lengthM","L","m","positive"],["widthM","W","m","positive"]],"description":"Area of a rectangle from two perpendicular side lengths in metres","checks":["0 < L","0 < W"]},
@@ -130,6 +132,15 @@ def evaluate(op, values):
         if not (F(0) <= (v0+v2)*(v0+v2)+(v1+v3)*(v1+v3)):
             return 0
         return ((v0+v2, F(1)), (v1+v3, F(1)), (F(1), (v0+v2)*(v0+v2)+(v1+v3)*(v1+v3)),)
+    if op == "velocity_interval":
+        v0, v1, v2, = values
+        if not (F(0) < v2):
+            return 0
+        if not (F(2) != F(0)):
+            return 1
+        if not (v2 != F(0)):
+            return 2
+        return (((v0+v1)*v2/F(2), F(1)), ((v1-v0)/v2, F(1)),)
     if op == "acceleration":
         v0, v1, = values
         if not (F(0) < v1):
@@ -465,6 +476,9 @@ def evaluate(op, values):
         if not (F(0) <= v0*v0+v1*v1):
             return 0
         return ((F(1), v0*v0+v1*v1),)
+    if op == "point_reflection":
+        v0, v1, v2, v3, = values
+        return ((v0+v0-v2, F(1)), (v1+v1-v3, F(1)),)
     if op == "point_distance":
         v0, v1, v2, v3, = values
         if not (F(0) <= (v2-v0)*(v2-v0)+(v3-v1)*(v3-v1)):

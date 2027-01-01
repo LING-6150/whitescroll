@@ -178,7 +178,7 @@ def output_slots(proposal, result):
         expected = len(entries) + int(proposal["op"] == "parallel_dc")
         require(len(result["steps"]) == expected, "Incomplete circuit readings.")
     else:
-        entries = [(r["symbol"], r["unit"]) for r in result.get("readings", [])]
+        entries = [(r.get("displayName", r["symbol"]), r["unit"]) for r in result.get("readings", [])]
     return {f"out{i+1}": dict(name=name, unit=unit) for i,(name,unit) in enumerate(entries)}
 
 

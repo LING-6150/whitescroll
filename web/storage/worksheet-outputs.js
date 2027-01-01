@@ -30,6 +30,7 @@ export const worksheetReports = new Map([
   ["ph_from_activity", {"length": false, "symbols": ["pH"]}],
   ["phase_interference", {"length": false, "symbols": ["I"]}],
   ["point_distance", {"length": true, "symbols": ["d"]}],
+  ["point_reflection", {"length": true, "symbols": ["x", "y"]}],
   ["polar_coordinates", {"length": true, "symbols": ["r", "θ"]}],
   ["population_doubling", {"length": false, "symbols": ["t₂"]}],
   ["population_logistic", {"length": false, "symbols": ["N"]}],
@@ -79,6 +80,7 @@ export const worksheetOutputs = new Map([
   ["ohm_ir", {"U": "U = I·R", "P": "P = I²·R"}],
   ["ohm_vi", {"R": "R = U/I", "P": "P = U·I"}],
   ["ohm_vr", {"I": "I = U/R", "P": "P = U²/R"}],
+  ["point_reflection", {"x": "x = mₓ+mₓ-pₓ", "y": "y = mᵧ+mᵧ-pᵧ"}],
   ["polar_coordinates", {"r": "r = √(x²+y²)", "θ": "θ = atan2(y,x)"}],
   ["projectile", {"Δx": "Δx = uₓ·t", "Δy": "Δy = (2·uᵧ·t-g·t²)/2", "vᵧ": "vᵧ = uᵧ-g·t"}],
   ["quadratic_derivative", {"f(x)": "f(x) = a·x²+b·x+c", "f′(x)": "f′(x) = 2·a·x+b"}],
@@ -91,5 +93,6 @@ export const worksheetOutputs = new Map([
   ["spin_z", {"⟨Z⟩": "⟨Z⟩ = 2·p-1", "Var(Z)": "Var(Z) = 4·p·(1-p)"}],
   ["spring", {"F": "F = 0-k·x", "U": "U = k·x²/2"}],
   ["two_level_energy", {"⟨E⟩": "⟨E⟩ = p·E₁+(1-p)·E₂", "Var(E)": "Var(E) = p·(1-p)·(E₁-E₂)²"}],
-  ["vector_products", {"u·v": "u·v = x₁·x₂+y₁·y₂", "det": "det = x₁·y₂-y₁·x₂"}]
+  ["vector_products", {"u·v": "u·v = x₁·x₂+y₁·y₂", "det": "det = x₁·y₂-y₁·x₂"}],
+  ["velocity_interval", {"Δx": "Δx = (u+v)·t/2", "a": "a = (v-u)/t"}]
 ]);

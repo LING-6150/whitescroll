@@ -88,14 +88,20 @@ language, no equation or answer), unit (its exact unit or counting noun, empty o
 for a dimensionless value). A requested result may also feed a later
 step. Copy short quantity names from the question when possible. Preserve the language
 of the requested answer and every explicit count in a name. Keep results inside args
-with steps. Use a separate step for each requested answer.
-Exclude unrequested working from results. Every step must feed another step or be a
+with steps. Put steps in dependency order. Give each requested numerical answer
+its own step and list results in request order, even when those orders differ.
+For multiple numerical answers, include any requested object identity in the
+corresponding result name. Do not add other objects unless their quantities were
+requested too. Exclude unrequested working from results. Every step must feed another step or be a
 requested answer. For counts, put the object distinction in name and just the counting
 noun in unit. Use earlier step references for subtotals instead of calculated literals.""" + " " + OUTPUT_UNIT
 
-TEXT_FORMAT_GUIDE = """working shows one numeric equation per operation and the final number with any unit (default).
-Each line contains the operands, operator and result. Step references are internal. The calculator
-cannot add custom names, symbolic variables, captions or explanatory prose to its equations.
+TEXT_FORMAT_GUIDE = """working (default) shows one numeric equation per operation and the final
+answer with its unit. For multiple requested quantities, working shows a distinct
+entry for each object's name, number and unit in the requested order.
+This includes identifying which object a reported quantity belongs to. The equations
+themselves contain only operands, operator and result. Step references are internal.
+Working does not supply symbolic algebra or explanatory prose.
 Use value for bare digits without a unit and quantity for the final number with a unit but no steps.
 Asking for a unit alone does not exclude steps. Keep working unless the request restricts the output.
 For a spelled-out result use words_en for English number words or words_zh for ordinary Chinese
@@ -878,6 +884,11 @@ _EXACT = """Parentheses list the exact args keys. Arrows list available results 
 After | are input units, outside the keys. Convert all givens to these units including denominator scales.
 Choose the formula whose inputs match the supplied givens directly, even if only one of its results
 is requested. Never introduce auxiliary inputs to use an equivalent formula.
+Use point_reflection for a segment endpoint from the midpoint and other endpoint.
+For constant acceleration from both velocities and duration use velocity_interval.
+Rest specifies zero velocity. Displacement equals distance for nonnegative motion.
+For linear_system keep explicit x and y or assign by first mention of each unknown.
+Use the original equation order and scales.
 All beta values are signed speeds divided by c, with magnitude below 1. Use the supplied constants
 and field units. born_probability requires normalized amplitudes. qubit_weights normalizes weights.
 For gravitational_time and gravitational_redshift use a stationary Schwarzschild exterior.
@@ -909,6 +920,13 @@ def _worksheet_contract(entry):
 
 
 OPERATIONS.update({op:_worksheet_contract(entry) for op,entry in LIBRARY.items()})
+# Algebraic coefficients can carry different dimensions in each equation.
+OPERATIONS["linear_system"] = (
+    "Unique solution of a·x + b·y = r and c·x + d·y = s. Supply a, b, c, d, r, s "
+    "in the original scales in equation order. Preserve explicit x and y, otherwise "
+    "assign unknowns in first mention order. Available results x and y carry the units "
+    "of their respective unknowns when variableLabels is provided. Coefficients and "
+    "totals are scalars in each equation's original units. No scale conversion.")
 
 NETWORK_SCOPE = """Use sequence for messages ordered in time between participants.
 A network shows named entities and their connections. Names identify nodes,

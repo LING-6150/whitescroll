@@ -1,4 +1,6 @@
 """Typed boundaries for the shared Lean guards. Keep user text and IDs verbatim."""
+import json
+
 from .generated import annotation_rules, flow_rules, guard_rules as ids, intent_rules as intent
 from .runtime import Rule
 
@@ -31,6 +33,7 @@ count_caption = Rule("language", annotation_rules.count_caption, 4)
 plot_unit = Rule("language", annotation_rules.plot_unit, 5)
 plot_series = Rule("guard", ids.plot_series, 3)
 same_ids = Rule("guard", ids.same_ids, 2)
+role_projection = Rule("guard", ids.role_projection, 6)
 result_coverage = Rule("guard", ids.result_coverage, 4)
 stage_vertex = Rule("guard", ids.stage_vertex, 3)
 selection = Rule("guard", ids.selection, 2)
@@ -136,6 +139,22 @@ def quoted(source, excerpt):
 def spelling(source, draft, copy):
     """Compare typed labels. Only the exact source spelling can be published."""
     return label_series(source, [draft], [copy])
+
+
+def field_citation(fields, evidence):
+    """Recognize a field ID followed by a JSON string containing its exact excerpt."""
+    if not isinstance(fields, dict) or not isinstance(evidence, str):
+        return None
+    key, separator, encoded = evidence.partition(": ")
+    if not separator or key not in fields or not isinstance(fields[key], str) or not encoded.startswith('"'):
+        return None
+    try:
+        excerpt = json.loads(encoded)
+    except ValueError:
+        return None
+    if isinstance(excerpt, str) and excerpt.strip() and excerpt in fields[key] and quoted(fields[key], excerpt):
+        return key
+    return None
 
 
 def label_series(source, draft, copy, *, numbered=False):

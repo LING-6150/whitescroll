@@ -1297,6 +1297,20 @@ For a worksheet with multiple outputs, the app asks two model calls to identify 
 
 The renderer selects the agreed readings from the completed tool result and pairs each one with its formula and unit. The last requested reading becomes the final line. An unavailable symbol, a duplicate, or disagreement on order stops publication. Both library tools continue to return the full table when called directly. The same rules apply to numerical worksheets and preserve the approximation sign. For `motion_1d`, choose `v` for final velocity and `Δx` for signed displacement. A measured quiz includes every requested result in order.
 
+The exact library also supports the following operations.
+
+| Operation | Inputs | Available outputs |
+| --- | --- | --- |
+| `velocity_interval` | `initialMps`, `finalMps` and positive `seconds` for motion with constant acceleration along one axis | Signed displacement `Δx` in m and acceleration `a` in m/s². Displacement can differ from distance traveled. |
+| `point_reflection` | `centerX`, `centerY`, `pointX`, `pointY` in a common coordinate system. Use the midpoint as the center when finding the other endpoint of a segment. | Coordinates `x` and `y` of the reflected point, with the shared length unit when provided. |
+| `linear_system` | `a`, `b`, `c`, `d`, `r`, `s` for a·x + b·y = r and c·x + d·y = s | Exact values of `x` and `y` for a nonsingular system. |
+
+A direct `lean_library` call keeps the symbolic variables. An ordinary model-generated
+system can display the original names and units alongside the selected variables
+after independent readings agree on both columns, the equations and the requested
+outputs. The app rejects unidentified names and ambiguous assignments. Selected
+objects and stored worksheets keep their existing bindings.
+
 For one ideal resistor, `ohm_ir(currentA, resistanceOhm)` supplies voltage and power. `ohm_vr(voltageV, resistanceOhm)` supplies current and power. `ohm_vi(voltageV, currentA)` takes positive magnitudes and supplies resistance and power. Resistance must be positive.
 
 Read `whitescroll://lean` to find the six subjects and their operation IDs. Each subject has a compact resource, such as `whitescroll://lean/relativity`, with ordered inputs, units, domain checks and formulas. Choose one operation and call `lean_library`. A direct client can do this offline without loading a language model.

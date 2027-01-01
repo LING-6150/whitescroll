@@ -42,6 +42,7 @@ structure Ops (L B : Type) where
   allViews : L
   first : L → L
   frameCount : L → B
+  sameLength : L → L → B
   pairCount : L → B
   kind : L → List String → B
 
@@ -125,6 +126,16 @@ def markDirection (o : Ops L B) (kind mode : L) : B :=
 -- inside a row matters, presentation order between distinct rows does not.
 def sameRows (o : Ops L B) (observed expected : L) : B :=
   o.both (o.distinct expected) (permutation o expected observed)
+
+-- A role is a typed input or variable slot. The host encodes one row
+-- per slot with its identity, exact operands, source label and unit.
+-- Readers may enumerate rows differently. Answers keep the requested order.
+def roleProjection (o : Ops L B) (slots declared facts witness requested shown : L) : B :=
+  o.both (o.sameLength declared facts)
+    (o.both (sameRows o declared slots)
+      (o.both (sameRows o witness facts)
+        (o.both (selection o slots requested)
+          (o.both (o.single (o.first requested)) (o.equal requested shown)))))
 
 -- Each object in a requested scope belongs to exactly one of two roles.
 def scopedPartition (o : Ops L B) (scope direct shared : L) : B :=
@@ -326,6 +337,7 @@ def native : Ops Ids Bool where
   allViews := views
   first xs := xs.take 1
   frameCount xs := decide (2 ≤ xs.length ∧ xs.length ≤ 6)
+  sameLength xs ys := decide (xs.length = ys.length)
   pairCount xs := decide (xs.length = 2)
   kind xs kinds := match xs with
     | [x] => kinds.contains x
@@ -544,6 +556,19 @@ theorem same_rows_spec (observed expected : Ids) :
     sameRows native observed expected = true ↔
       expected.Nodup ∧ observed.Nodup ∧ expected ⊆ observed ∧ observed ⊆ expected := by
   simp [sameRows, permutation, sameIds, native]
+
+theorem role_projection_spec (slots declared facts witness requested shown : Ids) :
+    roleProjection native slots declared facts witness requested shown = true ↔
+      declared.length = facts.length ∧
+      (slots.Nodup ∧ declared.Nodup ∧ slots ⊆ declared ∧ declared ⊆ slots) ∧
+      (facts.Nodup ∧ witness.Nodup ∧ facts ⊆ witness ∧ witness ⊆ facts) ∧
+      (requested.Nodup ∧ requested ⊆ slots) ∧ requested ≠ [] ∧ requested = shown := by
+  have nonempty : native.single (native.first requested) = true ↔ requested ≠ [] := by
+    cases requested <;> simp [native]
+  have size : native.sameLength declared facts = true ↔ declared.length = facts.length := by simp [native]
+  have eq : native.equal requested shown = true ↔ requested = shown := by simp [native]
+  simp only [roleProjection, show native.both = Bool.and from rfl, Bool.and_eq_true,
+    size, same_rows_spec, authorized_selection, nonempty, eq]
 
 theorem same_boundary_spec (a b : String) :
     sameBoundary native [a] [b] = true ↔ a = b := by
@@ -877,6 +902,8 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
   ⟨"axis_labels", ["labels"], fun | [xs] => some (o.bounded axisLabelLimit xs) | _ => none⟩,
   ⟨"framing", ["views"], fun | [xs] => some (framing o xs) | _ => none⟩,
   ⟨"same_ids", ["left", "right"], fun | [x,y] => some (sameIds o x y) | _ => none⟩,
+  ⟨"role_projection", ["slots", "declared", "facts", "witness", "requested", "shown"],
+    fun | [s,d,f,w,r,v] => some (roleProjection o s d f w r v) | _ => none⟩,
   ⟨"result_coverage", ["steps", "used", "names", "outputs"],
     fun | [s,u,n,r] => some (resultCoverage o s u n r) | _ => none⟩,
   ⟨"stage_vertex", ["proposed", "endpoint", "delta"],
@@ -944,6 +971,7 @@ def pythonOps : Ops String String where
   allViews := "STEP_VIEWS"
   first a := a ++ "[:1]"
   frameCount a := "2 <= len(" ++ a ++ ") <= 6"
+  sameLength a b := "len(" ++ a ++ ") == len(" ++ b ++ ")"
   pairCount a := "len(" ++ a ++ ") == 2"
   kind a kinds := "len(" ++ a ++ ") == 1 and " ++ a ++ "[0] in " ++ (Lean.toJson kinds).compress
 
@@ -965,6 +993,7 @@ def browserOps : Ops String String where
   allViews := "STEP_VIEWS"
   first a := a ++ ".slice(0, 1)"
   frameCount a := a ++ ".length >= 2 && " ++ a ++ ".length <= 6"
+  sameLength a b := a ++ ".length === " ++ b ++ ".length"
   pairCount a := a ++ ".length === 2"
   kind a kinds := a ++ ".length === 1 && " ++ (Lean.toJson kinds).compress ++ ".includes(" ++ a ++ "[0])"
 

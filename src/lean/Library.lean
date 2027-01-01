@@ -38,6 +38,13 @@ theorem frame_shift (v w shift : R) :
     relative (v+shift) (w+shift) = relative v w := by
   simp only [relative]; grind
 
+-- For constant acceleration, eliminating the change in velocity gives
+-- twice the signed displacement. Travel distance additionally needs direction.
+theorem velocity_interval (u v t accel dx : R)
+    (hv : v = u + accel*t) (hx : 2*dx = 2*u*t + accel*t*t) :
+    v-u = accel*t ∧ (u+v)*t = 2*dx := by
+  grind
+
 theorem collision_momentum (m n u v after : R)
     (h : (m+n)*after = dot m n u v) :
     m*(after-u) + n*(after-v) = 0 := by
@@ -76,6 +83,10 @@ def laws : List Law :=
     law "force_components" "Resultant of two planar forces"
       [val "fx1N" "X₁" "N",val "fy1N" "Y₁" "N",val "fx2N" "X₂" "N",val "fy2N" "Y₂" "N"]
       [out "Fₓ" "N" (a+c), out "Fᵧ" "N" (b+d), radical "|F|" "N" 1 (norm (a+c) (b+d))],
+    law "velocity_interval"
+      "Signed displacement and acceleration from initial and final velocities (rest means zero) and elapsed time at constant acceleration along one axis"
+      [val "initialMps" "u" "m/s", val "finalMps" "v" "m/s", pos "seconds" "t" "s"]
+      [out "Δx" "m" ((a+b)*c) 2, out "a" "m/s²" (b-a) c],
     law "acceleration" "Signed acceleration from net force" [val "netForceN" "F" "N",mass]
       [out "a" "m/s²" a b],
     law "projectile" "Constant gravity, up positive, no drag, displacement from launch"
@@ -251,6 +262,10 @@ theorem lagrange (x y u v : R) :
 
 def slope [Mul A] [Add A] (two x y t : A) := two*x*t + y
 
+theorem reflected_coordinate (point center opposite : R) :
+    point + opposite = center + center ↔ opposite = center + center - point := by
+  constructor <;> intro h <;> grind
+
 theorem quadratic_increment (x y z t h : R) :
     (x*sq (t+h)+y*(t+h)+z) - (x*sq t+y*t+z) =
     slope 2 x y t*h + x*sq h := by
@@ -280,6 +295,11 @@ def laws : List Law :=
     law "vector_magnitude" "Exact magnitude from two Cartesian components. No origin or direction required"
       [val "x" "x", val "y" "y"] [radical "r" "" 1 (norm a b)]
       (lengths := ["x","y"]) (powers := [1]),
+    law "point_reflection"
+      "Find the opposite endpoint given a planar segment midpoint and one endpoint, equivalently the reflection of a point through a center. Return both coordinates for a requested point"
+      [val "centerX" "mₓ", val "centerY" "mᵧ", val "pointX" "pₓ", val "pointY" "pᵧ"]
+      [out "x" "" (a+a-c), out "y" "" (b+b-d)]
+      (lengths := ["centerX", "centerY", "pointX", "pointY"]) (powers := [1,1]),
     law "point_distance" "Euclidean distance between two points in the plane"
       vectors [radical "d" "" 1 (norm (c-a) (d-b))]
       (lengths := vectors.map Input.name) (powers := [1]),

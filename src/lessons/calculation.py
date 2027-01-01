@@ -111,6 +111,9 @@ stays fixed, then trace the consequence. Do not introduce a new mechanism or a n
 to explain the change. Use short, direct sentences.
 Prefer an inference that holds for every example satisfying the stated assumptions.
 When introducing new objects in a quiz or example, state the conditions they share.
+Keep each claimed invariant with all its necessary conditions in the same field.
+For a comparison specify what changes together and what stays fixed. A premise
+introduced in notes cannot qualify a separate card or quiz.
 Before inferring a strict ordering or reasoning backwards from equality, test boundary
 cases such as a vanishing factor. State any necessary restriction in the question itself.
 If a conclusion depends on inspecting specific values, use a different conceptual
