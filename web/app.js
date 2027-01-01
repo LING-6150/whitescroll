@@ -18,7 +18,7 @@ import {classPicker, downloadClass, checkClassEdit} from './storage/class-transf
 import {library} from './library/library.js';
 import {generate as renderImage,imageURL,embedImages,configureImages,engineName,
         imageSelection,resetImageSelection} from './models/krea.js';
-import {chooseModel,modelHeaders,imagePreference,openSettings,imageLoginLabel} from './models/model-settings.js';
+import {chooseModel,onModelChange,modelHeaders,imagePreference,openSettings,imageLoginLabel} from './models/model-settings.js';
 import {ink, uid, intactSquare, escape as esc, starter, diagram, draw, illustration, bounds, linkPath, followUp,
         resizeFollowUp, tutorSketch, publicSketch, art, arrangements, ungroupVector, inclineForce} from './board/scene.js';
 
@@ -1786,6 +1786,12 @@ $('layout').onclick=()=>popup($('layout'),'<h3>Diagram layout</h3>'+
     layoutButton();$('hint').textContent=includeContext?'Using page text':'';
 });
 let checking=0;
+onModelChange(()=>{
+  // Discard any status response for the previous choice. Clearing focus also
+  // invalidates a delayed object answer, even if the same model is reselected.
+  checking++;
+  clearTarget();
+});
 let imageCheck;
 function checkImageLogin(){
   // The server asks the local Codex client about image access, independently of

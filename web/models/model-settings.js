@@ -51,9 +51,15 @@ export function imageLoginLabel(plan){
   return ({signed_out:'ChatGPT signed out',signed_in:'ChatGPT signed in · No image access',
     not_installed:'Codex is not installed'})[plan.state]||'Could not check the ChatGPT login';
 }
+const modelChanges=new EventTarget();
+export function onModelChange(listener){
+  modelChanges.addEventListener('change',listener);
+}
 export function chooseModel(provider,model,remember=true){
+  const changed=provider!==selection?.provider||model!==selection?.model;
   selection={provider,model};
   if(remember)rememberChoice(textKey,selection);
+  if(changed)modelChanges.dispatchEvent(new Event('change'));
 }
 export function modelHeaders(){
   if(!selection)return {};
