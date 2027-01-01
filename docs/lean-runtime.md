@@ -711,6 +711,17 @@ proves the inverse resistance ratio for a shared potential difference under
 explicit inverse assumptions. The host supplies positive exact resistances
 and uses the voltage across the parallel group after any shared series drop.
 
+`Science.Physics.parallel_current_sum` proves that the branch currents sum
+to the supply current when the equivalent resistance inverts the sum of
+the conducting branches’ conductances. The host groups the loads on each
+path and omits open paths. It adds one exact current per conducting path
+with the arithmetic rule, checks agreement with the source using `direction`
+and labels the return terminal of a typed parallel schematic with ΣI.
+The opposite terminal retains the voltage. Legacy untyped graphs keep
+their original node captions. An open circuit has zero current.
+If an active path lacks a rating or the supply voltage is missing, the total
+stays unknown. The renderer marks rounded currents with ≈.
+
 A selected resistor is resolved from verified playback boundaries on a complete
 current page. The host projects names, IDs and readings for that group from
 the typed study. The model reads the action and any explicit peer independently

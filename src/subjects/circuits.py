@@ -293,6 +293,7 @@ def solve(args, paths, names, blocked, *, compact=False):
     # supply rating alone cannot determine the potential between them.
     voltage = None if leads.intersection(loads) else volts
     current = {}
+    supply = None if active else Fraction(0)
     if active and known:
         series = sum(resistance.get(k, 0) for k in leads)
         totals = [sum(resistance.get(k,0) for k in ids) for ids in active]
@@ -300,9 +301,21 @@ def solve(args, paths, names, blocked, *, compact=False):
         total = volts / (series + parallel)
         voltage = rules.product(total, parallel)
         current.update({k: total for k in leads})
+        # Science.Physics.parallel_current_sum counts one exact current per
+        # conducting path, even when several loads share that path.
+        supply = Fraction(0)
         for ids, r in zip(active, totals):
             branch_current = rules.product(voltage, 1 / r)
             current.update({k: branch_current for k in ids})
+            supply = rules.ARITHMETIC["add"](supply, branch_current)
+        require(rules.direction(total, supply) == 0, "Branch currents do not match the source current.")
+    # Typed schematics retain operands separately from projected readings.
+    # Put the total at the return terminal, leaving room for the source
+    # voltage on the positive terminal, including in compact lesson rows.
+    if types and len(paths) > 1 and supply is not None:
+        reading = fmt(supply)
+        relation = "=" if Fraction(reading) == supply else "≈"
+        labels[negative] += f" · ΣI {relation} {reading} A"
     readings = None
     devices = tuple(k for k in flat if k in loads)
     if types and guards.parallel_resistors([row[0] for row in interiors],
@@ -317,7 +330,9 @@ def solve(args, paths, names, blocked, *, compact=False):
         if not active or k not in leads and not any(k in ids for ids in active):
             labels[k] += " · 0 A"
         elif k in current:
-            labels[k] += " · "+fmt(current[k])+" A"
+            reading = fmt(current[k])
+            separator = "≈" if types and Fraction(reading) != current[k] else "·"
+            labels[k] += f" {separator} {reading} A"
         if k in resistance and not compact:
             labels[k] += f" · {args['ohms'][k]} Ω"
     return State(labels, types, prefix, suffix, readings, lamps)
