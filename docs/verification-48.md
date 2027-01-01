@@ -110,3 +110,87 @@ The full local unit run recorded 24 failures, 253 errors and 5 skips among 1,078
 The [calculation assessment](https://github.com/LING-6150/whitescroll/issues/45#issuecomment-8081420528) calls for at least 20 correct out of 30 in each of ordinary Chat and complete New class lessons and no falsely verified answer. The previous assessment recorded 14/30 in Chat and 6/30 in class for DeepSeek, and 15/30 and 11/30 respectively for Sol. Two earlier DeepSeek class failures had incorrect conclusions. The targeted retests above leave those historical scores unchanged. A new frozen set of 30 unseen questions per model in both entry points is outstanding.
 
 The frozen rubric SHA-256 is `04c1ba97e256c926cc33bca11b299d55d5a91ebc0e2a9b0ed79506451b6cc4a2`. The assignment file SHA-256 is `d34f3863701471d287caf5f41e3f010288528f8245f9a4445ca435e333181a0e`. The visual candidate snapshot digest is `f03072f1d51f35540b00703a73a2fb87004a148a2f04ee1006c7d0ec8abf3c50`. Screenshots, original coordinates, timings and machine-readable scores remain local under `tmp/blockers/jan48/`.
+
+## Follow-up assessment on e3531d1
+
+The independent grader found **no incorrect numerical claim marked correct**. Four responses carrying verification metadata were incomplete. The two Chat charts on item 12 omitted the angle. DeepSeek Chat and the opening of its lesson on item 23 received a verification score of 1 while omitting the exact form. All four first-submission scores remain below the [20/30 threshold](https://github.com/LING-6150/whitescroll/issues/45#issuecomment-8081420528). This assessment supersedes the pending run described above. It does not include the subsequent calculation fixes.
+
+| Model | Entry | Program calculation | Requested numerical result delivered | Fully correct | Hard errors |
+| --- | --- | ---: | ---: | ---: | ---: |
+| DeepSeek Flash | Chat | 16 | 15 | 14 | 0 |
+| DeepSeek Flash | New class | 14 | 14 | 10 | 0 |
+| GPT-6.2 Sol | Chat | 16 | 15 | 15 | 0 |
+| GPT-6.2 Sol | New class | 14 | 14 | 14 | 0 |
+
+An independent grader prepared 30 new questions and their answers before the run, half in Chinese and half in English. The same questions went to `deepseek-flash` and `gpt-6.2-sol` through Chrome at 1440 × 900. Each Chat request started with an empty board. New class used Beginner and Auto. Both SVG only and extra illustrations were off. Both review layers were enabled, with the generated Lean backend. DeepSeek used high reasoning effort and a starting cap of 16,384. The browser allowed 180 seconds per Chat request and 360 seconds per lesson page.
+
+Nine Chat tabs timed out during initialization before submitting a request. Their first submissions ran in fresh tabs. All 120 submitted cases count, including refusals, partial lessons and the timeout. No cached results or manual retries enter these scores. Sol New class recorded one automatic correction on page 3 of item 19 and one on page 3 of item 27. The grader also compared the contents of all 38 saved DeepSeek pages and 42 saved Sol pages with their responses.
+
+### Results by question
+
+Each cell gives the outcome, saved pages for lessons, elapsed seconds and the calculation operation when reported. Times for a lesson sum its page attempts, including any final rejected page. A zero means no page was saved. A check mark indicates a complete pass. Each miss has one primary classification.
+
+| Code | Primary reason | Cases across both models and entries |
+| --- | --- | ---: |
+| I | The supplied inputs, their roles or intermediate references could not be established | 19 |
+| U | A unit, scale or precision was unconfirmed | 16 |
+| O | The requested output set or its mapping was incomplete | 11 |
+| G | Independent review disputed the goal, givens or conditions | 10 |
+| C | A later page stopped at section review after a correct opening | 3 |
+| T | No valid supported tool call or operand | 3 |
+| D | The chart showed the amounts and proportions but omitted a requested angle | 2 |
+| F | The numerical value was correct but the requested exact form was missing | 2 |
+| X | Provider connection failure or timeout | 1 |
+
+| Item | Flash Chat | Flash New class | Sol Chat | Sol New class |
+| --- | --- | --- | --- | --- |
+| 1 · Braking | O 7.0s | I 0 18.5s | I 42.5s | U 0 160.1s |
+| 2 · Beats | I 4.6s | I 0 10.1s | I 54.1s | I 0 49.1s |
+| 3 · Concentration | G 13.2s | I 0 23.0s | G 26.8s | I 0 54.5s |
+| 4 · Altitude | ✓ 7.0s `calculate` | C 2/3 149.8s `calculate` | ✓ 100.0s `calculate` | ✓ 3/3 302.2s `calculate` |
+| 5 · Line plot | U 36.6s | O 0 46.3s | ✓ 79.7s `chart` | ✓ 3/3 186.6s `chart` |
+| 6 · Pulley | ✓ 7.8s `calculate` | ✓ 3/3 169.3s `calculate` | ✓ 70.7s `calculate` | ✓ 3/3 250.4s `calculate` |
+| 7 · Displacement | U 11.0s | U 0 12.3s | U 48.0s | U 0 82.5s |
+| 8 · Midpoint | O 3.7s | O 0 8.1s | O 49.3s | O 0 16.1s |
+| 9 · Sum probability | G 13.4s | ✓ 3/3 118.2s `calculate` | ✓ 96.1s `calculate` | ✓ 3/3 185.5s `calculate` |
+| 10 · Allele frequencies | I 17.1s | T 0 37.4s | T 81.9s | I 0 121.0s |
+| 11 · Air mass | ✓ 6.3s `calculate` | ✓ 3/3 134.6s `calculate` | ✓ 45.4s `calculate` | ✓ 3/3 255.1s `calculate` |
+| 12 · Pie sector | D 17.1s `pie` | I 0 58.4s | D 59.6s `pie` | T 0 26.3s |
+| 13 · Resistor heating | ✓ 6.5s `calculate` | ✓ 3/3 86.9s `calculate` | ✓ 52.2s `calculate` | ✓ 3/3 278.1s `calculate` |
+| 14 · Limiting reagent | O 16.9s | O 0 25.8s | O 16.0s | O 0 24.2s |
+| 15 · Seat count | ✓ 8.7s `calculate` | C 1/3 136.2s `arithmetic_series` | ✓ 54.9s `arithmetic_series` | ✓ 3/3 196.9s `arithmetic_series` |
+| 16 · Weighted mean | ✓ 5.7s `weighted_mean` | ✓ 3/3 124.7s `weighted_mean` | ✓ 61.7s `weighted_mean` | ✓ 3/3 200.8s `weighted_mean` |
+| 17 · Quadrat sampling | ✓ 6.0s `calculate` | I 0 11.4s | ✓ 59.4s `calculate` | I 0 13.3s |
+| 18 · Image storage | ✓ 7.5s `calculate` | ✓ 3/3 130.2s `calculate` | G 25.7s | G 0 47.9s |
+| 19 · Weighted sampling | ✓ 10.7s `weighted_draws` | ✓ 3/3 165.8s `weighted_draws` | ✓ 63.7s `weighted_draws` | ✓ 3/3 300.3s `weighted_draws` |
+| 20 · Compression | ✓ 13.7s `calculate` | ✓ 3/3 365.2s `calculate` | ✓ 106.8s `calculate` | ✓ 3/3 270.3s `calculate` |
+| 21 · Melting | U 7.7s | U 0 14.3s | U 48.3s | ✓ 3/3 244.8s `calculate` |
+| 22 · Impulse | G 23.2s | I 0 16.0s | O 25.1s | U 0 124.2s |
+| 23 · Arc length | F 8.9s `circular_sector` | F 3/3 247.5s `circular_sector` | G 77.4s | G 0 63.3s |
+| 24 · Ticket prices | I 5.6s | I 0 9.8s | ✓ 122.7s `calculate` | I 0 55.2s |
+| 25 · Quadratic maximum | U 9.6s | U 0 12.2s | U 16.2s | U 0 21.5s |
+| 26 · Cone volume | ✓ 10.5s `calculate` | X 0 62.4s | U 60.9s | I 0 74.8s |
+| 27 · Buoyancy | ✓ 13.4s `calculate` | ✓ 3/3 97.7s `calculate` | ✓ 101.6s `calculate` | ✓ 3/3 298.2s `calculate` |
+| 28 · Capacitors | ✓ 7.5s `calculate` | C 2/3 228.2s `calculate` | ✓ 68.1s `calculate` | ✓ 3/3 353.6s `calculate` |
+| 29 · Motion | I 34.7s | U 0 36.8s | G 67.7s | G 0 180.0s |
+| 30 · Similar triangles | ✓ 6.7s `calculate` | ✓ 3/3 169.9s `calculate` | ✓ 66.0s `calculate` | ✓ 3/3 250.8s `calculate` |
+
+The three incomplete lessons with saved work were all on DeepSeek. Items 4 and 15 ended during independent review without the required call. Item 28 stopped on a disagreement about the follow-up goal. The chart omissions on item 12 were visible in both Chat responses. Item 23 on DeepSeek showed an approximate length but omitted the evaluated multiple of π in Chat and throughout the course. The grader found no arithmetic error among those omissions.
+
+Local records under `tmp/recheck48/` include `audit.html` and `audit.json`, the rubric, individual screenshots, requests, returned calculations and independent grades. The HTML index links each grade to its evidence. The ordinary Chat stream does not expose every tool argument. The report preserves the available fields and leaves unobserved ones unknown. The rubric SHA-256 is `9a1743e115e0728ab3f9d7b72d37e9c0c21b4569944e5d1ccfa8b5162ca935c9`. The run manifests identify 21d2e0d plus the selection invalidation change committed as e3531d1. The SHA-256 fingerprint of the tested workspace files under `src` and `web` is `2c5bf7a7469c8900885839eaf51e463c347c26d809b1d58fb4bf47a2c05301b7`.
+
+### Focused follow-up runs
+
+These are development retests on exposed questions. They do not change a first-submission grade.
+
+* **Model switching.** Both orders of the two providers on the same isolated board cleared the old selection receipt. Switching away and back before a live reply arrived prevented that reply from restoring the old receipt. An independent review exercised the invalidation and transition cases.
+* **Independent uniform sums.** Both models used `solve_sampling` with `sum_draw` on item 9 and completed all three lesson pages. A different pair of ranges and a three-draw inequality also passed. Each Lean backend matched an independent enumeration on 1,060 cases. The 4,096-outcome bound and the requirement for independent uniform draws are documented in the [MCP reference](mcp.md#sums-of-independent-uniform-draws).
+* **Pie charts.** Both Chat responses and lesson openings on item 12 now show the requested angle. Draw correctly showed the two selected angles in a separate problem, and Chat omitted angles when none were requested. The reviewer caught a clipped lesson legend and a regression in legacy operand validation. Both were fixed. Chrome passed nine layouts and both backends accepted all 14 legacy calls. Narrow slices can still fail the square view's spacing checks. Sol completed the lesson. On two DeepSeek runs the section reviewer rejected the second page after one rewrite. One run disputed conditions and the other disputed both the goal and conditions.
+* **Arc length and sector area.** Both models returned the exact multiple of π for item 23 and kept the requested precision on the separate rounded task. Both models completed three pages with the estimate-first format in 9910c5a. The independent reviewer checked 40 projections on each backend including saved studies and single-output selection. For a long area caption, the estimate-first release passed Sol Draw. DeepSeek stopped on an original length expression disagreement. An earlier run had the opposite outcome, with Sol disagreeing on givens. The typed calculation and layout passed on both backends.
+* **Weighted draws.** The assessment passed item 19 in all four combinations. In a separate two-group problem, DeepSeek initially disputed the givens while Sol succeeded. After clarifying the statement checker’s definitions of group IDs, per-item weights and event order in 70f14e3, both models produced the correct total over both orders in Chat and Draw. A reordered, translated problem with replacement produced a different correct probability in Chat on both models. The initial verdict does not identify the particular disputed quantity. Both fresh weighted lessons completed all three pages. The final quizzes covered disjoint paths without replacement and the equality of opposite orders with replacement.
+
+### Remaining checks
+
+Both native and generated runs passed 40 focused tests each, including both MCP client handshakes, tool and resource discovery, schema checks, valid calls and rejected controls. The Lean consistency check passed with the pinned vocabulary. The full unit run had 22 failures, 253 errors and 5 skips among 1,083 tests. All failing names were present in the earlier run. The browser interpreter's MCP integration run had one failure among 21 tests because a local test invokes the unregistered command `wb_reverse`. This command is unrelated to the sampling and geometry operations.
+
+The next assessment needs a fresh cohort. The most frequent causes of rejection in this run involved binding inputs, references, units and requested outputs. The individual judgments remain available for follow-up. Both supervision layers remain on.
