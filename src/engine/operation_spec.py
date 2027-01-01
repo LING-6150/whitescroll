@@ -255,6 +255,11 @@ for labels alone keep the working. For a graph use chart or bars.""",
     "motion_1d": "constant acceleration. Available outputs are final velocity v (m/s) and displacement Δx (m), "
                  "individually or in requested order. args: initialMps, accelerationMps2, seconds.",
     "linear_equation": "solve a x + b = c for x. args: a (nonzero), b, c. Shows substitution in x = (c − b) / a and the solution.",
+    "parallel_dc": """ideal DC source with 2–6 parallel branches, one positive resistor per branch.
+args: volts (positive source voltage), ohms (resistances in source order, keeping repeated values).
+Shows the shared voltage, all currents I₁, I₂, ... with their respective resistances by Ohm's law
+and the total supply current I as their sum. Indices follow branch order or first mention.
+No custom labels, power, equivalent resistance, switches, series segments, changes or drawing.""",
     "series_dc": """closed series circuit with a given voltage, never current, in volts.
 Outputs only total resistance, current, ordered voltage drops and voltage sum. It cannot report power.
 args: volts, ohms (ordered array of 1–6 resistances). Follow the stated physical path from
@@ -870,11 +875,13 @@ Generic arithmetic gives numerical working without a symbolic formula.
 For a formal linear proof or translation use formalize_linear. Never supply proof code.
 For a theorem walkthrough or the logical consequences of a supplied mathematical result
 use explain_theorem with op theorem_explanation.
-Use solve_science for statistics, amount, molarity, dilution, net_force, kinetic_energy, motion_1d, linear_equation
-and series_dc. Respect field units. Never supply an unstated physical constant.
+Use solve_science for statistics, amount, molarity, dilution, net_force, kinetic_energy, motion_1d, linear_equation,
+series_dc and parallel_dc. Respect field units. Never supply an unstated physical constant.
 For a given ideal supply voltage and only unnamed series resistors with known
 resistances, prefer series_dc with the resistances in physical order. A requested schematic can
-be drawn directly from these inputs. For other single-source DC wiring use circuit. For digital
+be drawn directly from these inputs. For branch and supply currents in a simple parallel
+resistor network with given voltage, use parallel_dc. Use circuit for a requested parallel
+diagram, custom component labels or other single-source wiring. For digital
 logic and Boolean signal diagrams use logic.
 Every numerical result must come from a tool. Copy given inputs and delegate computations. For a
 requested diagram choose the corresponding rendering tool. Give it a topic title without measurements

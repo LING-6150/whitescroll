@@ -703,6 +703,17 @@ For a selected Chat calculation, the host captures the selection request ID, reg
 
 When a hosted class closes with a self-test after a diagram, the API first reads the original problem without the previous answers. It can request a calculator, identify missing information or choose a qualitative page. The complete prose of a qualitative page still goes through review. For a calculation, the independent statement reader sees the preceding study only when the step history binds that version. The reader checks the diagram as an untrusted part of the presentation. The review keeps the tool's own worked example.
 
+The `parallel_dc` worksheet and the rated circuit renderer share one calculation.
+`Science.Physics.parallel_conductance` proves for every list of conductances
+that adding individual currents gives the common voltage times their sum.
+The host supplies one exact reciprocal per positive branch resistance in
+order and checks this identity with the arithmetic, product and direction
+rules. The worksheet assumes direct parallel branches. The renderer also
+handles shared leads and open paths. A recall worksheet can reuse a verified
+parallel group only when `parallelResistors` holds, no switch is present
+and the group covers every load and rating. `ordered_rows` checks the source
+voltage and resistance sequence again against the preceding diagram.
+
 For independent branches the circuit partition and load checks ensure that each
 branch contains a load. `parallelResistors` checks for distinct branch starts,
 one resistor per branch by total count, and no open switch. The host projects

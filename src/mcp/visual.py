@@ -87,6 +87,8 @@ def science_schema():
         return n
     choices = {name: obj(**{k: parameter(k) for k in keys}) for name, keys in science.SCIENCE_INPUTS.items()}
     choices["statistics"] = sample_schema()
+    choices["parallel_dc"] = obj(volts=parameter("volts"),
+                                 ohms=sequence(parameter("ohms"), 2, len(science.BRANCH_INDICES)))
     change = obj(index={"type": "integer", "minimum": 0, "maximum": 5}, ohms=parameter("ohms"))
     choices["series_dc"] = optional(obj(volts=parameter("volts"), ohms=sequence(parameter("ohms"),1,6)),
                                     change=change)

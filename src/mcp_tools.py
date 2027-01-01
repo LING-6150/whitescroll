@@ -577,7 +577,9 @@ TOOLS = {
                            library_schema(library.NUMERICAL), PYTHON_RESULT, library.python_call),
     "solve_science": Tool("For one list of observations use statistics with all requested queries in order. "
                           "Compute amount, molarity, dilution, force, kinetic energy, constant acceleration, "
-                          "a series DC circuit or a linear equation. Use the declared units. Pass original "
+                          "linear equations, series_dc or parallel_dc. For parallel_dc supply volts and an "
+                          "ordered ohms array for one resistor per branch. For branch and total currents use parallel_dc. "
+                          "Use the declared units. Pass original "
                           "measurements only. Constant acceleration returns named readings for final velocity v "
                           "and displacement Δx. For a replacement use the original series order and zero-based index.",
                           science_schema(), SCIENCE_RESULT, science.solve),

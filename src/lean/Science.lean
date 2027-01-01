@@ -76,22 +76,25 @@ theorem parallel_current_ratio (u r₁ r₂ inv₁ inv₂ : R)
   grind
 
 -- Each conducting path contributes once, irrespective of its number
--- of series loads. The common voltage includes any drop on shared leads.
+-- of series loads. The shared voltage can be the source voltage itself
+-- or the voltage after a drop on common leads.
+theorem parallel_conductance (u : R) (gs : List R) :
+    (gs.map (product ringOps u)).foldr (· + ·) 0 =
+      product ringOps u (gs.foldr (· + ·) 0) := by
+  induction gs with
+  | nil =>
+    simp only [List.map_nil, List.foldr_nil, product, ringOps]
+    grind
+  | cons g gs ih =>
+    rw [List.map_cons, List.foldr_cons, ih, List.foldr_cons]
+    simp only [product, ringOps]
+    grind
+
 theorem parallel_current_sum (i rp : R) (conductances : List R)
     (h : rp * conductances.foldr (· + ·) 0 = 1) :
     (conductances.map (product ringOps (product ringOps i rp))).foldr (· + ·) 0 = i := by
-  have distribute (gs : List R) :
-      (gs.map (product ringOps (product ringOps i rp))).foldr (· + ·) 0 =
-        i * rp * gs.foldr (· + ·) 0 := by
-    induction gs with
-    | nil =>
-      simp only [List.map_nil, List.foldr_nil]
-      grind
-    | cons g gs ih =>
-      rw [List.map_cons, List.foldr_cons, ih, List.foldr_cons]
-      simp only [product, ringOps]
-      grind
-  rw [distribute]
+  rw [parallel_conductance]
+  simp only [product, ringOps]
   grind
 
 -- At a fixed supply, replacing the total resistance rescales the current

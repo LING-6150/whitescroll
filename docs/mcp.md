@@ -272,7 +272,7 @@ Pass `op`, `title` and `args` to `solve_science`. Supply all listed quantities a
 | `parallel_dc` | `volts`, `ohms` | Ideal DC source with two to six parallel branches, one positive resistor each. Returns the common voltage, branch currents in order and total supply current. |
 | `series_dc` | `volts`, `ohms` | Ideal DC source, total resistance, current and voltage drops across one to six positive resistances in order |
 
-Both DC operations take a positive voltage and an ordered array of resistances. Keep repeated values when two devices have the same rating. The single-path operation shows each drop as the common current times the corresponding resistance. The parallel operation shows why each branch uses the source voltage and adds all branch currents. Use `parallel_dc` only for this topology. Switches, mixed networks and resistance changes are outside its contract.
+Both DC operations take a positive voltage and an ordered array of resistances. Keep repeated values when two devices have the same rating. The single-path operation shows each drop as the common current times the corresponding resistance. The parallel operation shows the common voltage and the current through each resistance in array order. The first branch is I₁. The answer I is the sum of all branch currents. A diagram or a custom label requires a circuit schematic. Use `parallel_dc` only for this topology. Switches, mixed networks and resistance changes are outside its contract.
 
 For `series_dc`, supply `ohms` as an array. Optionally include `"change":{"index":0,"ohms":8}` in `args` to compare the circuit with an 8 Ω first resistor. Guided lessons use a `circuit` study with component IDs for this case.
 

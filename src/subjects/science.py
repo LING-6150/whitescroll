@@ -26,6 +26,8 @@ MAX_STUDY_ARGS = 10
 POSITIVE = {"molarMassGPerMol", "volumeL", "initialML", "finalML", "massKg", "volts", "ohms"}
 NONNEGATIVE = {"massG", "moles", "initialMolPerL", "seconds"}
 HALF = Fraction(1, 2)
+# A DC worksheet has at most eight steps including the common voltage and sum.
+BRANCH_INDICES = "₁₂₃₄₅₆"
 SYMBOLS = {
     "massG":"m (g)", "molarMassGPerMol":"M (g/mol)", "moles":"n (mol)", "volumeL":"V (L)",
     "initialMolPerL":"c₁ (mol/L)", "initialML":"V₁ (mL)", "finalML":"V₂ (mL)",
@@ -136,16 +138,42 @@ def series_outputs(args):
     return outputs
 
 
+def parallel_result(volts, resistors):
+    """An ideal source directly across one resistor on each parallel branch."""
+    currents, total = circuits.parallel_currents(volts, resistors)
+    indices = BRANCH_INDICES[:len(resistors)]
+    common = " = ".join("U" + k for k in indices)
+    lines = [f"{common} = {display(volts)} V"]
+    for k, resistance, current in zip(indices, resistors, currents, strict=True):
+        lines.append(f"I{k} = {display(volts)} V ÷ {display(resistance)} Ω = {display(current)} A")
+    lines.append("I = " + " + ".join("I" + k for k in indices))
+    return dict(steps=lines, answer=f"I = {display(total)} A")
+
+
+def dc_outputs(op, resistors):
+    """Stable electrical identifiers are indexed by physical order, even for equal ratings."""
+    if op == "series_dc":
+        entries = {"ΣR": ("total resistance", "Ω"), "I": ("circuit current", "A")}
+        entries.update({f"U{i}": (f"voltage drop R{i} ({r} Ω)", "V")
+                        for i, r in enumerate(resistors, 1)})
+        return entries
+    require(op == "parallel_dc", "Expected a DC worksheet.")
+    entries = {f"I{i}": (f"branch current R{i} ({r} Ω)", "A")
+               for i, r in enumerate(resistors, 1)}
+    entries["I"] = ("total supply current", "A")
+    return entries
+
+
 def output_slots(proposal, result):
     """Project only named displayed results. Keep values hidden from the reader."""
     if proposal["op"] == "statistics":
         work = proposal["args"]["work"]
         entries = [(query, work["yUnit"]) for query in work["queries"]]
-    elif proposal["op"] == "series_dc" and "before" not in result:
-        resistors = proposal["args"]["ohms"]
-        entries = [("total resistance", "Ω"), ("circuit current", "A")]
-        entries.extend((f"voltage drop R{i+1} ({r} Ω)", "V") for i,r in enumerate(resistors))
-        require(len(entries) == len(result["steps"]), "Incomplete series readings.")
+    elif proposal["op"] in ("series_dc", "parallel_dc") and "before" not in result:
+        entries = list(dc_outputs(proposal["op"], proposal["args"]["ohms"]).values())
+        # In parallel the common voltage is a given and the total appears in answer.
+        expected = len(entries) + int(proposal["op"] == "parallel_dc")
+        require(len(result["steps"]) == expected, "Incomplete circuit readings.")
     else:
         entries = [(r["symbol"], r["unit"]) for r in result.get("readings", [])]
     return {f"out{i+1}": dict(name=name, unit=unit) for i,(name,unit) in enumerate(entries)}
@@ -308,6 +336,10 @@ def solve(value):
     op, args = value["op"], value["args"]
     if op == "statistics":
         return statistics(args)
+    if op == "parallel_dc":
+        fields(args, "volts ohms")
+        resistors = [quantity("ohms", r) for r in array(args["ohms"], 2, len(BRANCH_INDICES))]
+        return parallel_result(quantity("volts", args["volts"]), resistors)
     if op == "series_dc":
         fields(args, "volts ohms", "change")
         resistors = [quantity("ohms", r) for r in array(args["ohms"], 1, 6)]

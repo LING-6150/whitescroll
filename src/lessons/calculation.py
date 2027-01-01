@@ -37,7 +37,9 @@ Use volumeML for either volume unit. The ordinary lesson shows both g/mL and
 g/cm³ on its result card. Never put a unit in a format field.
 The kinetic energy worksheet explains the square law at fixed mass. The series_dc
 worksheet includes a labelled circuit, current, individual drops and their explanation
-for a single unmodified circuit. Never split requested outputs between pages.
+for a single unmodified circuit. For a given voltage across parallel resistors,
+parallel_dc shows all branch currents and their sum. Supply resistances in the order
+of the branches. Never split requested outputs between pages.
 For a vector quantity, preserve any given direction of the input in the heading,
 including its physical reference. When a positive direction is given, state that
 convention explicitly in the heading. A signed number alone does not name a direction.
@@ -173,6 +175,12 @@ def _sample_principle(work, zh):
 
 def _principle(op, zh, readings=(), *, work=None):
     """Return the law and a conceptual check for a typed worksheet, independent of values."""
+    if op == "parallel_dc":
+        return (("各并联支路两端的电压相同。用 I = U/R 分别求各支路电流，再把它们相加得到电源总电流。",
+                 "怎样从电源电压和各支路的电阻求出总电流？") if zh else
+                ("All branches share the source voltage. Use I = U/R for each branch and add the "
+                 "branch currents to find the supply current.",
+                 "How do you find the supply current from the source voltage and branch resistances?"))
     if op == "series_dc":
         from ..subjects.science import series_principle
         return series_principle(zh), (
@@ -331,7 +339,7 @@ def _cards(result, layout, zh, *, op=None, work=None):
     steps = []
     for i, group in enumerate(groups, 1):
         label = labels[1] if i == count else f"{labels[0]} {i}"
-        if op == "series_dc" and layout == "recall" and i == count:
+        if op in ("series_dc", "parallel_dc") and layout == "recall" and i == count:
             say = note
         elif layout == "recall":
             say = f"你能复现第 {i} 步的运算并解释结果吗？" if zh else f"Can you reconstruct step {i} and explain its result?"
@@ -341,6 +349,10 @@ def _cards(result, layout, zh, *, op=None, work=None):
         steps.append(dict(say=say, label=label, fact=group, icon="-"))
     working = " · ".join(lines)
     answer = working
+    if op == "parallel_dc" and layout == "recall":
+        # The cards and worked example already carry the full ordered calculation.
+        # Ask for the method so every branch fits even at the worksheet limit.
+        question, answer = quiz, note
     if concept and layout != "recall" and "before" not in result:
         question = quiz
         answer = note
@@ -506,10 +518,22 @@ def confirm_review(study, op, args):
         def quantities(values):
             return [(key, exact(values[key])) for key in QUANTITIES[op]]
         agrees = same_facts(quantities(prior), quantities(args))
-    elif kind == "circuit" and op == "series_dc":
-        path = series_path(prior)
-        if not path:
-            raise SlideError("The review requires a measured closed series circuit.")
+    elif kind == "circuit" and op in ("series_dc", "parallel_dc"):
+        if op == "series_dc":
+            path = series_path(prior)
+            if not path:
+                raise SlideError("The review requires a measured closed series circuit.")
+        else:
+            from ..subjects import circuits
+            group = circuits.parallel_readings(prior)
+            # The diagram solver also supports groups behind shared loads and
+            # switches. A direct-source worksheet may represent neither.
+            if (not group or group.voltage is None
+                    or not guards.disjoint(list(prior["components"].values()), ["switch"])
+                    or not guards.permutation(list(group.ids), list(circuits.load_ids(prior)))
+                    or not guards.permutation(list(group.ids), list(group.resistance))):
+                raise SlideError("The review requires fully rated resistors directly across the source.")
+            path = group.ids
         agrees = guards.ordered_rows([exact(prior["volts"]), *(exact(prior["ohms"][k]) for k in path)],
                                      [exact(args["volts"]), *map(exact, args["ohms"])])
     elif kind == "secant" and {"x1", "y1", "x2", "y2"} <= args.keys():

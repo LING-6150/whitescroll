@@ -199,6 +199,24 @@ def _terminal(sign, label):
     return sign + " " + label
 
 
+def parallel_currents(voltage, resistances):
+    """One current per conducting branch at a shared voltage, in route order."""
+    # Callers validate the positive ratings and determine the active paths.
+    # Science.Physics.parallel_conductance checks the sum without rounding.
+    currents = []
+    total = conductance = Fraction(0)
+    add = rules.ARITHMETIC["add"]
+    for resistance in resistances:
+        inverse = Fraction(1) / resistance
+        current = rules.product(voltage, inverse)
+        conductance = add(conductance, inverse)
+        total = add(total, current)
+        currents.append(current)
+    require(rules.direction(total, rules.product(voltage, conductance)) == 0,
+            "Branch currents do not match the common voltage and conductance.")
+    return currents, total
+
+
 def solve(args, paths, names, blocked, *, compact=False):
     """Only independent series branches across one ideal source have a known current here."""
     labels = names.copy()
@@ -301,13 +319,9 @@ def solve(args, paths, names, blocked, *, compact=False):
         total = volts / (series + parallel)
         voltage = rules.product(total, parallel)
         current.update({k: total for k in leads})
-        # Science.Physics.parallel_current_sum counts one exact current per
-        # conducting path, even when several loads share that path.
-        supply = Fraction(0)
-        for ids, r in zip(active, totals):
-            branch_current = rules.product(voltage, 1 / r)
+        currents, supply = parallel_currents(voltage, totals)
+        for ids, branch_current in zip(active, currents, strict=True):
             current.update({k: branch_current for k in ids})
-            supply = rules.ARITHMETIC["add"](supply, branch_current)
         require(rules.direction(total, supply) == 0, "Branch currents do not match the source current.")
     # Typed schematics retain operands separately from projected readings.
     # Put the total at the return terminal, leaving room for the source
