@@ -384,6 +384,24 @@ export function quantity_comparison(lhs, rhs) {
 }
 
 /**
+ * @param {readonly string[]} sign
+ * @param {readonly string[]} factor
+ * @param {readonly string[]} trend
+ */
+export function scale_trend(sign, factor, trend) {
+  return ((trend.length === 1 && ["rises"].includes(trend[0]) && ((sign.length === 1 && ["positive"].includes(sign[0]) && factor.length === 1 && ["aboveOne"].includes(factor[0])) || (sign.length === 1 && ["negative"].includes(sign[0]) && factor.length === 1 && ["belowOne"].includes(factor[0])))) || ((trend.length === 1 && ["falls"].includes(trend[0]) && ((sign.length === 1 && ["negative"].includes(sign[0]) && factor.length === 1 && ["aboveOne"].includes(factor[0])) || (sign.length === 1 && ["positive"].includes(sign[0]) && factor.length === 1 && ["belowOne"].includes(factor[0])))) || (trend.length === 1 && ["same"].includes(trend[0]) && ((sign.length === 1 && ["zero"].includes(sign[0]) && factor.length === 1 && ["aboveOne","belowOne","one","positive"].includes(factor[0])) || (factor.length === 1 && ["one"].includes(factor[0]) && sign.length === 1 && ["positive","negative","zero","unknown"].includes(sign[0]))))));
+}
+
+/**
+ * @param {readonly string[]} role
+ * @param {readonly string[]} named
+ * @param {readonly string[]} coefficient
+ */
+export function mean_weight(role, named, coefficient) {
+  return (role.length === 1 && ["coefficient","share"].includes(role[0]) && ((new Set(named).size === 1 && new Set(named).size === named.length) && named.length === coefficient.length && named.every((x, i) => x === coefficient[i])));
+}
+
+/**
  * @param {readonly string[]} field
  * @param {readonly string[]} before
  * @param {readonly string[]} after

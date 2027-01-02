@@ -234,7 +234,33 @@ a unitless number, ratio, proportion, multiplier or trigonometric value, zero
 only for literal zero. A scalar times a measurement is measured. A change by
 a factor does not compare the amount itself to that factor. Include equalities
 expressed in words, even without digits. For ambiguous readings or more than
-eight pairs in one field return status unclear."""
+eight pairs in one field return status unclear.
+
+Also supply scales and weights, [] where absent. Inspect side claims in reasons
+and captions, even when the main conclusion is correct. For each row give field
+and quote (a short exact continuous excerpt from that field, up to 250 characters).
+Report what is actually claimed. Never silently fix the statement.
+* scales: each claim that directly multiplying a quantity by a positive factor
+makes it rise, fall or stay the same. Include totals scaled by a common factor.
+Give its initial sign (positive, negative, zero, unknown), factor (aboveOne,
+belowOne, one, or positive when unrestricted relative to unity) and the stated
+trend (rises, falls, same). Read the factor from the assumptions alone, never
+infer it from the claimed trend. Exclude ratios where the factor cancels.
+* weights: each explicit weight in a weighted mean, including an adjective.
+Determine coefficient BEFORE naming the weight in the claim. Ignore the
+proposed explanation. Derive the target from its definition as a quotient
+of additive totals. For an overall rate, the total base in the denominator
+supplies the weights of the rates, even if the text says otherwise. For a
+conserved total, divide by the combined amount that multiplies the common
+value. Check unequal inputs. Never derive the law from the claimed weight.
+Write the required arithmetic mean as sum(w*x)/sum(w). Report coefficient
+as the quantity kind of w. Then read named from the text literally, even
+in a compound adjective. Both IDs must be short base quantity names.
+Strip owners and modifiers. For a fraction of a total, report the kind
+of the numerator alone, never the word fraction or the full phrase.
+Give role in the derived expression: coefficient for w, share for w/sum(w),
+value for x, product for w*x, total for an aggregate, other for an unrelated
+quantity. For ambiguity or over 16 of either kind of claim return unclear."""
     elif proposal["op"] == "theorem_explanation":
         component = "calculation"
         for key, (path, _, _) in fields.items():
@@ -306,7 +332,7 @@ Preserve mathematical notation, quantifiers, conditions and implications exactly
     return reply
 
 
-def _check_comparisons(fields, roles, rows, trace):
+def _check_comparisons(fields, roles, rows, trace, *, scales, weights):
     """Require complete field coverage before trusting any typed comparison."""
     from .. import lesson_diagnostics as diagnostics
     from .intent_verification import ProseConflict, QuizConflict
@@ -319,13 +345,28 @@ def _check_comparisons(fields, roles, rows, trace):
         for pair in row["pairs"]:
             if not guards.quantity_comparison([pair["left"]], [pair["right"]]):
                 conflicts.append(roles[row["field"]])
+    messages = []
+    if conflicts:
+        messages.append("Distinguish a measured amount from a unitless number and include every factor.")
+    for row in [*scales, *weights]:
+        field = row["field"]
+        if field not in fields or not guards.quoted(fields[field][1], row["quote"]):
+            diagnostics.problem("Unverified comparison citation")
+            raise GraphError("Cite the relevant comparison verbatim in its own field.")
+    for row in scales:
+        if not guards.scale_trend([row["sign"]], [row["factor"]], [row["trend"]]):
+            conflicts.append(roles[row["field"]])
+            messages.append("Check the sign and whether the multiplier is below, at or above unity.")
+    for row in weights:
+        if not guards.mean_weight([row["role"]], [row["named"]], [row["coefficient"]]):
+            conflicts.append(roles[row["field"]])
+            messages.append("Use the coefficient of each value as its weight in a weighted mean.")
     if trace is not None:
         trace["comparisonChecks"] = dict(fields=len(rows), pairs=sum(len(row["pairs"]) for row in rows),
-                                         conflicts=conflicts)
+                                         scales=len(scales), weights=len(weights), conflicts=conflicts)
     if conflicts:
         diagnostics.problem("Incompatible quantity comparison")
-        message = ("A measured quantity was compared directly with a unitless number. "
-                   "Distinguish an amount from a ratio and give each relation its complete operands.")
+        message = " ".join(dict.fromkeys(messages))
         if all(role in ("question", "answer") for role in conflicts):
             raise QuizConflict(conflicts[0], message)
         raise ProseConflict(message)
@@ -348,7 +389,8 @@ def review_prose(source, texts, complete, trace=None, *, missing=False, lesson=F
         trace["responseReview"] = dict(language=verdict["language"], fields=len(fields),
                                        calculation=verdict["calculation"])
     if section:
-        _check_comparisons(fields, section["fieldRoles"], verdict["comparisons"], trace)
+        _check_comparisons(fields, section["fieldRoles"], verdict["comparisons"], trace,
+                           scales=verdict["scales"], weights=verdict["weights"])
     if intent == "answer" and verdict["calculation"] == "qualitative":
         confirm_qualitative(source, [text for _, text, _ in fields.values()], complete, trace, prose=True)
     return verdict["calculation"]

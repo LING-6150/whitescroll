@@ -188,9 +188,19 @@ CALCULATION_FIELDS = dict(**RESPONSE_FIELDS,
 # per field. A reader that cannot cover all of them must return unclear.
 QUANTITY_KIND = {"type":"string","enum":["scalar","measured","zero"]}
 FIELD_COMPARISONS = obj(field=text(4), pairs=sequence(obj(left=QUANTITY_KIND, right=QUANTITY_KIND),0,8))
+# Bound each relation table separately. Read the actual comparison, even
+# when it is wrong. The page reviewer checks field identity and evidence.
+SCALE_CLAIM = obj(field=text(4), quote=text(250),
+                  sign={"type":"string","enum":["positive","negative","zero","unknown"]},
+                  factor={"type":"string","enum":["aboveOne","belowOne","one","positive"]},
+                  trend={"type":"string","enum":["rises","falls","same"]})
+WEIGHT_CLAIM = obj(field=text(4), quote=text(250), coefficient=text(48), named=text(48),
+                   role={"type":"string","enum":["coefficient","share","value","product","total","other"]})
 RESPONSE_READING = obj(reading={"anyOf":[obj(**RESPONSE_FIELDS),
     obj(**CALCULATION_FIELDS),
     obj(**CALCULATION_FIELDS, comparisons=sequence(FIELD_COMPARISONS,1,40)),
+    obj(**CALCULATION_FIELDS, comparisons=sequence(FIELD_COMPARISONS,1,40),
+        scales=sequence(SCALE_CLAIM,0,16), weights=sequence(WEIGHT_CLAIM,0,16)),
     obj(clarification=text(160), evidence=text(600)), UNCLEAR]})
 FOOT_VERTEX = obj(name=text(8), coordinates={"anyOf":[sequence(OPERAND,2,2), sequence(OPERAND,0,0)]})
 FEET = sequence(obj(point=FOOT_VERTEX, first=FOOT_VERTEX, second=FOOT_VERTEX, footName=text(8)),1,4)
@@ -482,6 +492,11 @@ def reading_tool(description, schema, *, contract=None, relations=None):
                 ids = {row[key] for row in rows}
                 if len(ids) != len(rows) or any(not k.strip() for k in ids):
                     raise ValueError("Use each review ID once.")
+            if "scales" in data:
+                fields = {row["field"] for row in data["comparisons"]}
+                for row in [*data["scales"], *data["weights"]]:
+                    if row["field"] not in fields or any(not s.strip() for s in row.values()):
+                        raise ValueError("Bind each relation to a reviewed field with nonempty evidence.")
             if any(not edit["replacement"].strip() for edit in data["edits"]):
                 raise ValueError("A language correction cannot be empty.")
             for row in data["loops"]:

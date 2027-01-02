@@ -832,7 +832,9 @@ need not cancel. For ranks recompute membership after a move across the group,
 even if both endpoints lie outside it. Reject false reasons for true conclusions.
 Distinguish a measured amount from its ratio to another amount. Test each
 comparison and each pronoun against the actual subject. Reject a missing
-dimensional factor or a bound applied to the wrong quantity.
+dimensional factor or a bound applied to the wrong quantity. For a weighted
+mean, derive each weight from the defining rule and check any named weight
+against it. Distinguish the weight from its product with the value.
 """
         goal = """Goal requires fresh qualitative teaching consistent with the title,
 direction, step order and count, and purpose, plus a distinct quiz. Reject an impossible

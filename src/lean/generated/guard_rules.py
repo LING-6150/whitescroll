@@ -180,6 +180,14 @@ def quantity_comparison(lhs, rhs):
     return ((len(lhs) == 1 and lhs[0] in ["scalar","measured","zero"] and len(rhs) == 1 and rhs[0] in ["scalar","measured","zero"]) and (lhs == rhs or (len(lhs) == 1 and lhs[0] in ["zero"] or len(rhs) == 1 and rhs[0] in ["zero"])))
 
 
+def scale_trend(sign, factor, trend):
+    return ((len(trend) == 1 and trend[0] in ["rises"] and ((len(sign) == 1 and sign[0] in ["positive"] and len(factor) == 1 and factor[0] in ["aboveOne"]) or (len(sign) == 1 and sign[0] in ["negative"] and len(factor) == 1 and factor[0] in ["belowOne"]))) or ((len(trend) == 1 and trend[0] in ["falls"] and ((len(sign) == 1 and sign[0] in ["negative"] and len(factor) == 1 and factor[0] in ["aboveOne"]) or (len(sign) == 1 and sign[0] in ["positive"] and len(factor) == 1 and factor[0] in ["belowOne"]))) or (len(trend) == 1 and trend[0] in ["same"] and ((len(sign) == 1 and sign[0] in ["zero"] and len(factor) == 1 and factor[0] in ["aboveOne","belowOne","one","positive"]) or (len(factor) == 1 and factor[0] in ["one"] and len(sign) == 1 and sign[0] in ["positive","negative","zero","unknown"])))))
+
+
+def mean_weight(role, named, coefficient):
+    return (len(role) == 1 and role[0] in ["coefficient","share"] and ((len(set(named)) == 1 and len(set(named)) == len(named)) and named == coefficient))
+
+
 def quiz_revision(field, before, after, original, revised):
     return (len(field) == 1 and field[0] in ["question","answer"] and (before == after and (len(original) == 2 and (len(revised) == 2 and not (original == revised)))))
 

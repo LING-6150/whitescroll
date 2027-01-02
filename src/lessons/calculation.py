@@ -116,7 +116,9 @@ stays fixed, then trace the consequence. Do not introduce a new mechanism or a n
 to explain the change. Use short, direct sentences.
 Keep a measured amount separate from any unitless multiplier. Name the subject
 of each comparison explicitly. Include every necessary factor when defining a
-quantity. In a quiz, prefer one directional prediction with one short reason.
+quantity. A positive factor can reduce, preserve or increase a positive
+amount. In a weighted average, distinguish each weight from its product
+with the value. In a quiz, prefer one directional prediction with one short reason.
 State what is positive and what stays unchanged throughout the comparison.
 Avoid numerical thresholds, case splits or any need to recompute the original
 example. The answer should follow without knowing the original numbers.

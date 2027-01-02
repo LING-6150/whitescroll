@@ -151,6 +151,29 @@ def quantityComparison (o : Ops L B) (lhs rhs : L) : B :=
   o.both (o.both (valid lhs) (valid rhs))
     (o.either (o.equal lhs rhs) (o.either (o.kind lhs ["zero"]) (o.kind rhs ["zero"])))
 
+-- For a direct rescaling x ↦ kx, the sign of the change is the
+-- sign of x(k - 1). Positivity of k alone cannot imply a strict trend.
+def scaleTrend (o : Ops L B) (sign factor trend : L) : B :=
+  let rising := o.either
+    (o.both (o.kind sign ["positive"]) (o.kind factor ["aboveOne"]))
+    (o.both (o.kind sign ["negative"]) (o.kind factor ["belowOne"]))
+  let falling := o.either
+    (o.both (o.kind sign ["negative"]) (o.kind factor ["aboveOne"]))
+    (o.both (o.kind sign ["positive"]) (o.kind factor ["belowOne"]))
+  let fixed := o.either
+    (o.both (o.kind sign ["zero"]) (o.kind factor ["aboveOne", "belowOne", "one", "positive"]))
+    (o.both (o.kind factor ["one"]) (o.kind sign ["positive", "negative", "zero", "unknown"]))
+  o.either (o.both (o.kind trend ["rises"]) rising)
+    (o.either (o.both (o.kind trend ["falls"]) falling) (o.both (o.kind trend ["same"]) fixed))
+
+-- In Σ(wᵢ xᵢ) / Σwᵢ a weight may denote the coefficient wᵢ or
+-- the normalized share wᵢ / Σwᵢ. The product wᵢ xᵢ is a contribution.
+-- Compare quantity kinds after removing a common normalization. Matching
+-- a role alone cannot distinguish a weight from a mislabelled product.
+def meanWeight (o : Ops L B) (role named coefficient : L) : B :=
+  o.both (o.kind role ["coefficient", "share"])
+    (o.both (o.both (o.single named) (o.distinct named)) (o.equal named coefficient))
+
 -- A conflict confined to a quiz may replace that ordered pair exactly
 -- once in the host. The surrounding page and its assignment stay fixed.
 def quizRevision (o : Ops L B) (field before after original revised : L) : B :=
@@ -622,6 +645,35 @@ theorem quantity_comparison_spec (lhs rhs : String) :
       (lhs = rhs ∨ lhs = "zero" ∨ rhs = "zero") := by
   simp [quantityComparison, native, and_assoc]
 
+-- x has any fixed positive scale denominator, which cancels. n/d is the
+-- positive multiplier. Compare the two amounts over the same denominator.
+theorem scale_trend_sound (x n d : Int) (_hn : 0 < n) (_hd : 0 < d)
+    (sign factor trend : String)
+    (hp : sign = "positive" → 0 < x) (hm : sign = "negative" → x < 0)
+    (hz : sign = "zero" → x = 0)
+    (ha : factor = "aboveOne" → d < n) (hb : factor = "belowOne" → n < d)
+    (he : factor = "one" → n = d)
+    (ok : scaleTrend native [sign] [factor] [trend] = true) :
+    (trend = "rises" ∧ x*d < x*n) ∨ (trend = "falls" ∧ x*n < x*d) ∨
+      (trend = "same" ∧ x*n = x*d) := by
+  simp [scaleTrend, native] at ok
+  rcases ok with ⟨t, (⟨s, f⟩ | ⟨s, f⟩)⟩ | ⟨t, (⟨s, f⟩ | ⟨s, f⟩)⟩ | ⟨t, (⟨s, _⟩ | ⟨f, _⟩)⟩
+  · exact .inl ⟨t, Int.mul_lt_mul_of_pos_left (ha f) (hp s)⟩
+  · have h := Int.mul_lt_mul_of_pos_left (hb f) (show 0 < -x by have := hm s; omega)
+    simp only [Int.neg_mul] at h
+    exact .inl ⟨t, by omega⟩
+  · have h := Int.mul_lt_mul_of_pos_left (ha f) (show 0 < -x by have := hm s; omega)
+    simp only [Int.neg_mul] at h
+    exact .inr (.inl ⟨t, by omega⟩)
+  · exact .inr (.inl ⟨t, Int.mul_lt_mul_of_pos_left (hb f) (hp s)⟩)
+  · exact .inr (.inr ⟨t, by simp [hz s]⟩)
+  · exact .inr (.inr ⟨t, by rw [he f]⟩)
+
+theorem mean_weight_spec (role named coefficient : String) :
+    meanWeight native [role] [named] [coefficient] = true ↔
+      (role = "coefficient" ∨ role = "share") ∧ named = coefficient := by
+  simp [meanWeight, native]
+
 theorem quiz_revision_spec (field : String) (before after original revised : Ids) :
     quizRevision native [field] before after original revised = true ↔
       (field = "question" ∨ field = "answer") ∧ before = after ∧
@@ -987,6 +1039,10 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
     fun | [n,s] => some (premiseScope o n s) | _ => none⟩,
   ⟨"quantity_comparison", ["lhs", "rhs"],
     fun | [a,b] => some (quantityComparison o a b) | _ => none⟩,
+  ⟨"scale_trend", ["sign", "factor", "trend"],
+    fun | [s,f,t] => some (scaleTrend o s f t) | _ => none⟩,
+  ⟨"mean_weight", ["role", "named", "coefficient"],
+    fun | [r,n,c] => some (meanWeight o r n c) | _ => none⟩,
   ⟨"quiz_revision", ["field", "before", "after", "original", "revised"],
     fun | [f,b,a,x,y] => some (quizRevision o f b a x y) | _ => none⟩,
   ⟨"ratio_display", ["kind", "prior", "factor", "unit", "step", "used"],

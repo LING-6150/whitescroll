@@ -713,10 +713,17 @@ A quotation carries a role, a range including delimiters and a speaker location.
 The lesson continuation form of `validate_response` includes `calculation` and a `comparisons` array. A reading for two visible fields could be
 
 ```json
-{"reading":{"language":"en","edits":[],"loops":[],"calculation":"qualitative","comparisons":[{"field":"f1","pairs":[]},{"field":"f2","pairs":[{"left":"measured","right":"zero"}]}]}}
+{"reading":{"language":"en","edits":[],"loops":[],"calculation":"qualitative","comparisons":[{"field":"f1","pairs":[]},{"field":"f2","pairs":[{"left":"measured","right":"zero"}]}],"scales":[],"weights":[]}}
 ```
 
 Give one row per visible field, including headings. The contract permits 1 to 40 distinct field IDs and up to eight ordered pairs per field. Use an empty list for a field without comparisons. Use `measured` for a quantity with units, `scalar` for a unitless value and `zero` for literal zero. Include both bounds of an interval. If the reading is uncertain or exceeds these limits, return `{"reading":{"status":"unclear"}}`. The tool validates the reading structure and IDs. The lesson workflow separately checks field coverage and compatibility against the actual page before accepting it.
+
+The continuation reviewer must supply `scales` and `weights`. Each accepts up to 16 claims. Use empty arrays when absent. Each claim gives a reviewed `field` ID and a continuous `quote` of up to 250 characters copied from that field.
+
+- For a quantity multiplied directly by a positive factor, `sign` is `positive`, `negative`, `zero` or `unknown`. Record the multiplier as `factor` with `aboveOne`, `belowOne`, `one` or `positive` when its relation to one is unspecified. Report the text’s stated `trend` as `rises`, `falls` or `same`.
+- For an explicit weighted mean, derive `sum(w*x) / sum(w)` from the underlying relationship. Classify the claimed weight by its `role` in that expression. Use `coefficient` for `w`, `share` for `w/sum(w)`, `value` for `x`, `product` for `w*x`, `total` for an aggregate and `other` for an unrelated quantity. Supply `named` for the stated weight and `coefficient` for the independently derived `w`. Each is a quantity kind ID of up to 48 characters. Omit owner and aggregate modifiers, compare shares before normalization and use identical IDs for the same quantity kind.
+
+Direct clients may still submit the earlier comparison form without either of these arrays. The lesson reviewer requires the full form.
 
 ### Relationship checks
 

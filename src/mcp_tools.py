@@ -414,6 +414,8 @@ def verification_contract(name, component=None):
         selected = [row for row in selected if len(row["properties"]) == 1]
     elif name == RESPONSE_TOOL and component == "language":
         selected = [row for row in selected if "calculation" not in row["properties"]]
+    elif name == RESPONSE_TOOL and component == "comparisons":
+        selected = [row for row in selected if "scales" in row["properties"]]
     elif name == RESPONSE_TOOL and component == "calculation":
         selected = [row for row in selected if "comparisons" not in row["properties"]]
     elif name == OPERANDS_TOOL and component == "translations":
