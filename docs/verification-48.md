@@ -386,3 +386,77 @@ An independent reviewer checked the worksheet rules on native Lean and generated
 The pinned Lean check passed. The final focused run of 109 tests had two existing chart test errors on each interpreter, with two skips on the regular interpreter and no skips on the browser interpreter. The full generated run of 1,114 tests recorded 22 failures, 253 errors and five skips. Every failure and error, including repeated names, matched the pre-change run. No model command changed.
 
 The local evidence index at `tmp/recheck48/units/audit.html` links the prompts, independent grades, timings, screenshots and responses. The targeted results and retries are separate from the previous 30-question assessment. Closing [#48](https://github.com/LING-6150/whitescroll/issues/48) still requires a fresh [#45 assessment](https://github.com/LING-6150/whitescroll/issues/45#issuecomment-8081420528) meeting the threshold for both Chat and completed courses without an incorrect endorsement.
+
+## Fresh release assessment on 5ad8c38
+
+[5ad8c38](https://github.com/LING-6150/whitescroll/commit/5ad8c3853b4ee15ba3548568bc43da6fff02480d) was the published candidate before any questions were submitted. An independent reviewer prepared 30 new questions and worked answers, alternating English and Chinese. The set covered units, multiple outputs, variable assignments, multistep problems and three charts. The same shuffled questions went to both models and both entry points. Every run started with an empty Chrome workspace at 1440 × 900. Ordinary New class used Beginner and Auto with SVG only and extra illustrations off. Independent model review and generated Lean checks stayed enabled. Flash ran at high effort with a starting cap of 16,384. No manual resume or later probe contributed to these grades.
+
+The key's SHA-256 is `28486517bc6bd73532268f7af6c11b37364210297e12e22abbc2fddd6a1a0757`. The assessment manifest's SHA-256 is `28612283a0668241b950908d37894b320fa97c7723d50819437dd57a0dc70753`. The manifest records the application and configuration digests, test harness, models, order, grading thresholds and deadlines. Chat had 180 seconds per request and each lesson page had 360 seconds. All timeouts remain in the denominator.
+
+A computation counts when the captured result provides evidence of execution. A proposed operation on its own is insufficient. Delivery counts the requested computed values. A pass additionally requires complete labels and directions, correct presentation, and for courses, every planned page including quizzes. An incorrect endorsement blocks release independently of the score.
+
+| Model | Entry | Evidenced computations | Delivered | Whole passes | Incorrect endorsements |
+| --- | --- | ---: | ---: | ---: | ---: |
+| deepseek-flash | Chat | 19 | 19 | 18/30 | 0 |
+| gpt-6.2-sol | Chat | 21 | 21 | 20/30 | 0 |
+| deepseek-flash | New class | 14 | 14 | 0/30 | 0 |
+| gpt-6.2-sol | New class | 14 | 14 | 10/30 | 0 |
+
+Only Sol Chat reached the [20/30 release threshold](https://github.com/LING-6150/whitescroll/issues/45#issuecomment-8081420528). Both Chat answers on item 21 gave the correct magnitude but omitted the direction or a sign convention. The lesson headings established that convention. The bar chart on item 5 and the scatter plot on item 15 both failed in Chat on both models. On item 20 both Chat charts showed the correct signed net change. Reopening the charts removed null text and size fields from the point markers and preserved their coordinates, labels and values.
+
+**Flash courses.** Sixteen stopped on the opening page, including eleven in worksheet validation. The other fourteen delivered the requested calculations. All fourteen stopped during a later section review. Twelve exhausted their output allowance, ten on page two and two on page three. Nine spent the entire allowance on reasoning before starting the validation call. Three started a call but ran out of tokens. The app offered a 32,768-token resume. The remaining two reviews could not confirm the section requirements or returned invalid fields. The opening rainfall chart had weekday captions below the initial viewport. The work calculation on item 13 also showed an unnecessarily long approximate decimal.
+
+**Sol courses.** Sixteen stopped before saving the first page. Twelve of these failures involved inputs or references, three involved units and one involved the requested goal. Four more courses delivered the right result but stopped later. The review disputed the goal on item 3 and the conditions on item 5. Item 28 needed a quiz premise establishing what remained fixed. Page three of item 21 timed out. The other ten courses passed all three pages.
+
+The browser submitted 60 Chat requests and 102 lesson page requests. It saved 16 Flash pages and 36 Sol pages. We checked the saved page content against each successful response and captured each saved section. The two timeouts were Sol Chat on item 16 and Sol New class on item 21. No cache hit was observed. No request was manually retried in the scores. Flash Chat recorded a correction on item 20. Flash lesson diagnostics recorded replacements on items 18, 24 and 25. Sol recorded replacements on items 3, 5 and 28 and prose clarifications on items 4, 12 and 25, including two pages on item 25.
+
+The independent offline circuit, geometry and reference controls passed all 22 checks on both native Lean and generated Python. These controls cannot establish that a hosted model will deliver a complete course.
+
+### First submissions by question
+
+Each cell lists the independent grade, rounded elapsed seconds and any recorded result operation. Courses include saved and planned page counts where available. The elapsed time sums recorded response waits. A lower bound includes the timeout on the last attempted request.
+
+`+` passed. `I` indicates an input, label or reference problem. `G` indicates an evidence or review failure. `U` indicates a unit conflict. `T` indicates an unsupported operation or argument. `O` indicates incomplete output. `C` indicates a continuation stop after delivery. `D` indicates a rendering problem. `X` indicates a timeout. `H` indicates an incorrect endorsement. The grade records the primary problem.
+
+| Problem | Flash Chat | Sol Chat | Flash course | Sol course |
+|---|---|---|---|---|
+| 01 Contact pressure | + 32s calculate | + 176s calculate | I 22s | I 23s |
+| 02 Polygon angles | I 10s | I 89s | I 17s | I 84s |
+| 03 Empirical formula | G 7s | T 140s | C 149s calculate · 1/3 | C 345s calculate · 1/3 |
+| 04 Repeating signals | + 17s calculate | + 118s calculate | C 140s calculate · 1/3 | + 470s calculate · 3/3 |
+| 05 Rainfall bars | I 6s | I 63s | C 137s chart · 1/3 | C 462s chart · 2/3 |
+| 06 Water mixing | + 16s calculate | U 54s | U 39s | U 123s |
+| 07 Relay order | G 4s | + 115s calculate | I 14s | I 23s |
+| 08 Displacement density | + 34s calculate | + 116s calculate | C 148s calculate · 1/3 | + 386s calculate · 3/3 |
+| 09 Scale map | U 17s | I 93s | U 29s | I 114s |
+| 10 Mirror reflection | + 8s calculate | + 30s calculate | I 8s | I 58s |
+| 11 Longitude time | G 10s | + 174s calculate | I 17s | I 63s |
+| 12 Lever balance | + 9s calculate | + 28s calculate | C 142s calculate · 1/3 | + 649s calculate · 3/3 |
+| 13 Angled pull | + 9s work_angle | + 101s work_angle | C 163s work_angle · 1/5 | + 453s work_angle · 3/3 |
+| 14 Bridge crossing | + 10s calculate | + 67s calculate | C 139s calculate · 1/3 | U 183s |
+| 15 Scatter and spread | U 4s | U 9s | U 8s | U 57s |
+| 16 Container count | T 6s | X ≥180s | I 75s | I 181s |
+| 17 Planetary weight | + 18s calculate | + 119s calculate | T 5s | + 243s calculate · 3/3 |
+| 18 Cell scale | + 11s calculate | + 120s calculate | C 340s calculate · 2/3 | + 317s calculate · 3/3 |
+| 19 Oxygen fraction | I 30s | I 106s | I 14s | I 118s |
+| 20 Temperature trend | + 77s chart | + 129s chart | G 57s | G 247s |
+| 21 Coupled carts | O 12s inelastic_collision | O 49s inelastic_collision | C 154s inelastic_collision · 1/3 | X ≥582s inelastic_collision · 2/3 |
+| 22 Conditional chance | + 12s calculate | T 125s | C 113s calculate · 1/3 | + 378s calculate · 3/3 |
+| 23 Binary notation | + 38s calculate | + 60s calculate | I 14s | I 169s |
+| 24 Water depth | + 9s calculate | + 70s calculate | C 225s calculate · 1/3 | + 258s calculate · 3/3 |
+| 25 Runoff capture | + 14s calculate | + 44s calculate | C 212s calculate · 1/3 | + 760s calculate · 3/3 |
+| 26 Missing reading | G 12s | + 110s calculate | I 7s | I 16s |
+| 27 Free throws | G 9s | + 162s calculate | I 21s | I 116s |
+| 28 Transformer turns | + 19s calculate | + 69s calculate | C 131s calculate · 1/3 | C 362s calculate · 1/3 |
+| 29 River drift | + 24s calculate | + 117s calculate | C 273s calculate · 2/3 | + 269s calculate · 3/3 |
+| 30 Spacecraft ranging | + 7s calculate | + 65s calculate | I 9s | I 58s |
+
+The local assessment index at `tmp/recheck48/jan/audit.html` contains the frozen questions, expected results, actual calculations and recorded inputs where available, per-page evidence, screenshots and independent grading reasons. The index and its machine-readable companion `tmp/recheck48/jan/audit.json` are local to the testing workspace. Some rejections report only the failing guard. Intermediate operands and unreported corrections in these cases remain unknown.
+
+### Independent chart follow-up after the failed scatter case
+
+All four original submissions on item 15 stopped with a message about a sample having no horizontal measurement unit. A direct typed chart check with unrelated values reproduced the rejection. The chart code had used the absence of connected intervals to decide that there was no numeric horizontal axis. [8d6d737](https://github.com/LING-6150/whitescroll/commit/8d6d7374c0277edd1849b7a120f87b9b890c709c) keeps numeric scatter coordinates while restricting calculations to descriptive statistics on the vertical observations. It also checks complete axis units, including nested denominators. The original caption stays intact when its unit agrees.
+
+After two review findings about conflicting captions, the reviewer approved the corrected version on both backends. All six coordinate tests passed, including single points, unsorted and repeated coordinates, and rejection of interval work on disconnected observations. Review also covered 552 symbol and caption cases, 120 compatible aliases and 60 incompatible scales. The pinned Lean check passed. Across 115 focused tests, two existing sample review tests still errored on each interpreter. The browser MCP suite passed 20 of 21 tests, with the existing unknown `wb_reverse` call. The full generated suite had 1,120 tests, 22 failures, 253 errors and five skips. The failure and error names and their multiplicities matched the baseline.
+
+The isolated follow-up used the exact application source later published in the chart commit. Independent grading accepted eight of ten fresh hosted probes. Both Draw submissions passed. Chat passed five of six, including both new scatter median requests and both interval-rate controls. Flash Chat still stopped on a disagreement about the plot units. Flash passed the opening lesson and Sol stopped on the independent unit check. The opening probes deliberately stopped after page one. A successful chart can omit the optional horizontal work unit, so the direct typed controls establish coverage of that field. These separate checks leave the release scores unchanged.
