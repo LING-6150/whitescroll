@@ -376,6 +376,25 @@ export function premise_scope(need, support) {
 }
 
 /**
+ * @param {readonly string[]} lhs
+ * @param {readonly string[]} rhs
+ */
+export function quantity_comparison(lhs, rhs) {
+  return ((lhs.length === 1 && ["scalar","measured","zero"].includes(lhs[0]) && rhs.length === 1 && ["scalar","measured","zero"].includes(rhs[0])) && (lhs.length === rhs.length && lhs.every((x, i) => x === rhs[i]) || (lhs.length === 1 && ["zero"].includes(lhs[0]) || rhs.length === 1 && ["zero"].includes(rhs[0]))));
+}
+
+/**
+ * @param {readonly string[]} field
+ * @param {readonly string[]} before
+ * @param {readonly string[]} after
+ * @param {readonly string[]} original
+ * @param {readonly string[]} revised
+ */
+export function quiz_revision(field, before, after, original, revised) {
+  return (field.length === 1 && ["question","answer"].includes(field[0]) && (before.length === after.length && before.every((x, i) => x === after[i]) && (original.length === 2 && (revised.length === 2 && !(original.length === revised.length && original.every((x, i) => x === revised[i]))))));
+}
+
+/**
  * @param {readonly string[]} kind
  * @param {readonly string[]} prior
  * @param {readonly string[]} factor

@@ -144,6 +144,21 @@ def premiseScope (o : Ops L B) (need support : L) : B :=
   o.either (o.both (o.kind need ["given"]) (o.kind support ["initial", "maintained"]))
     (o.both (o.kind need ["fixed"]) (o.kind support ["maintained"]))
 
+-- Each side denotes a complete expression. An unqualified zero can be
+-- the origin of either scale. Equal classes alone do not prove equal units.
+def quantityComparison (o : Ops L B) (lhs rhs : L) : B :=
+  let valid := fun xs => o.kind xs ["scalar", "measured", "zero"]
+  o.both (o.both (valid lhs) (valid rhs))
+    (o.either (o.equal lhs rhs) (o.either (o.kind lhs ["zero"]) (o.kind rhs ["zero"])))
+
+-- A conflict confined to a quiz may replace that ordered pair exactly
+-- once in the host. The surrounding page and its assignment stay fixed.
+def quizRevision (o : Ops L B) (field before after original revised : L) : B :=
+  o.both (o.kind field ["question", "answer"])
+    (o.both (o.equal before after)
+      (o.both (o.pairCount original) (o.both (o.pairCount revised)
+        (o.negate (o.equal original revised)))))
+
 -- Display scales belong to an explicitly labelled, terminal result. They
 -- cannot justify an extra coefficient anywhere else in the calculation.
 def ratioDisplay (o : Ops L B) (kind prior factor unit step used : L) : B :=
@@ -600,6 +615,19 @@ theorem fixed_requires_maintenance (support : String) :
     premiseScope native ["fixed"] [support] = true ↔ support = "maintained" := by
   simp [premise_scope_spec]
 
+theorem quantity_comparison_spec (lhs rhs : String) :
+    quantityComparison native [lhs] [rhs] = true ↔
+      (lhs = "scalar" ∨ lhs = "measured" ∨ lhs = "zero") ∧
+      (rhs = "scalar" ∨ rhs = "measured" ∨ rhs = "zero") ∧
+      (lhs = rhs ∨ lhs = "zero" ∨ rhs = "zero") := by
+  simp [quantityComparison, native, and_assoc]
+
+theorem quiz_revision_spec (field : String) (before after original revised : Ids) :
+    quizRevision native [field] before after original revised = true ↔
+      (field = "question" ∨ field = "answer") ∧ before = after ∧
+      original.length = 2 ∧ revised.length = 2 ∧ original ≠ revised := by
+  simp [quizRevision, native]
+
 theorem ratio_display_spec (op prior factor unit step : String) (used : Ids) :
     ratioDisplay native [op] [prior] [factor] [unit] [step] used = true ↔
       (op = "multiply" ∧ prior = "divide") ∧ step ∉ used ∧
@@ -957,6 +985,10 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
   ⟨"same_ids", ["left", "right"], fun | [x,y] => some (sameIds o x y) | _ => none⟩,
   ⟨"premise_scope", ["need", "support"],
     fun | [n,s] => some (premiseScope o n s) | _ => none⟩,
+  ⟨"quantity_comparison", ["lhs", "rhs"],
+    fun | [a,b] => some (quantityComparison o a b) | _ => none⟩,
+  ⟨"quiz_revision", ["field", "before", "after", "original", "revised"],
+    fun | [f,b,a,x,y] => some (quizRevision o f b a x y) | _ => none⟩,
   ⟨"ratio_display", ["kind", "prior", "factor", "unit", "step", "used"],
     fun | [k,p,f,u,s,r] => some (ratioDisplay o k p f u s r) | _ => none⟩,
   ⟨"uniform_multiplicity", ["divisor", "counts"],

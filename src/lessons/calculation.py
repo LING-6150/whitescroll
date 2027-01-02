@@ -114,6 +114,12 @@ labels and headings. Use plain descriptions instead of numbering steps. Keep the
 subject and vocabulary. Change just one relevant condition in a hypothetical, name what
 stays fixed, then trace the consequence. Do not introduce a new mechanism or a new law
 to explain the change. Use short, direct sentences.
+Keep a measured amount separate from any unitless multiplier. Name the subject
+of each comparison explicitly. Include every necessary factor when defining a
+quantity. In a quiz, prefer one directional prediction with one short reason.
+State what is positive and what stays unchanged throughout the comparison.
+Avoid numerical thresholds, case splits or any need to recompute the original
+example. The answer should follow without knowing the original numbers.
 Prefer an inference that holds for every example satisfying the stated assumptions.
 When introducing new objects in a quiz or example, state the conditions they share.
 Keep each claimed invariant with all its necessary conditions in the same field.
@@ -704,14 +710,54 @@ def _section_context(data):
                 previous=data.get("previous", ""))
 
 
+def _qualitative_steps(raw):
+    rows = raw.get("steps")
+    if (not isinstance(rows, list) or not 2 <= len(rows) <= 6
+            or any(not isinstance(row, dict) or "say" not in row for row in rows)):
+        raise SlideError("Expected complete qualitative steps.")
+    return rows
+
+
+def _replace_quiz(raw, title, data, request, complete, dispute):
+    """Generate only a new question and answer. Never send the rejected pair to its writer."""
+    from ..engine.completeness import Missing
+    from ..planner import encode
+
+    def protected(page):
+        return [encode([title, data["topic"], _section_context(data),
+                        {k:v for k,v in page.items() if k not in ("question", "answer")}]).decode()]
+
+    rows = _qualitative_steps(raw)
+    slide_field("answer", raw.get("answer"), 250)
+    original = protected(raw)
+    gaps = Missing(instruction=(
+        "Write one new self-contained conceptual quiz in the lesson language. Keep the assigned "
+        "teaching point. Ask about one change, with a unique qualitative conclusion and a short "
+        "reason. In the question name exactly what changes and what stays fixed throughout. "
+        "State any required sign, ordering and nonzero assumptions there in plain words. "
+        "Use no digits in either text, even for signs, limits, labels or subscripts. "
+        "Use no numerical examples, new quantities, computed comparisons or evaluated factors. "
+        "Ask for a new inference beyond the retained steps and earlier quizzes. "
+        "Aim for at most 160 characters per field. "
+        + str(dispute)))
+    for key in ("question", "answer"):
+        gaps.add((key,), dict(type="string", minLength=1, maxLength=250))
+    diagnostics.replacement()
+    quiz = gaps.fill({}, request, complete, dict(request=data["topic"], title=title,
+                      section=_section_context(data), notes=raw.get("notes"), steps=rows))
+    revised = dict(raw, **{k: slide_field(k, quiz[k], 250) for k in ("question", "answer")})
+    if not guards.quiz_revision([dispute.role], original, protected(revised),
+                                [raw["question"], raw["answer"]], [revised["question"], revised["answer"]]):
+        raise SlideError("The replacement must change only the final quiz.")
+    return revised
+
+
 def _replace_prose(raw, title, data, request, complete, *, section_issue=""):
     """Keep page structure and metadata immutable. Request only the textual fields."""
     from copy import deepcopy
     from ..engine.completeness import Missing
 
-    rows = raw.get("steps")
-    if not isinstance(rows, list) or not 2 <= len(rows) <= 6:
-        raise SlideError("Expected complete qualitative steps.")
+    rows = _qualitative_steps(raw)
     recall = data["layout"] == "recall"
     speech = "spoken question" if recall else "spoken sentence"
     step_fields = dict(say=f"{speech}, 24 to 85 characters",
@@ -723,8 +769,6 @@ def _replace_prose(raw, title, data, request, complete, *, section_issue=""):
     shape = {k:v for k,v in fields.items() if k in raw}
     shape["steps"] = []
     for row in rows:
-        if not isinstance(row, dict) or "say" not in row:
-            raise SlideError("Expected complete qualitative steps.")
         shape["steps"].append({k:v for k,v in step_fields.items() if k in row})
 
     gaps = Missing(instruction=(
@@ -797,7 +841,7 @@ def _fit_replacement(prose, shape, context, request, complete):
 
 
 def review_page(raw, title, data, request, complete, trace, *, budget=None, rewritten=False):
-    from ..engine.intent_verification import ProseConflict
+    from ..engine.intent_verification import ProseConflict, QuizConflict
     from ..engine.response_review import CalculationRequired
     topic = data["topic"]
     if followup(data):
@@ -813,18 +857,29 @@ def review_page(raw, title, data, request, complete, trace, *, budget=None, rewr
         def check_section(page, *, replacement):
             diagnostics.stage("section validation")
             question = slide_field("question", page.get("question"), 250)
-            if not guards.disjoint(previous, [" ".join(question.casefold().split())]):
-                diagnostics.problem("Repeated quiz")
-                raise ProseConflict("The quiz repeats an earlier question.")
-            slide_field("answer", page.get("answer"), 250)
+            # Validate available fields before choosing the scope of a rewrite.
+            if "answer" in page:
+                slide_field("answer", page["answer"], 250)
             # Run the same provenance check as the final renderer while the
             # scoped prose replacement is still available. Keep the title fixed.
-            fields = [page.get(k) for k in ("notes", "question", "answer", "example")]
-            fields.extend(row.get(k) for row in page["steps"] for k in ("say", "label", "fact"))
+            fields = [page.get(k) for k in ("notes", "example")]
+            if "steps" in page:
+                fields.extend(row.get(k) for row in _qualitative_steps(page) for k in ("say", "label", "fact"))
             if not supplied_literals(topic, fields):
                 diagnostics.problem("Unsupported section quantity")
                 raise ProseConflict("The section adds numbers absent from the problem. "
                                     "Explain the relationship without introducing values or numbered labels.")
+            # A broader failure must take precedence over a quiz-only edit.
+            if not guards.disjoint(previous, [" ".join(question.casefold().split())]):
+                diagnostics.problem("Repeated quiz")
+                raise QuizConflict("question", "The quiz repeats an earlier question.")
+            if "steps" not in page or "answer" not in page:
+                raise SlideError("Expected complete qualitative steps and quiz.")
+            for role in ("question", "answer"):
+                if not supplied_literals(topic, [page[role]]):
+                    diagnostics.problem("Unsupported quiz " + role + " quantity")
+                    raise QuizConflict(role, "The quiz " + role + " adds a number absent from the problem. "
+                                       "Use a purely qualitative comparison without digits.")
             if budget:
                 budget.reviewing_section(page, title, rewritten=replacement)
             check_draft(page, title, topic, request, complete, trace, route=False, section=section)
@@ -846,9 +901,14 @@ def review_page(raw, title, data, request, complete, trace, *, budget=None, rewr
             # Keep the page, step count and all references fixed. The rejected
             # text is never published or used as input to its replacement.
             if trace is not None:
-                trace.update(rejectedProse=trace.get("qualitativeChecks", type(exc).__name__),
-                             proseClarifications=1)
-            fixed = _replace_prose(raw, title, data, request, complete, section_issue=problem(exc))
+                category = "ProseConflict" if isinstance(exc, ProseConflict) else type(exc).__name__
+                trace.update(rejectedProse=trace.get("qualitativeChecks", category), proseClarifications=1)
+            if isinstance(exc, QuizConflict):
+                fixed = _replace_quiz(raw, title, data, request, complete, exc)
+                if trace is not None:
+                    trace["quizReplacement"] = True
+            else:
+                fixed = _replace_prose(raw, title, data, request, complete, section_issue=problem(exc))
             try:
                 check_section(fixed, replacement=True)
             except (ProseConflict, CalculationRequired) as conflict:

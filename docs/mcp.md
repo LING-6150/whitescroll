@@ -708,6 +708,16 @@ A quotation carries a role, a range including delimiters and a speaker location.
 | `validate_response` | `whitescroll://schema/response` | `{"reading":{"language":"en","edits":[],"loops":[],"calculation":"required"}}` |
 | `validate_operands` | `whitescroll://schema/operands` | `{"reading":{"name":"Cart","initial":9,"target":0,"speed":3,"evidence":"Cart moves from 9 to 0 at speed 3."}}` |
 
+### Lesson comparison readings
+
+The lesson continuation form of `validate_response` includes `calculation` and a `comparisons` array. A reading for two visible fields could be
+
+```json
+{"reading":{"language":"en","edits":[],"loops":[],"calculation":"qualitative","comparisons":[{"field":"f1","pairs":[]},{"field":"f2","pairs":[{"left":"measured","right":"zero"}]}]}}
+```
+
+Give one row per visible field, including headings. The contract permits 1 to 40 distinct field IDs and up to eight ordered pairs per field. Use an empty list for a field without comparisons. Use `measured` for a quantity with units, `scalar` for a unitless value and `zero` for literal zero. Include both bounds of an interval. If the reading is uncertain or exceeds these limits, return `{"reading":{"status":"unclear"}}`. The tool validates the reading structure and IDs. The lesson workflow separately checks field coverage and compatibility against the actual page before accepting it.
+
 ### Relationship checks
 
 For plain, directed associations use `validate_relations` with `{"reading":{"pairs":[["a","b"]]}}`. Use triples for labels, conditions and events. To check a single interval use `validate_component` with `{"reading":{"bounds":[{"line":1,"first":"c7","last":"c10"}]}}`. For two disputed roles, `{"reading":{"selections":["r2","r3"]}}` chooses the second option in the first row and the first option in the second row. Each row has two distinct IDs in order. The application binds these IDs to the options for this call and verifies the chosen ranges.

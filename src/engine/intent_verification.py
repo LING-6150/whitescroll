@@ -753,6 +753,14 @@ class ProseConflict(GraphError):
     """A determinate, quoted conflict in a proposed qualitative explanation."""
 
 
+class QuizConflict(ProseConflict):
+    """Only the quiz pair needs replacement. The full page still requires fresh review."""
+
+    def __init__(self, role, message):
+        super().__init__(message)
+        self.role = role
+
+
 def _section_verdict(context, reading, trace):
     """Check each premise against the quiz alone, before any citation clarification."""
     roles = context["section"]["fieldRoles"]
@@ -775,9 +783,17 @@ def _section_verdict(context, reading, trace):
         # single rewrite. Unknowns and unrelated failures stay rejected.
         if (verdict["givens"] == verdict["units"] == "match"
                 and "unclear" not in (verdict["goal"], verdict["conditions"])):
-            raise ProseConflict("A quiz conclusion needs an unstated condition. In the final question "
-                                "explicitly state which quantities remain fixed during each change. "
-                                "Matching starting values alone are insufficient.")
+            message = ("A quiz conclusion needs an unstated condition. In the final question "
+                       "explicitly state which quantities remain fixed during each change. "
+                       "Matching starting values alone are insufficient.")
+            # A separate disagreement elsewhere on the page still needs the
+            # whole-section workflow. Preserve the rejected quiz's privacy.
+            quote = verdict["evidence"]
+            cited = [role for key, role in roles.items() if guards.quoted(context["fields"][key], quote)]
+            if (verdict["goal"] == verdict["conditions"] == "match"
+                    or (cited and all(role in ("question", "answer") for role in cited))):
+                raise QuizConflict("question", message)
+            raise ProseConflict(message)
         raise GraphError("The independent review could not confirm the quiz conditions.")
     return verdict
 
@@ -814,6 +830,9 @@ from constancy, continuous scalar sign changes from vector rotation. Test factor
 below, at and above unity and check reciprocal scaling. Opposite percentage changes
 need not cancel. For ranks recompute membership after a move across the group,
 even if both endpoints lie outside it. Reject false reasons for true conclusions.
+Distinguish a measured amount from its ratio to another amount. Test each
+comparison and each pronoun against the actual subject. Reject a missing
+dimensional factor or a bound applied to the wrong quantity.
 """
         goal = """Goal requires fresh qualitative teaching consistent with the title,
 direction, step order and count, and purpose, plus a distinct quiz. Reject an impossible
@@ -821,13 +840,17 @@ alternative or an answer inconsistent with its question. A prediction of equalit
 or direction alone is qualitative. A quiz is not a request for missing user data.
 In premises audit ONLY the final question and answer. Cover every conclusion
 and reason including side claims. For each required condition give a short
-description in condition and an exact answer excerpt in claim. Use need fixed
+phrase in condition (aim for 40 characters, at most 120). Copy a continuous
+excerpt of the answer into claim. Never paraphrase or join separated passages.
+If the claim is hard to isolate, copy the entire answer verbatim. Use need fixed
 when it must stay unchanged across a change, otherwise given. Classify support
 from the question alone. Use maintained for an explicit invariant or a stated
 restriction to changing only another input, initial for a stated fact without
 that guarantee, missing if absent. A common start or regular pattern within each
 state cannot establish a common parameter across states. Copy exact supporting
-words from the question in quote, empty only for missing. Include at least the
+words from the question in quote, empty only for missing. Copy the entire
+question for support that spans separate clauses. Preserve spelling, spaces,
+punctuation and language in both claim and quote. Include at least the
 premise of a conceptual answer. Return status unclear if eight rows cannot cover it.
 """
         if section.get("layout") == "recall":

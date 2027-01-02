@@ -176,6 +176,14 @@ def premise_scope(need, support):
     return ((len(need) == 1 and need[0] in ["given"] and len(support) == 1 and support[0] in ["initial","maintained"]) or (len(need) == 1 and need[0] in ["fixed"] and len(support) == 1 and support[0] in ["maintained"]))
 
 
+def quantity_comparison(lhs, rhs):
+    return ((len(lhs) == 1 and lhs[0] in ["scalar","measured","zero"] and len(rhs) == 1 and rhs[0] in ["scalar","measured","zero"]) and (lhs == rhs or (len(lhs) == 1 and lhs[0] in ["zero"] or len(rhs) == 1 and rhs[0] in ["zero"])))
+
+
+def quiz_revision(field, before, after, original, revised):
+    return (len(field) == 1 and field[0] in ["question","answer"] and (before == after and (len(original) == 2 and (len(revised) == 2 and not (original == revised)))))
+
+
 def ratio_display(kind, prior, factor, unit, step, used):
     return ((len(kind) == 1 and kind[0] in ["multiply"] and len(prior) == 1 and prior[0] in ["divide"]) and (set(step).isdisjoint(used) and ((len(factor) == 1 and factor[0] in ["100"] and len(unit) == 1 and unit[0] in ["%","％"]) or (len(factor) == 1 and factor[0] in ["1000"] and len(unit) == 1 and unit[0] in ["‰"]))))
 

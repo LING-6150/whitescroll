@@ -351,7 +351,7 @@ def verification_contract(name, component=None):
                             OPERAND_READING, contract=obj(reading={"anyOf":[*forms, UNCLEAR]}))
     if name == COMPONENT_TOOL:
         schema = COMPONENT_READING
-    elif name == RESPONSE_TOOL and component in ("language", "calculation", "clarification"):
+    elif name == RESPONSE_TOOL and component in ("language", "calculation", "comparisons", "clarification"):
         schema = RESPONSE_READING
     elif name == STATEMENT_TOOL:
         # Only the initial presentation review can raise a format dispute.
@@ -414,6 +414,8 @@ def verification_contract(name, component=None):
         selected = [row for row in selected if len(row["properties"]) == 1]
     elif name == RESPONSE_TOOL and component == "language":
         selected = [row for row in selected if "calculation" not in row["properties"]]
+    elif name == RESPONSE_TOOL and component == "calculation":
+        selected = [row for row in selected if "comparisons" not in row["properties"]]
     elif name == OPERANDS_TOOL and component == "translations":
         selected = [row for row in selected if "feet" not in row["properties"]]
     elif name == OPERANDS_TOOL and component == "chartWork":

@@ -182,8 +182,15 @@ RESPONSE_FIELDS = dict(
     edits=sequence(obj(field=text(4), replacement=text(2500)), 0, 40),
     loops=sequence(obj(id=text(4), support={"type":"string","enum":["explicit","absent"]},
                        evidence=text(256,0)), 0, graphics.MAX_NODES))
+CALCULATION_FIELDS = dict(**RESPONSE_FIELDS,
+                          calculation={"type":"string","enum":["required","qualitative","missing"]})
+# One entry per visible lesson field, with at most eight direct comparisons
+# per field. A reader that cannot cover all of them must return unclear.
+QUANTITY_KIND = {"type":"string","enum":["scalar","measured","zero"]}
+FIELD_COMPARISONS = obj(field=text(4), pairs=sequence(obj(left=QUANTITY_KIND, right=QUANTITY_KIND),0,8))
 RESPONSE_READING = obj(reading={"anyOf":[obj(**RESPONSE_FIELDS),
-    obj(**RESPONSE_FIELDS, calculation={"type":"string","enum":["required","qualitative","missing"]}),
+    obj(**CALCULATION_FIELDS),
+    obj(**CALCULATION_FIELDS, comparisons=sequence(FIELD_COMPARISONS,1,40)),
     obj(clarification=text(160), evidence=text(600)), UNCLEAR]})
 FOOT_VERTEX = obj(name=text(8), coordinates={"anyOf":[sequence(OPERAND,2,2), sequence(OPERAND,0,0)]})
 FEET = sequence(obj(point=FOOT_VERTEX, first=FOOT_VERTEX, second=FOOT_VERTEX, footName=text(8)),1,4)
@@ -470,7 +477,8 @@ def reading_tool(description, schema, *, contract=None, relations=None):
         elif schema is RESPONSE_READING:
             if not data["language"].strip():
                 raise ValueError("Specify the requested response language.")
-            for rows, key in ((data["edits"], "field"), (data["loops"], "id")):
+            for rows, key in ((data["edits"], "field"), (data["loops"], "id"),
+                              (data.get("comparisons", []), "field")):
                 ids = {row[key] for row in rows}
                 if len(ids) != len(rows) or any(not k.strip() for k in ids):
                     raise ValueError("Use each review ID once.")

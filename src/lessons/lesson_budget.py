@@ -63,6 +63,7 @@ class LessonBudget:
             # A replacement writer or a different stage may have started
             # since the last review. Never resurrect a rejected proposal.
             if self.current[1:3] not in (("validate_response", "calculation"),
+                                         ("validate_response", "comparisons"),
                                          ("validate_statement", "sectionVerdict")):
                 self._section = None
             count = self.counts.get(self.current, 0)

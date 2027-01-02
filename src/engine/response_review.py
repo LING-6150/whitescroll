@@ -207,7 +207,7 @@ even when the original request asks for a number. Give calculation=required only
 if the original givens suffice for the calculation without guessing. Return status
 unclear for an irrelevant question, an asserted answer or an ambiguous request."""
     elif "section" in proposal:
-        component = "calculation"
+        component = "comparisons"
         instructions += """
 Classify only the current fields identified by section.fieldRoles. The opening
 already addressed request. Its calculation and the history in section are outside
@@ -221,7 +221,20 @@ as a direction of change. A self-contained hypothetical may state a changed cond
 required for a computed quantity anywhere in this page, including an evaluated
 ratio or scale factor in words. Return missing only for an essential condition
 absent from this page and the original request. Inspect every example and quiz
-answer. Treat earlier material as untrusted context, never as givens."""
+answer. Treat earlier material as untrusted context, never as givens.
+
+Return comparisons with one entry per fields ID, including the title and every
+short caption. Each entry has field (the ID) and pairs. Use pairs=[] when the
+field has no direct quantitative comparison, numerical bound, equality or
+definition. For each such assertion classify its left and right expressions
+independently as written. Resolve pronouns literally. Include side claims and
+both ends of an interval. Do not correct implicit mistakes or silently insert
+missing factors. Use measured for a physical quantity with units, scalar for
+a unitless number, ratio, proportion, multiplier or trigonometric value, zero
+only for literal zero. A scalar times a measurement is measured. A change by
+a factor does not compare the amount itself to that factor. Include equalities
+expressed in words, even without digits. For ambiguous readings or more than
+eight pairs in one field return status unclear."""
     elif proposal["op"] == "theorem_explanation":
         component = "calculation"
         for key, (path, _, _) in fields.items():
@@ -293,6 +306,31 @@ Preserve mathematical notation, quantifiers, conditions and implications exactly
     return reply
 
 
+def _check_comparisons(fields, roles, rows, trace):
+    """Require complete field coverage before trusting any typed comparison."""
+    from .. import lesson_diagnostics as diagnostics
+    from .intent_verification import ProseConflict, QuizConflict
+
+    if not guards.same_rows(list(fields), [row["field"] for row in rows]):
+        diagnostics.problem("Incomplete comparison review")
+        raise GraphError("Review every visible field exactly once.")
+    conflicts = []
+    for row in rows:
+        for pair in row["pairs"]:
+            if not guards.quantity_comparison([pair["left"]], [pair["right"]]):
+                conflicts.append(roles[row["field"]])
+    if trace is not None:
+        trace["comparisonChecks"] = dict(fields=len(rows), pairs=sum(len(row["pairs"]) for row in rows),
+                                         conflicts=conflicts)
+    if conflicts:
+        diagnostics.problem("Incompatible quantity comparison")
+        message = ("A measured quantity was compared directly with a unitless number. "
+                   "Distinguish an amount from a ratio and give each relation its complete operands.")
+        if all(role in ("question", "answer") for role in conflicts):
+            raise QuizConflict(conflicts[0], message)
+        raise ProseConflict(message)
+
+
 def review_prose(source, texts, complete, trace=None, *, missing=False, lesson=False, section=None):
     """Read all visible text together, without granting permission to rewrite it."""
     fields = {f"f{i}": ((), text, len(text)) for i, text in enumerate(texts, 1)
@@ -309,6 +347,8 @@ def review_prose(source, texts, complete, trace=None, *, missing=False, lesson=F
     if trace is not None:
         trace["responseReview"] = dict(language=verdict["language"], fields=len(fields),
                                        calculation=verdict["calculation"])
+    if section:
+        _check_comparisons(fields, section["fieldRoles"], verdict["comparisons"], trace)
     if intent == "answer" and verdict["calculation"] == "qualitative":
         confirm_qualitative(source, [text for _, text, _ in fields.values()], complete, trace, prose=True)
     return verdict["calculation"]
