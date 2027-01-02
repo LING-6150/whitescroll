@@ -7,22 +7,14 @@ import Formulas
 namespace Numerical
 open Formulas
 
-private def a := Poly.slot 0
-private def b := Poly.slot 1
-private def c := Poly.slot 2
-private def d := Poly.slot 3
+open Formulas.Declarations
 
-private def val (key symbol : String) (unit := "") : Input := ⟨key, symbol, unit, .signed⟩
-private def pos (key symbol : String) (unit := "") : Input := ⟨key, symbol, unit, .positive⟩
-private def nn (key symbol : String) (unit := "") : Input := ⟨key, symbol, unit, .nonnegative⟩
-private def count (key symbol : String) : Input := ⟨key, symbol, "", .count⟩
-private def beta (key symbol : String) : Input := ⟨key, symbol, "", .beta⟩
 private def angle := nn "angleDeg" "θ" "°"
 private def time := nn "seconds" "t" "s"
 private def gravity := pos "gravityMps2" "g" "m/s²"
 private def years := nn "years" "t" "yr"
 private def rate := val "annualRate" "r" "1/yr"
-private def population : Input := ⟨"population", "N₀", "", .index⟩
+private def population := index "population" "N₀"
 private def bounded (x limit : Poly) := [Check.le (0-limit) x, Check.le x limit]
 
 /- A worksheet must admit its operands before evaluation. Afterwards check
@@ -33,8 +25,6 @@ structure Kernel where
   input : Contract
   outputs : List Domain
   limits : List Check
-
-private def sq (x : Poly) := x * x
 
 -- Closed algebraic bounds on floating results allow a relative 10⁻¹²
 -- margin. The declared domains themselves, including probabilities, are exact.
@@ -76,7 +66,6 @@ theorem display_checked (k : Kernel) (xs : List Std.Internal.Rat)
   exact Or.inr (List.mem_map.mpr ⟨i, List.mem_range.mpr hi, rfl⟩)
 
 -- Inputs occupy slots a through d. Additional slots hold the longer tuples.
-private def e := Poly.slot 4
 
 def classical := [
   kernel "pendulum_period" [.positive] [pos "lengthM" "L" "m", gravity]
@@ -225,18 +214,12 @@ def validate (exact : List Contract) : Except String Unit := do
   for entry in kernels do
     let k := entry.input
     let n := k.inputs.length + entry.outputs.length
-    unless entry.outputs.length > 0 && entry.outputs.length ≤ 3 &&
+    unless validOutputCount entry.outputs.length &&
         (entry.limits.flatMap Check.slots).all (· < n) &&
         entry.limits.all (fun check => check.slots.any (· ≥ k.inputs.length)) do
       throw ("Invalid numerical output contract " ++ k.name)
-    unless k.lengths.eraseDups == k.lengths && k.lengths.isEmpty == k.powers.isEmpty &&
-        (k.powers.isEmpty || k.powers.length == entry.outputs.length) &&
-        k.lengths.all (fun key => k.inputs.any (fun i => i.name == key && i.unit == "")) &&
-        k.powers.all (· ≤ 2) do throw ("Invalid shared length scale " ++ k.name)
-    let keys := k.inputs.map Input.name
-    unless keys.length > 0 && keys.length ≤ 8 && keys.eraseDups == keys &&
-        (k.checks.flatMap Check.slots).all (· < keys.length) do
-      throw ("Invalid numerical contract " ++ k.name)
+    k.validateLengths entry.outputs.length
+    unless k.validInputs do throw ("Invalid numerical contract " ++ k.name)
 
 private def table (name function : String) (select : Kernel → Contract) : String := Id.run do
   let mut data := name ++ " = {\n"

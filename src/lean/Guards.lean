@@ -23,9 +23,12 @@ def primitiveKinds := ["art", "text", "box", "circle", "arrow", "pen", "link"]
 def savedKinds := primitiveKinds ++ ["marker", "note", "bar", "dot", "node", "curve",
   "title", "label", "equation", "hub", "vector", "card", "picture"]
 def selectableKinds := savedKinds ++ ["followup"]
+def statementAxes := ["goal", "givens", "conditions", "units"]
+def quizFields := ["question", "answer"]
 
 structure Ops (L B : Type) where
   nonSwitch : L
+  quiz : L
   both : B → B → B
   either : B → B → B
   subset : L → L → B
@@ -174,10 +177,15 @@ def meanWeight (o : Ops L B) (role named coefficient : L) : B :=
   o.both (o.kind role ["coefficient", "share"])
     (o.both (o.both (o.single named) (o.distinct named)) (o.equal named coefficient))
 
+-- All observed conflicts must be localized. Repeated references to
+-- either quiz field are allowed, but an empty list provides no evidence.
+def quizOnly (o : Ops L B) (roles : L) : B :=
+  o.both (o.single (o.first roles)) (o.subset roles o.quiz)
+
 -- A conflict confined to a quiz may replace that ordered pair exactly
 -- once in the host. The surrounding page and its assignment stay fixed.
 def quizRevision (o : Ops L B) (field before after original revised : L) : B :=
-  o.both (o.kind field ["question", "answer"])
+  o.both (o.kind field quizFields)
     (o.both (o.equal before after)
       (o.both (o.pairCount original) (o.both (o.pairCount revised)
         (o.negate (o.equal original revised)))))
@@ -379,6 +387,7 @@ abbrev Ids := List String
 
 def native : Ops Ids Bool where
   nonSwitch := nonSwitchRoles
+  quiz := quizFields
   both := (· && ·)
   either := (· || ·)
   subset xs ys := decide (xs ⊆ ys)
@@ -674,11 +683,15 @@ theorem mean_weight_spec (role named coefficient : String) :
       (role = "coefficient" ∨ role = "share") ∧ named = coefficient := by
   simp [meanWeight, native]
 
+theorem quiz_only_spec (roles : Ids) :
+    quizOnly native roles = true ↔ roles ≠ [] ∧ roles ⊆ quizFields := by
+  cases roles <;> simp [quizOnly, native]
+
 theorem quiz_revision_spec (field : String) (before after original revised : Ids) :
     quizRevision native [field] before after original revised = true ↔
       (field = "question" ∨ field = "answer") ∧ before = after ∧
       original.length = 2 ∧ revised.length = 2 ∧ original ≠ revised := by
-  simp [quizRevision, native]
+  simp [quizRevision, quizFields, native]
 
 theorem ratio_display_spec (op prior factor unit step : String) (used : Ids) :
     ratioDisplay native [op] [prior] [factor] [unit] [step] used = true ↔
@@ -962,137 +975,111 @@ theorem no_inference_with_switch (nodes typed roles : Ids)
     simpa [native] using (Bool.and_eq_true_iff.mp valid).2
   exact fun h => (by decide : "switch" ∉ nonSwitchRoles) (allowed h)
 
+-- The parameter list fixes the type of the curried predicate. Both
+-- native dispatch and code generation consume it in that same order.
+def Predicate (L B : Type) : List String → Type
+  | [] => B
+  | _ :: rest => L → Predicate L B rest
+
+def invoke : (params : List String) → Predicate L B params → List L → Option B
+  | [], result, [] => some result
+  | _ :: rest, f, x :: xs => invoke rest (f x) xs
+  | _, _, _ => none
+
+theorem invoke_arity (params : List String) (f : Predicate L B params) (args : List L) :
+    (invoke params f args).isSome = true ↔ args.length = params.length := by
+  induction params generalizing args with
+  | nil => cases args <;> simp [invoke]
+  | cons p ps ih => cases args <;> simp [invoke, ih]
+
 structure Rule (L B : Type) where
   name : String
   params : List String
-  apply : List L → Option B
+  predicate : Predicate L B params
+
+def Rule.apply (r : Rule L B) := invoke r.params r.predicate
 
 def catalogue (o : Ops L B) : List (Rule L B) := [
-  ⟨"object_kind", ["scope", "tag"], fun | [s,t] => some (objectKind o s t) | _ => none⟩,
+  ⟨"object_kind", ["scope", "tag"], objectKind o⟩,
   ⟨"recognized_marks", ["shapes", "texts", "edges", "bodies", "captions", "connectors"],
-    fun | [s,t,e,b,c,k] => some (recognizedMarks o s t e b c k) | _ => none⟩,
+    recognizedMarks o⟩,
   ⟨"pending_captions", ["shapes", "texts", "edges", "bodies", "captions", "connectors", "pending"],
-    fun | [s,t,e,b,c,k,p] => some (pendingCaptions o s t e b c k p) | _ => none⟩,
-  ⟨"explanation", ["status", "visible", "cited"],
-    fun | [s,v,c] => some (explanation o s v c) | _ => none⟩,
-  ⟨"more_givens", ["available", "used"],
-    fun | [a,b] => some (moreGivens o a b) | _ => none⟩,
-  ⟨"incomplete_goal", ["goal", "givens", "conditions", "units", "available", "used"],
-    fun | [g,v,c,u,a,b] => some (incompleteGoal o g v c u a b) | _ => none⟩,
-  ⟨"continued_steps", ["original", "retained", "extra", "prior", "used"],
-    fun | [a,b,e,p,u] => some (continuedSteps o a b e p u) | _ => none⟩,
-  ⟨"same_boundary", ["left", "right"],
-    fun | [l,r] => some (sameBoundary o l r) | _ => none⟩,
-  ⟨"plain_link", ["kind", "display"],
-    fun | [k,d] => some (plainLink o k d) | _ => none⟩,
-  ⟨"separate_link", ["ownership", "kind", "display"],
-    fun | [a,k,d] => some (separateLink o a k d) | _ => none⟩,
-  ⟨"display_evidence", ["display", "excerpt"],
-    fun | [d,q] => some (displayEvidence o d q) | _ => none⟩,
-  ⟨"inline_stop", ["node", "incoming", "outgoing", "keep"],
-    fun | [n,i,j,k] => some (inlineStop o n i j k) | _ => none⟩,
-  ⟨"scoped_partition", ["scope", "direct", "shared"],
-    fun | [s,d,h] => some (scopedPartition o s d h) | _ => none⟩,
-  ⟨"bound_references", ["declared", "refs"],
-    fun | [d,r] => some (boundReferences o d r) | _ => none⟩,
-  ⟨"theorem_outline", ["status", "sections", "ideas"],
-    fun | [s,t,i] => some (theoremOutline o s t i) | _ => none⟩,
-  ⟨"placement_text", ["target"], fun | [t] => some (placementText o t) | _ => none⟩,
-  ⟨"placement_pair", ["target", "reference"],
-    fun | [t,a] => some (placementPair o t a) | _ => none⟩,
-  ⟨"card_schedule", ["layout", "steps", "cards"],
-    fun | [l,s,c] => some (cardSchedule o l s c) | _ => none⟩,
-  ⟨"edit_list", ["action", "edits"],
-    fun | [a,e] => some (editList o a e) | _ => none⟩,
-  ⟨"result_binding", ["issued", "displayed", "inputs"],
-    fun | [i,d,a] => some (resultBinding o i d a) | _ => none⟩,
-  ⟨"confirmation", ["before", "after", "requested", "witness", "projected"],
-    fun | [a,b,r,w,p] => some (confirmation o a b r w p) | _ => none⟩,
+    pendingCaptions o⟩,
+  ⟨"explanation", ["status", "visible", "cited"], explanation o⟩,
+  ⟨"more_givens", ["available", "used"], moreGivens o⟩,
+  ⟨"incomplete_goal", (statementAxes ++ ["available", "used"]), incompleteGoal o⟩,
+  ⟨"continued_steps", ["original", "retained", "extra", "prior", "used"], continuedSteps o⟩,
+  ⟨"same_boundary", ["left", "right"], sameBoundary o⟩,
+  ⟨"plain_link", ["kind", "display"], plainLink o⟩,
+  ⟨"separate_link", ["ownership", "kind", "display"], separateLink o⟩,
+  ⟨"display_evidence", ["display", "excerpt"], displayEvidence o⟩,
+  ⟨"inline_stop", ["node", "incoming", "outgoing", "keep"], inlineStop o⟩,
+  ⟨"scoped_partition", ["scope", "direct", "shared"], scopedPartition o⟩,
+  ⟨"bound_references", ["declared", "refs"], boundReferences o⟩,
+  ⟨"theorem_outline", ["status", "sections", "ideas"], theoremOutline o⟩,
+  ⟨"placement_text", ["target"], placementText o⟩,
+  ⟨"placement_pair", ["target", "reference"], placementPair o⟩,
+  ⟨"card_schedule", ["layout", "steps", "cards"], cardSchedule o⟩,
+  ⟨"edit_list", ["action", "edits"], editList o⟩,
+  ⟨"result_binding", ["issued", "displayed", "inputs"], resultBinding o⟩,
+  ⟨"confirmation", ["before", "after", "requested", "witness", "projected"], confirmation o⟩,
   ⟨"confirmed_subset", ["candidates", "optional", "omitted", "requested", "witness", "kept"],
-    fun | [c,a,d,r,w,p] => some (confirmedSubset o c a d r w p) | _ => none⟩,
-  ⟨"reviewed", ["before", "after", "requested", "witness", "verdicts"],
-    fun | [a,b,r,w,v] => some (reviewed o a b r w v) | _ => none⟩,
+    confirmedSubset o⟩,
+  ⟨"reviewed", ["before", "after", "requested", "witness", "verdicts"], reviewed o⟩,
   ⟨"caption_groups", ["subjects", "classified", "repeated", "roles", "within_source"],
-    fun | [s,c,r,g,w] => some (captionGroups o s c r g w) | _ => none⟩,
-  ⟨"mark_display", ["subjects", "styled", "visible", "assessed"],
-    fun | [s,d,v,a] => some (markDisplay o s d v a) | _ => none⟩,
-  ⟨"distinct_ids", ["ids"], fun | [xs] => some (o.distinct xs) | _ => none⟩,
-  ⟨"path_labels", ["labels"], fun | [xs] => some (o.bounded pathLabelLimit xs) | _ => none⟩,
-  ⟨"stage_labels", ["labels"], fun | [xs] => some (o.bounded stageLabelLimit xs) | _ => none⟩,
-  ⟨"one_target", ["targets"], fun | [xs] => some (oneTarget o xs) | _ => none⟩,
-  ⟨"redundant_tag", ["keys", "tag", "payload"],
-    fun | [k,t,p] => some (redundantTag o k t p) | _ => none⟩,
-  ⟨"shared_junction", ["roles", "contacts", "before", "after"],
-    fun | [r,c,b,a] => some (sharedJunction o r c b a) | _ => none⟩,
-  ⟨"uncertain_reading", ["fields", "status"], fun | [fs, s] => some (uncertainReading o fs s) | _ => none⟩,
-  ⟨"series_names", ["names"], fun | [xs] => some (o.bounded seriesNameLimit xs) | _ => none⟩,
-  ⟨"word_apostrophe", ["mark", "left", "right"],
-    fun | [m,l,r] => some (wordApostrophe o m l r) | _ => none⟩,
-  ⟨"passage_frame", ["pair", "mode"], fun | [p,m] => some (passageFrame o p m) | _ => none⟩,
-  ⟨"caption_frame", ["pair", "body", "confirmed"],
-    fun | [p,b,c] => some (captionFrame o p b c) | _ => none⟩,
-  ⟨"sketch_captions", ["captions"], fun | [xs] => some (o.bounded sketchCaptionLimit xs) | _ => none⟩,
-  ⟨"axis_labels", ["labels"], fun | [xs] => some (o.bounded axisLabelLimit xs) | _ => none⟩,
-  ⟨"framing", ["views"], fun | [xs] => some (framing o xs) | _ => none⟩,
-  ⟨"same_ids", ["left", "right"], fun | [x,y] => some (sameIds o x y) | _ => none⟩,
-  ⟨"premise_scope", ["need", "support"],
-    fun | [n,s] => some (premiseScope o n s) | _ => none⟩,
-  ⟨"quantity_comparison", ["lhs", "rhs"],
-    fun | [a,b] => some (quantityComparison o a b) | _ => none⟩,
-  ⟨"scale_trend", ["sign", "factor", "trend"],
-    fun | [s,f,t] => some (scaleTrend o s f t) | _ => none⟩,
-  ⟨"mean_weight", ["role", "named", "coefficient"],
-    fun | [r,n,c] => some (meanWeight o r n c) | _ => none⟩,
-  ⟨"quiz_revision", ["field", "before", "after", "original", "revised"],
-    fun | [f,b,a,x,y] => some (quizRevision o f b a x y) | _ => none⟩,
-  ⟨"ratio_display", ["kind", "prior", "factor", "unit", "step", "used"],
-    fun | [k,p,f,u,s,r] => some (ratioDisplay o k p f u s r) | _ => none⟩,
-  ⟨"uniform_multiplicity", ["divisor", "counts"],
-    fun | [d,c] => some (uniformMultiplicity o d c) | _ => none⟩,
+    captionGroups o⟩,
+  ⟨"mark_display", ["subjects", "styled", "visible", "assessed"], markDisplay o⟩,
+  ⟨"distinct_ids", ["ids"], o.distinct⟩,
+  ⟨"path_labels", ["labels"], o.bounded pathLabelLimit⟩,
+  ⟨"stage_labels", ["labels"], o.bounded stageLabelLimit⟩,
+  ⟨"one_target", ["targets"], oneTarget o⟩,
+  ⟨"redundant_tag", ["keys", "tag", "payload"], redundantTag o⟩,
+  ⟨"shared_junction", ["roles", "contacts", "before", "after"], sharedJunction o⟩,
+  ⟨"uncertain_reading", ["fields", "status"], uncertainReading o⟩,
+  ⟨"series_names", ["names"], o.bounded seriesNameLimit⟩,
+  ⟨"word_apostrophe", ["mark", "left", "right"], wordApostrophe o⟩,
+  ⟨"passage_frame", ["pair", "mode"], passageFrame o⟩,
+  ⟨"caption_frame", ["pair", "body", "confirmed"], captionFrame o⟩,
+  ⟨"sketch_captions", ["captions"], o.bounded sketchCaptionLimit⟩,
+  ⟨"axis_labels", ["labels"], o.bounded axisLabelLimit⟩,
+  ⟨"framing", ["views"], framing o⟩,
+  ⟨"same_ids", ["left", "right"], sameIds o⟩,
+  ⟨"premise_scope", ["need", "support"], premiseScope o⟩,
+  ⟨"quantity_comparison", ["lhs", "rhs"], quantityComparison o⟩,
+  ⟨"scale_trend", ["sign", "factor", "trend"], scaleTrend o⟩,
+  ⟨"mean_weight", ["role", "named", "coefficient"], meanWeight o⟩,
+  ⟨"quiz_only", ["roles"], quizOnly o⟩,
+  ⟨"quiz_revision", ["field", "before", "after", "original", "revised"], quizRevision o⟩,
+  ⟨"ratio_display", ["kind", "prior", "factor", "unit", "step", "used"], ratioDisplay o⟩,
+  ⟨"uniform_multiplicity", ["divisor", "counts"], uniformMultiplicity o⟩,
   ⟨"role_projection", ["slots", "declared", "facts", "witness", "requested", "shown"],
-    fun | [s,d,f,w,r,v] => some (roleProjection o s d f w r v) | _ => none⟩,
-  ⟨"result_coverage", ["steps", "used", "names", "outputs"],
-    fun | [s,u,n,r] => some (resultCoverage o s u n r) | _ => none⟩,
-  ⟨"stage_vertex", ["proposed", "endpoint", "delta"],
-    fun | [p,f,d] => some (stageVertex o p f d) | _ => none⟩,
-  ⟨"selection", ["names", "selected"], fun | [x,y] => some (selection o x y) | _ => none⟩,
-  ⟨"switch_change", ["switches", "target", "before", "after", "requested"],
-    fun | [s,t,b,a,r] => some (switchChange o s t b a r) | _ => none⟩,
-  ⟨"mark_direction", ["kind","mode"], fun | [k,m] => some (markDirection o k m) | _ => none⟩,
-  ⟨"permutation", ["names", "order"], fun | [x,y] => some (permutation o x y) | _ => none⟩,
-  ⟨"disjoint", ["left", "right"], fun | [x,y] => some (o.apart x y) | _ => none⟩,
-  ⟨"branching", ["neighbors"], fun | [xs] => some (o.branches xs) | _ => none⟩,
-  ⟨"no_switch", ["nodes", "typed", "roles"],
-    fun | [x,y,z] => some (noSwitch o x y z) | _ => none⟩,
-  ⟨"terminals", ["starts", "ends"], fun | [x,y] => some (terminals o x y) | _ => none⟩,
-  ⟨"distribution", ["starts", "ends", "upstream", "blocked"],
-    fun | [s,e,u,b] => some (distribution o s e u b) | _ => none⟩,
-  ⟨"open_transport", ["starts","ends","tails","heads","blocked","paths","legs","edges"],
-    fun | [s,e,t,h,b,p,l,v] => some (openTransport o s e t h b p l v) | _ => none⟩,
-  ⟨"annotation_cover", ["plain","quotes","openings","others","ranges","visible"],
-    fun | [p,q,a,b,c,v] => some (annotationCover o p q a b c v) | _ => none⟩,
-  ⟨"polarity", ["starts", "ends", "positive", "negative"],
-    fun | [x,y,p,n] => some (polarity o x y p n) | _ => none⟩,
-  ⟨"circuit_partition", ["declared", "feed", "branches", "tail"],
-    fun | [d,f,b,t] => some (circuitPartition o d f b t) | _ => none⟩,
-  ⟨"route_cover", ["nodes", "stops", "edges", "legs", "trips", "colors"],
-    fun | [n,s,e,l,t,c] => some (routeCover o n s e l t c) | _ => none⟩,
-  ⟨"powered_on_path", ["path", "blocked", "device"],
-    fun | [p,b,d] => some (poweredOnPath o p b d) | _ => none⟩,
-  ⟨"parallel_resistors", ["starts", "roles", "blocked"],
-    fun | [s,r,b] => some (parallelResistors o s r b) | _ => none⟩,
-  ⟨"loaded_branch", ["branch", "devices"],
-    fun | [b,d] => some (loadedBranch o b d) | _ => none⟩,
-  ⟨"simple_edges", ["forward", "reverse", "requirements"],
-    fun | [f,r,c] => some (simpleEdges o f r c) | _ => none⟩,
-  ⟨"ordered_rows", ["observed", "expected"],
-    fun | [a,b] => some (compareRows o a b true) | _ => none⟩,
-  ⟨"plot_series", ["observed", "source", "displayed"],
-    fun | [v,s,d] => some (plotSeries o v s d) | _ => none⟩,
-  ⟨"same_rows", ["observed", "expected"],
-    fun | [a,b] => some (sameRows o a b) | _ => none⟩,
-  ⟨"loads", ["devices", "declared", "rated"],
-    fun | [x,y,z] => some (loads o x y z) | _ => none⟩
+    roleProjection o⟩,
+  ⟨"result_coverage", ["steps", "used", "names", "outputs"], resultCoverage o⟩,
+  ⟨"stage_vertex", ["proposed", "endpoint", "delta"], stageVertex o⟩,
+  ⟨"selection", ["names", "selected"], selection o⟩,
+  ⟨"switch_change", ["switches", "target", "before", "after", "requested"], switchChange o⟩,
+  ⟨"mark_direction", ["kind", "mode"], markDirection o⟩,
+  ⟨"permutation", ["names", "order"], permutation o⟩,
+  ⟨"disjoint", ["left", "right"], o.apart⟩,
+  ⟨"branching", ["neighbors"], o.branches⟩,
+  ⟨"no_switch", ["nodes", "typed", "roles"], noSwitch o⟩,
+  ⟨"terminals", ["starts", "ends"], terminals o⟩,
+  ⟨"distribution", ["starts", "ends", "upstream", "blocked"], distribution o⟩,
+  ⟨"open_transport", ["starts", "ends", "tails", "heads", "blocked", "paths", "legs", "edges"],
+    openTransport o⟩,
+  ⟨"annotation_cover", ["plain", "quotes", "openings", "others", "ranges", "visible"],
+    annotationCover o⟩,
+  ⟨"polarity", ["starts", "ends", "positive", "negative"], polarity o⟩,
+  ⟨"circuit_partition", ["declared", "feed", "branches", "tail"], circuitPartition o⟩,
+  ⟨"route_cover", ["nodes", "stops", "edges", "legs", "trips", "colors"], routeCover o⟩,
+  ⟨"powered_on_path", ["path", "blocked", "device"], poweredOnPath o⟩,
+  ⟨"parallel_resistors", ["starts", "roles", "blocked"], parallelResistors o⟩,
+  ⟨"loaded_branch", ["branch", "devices"], loadedBranch o⟩,
+  ⟨"simple_edges", ["forward", "reverse", "requirements"], simpleEdges o⟩,
+  ⟨"ordered_rows", ["observed", "expected"], fun a b => compareRows o a b true⟩,
+  ⟨"plot_series", ["observed", "source", "displayed"], plotSeries o⟩,
+  ⟨"same_rows", ["observed", "expected"], sameRows o⟩,
+  ⟨"loads", ["devices", "declared", "rated"], loads o⟩
 ]
 
 def check (name : String) (args : List Ids) : Except String Bool := do
@@ -1101,6 +1088,7 @@ def check (name : String) (args : List Ids) : Except String Bool := do
   return result
 
 def pythonOps : Ops String String where
+  quiz := "QUIZ_FIELDS"
   nonSwitch := "NON_SWITCH_ROLES"
   both a b := "(" ++ a ++ " and " ++ b ++ ")"
   either a b := "(" ++ a ++ " or " ++ b ++ ")"
@@ -1123,6 +1111,7 @@ def pythonOps : Ops String String where
   kind a kinds := "len(" ++ a ++ ") == 1 and " ++ a ++ "[0] in " ++ (Lean.toJson kinds).compress
 
 def browserOps : Ops String String where
+  quiz := "QUIZ_FIELDS"
   nonSwitch := "NON_SWITCH_ROLES"
   both a b := "(" ++ a ++ " && " ++ b ++ ")"
   either a b := "(" ++ a ++ " || " ++ b ++ ")"
@@ -1153,13 +1142,18 @@ def emit (browser : Bool) : Except String String := do
     let value := name ++ " = " ++ toString n
     result := result ++ if browser then "export const " ++ value ++ ";\n" else value ++ "\n"
   for (name, values) in [("COMPONENTS", components), ("DEVICES", devices),
+      ("STATEMENT_AXES", statementAxes), ("QUIZ_FIELDS", quizFields),
       ("SELECTABLE_KINDS", selectableKinds),
       ("NON_SWITCH_ROLES", nonSwitchRoles), ("FIRST_VIEWS", firstViews), ("STEP_VIEWS", views)] do
     let items := String.intercalate ", " (values.map fun v => "\"" ++ v ++ "\"")
     result := result ++ if browser then
       "export const " ++ name ++ " = Object.freeze([" ++ items ++ "]);\n"
     else name ++ " = (" ++ items ++ ")\n"
-  for rule in catalogue (if browser then browserOps else pythonOps) do
+  let rules := catalogue (if browser then browserOps else pythonOps)
+  let names := rules.map Rule.name
+  unless names.eraseDups == names do throw "Duplicate guard name"
+  for rule in rules do
+    unless rule.params.eraseDups == rule.params do throw ("Duplicate parameter of " ++ rule.name)
     let some body := rule.apply rule.params | throw ("Invalid parameters of " ++ rule.name)
     let signature := rule.name ++ "(" ++ String.intercalate ", " rule.params ++ ")"
     if browser then

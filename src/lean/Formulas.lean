@@ -70,6 +70,28 @@ structure Input where
   unit : String
   domain : Domain := .signed
 
+-- Shared operand slots and constructors for exact and numerical worksheets.
+namespace Declarations
+
+def a := Poly.slot 0
+def b := Poly.slot 1
+def c := Poly.slot 2
+def d := Poly.slot 3
+def e := Poly.slot 4
+def f := Poly.slot 5
+
+def val (key symbol : String) (unit := "") : Input := ⟨key, symbol, unit, .signed⟩
+def pos (key symbol : String) (unit := "") : Input := ⟨key, symbol, unit, .positive⟩
+def nn (key symbol : String) (unit := "") : Input := ⟨key, symbol, unit, .nonnegative⟩
+def count (key symbol : String) : Input := ⟨key, symbol, "", .count⟩
+def index (key symbol : String) : Input := ⟨key, symbol, "", .index⟩
+def prob (key symbol : String) : Input := ⟨key, symbol, "", .probability⟩
+def beta (key symbol : String) : Input := ⟨key, symbol, "", .beta⟩
+
+def sq {A : Type} [Mul A] (x : A) := x*x
+
+end Declarations
+
 def Domain.checks (x : Poly) : Domain → List Check
   | .signed => []
   | .positive => [.lt 0 x]
@@ -180,22 +202,30 @@ def Check.slots : Check → List Nat
 
 -- The public worksheet format allows eight inputs. Three outputs fit its
 -- bounded board and comparison steps. Reject bad declarations at generation.
+def Contract.validInputs (c : Contract) : Bool :=
+  let names := c.inputs.map Input.name
+  names.length > 0 && names.length ≤ 8 && names.eraseDups == names &&
+    (c.checks.flatMap Check.slots).all (· < names.length)
+
+def validOutputCount (n : Nat) : Bool := 0 < n && n ≤ 3
+
+def Contract.validateLengths (c : Contract) (outputs : Nat) : Except String Unit := do
+  unless c.lengths.eraseDups == c.lengths && c.lengths.isEmpty == c.powers.isEmpty &&
+      (c.powers.isEmpty || c.powers.length == outputs) &&
+      c.lengths.all (fun key => c.inputs.any (fun i => i.name == key && i.unit == "")) &&
+      c.powers.all (· ≤ 2) do throw ("Invalid shared length scale " ++ c.name)
+
 def validate (db : Database) : Except String Unit := do
   let laws := db.flatMap Prod.snd
   unless (laws.map Law.name).eraseDups.length == laws.length do throw "Duplicate law"
   for l in laws do
-    let names := l.inputs.map Input.name
+    let c := l.contract
     let symbols := l.inputs.map Input.symbol
     let refs := l.outputs.flatMap fun r =>
       r.numerator.slots ++ r.divisor.slots ++ r.root.slots ++ r.rootDivisor.slots
-    unless l.lengths.eraseDups == l.lengths && l.lengths.isEmpty == l.powers.isEmpty &&
-        (l.powers.isEmpty || l.powers.length == l.outputs.length) &&
-        l.lengths.all (fun key => l.inputs.any (fun i => i.name == key && i.unit == "")) &&
-        l.powers.all (· ≤ 2) do throw ("Invalid shared length scale " ++ l.name)
-    unless names.length > 0 && names.length ≤ 8 && names.eraseDups == names &&
-        symbols.eraseDups == symbols && l.outputs.length > 0 && l.outputs.length ≤ 3 &&
-        (refs ++ l.checks.flatMap Check.slots).all (· < names.length) &&
-        (List.range names.length).all refs.contains do
+    c.validateLengths l.outputs.length
+    unless c.validInputs && validOutputCount l.outputs.length && symbols.eraseDups == symbols &&
+        refs.all (· < l.inputs.length) && (List.range l.inputs.length).all refs.contains do
       throw ("Invalid library declaration " ++ l.name)
 
 -- Render only specification-owned identifiers. In Python every literal is a

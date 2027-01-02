@@ -367,7 +367,7 @@ def _check_comparisons(fields, roles, rows, trace, *, scales, weights):
     if conflicts:
         diagnostics.problem("Incompatible quantity comparison")
         message = " ".join(dict.fromkeys(messages))
-        if all(role in ("question", "answer") for role in conflicts):
+        if guards.quiz_only(conflicts):
             raise QuizConflict(conflicts[0], message)
         raise ProseConflict(message)
 

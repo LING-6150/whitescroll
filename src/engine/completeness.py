@@ -532,7 +532,7 @@ def _available(source):
 def unfinished_calculation(args, source, reading, conversions):
     """Only determinate, quoted disagreements qualify. Unused givens can explain a mismatch."""
     from ..subjects.calculations import MAX_STEPS
-    axes = [[reading.get(k, "")] for k in ("goal", "givens", "conditions", "units")]
+    axes = [[reading.get(k, "")] for k in guards.STATEMENT_AXES]
     return len(args["steps"]) < MAX_STEPS and guards.incomplete_goal(
         *axes, _available(source), _magnitudes(args, conversions))
 

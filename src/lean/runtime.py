@@ -4,9 +4,9 @@ The application selects only declared predicates and arithmetic kernels.
 A configured Lean process owns those results. Portable mode uses exact
 Python arithmetic and the predicates emitted by the Lean specifications.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
-from typing import Callable
+from types import FunctionType
 
 from ..settings import LEAN
 from .generated import geometry_rules, graph_rules, history_rules, intent_rules, science_rules, shadow_rules
@@ -318,10 +318,15 @@ def library(op, values):
 @dataclass(frozen=True)
 class Rule:
     subject: str
-    emitted: Callable
-    arity: int
+    emitted: FunctionType
     # A predicate, a directed relation or a fixed number of rational coordinates.
-    outputs: int | str = "bool"
+    outputs: int | str = field(default="bool", kw_only=True)
+
+    @property
+    def arity(self):
+        # Lean emits plain positional functions. The wire protocol supplies
+        # every slot, including any with a Python convenience default.
+        return self.emitted.__code__.co_argcount
 
     @property
     def name(self):
@@ -376,22 +381,22 @@ def _check_arithmetic(operation, a, b):
             raise ValueError("Zero needs a positive exponent.")
 
 
-ARITHMETIC = {fn.__name__: Rule("arithmetic", fn, 2, 1)
+ARITHMETIC = {fn.__name__: Rule("arithmetic", fn, outputs=1)
               for fn in science_rules.ARITHMETIC}
 
 
-ratio = Rule("chemistry", science_rules.ratio, 2, 1)
-dilute = Rule("chemistry", science_rules.dilute, 3, 1)
-product = Rule("physics", science_rules.product, 2, 1)
-energy = Rule("physics", science_rules.energy, 3, 1)
-motion = Rule("physics", science_rules.motion, 4, 2)
-solve = Rule("algebra", science_rules.solve, 3, 1)
-direction = Rule("algebra", science_rules.direction, 2, 1)
-quadratic_line = Rule("algebra", history_rules.quadratic_line, 5, 2)
-toward = Rule("algebra", history_rules.toward, 2, 1)
-rate_endpoint = Rule("geometry", geometry_rules.rate_endpoint, 4, 2)
-span_values = Rule("geometry", geometry_rules.span_values, 2, 3)
-weighted_step = Rule("geometry", geometry_rules.weighted_step, 5, 2)
+ratio = Rule("chemistry", science_rules.ratio, outputs=1)
+dilute = Rule("chemistry", science_rules.dilute, outputs=1)
+product = Rule("physics", science_rules.product, outputs=1)
+energy = Rule("physics", science_rules.energy, outputs=1)
+motion = Rule("physics", science_rules.motion, outputs=2)
+solve = Rule("algebra", science_rules.solve, outputs=1)
+direction = Rule("algebra", science_rules.direction, outputs=1)
+quadratic_line = Rule("algebra", history_rules.quadratic_line, outputs=2)
+toward = Rule("algebra", history_rules.toward, outputs=1)
+rate_endpoint = Rule("geometry", geometry_rules.rate_endpoint, outputs=2)
+span_values = Rule("geometry", geometry_rules.span_values, outputs=3)
+weighted_step = Rule("geometry", geometry_rules.weighted_step, outputs=2)
 
 
 def draw_orders(mode, ids):
@@ -424,20 +429,20 @@ def draw_orders(mode, ids):
     return sorted(rows)
 
 
-draw_weight = Rule("geometry", geometry_rules.draw_weight, 6, 2)
-sector_factors = Rule("geometry", geometry_rules.sector_factors, 2, 2)
-affine = Rule("geometry", geometry_rules.affine, 3, 1)
-motion_prefix = Rule("geometry", geometry_rules.motion_prefix, 5)
-sections = Rule("geometry", geometry_rules.sections, 4, 3)
-unit_normal = Rule("geometry", geometry_rules.unit_normal, 1, 3)
-aligned = Rule("geometry", geometry_rules.aligned, 4)
-counted_grid = Rule("geometry", geometry_rules.counted_grid, 3)
-dot_capacity = Rule("geometry", geometry_rules.dot_capacity, 1)
-line_mark = Rule("geometry", geometry_rules.line_mark, 5)
-directed_step = Rule("geometry", geometry_rules.directed_step, 6)
-reflected_ray = Rule("geometry", geometry_rules.reflected_ray, 4)
-axis_cut = Rule("geometry", geometry_rules.axis_cut, 4)
-same_line = Rule("geometry", geometry_rules.same_line, 6)
+draw_weight = Rule("geometry", geometry_rules.draw_weight, outputs=2)
+sector_factors = Rule("geometry", geometry_rules.sector_factors, outputs=2)
+affine = Rule("geometry", geometry_rules.affine, outputs=1)
+motion_prefix = Rule("geometry", geometry_rules.motion_prefix)
+sections = Rule("geometry", geometry_rules.sections, outputs=3)
+unit_normal = Rule("geometry", geometry_rules.unit_normal, outputs=3)
+aligned = Rule("geometry", geometry_rules.aligned)
+counted_grid = Rule("geometry", geometry_rules.counted_grid)
+dot_capacity = Rule("geometry", geometry_rules.dot_capacity)
+line_mark = Rule("geometry", geometry_rules.line_mark)
+directed_step = Rule("geometry", geometry_rules.directed_step)
+reflected_ray = Rule("geometry", geometry_rules.reflected_ray)
+axis_cut = Rule("geometry", geometry_rules.axis_cut)
+same_line = Rule("geometry", geometry_rules.same_line)
 BAR_OPERATIONS = tuple(geometry_rules.BAR_CHECKS)
 
 
@@ -466,71 +471,71 @@ def checked_bar(operation, left, right):
     return value
 
 
-between = Rule("geometry", geometry_rules.between, 3)
-hanging = Rule("geometry", geometry_rules.hanging, 8)
-suspended = Rule("geometry", geometry_rules.suspended, 9)
+between = Rule("geometry", geometry_rules.between)
+hanging = Rule("geometry", geometry_rules.hanging)
+suspended = Rule("geometry", geometry_rules.suspended)
 UNITS = geometry_rules.UNITS
 WORKSHEET_SCALES = geometry_rules.WORKSHEET_SCALES
 MEASURE_SPELLINGS = geometry_rules.MEASURE_SPELLINGS
 WORKSHEET_BASES = geometry_rules.WORKSHEET_BASES
-above_root = Rule("geometry", geometry_rules.above_root, 2)
-root_floor = Rule("geometry", geometry_rules.root_floor, 3)
-nearest_magnitude = Rule("geometry", geometry_rules.nearest_magnitude, 3)
-unit_scale = Rule("geometry", geometry_rules.unit_scale, 4)
-inset = Rule("geometry", geometry_rules.inset, 3, 3)
-shared = Rule("geometry", geometry_rules.shared, 4, 3)
-balanced = Rule("geometry", geometry_rules.balanced, 3)
-slope_change = Rule("geometry", geometry_rules.slope_change, 4)
-crossing_budget = Rule("geometry", geometry_rules.crossing_budget, 3)
-closed_run = Rule("geometry", geometry_rules.closed_run, 3)
-axis_turn = Rule("geometry", geometry_rules.axis_turn, 2)
-box_gap = Rule("geometry", geometry_rules.box_gap, 8)
-selected = Rule("geometry", geometry_rules.selected, 5)
-radicand = Rule("geometry", geometry_rules.radicand, 2, 1)
-point = Rule("geometry", geometry_rules.point, 5, 2)
-project = Rule("geometry", geometry_rules.project, 4, 2)
-interior_turn = Rule("geometry", geometry_rules.interior_turn, 5)
-contains = Rule("geometry", geometry_rules.contains, 5)
-residual = Rule("geometry", geometry_rules.residual, 4, 2)
-open_join = Rule("geometry", geometry_rules.open_join, 4)
-endpoint_gap = Rule("geometry", geometry_rules.endpoint_gap, 5)
-spans_apart = Rule("geometry", geometry_rules.spans_apart, 5)
-compatible = Rule("geometry", graph_rules.compatible, 3)
-step_join = Rule("geometry", graph_rules.step_join, 4)
-cross_section = Rule("optics", shadow_rules.cross_section, 7, 3)
-projected = Rule("optics", shadow_rules.projected, 3, 1)
-transmitted = Rule("optics", shadow_rules.transmitted, 3, 1)
-along = Rule("optics", shadow_rules.along, 4, 2)
-outward = Rule("optics", shadow_rules.outward, 3, 2)
-offset = Rule("optics", shadow_rules.offset, 3, 1)
-margin = Rule("optics", shadow_rules.margin, 4, 1)
-misses = Rule("optics", shadow_rules.misses, 5)
-separated = Rule("optics", shadow_rules.separated, 5)
-concern = Rule("language", intent_rules.concern, 5)
-anchored = Rule("language", intent_rules.anchored, 4)
-within_line = Rule("language", intent_rules.within_line, 4)
-separate = Rule("language", intent_rules.separate, 6)
-quoted_by = Rule("language", intent_rules.quoted_by, 6)
-same_occurrence = Rule("language", intent_rules.same_occurrence, 7)
-laminar = Rule("language", intent_rules.laminar, 4)
-unique_owner = Rule("language", intent_rules.unique_owner, 2)
-linked = Rule("relations", intent_rules.linked, 5)
-bracket = Rule("language", intent_rules.bracket, 3)
-reflow = Rule("language", intent_rules.reflow, 4)
-needs_evidence = Rule("language", intent_rules.needs_evidence, 2)
-bounded_series = Rule("language", intent_rules.bounded_series, 4)
-speaker_outside = Rule("language", intent_rules.speaker_outside, 4)
-attribution = Rule("language", intent_rules.attribution, 6)
-copied = Rule("language", intent_rules.copied, 4)
-relation = Rule("relations", intent_rules.relation, 8)
-transition = Rule("graph", intent_rules.transition, 3)
-unique_pairs = Rule("graph", graph_rules.unique_pairs, 1)
-condition_labels = Rule("graph", graph_rules.condition_labels, 1)
-extends_path = Rule("graph", intent_rules.extends_path, 2)
-_closure = Rule("graph", graph_rules.closure, 3, "edges")
-shortest = Rule("graph", graph_rules.shortest, 4, "edges")
-via = Rule("graph", graph_rules.via, 3, "edges")
-appendable = Rule("lesson", history_rules.appendable, 7)
+above_root = Rule("geometry", geometry_rules.above_root)
+root_floor = Rule("geometry", geometry_rules.root_floor)
+nearest_magnitude = Rule("geometry", geometry_rules.nearest_magnitude)
+unit_scale = Rule("geometry", geometry_rules.unit_scale)
+inset = Rule("geometry", geometry_rules.inset, outputs=3)
+shared = Rule("geometry", geometry_rules.shared, outputs=3)
+balanced = Rule("geometry", geometry_rules.balanced)
+slope_change = Rule("geometry", geometry_rules.slope_change)
+crossing_budget = Rule("geometry", geometry_rules.crossing_budget)
+closed_run = Rule("geometry", geometry_rules.closed_run)
+axis_turn = Rule("geometry", geometry_rules.axis_turn)
+box_gap = Rule("geometry", geometry_rules.box_gap)
+selected = Rule("geometry", geometry_rules.selected)
+radicand = Rule("geometry", geometry_rules.radicand, outputs=1)
+point = Rule("geometry", geometry_rules.point, outputs=2)
+project = Rule("geometry", geometry_rules.project, outputs=2)
+interior_turn = Rule("geometry", geometry_rules.interior_turn)
+contains = Rule("geometry", geometry_rules.contains)
+residual = Rule("geometry", geometry_rules.residual, outputs=2)
+open_join = Rule("geometry", geometry_rules.open_join)
+endpoint_gap = Rule("geometry", geometry_rules.endpoint_gap)
+spans_apart = Rule("geometry", geometry_rules.spans_apart)
+compatible = Rule("geometry", graph_rules.compatible)
+step_join = Rule("geometry", graph_rules.step_join)
+cross_section = Rule("optics", shadow_rules.cross_section, outputs=3)
+projected = Rule("optics", shadow_rules.projected, outputs=1)
+transmitted = Rule("optics", shadow_rules.transmitted, outputs=1)
+along = Rule("optics", shadow_rules.along, outputs=2)
+outward = Rule("optics", shadow_rules.outward, outputs=2)
+offset = Rule("optics", shadow_rules.offset, outputs=1)
+margin = Rule("optics", shadow_rules.margin, outputs=1)
+misses = Rule("optics", shadow_rules.misses)
+separated = Rule("optics", shadow_rules.separated)
+concern = Rule("language", intent_rules.concern)
+anchored = Rule("language", intent_rules.anchored)
+within_line = Rule("language", intent_rules.within_line)
+separate = Rule("language", intent_rules.separate)
+quoted_by = Rule("language", intent_rules.quoted_by)
+same_occurrence = Rule("language", intent_rules.same_occurrence)
+laminar = Rule("language", intent_rules.laminar)
+unique_owner = Rule("language", intent_rules.unique_owner)
+linked = Rule("relations", intent_rules.linked)
+bracket = Rule("language", intent_rules.bracket)
+reflow = Rule("language", intent_rules.reflow)
+needs_evidence = Rule("language", intent_rules.needs_evidence)
+bounded_series = Rule("language", intent_rules.bounded_series)
+speaker_outside = Rule("language", intent_rules.speaker_outside)
+attribution = Rule("language", intent_rules.attribution)
+copied = Rule("language", intent_rules.copied)
+relation = Rule("relations", intent_rules.relation)
+transition = Rule("graph", intent_rules.transition)
+unique_pairs = Rule("graph", graph_rules.unique_pairs)
+condition_labels = Rule("graph", graph_rules.condition_labels)
+extends_path = Rule("graph", intent_rules.extends_path)
+_closure = Rule("graph", graph_rules.closure, outputs="edges")
+shortest = Rule("graph", graph_rules.shortest, outputs="edges")
+via = Rule("graph", graph_rules.via, outputs="edges")
+appendable = Rule("lesson", history_rules.appendable)
 
 
 def closure(nodes, edges, exclude=()):

@@ -163,6 +163,12 @@ Hosted Draw and Chat ask a separate model call to read the original operands wit
 
 ## Guard audit
 
+**Guard calls.** Each predicate in [Guards.lean](../src/lean/Guards.lean) declares an ordered parameter list. The list determines the predicate type, native argument binding and emitted Python and JavaScript signatures. `invoke_arity` proves that binding succeeds exactly when the argument count matches. Generation rejects duplicate rule names and repeated parameter names within a rule. The Python host checks the count against the generated positional signature before calling either backend. It still owns wire types, serialization and result decoding.
+
+**Worksheet declarations.** [Formulas.lean](../src/lean/Formulas.lean) defines the shared input domains, operand slots, input and output limits, constraint references and length scaling checks. Exact and numerical catalogues validate their own output declarations separately.
+
+**Review scope.** The statement reader, diagnostics and verdict checks share the ordered axes declared in Lean. The host locates all fields containing a cited passage. For a decision based on field roles, `quiz_only_spec` requires at least one role and allows only question and answer roles. Repeated quiz references are valid. A passage also found in the teaching text cannot establish a quiz-only conflict. The independent reader still determines whether the passage conflicts with the assignment.
+
 **Comparisons on lesson continuations.** The independent reader assigns each side of a comparison a class. The host binds each row to a visible field and requires exact coverage with `same_rows`. Lean proves in `quantity_comparison_spec` that both classes are recognized and either agree or include a literal zero. This catches a measured amount compared with a bare nonzero multiplier. It cannot detect an omitted comparison, a mistaken classification or incompatible units within the measured class. The separate statement review still checks the meaning, conditions and units.
 
 **Scaling and weighted means.** Each reported claim must cite its own visible field. For a direct rescaling, `scale_trend_sound` proves the claimed order by comparing the two quantities over a common positive denominator. Its hypotheses bind the initial sign and how the multiplier compares to one. Merely knowing that the multiplier is positive cannot justify a strict increase. The rule covers a quantity multiplied by the factor itself. A ratio whose common factor cancels needs a separate explanation.

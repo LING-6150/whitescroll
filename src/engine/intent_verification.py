@@ -528,7 +528,7 @@ def clarified_read(kind, instructions, data, complete, *, clarification, evidenc
         return read(instructions + "\n" + clarification +
                     " Return a fresh question without any digits, even when restating the givens. "
                     "Only evidence may quote numbers.")
-    axes = [first.get(key) for key in ("goal", "givens", "conditions", "units")]
+    axes = [first.get(key) for key in guards.STATEMENT_AXES]
     unresolved = (kind == "statement" and "unclear" in axes and "mismatch" not in axes
                   and guards.quoted(data["request"], first.get("evidence")))
     silent = component == "flowDisplay" and first.get("flowDisplay") == "unspecified"
@@ -742,7 +742,7 @@ def _review_inputs(source, proposal, contract, read, evidence, outputs, referenc
 
 
 def _statement_checks(reading, *, before=(), after=()):
-    axes = ["goal", "givens", "conditions", "units"]
+    axes = list(guards.STATEMENT_AXES)
     returned = [key for key in reading if key != "evidence"]
     verdicts = [reading[key] for key in returned]
     approved = guards.reviewed(list(before), list(after), axes, returned, verdicts)
@@ -791,7 +791,7 @@ def _section_verdict(context, reading, trace):
             quote = verdict["evidence"]
             cited = [role for key, role in roles.items() if guards.quoted(context["fields"][key], quote)]
             if (verdict["goal"] == verdict["conditions"] == "match"
-                    or (cited and all(role in ("question", "answer") for role in cited))):
+                    or guards.quiz_only(cited)):
                 raise QuizConflict("question", message)
             raise ProseConflict(message)
         raise GraphError("The independent review could not confirm the quiz conditions.")
@@ -922,7 +922,7 @@ the conflicting field. Equal gaps may be zero even for distinct objects.
             diagnostics.problem("Explanation disagreement")
             raise GraphError("The independent explanation check could not confirm " +
                              ", ".join(disputed) + ".")
-        if (disputed and guards.selection(["goal", "conditions"], disputed)
+        if (guards.selection(["goal", "conditions"], disputed)
                 and all(reading.get(k) == "mismatch" for k in disputed)
                 and (any(guards.quoted(text, quote) for text in [source, *fields])
                      or (section and guards.field_citation(context["fields"], quote) is not None))):
@@ -933,14 +933,13 @@ the conflicting field. Equal gaps may be zero even for distinct objects.
             diagnostics.problem("Explanation disagreement")
             raise ProseConflict("The proposed explanation conflicts with the qualitative request.")
         if section:
-            if not disputed or "status" in reading:
+            if "status" in reading:
                 diagnostics.problem("Unclear section verdict")
                 raise GraphError("The reviewer could not determine whether the section meets its goal. "
                                  "Clarify the intended application or resume this section.")
             diagnostics.problem("Unconfirmed section requirement")
             raise GraphError("The section review could not confirm " + ", ".join(disputed) +
                              ". Check these requirements against the original problem and resume.")
-    if not approved:
         raise GraphError("Could not confirm a qualitative page without unsupported calculations.")
     if not guards.quoted(source, quote):
         diagnostics.problem("Unverified request citation")
@@ -1019,7 +1018,7 @@ def _confirm_format(args, formats, wanted, source, read_format, trace):
 def _review_lesson_goal(source, reading, read_again, trace):
     """A goal-only dispute requires two independent full checks of the same delivery."""
     from .confirmation import confirm
-    axes = ("goal", "givens", "conditions", "units")
+    axes = guards.STATEMENT_AXES
     disputed = [key for key in axes if reading.get(key) != "match"]
     if (disputed != ["goal"] or reading.get("goal") != "mismatch"
             or set(reading) != {*axes, "evidence"} or not guards.quoted(source, reading.get("evidence"))):

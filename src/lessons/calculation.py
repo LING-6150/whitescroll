@@ -727,7 +727,7 @@ def _replace_quiz(raw, title, data, request, complete, dispute):
 
     def protected(page):
         return [encode([title, data["topic"], _section_context(data),
-                        {k:v for k,v in page.items() if k not in ("question", "answer")}]).decode()]
+                        {k:v for k,v in page.items() if k not in guards.QUIZ_FIELDS}]).decode()]
 
     rows = _qualitative_steps(raw)
     slide_field("answer", raw.get("answer"), 250)
@@ -742,14 +742,14 @@ def _replace_quiz(raw, title, data, request, complete, dispute):
         "Ask for a new inference beyond the retained steps and earlier quizzes. "
         "Aim for at most 160 characters per field. "
         + str(dispute)))
-    for key in ("question", "answer"):
+    for key in guards.QUIZ_FIELDS:
         gaps.add((key,), dict(type="string", minLength=1, maxLength=250))
     diagnostics.replacement()
     quiz = gaps.fill({}, request, complete, dict(request=data["topic"], title=title,
                       section=_section_context(data), notes=raw.get("notes"), steps=rows))
-    revised = dict(raw, **{k: slide_field(k, quiz[k], 250) for k in ("question", "answer")})
+    revised = dict(raw, **{k: slide_field(k, quiz[k], 250) for k in guards.QUIZ_FIELDS})
     if not guards.quiz_revision([dispute.role], original, protected(revised),
-                                [raw["question"], raw["answer"]], [revised["question"], revised["answer"]]):
+                                [raw[k] for k in guards.QUIZ_FIELDS], [revised[k] for k in guards.QUIZ_FIELDS]):
         raise SlideError("The replacement must change only the final quiz.")
     return revised
 
@@ -877,7 +877,7 @@ def review_page(raw, title, data, request, complete, trace, *, budget=None, rewr
                 raise QuizConflict("question", "The quiz repeats an earlier question.")
             if "steps" not in page or "answer" not in page:
                 raise SlideError("Expected complete qualitative steps and quiz.")
-            for role in ("question", "answer"):
+            for role in guards.QUIZ_FIELDS:
                 if not supplied_literals(topic, [page[role]]):
                     diagnostics.problem("Unsupported quiz " + role + " quantity")
                     raise QuizConflict(role, "The quiz " + role + " adds a number absent from the problem. "

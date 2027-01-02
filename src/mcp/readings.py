@@ -54,8 +54,7 @@ SKETCH_READING = obj(reading={"anyOf":[
 OUTPUT_SYMBOLS = dict(sequence(text(48), 1, 16), description=(
     "Only results the user asks for, in the user's order. Copy their exact symbols. "
     "For a single target give one symbol even when the worksheet computes more."))
-CALCULATION_REVIEW = dict(goal=REVIEW_AXIS, givens=REVIEW_AXIS, conditions=REVIEW_AXIS,
-                          units=REVIEW_AXIS, evidence=text(600))
+CALCULATION_REVIEW = dict(dict.fromkeys(guards.STATEMENT_AXES, REVIEW_AXIS), evidence=text(600))
 # Bound the review of a 250-character question and answer. If eight premises
 # cannot cover every claim, the reader must return unclear.
 QUIZ_PREMISE = obj(claim=text(250), condition=text(120),

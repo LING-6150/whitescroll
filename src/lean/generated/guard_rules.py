@@ -6,6 +6,8 @@ AXIS_LABEL_LIMIT = 8
 SERIES_NAME_LIMIT = 16
 COMPONENTS = ("lamp", "resistor", "switch", "junction", "wire", "positive", "negative")
 DEVICES = ("lamp", "resistor")
+STATEMENT_AXES = ("goal", "givens", "conditions", "units")
+QUIZ_FIELDS = ("question", "answer")
 SELECTABLE_KINDS = ("art", "text", "box", "circle", "arrow", "pen", "link", "marker", "note", "bar", "dot", "node", "curve", "title", "label", "equation", "hub", "vector", "card", "picture", "followup")
 NON_SWITCH_ROLES = ("lamp", "resistor", "junction", "wire", "positive", "negative")
 FIRST_VIEWS = ("figure", "change")
@@ -186,6 +188,10 @@ def scale_trend(sign, factor, trend):
 
 def mean_weight(role, named, coefficient):
     return (len(role) == 1 and role[0] in ["coefficient","share"] and ((len(set(named)) == 1 and len(set(named)) == len(named)) and named == coefficient))
+
+
+def quiz_only(roles):
+    return (len(set(roles[:1])) == 1 and set(roles) <= set(QUIZ_FIELDS))
 
 
 def quiz_revision(field, before, after, original, revised):

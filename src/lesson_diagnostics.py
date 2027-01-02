@@ -7,6 +7,8 @@ import secrets
 from threading import Lock
 from time import monotonic
 
+from .lean.generated.guard_rules import STATEMENT_AXES as AXES
+
 
 _current = ContextVar("lesson_diagnostic", default=None)
 # Separate from the serializable record. Emit positions only for the exact browser topic.
@@ -15,7 +17,6 @@ _log_lock = Lock()
 # Keep one previous file and at most eight recent readings per failed request.
 LOG_BYTES = 1024 * 1024
 MAX_READINGS = 8
-AXES = ("goal", "givens", "conditions", "units")
 # Only public field names may leave the reviewer. Nested paths are generated from step indices.
 ROLES = frozenset({"title", "notes", "example", "question", "answer"} |
                   {f"steps[{i}].{key}" for i in range(6) for key in ("say", "fact", "label")})

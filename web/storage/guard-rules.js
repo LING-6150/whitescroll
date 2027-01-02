@@ -7,6 +7,8 @@ export const AXIS_LABEL_LIMIT = 8;
 export const SERIES_NAME_LIMIT = 16;
 export const COMPONENTS = Object.freeze(["lamp", "resistor", "switch", "junction", "wire", "positive", "negative"]);
 export const DEVICES = Object.freeze(["lamp", "resistor"]);
+export const STATEMENT_AXES = Object.freeze(["goal", "givens", "conditions", "units"]);
+export const QUIZ_FIELDS = Object.freeze(["question", "answer"]);
 export const SELECTABLE_KINDS = Object.freeze(["art", "text", "box", "circle", "arrow", "pen", "link", "marker", "note", "bar", "dot", "node", "curve", "title", "label", "equation", "hub", "vector", "card", "picture", "followup"]);
 export const NON_SWITCH_ROLES = Object.freeze(["lamp", "resistor", "junction", "wire", "positive", "negative"]);
 export const FIRST_VIEWS = Object.freeze(["figure", "change"]);
@@ -399,6 +401,13 @@ export function scale_trend(sign, factor, trend) {
  */
 export function mean_weight(role, named, coefficient) {
   return (role.length === 1 && ["coefficient","share"].includes(role[0]) && ((new Set(named).size === 1 && new Set(named).size === named.length) && named.length === coefficient.length && named.every((x, i) => x === coefficient[i])));
+}
+
+/**
+ * @param {readonly string[]} roles
+ */
+export function quiz_only(roles) {
+  return (new Set(roles.slice(0, 1)).size === 1 && roles.every(id => QUIZ_FIELDS.includes(id)));
 }
 
 /**

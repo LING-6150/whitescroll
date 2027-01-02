@@ -7,24 +7,11 @@ import Formulas
 namespace Library
 open Formulas
 
-private def a := Poly.slot 0
-private def b := Poly.slot 1
-private def c := Poly.slot 2
-private def d := Poly.slot 3
-private def e := Poly.slot 4
-private def f := Poly.slot 5
-
-private def val (key symbol : String) (unit := "") : Input := ⟨key, symbol, unit, .signed⟩
-private def pos (key symbol : String) (unit := "") : Input := ⟨key, symbol, unit, .positive⟩
-private def nn (key symbol : String) (unit := "") : Input := ⟨key, symbol, unit, .nonnegative⟩
-private def count (key symbol : String) : Input := ⟨key, symbol, "", .count⟩
-private def index (key symbol : String) : Input := ⟨key, symbol, "", .index⟩
-private def prob (key symbol : String) : Input := ⟨key, symbol, "", .probability⟩
-private def beta (key symbol : String) : Input := ⟨key, symbol, "", .beta⟩
+open Formulas.Declarations
 
 variable {A : Type} {R : Type} [Lean.Grind.CommRing R]
 
-def sq [Mul A] (x : A) := x*x
+export Formulas.Declarations (sq)
 def norm [Mul A] [Add A] (x y : A) := sq x + sq y
 def dot [Mul A] [Add A] (x y u v : A) := x*u + y*v
 def det [Mul A] [Sub A] (x y u v : A) := x*v - y*u
