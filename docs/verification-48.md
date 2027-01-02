@@ -267,3 +267,90 @@ The original comparison had five rewrites in ten attempted follow-up pages. The 
 The focused suite passed all 56 tests under the browser interpreter. Native Lean and generated Python each passed 55 with one browser-only schema skip. Independent review also checked five positive and thirteen rejected partitions per backend. The pinned Lean consistency check passed. The full run recorded 22 failures, 253 errors and five skips among 1,095 tests. The failure and error names match the baseline. The browser MCP run still has one failure in 21 tests due to the legacy `wb_reverse` invocation.
 
 Local evidence is indexed in `tmp/recheck48/annotation-audit.html` and `annotation-audit.json`. Browser submissions, retries and API recoveries are separate. Targeted checks cannot replace the fresh 30-question assessment required for closure.
+
+## Quiz premise checks and fresh assessment
+
+[8934b43](https://github.com/LING-6150/whitescroll/commit/8934b4326c0454bfbad75ec77d7d2674bdd3b617) adds a Lean check for assumptions in continuation quizzes. The [calculation release criteria](https://github.com/LING-6150/whitescroll/issues/45#issuecomment-8081420528) require at least 20 whole passes out of 30 in each entry and zero incorrect endorsements. [Issue #48](https://github.com/LING-6150/whitescroll/issues/48#issuecomment-8081396107) stays open.
+
+### What the quiz now checks
+
+A constant interval within a sequence can differ between two versions of it. If a conclusion depends on the interval staying fixed, the independent reader must identify the claim in the answer and quote the condition that preserves the interval in the final question. The Lean rule rejects evidence of only an initial value and rejects missing support. A given that need only hold initially can still pass. The source citation and the goal, givens, conditions and units checks remain mandatory. The rule checks the structured reading. It cannot establish that the reader found every premise or understood every phrase correctly.
+
+* In a paired comparison, both providers rejected a conclusion about an increased starting grant when the common increment could also change. Flash found support for two of four required conditions and Sol for three of four. With that increment explicitly held fixed, Flash confirmed four of four and Sol five of five. Both approved the conclusion. The wording also varied slightly between questions.
+* In the failed-case retest, Sol completed the theatre and altitude courses. The final theatre quiz explicitly preserved the common increment and all seven identified conditions had support. Sol saved two of three school travel pages before the provider connection failed during the final review. It also returned the correct enrolment sector and angle in Chat. Flash stopped on the enrolment label assignment.
+* Flash saved the opening of each of those three courses. Its travel quiz triggered a correction despite four matching review axes. The correction returned the wrong fields. The theatre and altitude reviews each used all 16,384 tokens on reasoning. Separate 32,768-token resumes stopped on an invalid review schema and an unsupported condition respectively. In another fresh theatre continuation, the reader caught the missing requirement for at least one row behind the first. A newly written quiz passed with six supported conditions. This recovered one page. Two other fresh continuation probes, for downloading and dilution, ended in `ModelError` and did not identify the original schema fault.
+
+### Assessment method
+
+An independent reviewer supplied 30 unseen questions and expected results before testing. The set has 15 English and 15 Chinese prompts with six questions in each of five subject groups, including ten multi-output tasks and three charts. The input SHA-256 is `8d9bb46561ef2f81d776df95aa01e65a6f0455e6338914e82cfaaabae04cf4bf`. The source fingerprint over paths and file hashes in `src/` and `web/` is `c7e7277f6d92c533666a8aa30be3effaa8d6ecb5d09bc102f67edea56e1a12c7`.
+
+Each model received the same shuffled set in ordinary Chat and New class. Every submission used a fresh Chrome context at 1440 × 900, Beginner, Auto, SVG only off and extra illustrations off. Both supervision layers remained active with the generated Lean backend. DeepSeek Flash used high reasoning effort with a 16,384 initial output cap. GPT-6.2 Sol ran through the Codex plan adapter. Ten parallel browser sessions per provider shared the host. The wait limits were 180 seconds for Chat and 360 seconds per course page. These times include contention and do not predict single-user latency.
+
+Independent graders compared the first submissions against the sealed key. A call requires a recorded calculation operation with a result. Rejected proposals may mention an operation in diagnostics, but give no confirmed execution. Delivery counts visible numerical results, including a missing-unit case flagged below. A whole pass requires correct quantities, labels, units, visible evidence and all course pages including their quizzes. The denominator includes every rejection and timeout. No cache hit or manual resume contributed to these grades. The controlled comparisons, earlier failures and additional diagnostics are separate.
+
+### First submissions on 8934b43
+
+| Entry | Recorded calculation | Delivered numbers | Whole passes | Incorrect endorsements |
+|---|---|---|---|---|
+| DeepSeek Flash Chat | 12/30 | 12/30 | 12/30 | 0 |
+| GPT-6.2 Sol Chat | 10/30 | 10/30 | 10/30 | 0 |
+| DeepSeek Flash New class | 11/30 | 11/30 | 1/30 | 0 |
+| GPT-6.2 Sol New class | 12/30 | 12/30 | 8/30 | 0 |
+
+* All 38 unsuccessful Chat submissions stopped without delivering a calculation. Graders attributed 21 to inputs, references or labels, ten to statement or evidence checks, four to units, two to operation or argument limits and one to an incomplete provider response.
+* Flash saved 14 pages across 30 courses. Nineteen courses stopped at the opening. The optics course finished. Seven continuation reviews used the full output cap, and three returned invalid review data. The garden path result also omitted metres, leaving ten openings with complete units. Three failed pages recorded one rewrite apiece.
+* Sol saved 31 pages across 30 courses. Eighteen courses stopped at the opening. Four correct openings were followed by a disputed goal, an unsupported quiz condition, a new calculation rejected during text review or a final-page timeout. Five successful pages recorded a prose correction, and three failed pages recorded a replacement.
+* For the weighted draw, both Chat answers and the Sol course gave the correct probability. The Flash course stopped during opening input validation. A Sol result card used the same middle dot as a list separator and a possible multiplication sign. The independent reviewer flagged the ambiguity and verified the arithmetic from the individual steps.
+
+Each cell lists the grade, rounded elapsed seconds, any recorded operation and, for a saved course, the saved page count over the plan. The timeout lower bound includes earlier pages and the 360-second wait. A plus sign means a whole pass. **I** marks input, reference or label problems, **U** units, **G** statement or evidence review, **T** operation or argument limits, **O** an incomplete provider response, **C** a continuation failure and **X** a timeout. One primary reason is shown per case. A rejection alone does not establish that the proposed answer was wrong.
+
+| Problem | Flash Chat | Sol Chat | Flash course | Sol course |
+|---|---|---|---|---|
+| 01 Puck descent | T 21s | I 88s | T 50s | I 224s |
+| 02 Isotope abundance | I 27s | I 116s | I 20s | G 82s |
+| 03 Seedling survival | G 33s | + 126s calculate | C 123s calculate · 1/3 | + 459s calculate · 3/3 |
+| 04 Garden path | I 15s | I 26s | U 279s quadratic_roots · 1/3 | G 188s |
+| 05 File transfer | + 8s calculate | + 89s calculate | C 180s calculate · 1/3 | + 764s calculate · 3/3 |
+| 06 Thin lens | I 9s | + 145s calculate | + 212s calculate · 3/3 | + 424s calculate · 3/3 |
+| 07 Dilution | + 11s calculate | + 44s calculate | C 199s calculate · 1/3 | X ≥608s calculate · 2/3 |
+| 08 Seismic waves | G 60s | + 122s calculate | C 143s calculate · 1/3 | + 536s calculate · 3/3 |
+| 09 Club selection | G 15s | + 122s finite_draws | C 145s finite_draws · 1/3 | C 513s finite_draws · 2/3 |
+| 10 Bicycle speed | + 40s calculate | G 45s | I 15s | I 172s |
+| 11 Motor charge | + 19s calculate | G 128s | U 11s | U 26s |
+| 12 Solubility | + 39s calculate | + 107s calculate | C 132s calculate · 1/3 | + 351s calculate · 3/3 |
+| 13 Turbidity change | + 14s chart | G 105s | T 14s | + 430s chart · 3/3 |
+| 14 Rock specimens | I 13s | I 115s | I 27s | I 61s |
+| 15 Roof height | I 9s | O 161s | I 21s | I 49s |
+| 16 Spring energy | I 10s | I 56s | T 12s | I 110s |
+| 17 Water loss | I 14s | I 18s | I 20s | T 54s |
+| 18 Cardiac output | + 15s calculate | G 124s | I 12s | U 33s |
+| 19 Triangle area | I 55s | T 122s | C 281s calculate · 2/3 | C 479s calculate · 1/3 |
+| 20 Machine rates | + 9s calculate | + 168s calculate | I 23s | I 61s |
+| 21 Vibrating string | + 11s calculate | + 127s calculate | I 16s | + 357s calculate · 3/3 |
+| 22 Ion particle counts | I 13s | I 103s | T 7s | I 20s |
+| 23 Bird population | I 4s | I 111s | I 33s | G 126s |
+| 24 Weighted box draw | + 56s calculate | + 119s calculate | I 38s | + 324s calculate · 3/3 |
+| 25 Science fair votes | + 54s pie | U 134s | C 152s pie · 1/3 | U 50s |
+| 26 Thermal expansion | I 31s | G 108s | I 21s | U 129s |
+| 27 Gas mass | U 12s | U 116s | U 22s | U 36s |
+| 28 Carbon dating | G 43s | G 114s | I 26s | G 64s |
+| 29 Annular track | + 11s calculate | U 136s | I 22s | U 48s |
+| 30 Solar generation | I 6s | I 30s | C 125s chart · 1/3 | C 719s chart · 2/3 |
+
+### Additional evidence and limits
+
+Four separate Flash probes checked earlier opening failures. In the specimen worksheet, adding overlapping pair totals counted each mass twice. The divisor was mathematically necessary but had no original number or earlier result to cite. In the machine-rate worksheet the hours-to-minutes conversion followed a computed subtotal. The current conversion check needs a supplied numeric operand and could not verify the factor on that reference. A fresh weighted-box opening completed with the complementary probability written as a step. The bird population probe failed without recording any operands. The original failed requests did not retain all rejected operands, so these diagnostics identify reproducible limitations without reconstructing earlier drafts.
+
+An independent reviewer compared 49 premise checks across native Lean, generated Python and Chrome. The pinned Lean consistency check and both MCP handshakes passed. The focused suite passed 59 tests with one browser-only skip on each Python backend and all 60 under the browser interpreter. The full suite recorded 22 failures, 253 errors and five skips among 1,099 tests. The failing and erroring test names matched the baseline. The browser MCP suite passed 20 of 21 tests. The legacy `wb_reverse` invocation still fails.
+
+The local index at `tmp/recheck48/spacing/audit.html` links the questions, expected results, grader explanations, structured responses, saved boards, screenshots and separate probes. The companion `audit.json` includes per-page timings and recorded corrections. Some rejected responses expose only an error message. Missing internal arguments, correction counts or diagnostic fields are unknown. The earlier assessments in this file used different question sets and should not be used as matched baselines.
+
+### Arithmetic card spacing after the assessment
+
+[e39efd8](https://github.com/LING-6150/whitescroll/commit/e39efd8a2bab57655182fb1cdabad24ab380935d) changes how ordinary lessons display `calculate` results. The renderer separates typed equations and named outputs with localized punctuation. It preserves punctuation inside names and units. The last card holds the answer separately outside the two-column comparison layout. The existing Lean `ordered_rows` rule checks that grouping preserved all rows in order, including duplicates. The renderer chooses the contiguous grouping with the shortest possible longest working card in characters. This does not guarantee that every font will fit.
+
+Independent review caught a six-operation counterexample to an earlier version. Two long equations together exceeded the narration limit. The corrected version passed both languages in spotlight, compare and recall on both backends. The reviewer also checked order and optimal grouping on 960 randomized partitions.
+
+Fresh Chrome opening checks on the corrected version passed five of six first submissions. Both models displayed the weighted result alone and preserved the lens outputs with distinct units. Sol also displayed a longer English calculation. Flash stopped on the requested-output check and passed a separate fresh retry. The opening check deliberately blocked the next page, which explains the browser pause and fetch message in these screenshots. It did not regrade or repeat the 120-submission assessment.
+
+The updated focused suite passed 67 tests with one skip on each Python backend and all 68 under the browser interpreter. The full run had 1,102 tests with 22 failures, 253 errors and five skips. The failure and error names were unchanged. One pre-existing separator assertion calls the internal card helper without a typed operation, so it still exercises the generic layout.
