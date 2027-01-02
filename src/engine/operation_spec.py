@@ -77,6 +77,9 @@ power (integer exponent −12 to 12), or percent (left is the percentage in perc
 amount regardless of mention order). Never reverse these roles. Each operand is a supplied
 number or the string r1 for the first result, r2 for the second, etc. Never supply precomputed answers.
 Use the original operands and one step for each operation. The tool computes all intermediate values.
+For a scalar result in a different unit, keep compatible givens in their original units.
+Convert the resulting reference once, as the final multiply or divide step with the exact
+combined scale factor. Do not preconvert a given to an unstated compound unit.
 Use a single shared unit and OMIT results for ONE requested quantity, even when many
 steps or separate components are needed to derive it. Intermediate values are shown
 automatically. For several answers use format working, omit the shared unit, and provide results

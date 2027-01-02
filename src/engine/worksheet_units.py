@@ -172,6 +172,88 @@ def _converted_operand(value, supplied):
         return original, original, value
 
 
+def _result_conversion(step, target):
+    """Project a scalar output conversion onto registered units, pending proof of the input measure."""
+    target = rules.MEASURE_SPELLINGS.get(target, target)
+    ref, factor = step["left"], step["right"]
+    if step["kind"] == "multiply" and isinstance(factor, str):
+        ref, factor = factor, ref
+    if (step["kind"] not in ("multiply", "divide") or not isinstance(ref, str)
+            or type(factor) not in (int, float) or factor <= 0 or target not in _SCALES):
+        return None
+    x, y = (1, factor) if step["kind"] == "multiply" else (factor, 1)
+    scales = _TARGETS.get(Fraction(str(y)) / Fraction(str(x)), {}).get(target)
+    if not scales:
+        return None
+    # Coincident scales can have several unit names. Do not invent one.
+    source = (_SCALES[target][0], scales[0])
+    choices = [name for name, measure in rules.WORKSHEET_SCALES.items() if measure == source]
+    if guards.one_target(choices) and equivalent(x, choices[0], y, target):
+        return dict(sourceStep=ref, unit=choices[0], target=target)
+
+
+def _count_witness(source, value, request, complete):
+    """Confirm a count independently of the worksheet and any proposed conversion."""
+    if value <= 0 or int(value) != value:
+        raise GraphError("Expected a positive whole count.")
+    gaps = Missing(instruction=(
+        "Does the original task explicitly give this number of identical groups or items as "
+        "a multiplicity for the requested result? Copy the digits through the complete counted "
+        "noun phrase including modifiers. Return null for a physical measure, a conversion factor "
+        "or an ambiguous count."))
+    gaps.add(("quote",), dict(type="string", maxLength=80))
+    quote = gaps.fill({}, request, complete, dict(request=source, number=value))["quote"]
+    if not _count_excerpt(source, value, quote):
+        raise GraphError("Could not confirm a distinct count in the original task.")
+
+
+def _count_excerpt(source, value, quote):
+    """Validate only the selected span. A longer phrase cannot hide a leading unit."""
+    digits = str(int(value))
+    suffix = quote[len(digits):].lstrip() if isinstance(quote, str) and quote.startswith(digits) else ""
+    if not suffix or not suffix[0].isalpha() or any(c.isnumeric() for c in suffix):
+        return False
+    if any(suffix.startswith(unit) and (len(suffix) == len(unit) or not suffix[len(unit)].isalpha())
+           for unit in _SCALES):
+        return False
+    return source_amount(source, dict(unit="ratio", quote=quote), value, verified_suffix=suffix)
+
+
+def _output_factor(args, supplied, source, request, complete):
+    """Separate an output scale from a possibly coincident given. Both need a unit proof."""
+    step = args["steps"][-1]
+    target = rules.MEASURE_SPELLINGS.get(args["unit"], args["unit"])
+    if step["kind"] not in ("multiply", "divide") or target not in _SCALES:
+        return None, False, None
+    operands = (step["left"], step["right"])
+    if sum(isinstance(v, str) for v in operands) != 1:
+        return None, False, None
+    literal = next(v for v in operands if not isinstance(v, str))
+    magnitude = abs(Fraction(str(literal)))
+    if not magnitude or not any(target in _TARGETS.get(ratio, {}) for ratio in (magnitude, 1 / magnitude)):
+        return None, False, None
+    proof = _result_conversion(step, target)
+    if magnitude in supplied or (proof and _converted_operand(magnitude, supplied)):
+        gaps = Missing(instruction=(
+            "Identify the role of the numeric operand in the last step. Use scale only for "
+            "a change of unit of the referenced result. Use count for an explicit number of "
+            "identical items or groups. Use quantity for a separate measurement, including "
+            "a given already converted to another unit. A matching number alone "
+            "does not determine its role. Return null if uncertain."))
+        gaps.add(("role",), dict(type="string", enum=["quantity", "scale", "count"]))
+        role = gaps.fill({}, request, complete, dict(request=source, steps=args["steps"],
+                                                     resultUnit=target))["role"]
+        if role == "quantity":
+            return None, True, None
+        if role == "count" and magnitude in supplied:
+            _count_witness(source, literal, request, complete)
+            side = "right" if isinstance(step["left"], str) else "left"
+            return None, True, f"r{len(args['steps'])}.{side}"
+        if role != "scale" or not proof:
+            raise GraphError("Could not establish the role of the output factor.")
+    return proof, True, None
+
+
 def _ratio_displays(args):
     """Bind a conventional scale to a terminal output of a validated worksheet."""
     steps = args["steps"]
@@ -203,9 +285,26 @@ def arithmetic_units(args, source, request, complete, *, lesson, established=Non
     if not lesson and (not request or unit not in _SCALES):
         return {}
     supplied = {Fraction(v) for v in decimal_literals(source)}
-    pending = {}
+    pending, derived = {}, {}
+    output = f"r{len(args['steps'])}"
+    verify_units = False
+    count_operand = None
+    if request and unit and output not in displays:
+        proof, verify_units, count_operand = _output_factor(args, supplied, source, request, complete)
+        if proof:
+            derived[output] = proof
     for i, step in enumerate(args["steps"], 1):
-        if f"r{i}" in displays:
+        key = f"r{i}"
+        prior = (established or {}).get(key)
+        if prior and "sourceStep" in prior:
+            # On extension the previous output may now be an intermediate
+            # step. Reproject it and verify its operands again below.
+            if _result_conversion(step, prior["target"]) != prior:
+                raise GraphError("A previously checked result conversion changed.")
+            derived[key] = prior
+        if key in derived:
+            continue
+        if key in displays:
             # Exactly one factor and a reference to a checked quotient.
             # The statement reader still verifies the requested base and rate.
             continue
@@ -232,7 +331,7 @@ def arithmetic_units(args, source, request, complete, *, lesson, established=Non
                     if confirmed_divisor(args["steps"], i - 1, source, request, complete):
                         continue
                 raise GraphError("Use only the original numbers and references to earlier results.")
-    if not pending:
+    if not pending and not derived and not verify_units:
         return {}
     gaps = Missing(instruction="Check the units of the listed fields. Steps are numbered r1, r2 and "
                    "so on. For rN copy the given with the specified source number, never the scale "
@@ -280,8 +379,9 @@ def arithmetic_units(args, source, request, complete, *, lesson, established=Non
                 or (key == f"r{len(args['steps'])}" and not guards.ordered_rows(
                     [target], [rules.MEASURE_SPELLINGS.get(unit, unit)]))):
             raise GraphError("Could not verify the conversion direction or source unit for " + key + ".")
-    if len(args["steps"]) > 1:
-        _verify_measures(args, reply, source, request, complete)
+    reply.update(derived)
+    if len(args["steps"]) > 1 or derived:
+        _verify_measures(args, reply, source, request, complete, count_operand=count_operand)
     return reply
 
 
@@ -301,17 +401,29 @@ def _same_measure(a, b):
             and rules.unit_scale(1, a[1], 1, b[1]))
 
 
-def check_measures(steps, units, result_unit):
+def check_measures(steps, units, result_unit, *, count_operand=None):
     """Propagate exact unit exponents and scales along validated tool references."""
     results = {}
     for i, step in enumerate(steps, 1):
         key = f"r{i}"
-        if key in units:  # A separately proved conversion of one source amount.
+        if key in units:
+            # Literal conversions already have an exact source witness.
+            # A conversion of an earlier result needs the same dimension and
+            # scale as the measure propagated from all of its operands.
+            if isinstance(step["left"], str) or isinstance(step["right"], str):
+                proof = _result_conversion(step, units[key])
+                if (not proof or proof["sourceStep"] not in results
+                        or not _same_measure(results[proof["sourceStep"]], _measure(proof["unit"]))):
+                    raise GraphError("The conversion does not match the earlier result's dimension and scale.")
             results[key] = _measure(units[key])
             continue
 
         def operand(side):
             ref = step[side]
+            if f"{key}.{side}" == count_operand:
+                # A separately witnessed multiplicity has unit scale one
+                # and no physical dimension, including when it is a divisor.
+                return [0 for _ in _measure(result_unit)[0]], Fraction(1)
             return results[ref] if isinstance(ref, str) else _measure(units[f"{key}.{side}"])
 
         left, right = operand("left"), operand("right")
@@ -365,7 +477,7 @@ def _source_measures(source, values, reply):
     return units, facts
 
 
-def _verify_measures(args, conversions, source, request, complete):
+def _verify_measures(args, conversions, source, request, complete, *, count_operand=None):
     """Bind each remaining literal to a source unit without revealing intermediate answers."""
     units = {key: row["target"] for key,row in conversions.items()}
     result = args["unit"]
@@ -381,13 +493,17 @@ def _verify_measures(args, conversions, source, request, complete):
         "on ordinary amounts and on units that already contain the denominator. Never assume "
         "a missing one. For a result symbol, translate the stated "
         "output label exactly without changing its scale. Return null for unsupported or ambiguous units."))
+    if count_operand:
+        gaps.instruction += (" The number of identical items or groups is independently verified. "
+                             "Use null for basis when the only denominator is a counted item or group. "
+                             "Keep any physical denominator.")
     values = {}
     for i, step in enumerate(args["steps"], 1):
         if f"r{i}" in units:
             continue
         for side in ("left", "right"):
             value, key = step[side], f"r{i}.{side}"
-            if type(value) in (int, float) and key not in units:
+            if type(value) in (int, float) and key not in units and key != count_operand:
                 values[key] = value
                 fields = dict(quote=dict(type="string", description=f"Copy {value} together with its unit."),
                               unit=dict(type="string", description="The unconverted unit in that quote."),
@@ -418,7 +534,7 @@ def _verify_measures(args, conversions, source, request, complete):
         result = reply.get("result", result)
         if not isinstance(result, str) or result not in _SCALES:
             raise GraphError("An exact output unit is required for combined conversions.")
-    check_measures(args["steps"], units, result)
+    check_measures(args["steps"], units, result, count_operand=count_operand)
 
 
 def clarify_units(proposal, quantities, source, request, complete, evidence):

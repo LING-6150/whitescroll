@@ -510,7 +510,8 @@ def _magnitudes(args, conversions):
     values = set()
     for i, step in enumerate(args["steps"], 1):
         key = f"r{i}"
-        if key in displays:
+        if key in displays or "sourceStep" in conversions.get(key, {}):
+            # Earlier operands already account for a converted result.
             continue
         for side in ("left", "right"):
             proof = conversions.get(key) or conversions.get(f"{key}.{side}")
