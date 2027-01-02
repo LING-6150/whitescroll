@@ -218,11 +218,16 @@ def _interval_lines(query, label, segments, work):
     return rows
 
 
-def working(work, values, xs=None):
+def working(work, values, xs=None, *, connected=True):
     queries = validate(work)
     require(1 <= len(values) <= runtime.SAMPLE_LIMIT, "Reduce the number of observations.")
     if xs is None:
         require(not work["xUnit"], "A sample has no horizontal measurement unit.")
+    elif not connected:
+        # Coordinates establish an axis. Only a connected line defines
+        # intervals between observations, even if the x values are sorted.
+        require(guards.selection(list(runtime.SAMPLE_QUERIES), queries),
+                "Supply a numeric line chart for interval working.")
     if "distance" in queries:
         require((work["xUnit"],work["yUnit"]) in runtime.DISTANCE_AXES,
                 "Distance requires registered speed and matching time units.")
@@ -251,6 +256,6 @@ def chart(graph):
     points = graph["points"]
     values = [Fraction(str(y)) for x,y in points]
     xs = None
-    if graph["type"] == "line" and all(type(x) in (float,int) for x,y in points):
+    if graph["type"] in ("line", "scatter") and all(type(x) in (float,int) for x,y in points):
         xs = [Fraction(str(x)) for x,y in points]
-    return working(graph["work"], values, xs)
+    return working(graph["work"], values, xs, connected=graph["type"] == "line")

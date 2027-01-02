@@ -226,8 +226,9 @@ def _chart(graph, draft):
             # Explicit axis symbols carry a measurement scale. Never append a
             # different scale to a symbol, or treat a substring as a unit.
             symbol = _axis_symbol(caption)
-            if (samples.checks_axis(graph["work"], axis) and symbol in rules.WORKSHEET_SCALES
-                    and not guards.ordered_rows([symbol], [unit])):
+            if (samples.checks_axis(graph["work"], axis)
+                    and (symbol in rules.WORKSHEET_SCALES or symbol in rules.MEASURE_SPELLINGS)
+                    and not guards.work_unit("measure", symbol, unit)):
                 raise GraphError("Use the original axis measurement unit for calculations.")
     if "scales" in graph:
         axis_ticks(graph["scales"],_limits(result))
@@ -642,9 +643,20 @@ CHART_WIDTH, CHART_HEIGHT = 1020, 600
 
 def _axis_symbol(caption):
     """A bare label or the final parenthesized unit in a formatted caption."""
+    if caption in rules.WORKSHEET_SCALES:
+        return caption
     for left, right in (("(", ")"), ("（", "）")):
-        if caption.endswith(right) and left in caption:
-            return caption.rsplit(left, 1)[1][:-1].strip()
+        if not caption.endswith(right):
+            continue
+        # The denominator of a compound symbol may itself be parenthesized.
+        depth = 0
+        for i in range(len(caption) - 1, -1, -1):
+            if caption[i] == right:
+                depth += 1
+            elif caption[i] == left:
+                depth -= 1
+                if depth == 0:
+                    return caption[i+1:-1].strip()
     return caption
 
 
@@ -652,7 +664,7 @@ def axis_caption(graph, axis):
     """Project the same measured axis text for rendering and statement review."""
     caption = graph.get(axis+"Label","")
     unit = graph.get("work",{}).get(axis+"Unit","")
-    if unit and _axis_symbol(caption) != unit:
+    if unit and not guards.work_unit("measure", _axis_symbol(caption), unit):
         return f"{caption} ({unit})" if caption else unit
     return caption
 
