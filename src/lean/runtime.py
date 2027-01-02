@@ -471,6 +471,7 @@ hanging = Rule("geometry", geometry_rules.hanging, 8)
 suspended = Rule("geometry", geometry_rules.suspended, 9)
 UNITS = geometry_rules.UNITS
 WORKSHEET_SCALES = geometry_rules.WORKSHEET_SCALES
+MEASURE_SPELLINGS = geometry_rules.MEASURE_SPELLINGS
 WORKSHEET_BASES = geometry_rules.WORKSHEET_BASES
 above_root = Rule("geometry", geometry_rules.above_root, 2)
 root_floor = Rule("geometry", geometry_rules.root_floor, 3)

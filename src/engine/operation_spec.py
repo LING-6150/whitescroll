@@ -80,11 +80,16 @@ Use the original operands and one step for each operation. The tool computes all
 Use a single shared unit and OMIT results for ONE requested quantity, even when many
 steps or separate components are needed to derive it. Intermediate values are shown
 automatically. For several answers use format working, omit the shared unit, and provide results
-in request order. Use only original operands for named calculations. Do not invent a
-unit conversion factor absent from the supplied quantities.
+in request order. Use only original operands for named calculations. A final
+percentage uses a divide step followed by multiplying that reference by 100
+with output unit %. For per mille use 1000 and ‰. Do not use a display scale
+as data in another calculation. For explicit overlapping group sums, you may divide
+their sum by the common number of groups containing each member only if every
+member occurs equally often. Do not invent other factors.
 Each step has ONLY kind, left and right. Put name and unit only in the separate
-results array. Each result has step (r1, r2, etc.), name (short quantity or object in the requested
-language, no equation or answer), unit (its exact unit or counting noun, empty only
+results array. Each result has step (r1, r2, etc.), name (at most 32 characters,
+concise quantity or object in the requested language, no equation or answer),
+unit (at most 12 characters, exact unit or counting noun, empty only
 for a dimensionless value). A requested result may also feed a later
 step. Copy short quantity names from the question when possible. Preserve the language
 of the requested answer and every explicit count in a name. Keep results inside args

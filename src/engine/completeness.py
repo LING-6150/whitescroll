@@ -502,12 +502,16 @@ def clarify_sketch(args, source, request, complete, trace):
     return dict(commands=fixed)
 
 
-def _magnitudes(steps, conversions):
+def _magnitudes(args, conversions):
     """Project certified inputs back to their original magnitude, excluding scale factors."""
     from fractions import Fraction
+    from .worksheet_units import _ratio_displays
+    displays = _ratio_displays(args)
     values = set()
-    for i, step in enumerate(steps, 1):
+    for i, step in enumerate(args["steps"], 1):
         key = f"r{i}"
+        if key in displays:
+            continue
         for side in ("left", "right"):
             proof = conversions.get(key) or conversions.get(f"{key}.{side}")
             if proof:
@@ -529,7 +533,7 @@ def unfinished_calculation(args, source, reading, conversions):
     from ..subjects.calculations import MAX_STEPS
     axes = [[reading.get(k, "")] for k in ("goal", "givens", "conditions", "units")]
     return len(args["steps"]) < MAX_STEPS and guards.incomplete_goal(
-        *axes, _available(source), _magnitudes(args["steps"], conversions))
+        *axes, _available(source), _magnitudes(args, conversions))
 
 
 def continue_calculation(args, source, request, complete, conversions=None):
@@ -561,7 +565,7 @@ def continue_calculation(args, source, request, complete, conversions=None):
         from .confirmation import decimal_literals
         original = context["requiredOperand"]
         other = f"r{len(steps)+1}"
-        known = _magnitudes(steps, conversions)
+        known = _magnitudes(args, conversions)
         context["convertedInput"] = conversions[original]
         context["unusedMagnitudes"] = [n for n in decimal_literals(source)
                                        if str(Fraction(n)) not in known]
@@ -593,8 +597,8 @@ def check_continuation(original, revised, source, missing, conversions):
         return [json.dumps(s, sort_keys=True, allow_nan=False) for s in steps]
     seen, steps = rows(original["steps"]), revised["steps"]
     if missing:
-        known = _magnitudes(original["steps"], conversions)
-        included = _magnitudes(steps, conversions)
+        known = _magnitudes(original, conversions)
+        included = _magnitudes(revised, conversions)
         require(guards.more_givens(included, known) and guards.selection(_available(source), included),
                 "The continuation must use an omitted given and preserve the original inputs.")
     used = [step[k] for step in steps for k in ("left", "right") if isinstance(step[k], str)]

@@ -144,6 +144,19 @@ def premiseScope (o : Ops L B) (need support : L) : B :=
   o.either (o.both (o.kind need ["given"]) (o.kind support ["initial", "maintained"]))
     (o.both (o.kind need ["fixed"]) (o.kind support ["maintained"]))
 
+-- Display scales belong to an explicitly labelled, terminal result. They
+-- cannot justify an extra coefficient anywhere else in the calculation.
+def ratioDisplay (o : Ops L B) (kind prior factor unit step used : L) : B :=
+  o.both (o.both (o.kind kind ["multiply"]) (o.kind prior ["divide"]))
+    (o.both (o.apart step used)
+      (o.either (o.both (o.kind factor ["100"]) (o.kind unit ["%", "％"]))
+        (o.both (o.kind factor ["1000"]) (o.kind unit ["‰"]))))
+
+-- Counts are projected from distinct group memberships, one per subject.
+-- A common divisor must agree with every count, including the first.
+def uniformMultiplicity (o : Ops L B) (divisor counts : L) : B :=
+  o.both (o.single (o.first counts)) (o.single (o.append divisor counts))
+
 -- Each object in a requested scope belongs to exactly one of two roles.
 def scopedPartition (o : Ops L B) (scope direct shared : L) : B :=
   sameRows o (o.append direct shared) scope
@@ -587,6 +600,29 @@ theorem fixed_requires_maintenance (support : String) :
     premiseScope native ["fixed"] [support] = true ↔ support = "maintained" := by
   simp [premise_scope_spec]
 
+theorem ratio_display_spec (op prior factor unit step : String) (used : Ids) :
+    ratioDisplay native [op] [prior] [factor] [unit] [step] used = true ↔
+      (op = "multiply" ∧ prior = "divide") ∧ step ∉ used ∧
+        ((factor = "100" ∧ (unit = "%" ∨ unit = "％")) ∨
+         (factor = "1000" ∧ unit = "‰")) := by
+  simp [ratioDisplay, native]
+
+theorem uniform_multiplicity_spec (divisor : String) (counts : Ids) :
+    uniformMultiplicity native [divisor] counts = true ↔
+      counts ≠ [] ∧ ∀ c ∈ counts, c = divisor := by
+  cases counts <;> simp [uniformMultiplicity, native]
+
+-- After regrouping a sum by subject, the contributions have the following
+-- identity in any common integer scale, including signed quantities.
+theorem uniform_contributions (rows : List (Int × Int)) (d : Int)
+    (h : ∀ row ∈ rows, row.1 = d) :
+    (rows.map fun row => row.1 * row.2).sum = d * (rows.map Prod.snd).sum := by
+  induction rows with
+  | nil => simp
+  | cons row rows ih =>
+    have tail : ∀ r ∈ rows, r.1 = d := fun r hr => h r (List.mem_cons_of_mem _ hr)
+    simp [h row (by simp), ih tail, Int.mul_add]
+
 theorem same_boundary_spec (a b : String) :
     sameBoundary native [a] [b] = true ↔ a = b := by
   simp [sameBoundary, native]
@@ -921,6 +957,10 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
   ⟨"same_ids", ["left", "right"], fun | [x,y] => some (sameIds o x y) | _ => none⟩,
   ⟨"premise_scope", ["need", "support"],
     fun | [n,s] => some (premiseScope o n s) | _ => none⟩,
+  ⟨"ratio_display", ["kind", "prior", "factor", "unit", "step", "used"],
+    fun | [k,p,f,u,s,r] => some (ratioDisplay o k p f u s r) | _ => none⟩,
+  ⟨"uniform_multiplicity", ["divisor", "counts"],
+    fun | [d,c] => some (uniformMultiplicity o d c) | _ => none⟩,
   ⟨"role_projection", ["slots", "declared", "facts", "witness", "requested", "shown"],
     fun | [s,d,f,w,r,v] => some (roleProjection o s d f w r v) | _ => none⟩,
   ⟨"result_coverage", ["steps", "used", "names", "outputs"],

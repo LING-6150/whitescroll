@@ -6,13 +6,15 @@ from ..lean import guards, runtime as rules
 from .completeness import Missing
 
 
-_SCALES = rules.WORKSHEET_SCALES
+_SCALES = {**rules.WORKSHEET_SCALES, **{
+    name: rules.WORKSHEET_SCALES[symbol] for name, symbol in rules.MEASURE_SPELLINGS.items()
+}}
 
 
 def _targets():
     by_ratio = {}
-    for family, p in _SCALES.values():
-        for unit, (other, q) in _SCALES.items():
+    for family, p in rules.WORKSHEET_SCALES.values():
+        for unit, (other, q) in rules.WORKSHEET_SCALES.items():
             if family == other and p != q:
                 by_ratio.setdefault(Fraction(p, q), {})[unit] = (p, q)
     return by_ratio
@@ -70,7 +72,7 @@ def denominator_steps(conversion):
     return choices
 
 
-def source_amount(source, row, raw, *, context=False, verified_suffix=None):
+def source_amount(source, row, raw, *, context=False, verified_suffix=None, worded=False):
     """Validate only the model-selected evidence. Never locate a quantity by scanning the task."""
     if not isinstance(row, dict) or set(row) != {"quote", "unit"}:
         return False
@@ -79,7 +81,7 @@ def source_amount(source, row, raw, *, context=False, verified_suffix=None):
         if unit != "ratio" or not isinstance(verified_suffix, str) or not verified_suffix:
             return False
         unit = verified_suffix
-    elif not isinstance(unit, str) or unit not in rules.WORKSHEET_SCALES:
+    elif not isinstance(unit, str) or unit not in _SCALES:
         return False
     if not (isinstance(quote, str) and len(quote) <= 80 and quote.isprintable()
             and quote.endswith(unit) and guards.quoted(source, quote) and source.count(quote) == 1):
@@ -98,7 +100,7 @@ def source_amount(source, row, raw, *, context=False, verified_suffix=None):
     # A substring such as the end of a decimal or the start of a compound
     # unit is not evidence for a different quantity.
     left, _, right = source.partition(quote)
-    if left and (left[-1].isdecimal() or left[-1] in "./," or left.rstrip().endswith(("+", "-", "−"))
+    if left and (left[-1].isnumeric() or left[-1] in "./," or left.rstrip().endswith(("+", "-", "−"))
                  or left[-1].isascii() and left[-1].isalpha()):
         return False
     if right.lstrip().startswith(("/", "·", "*", "^", "²", "³")):
@@ -111,6 +113,12 @@ def source_amount(source, row, raw, *, context=False, verified_suffix=None):
     if right and not (adjacent_word or right[0].isspace() or right[0] in ",.;:!?)]}，。；：！？、）"):
         return False
     literal = quote.removesuffix(unit).rstrip().replace("−", "-")
+    if worded and literal.isalpha():
+        # Compare the selected number field with the calculator's own
+        # spelling. Do not search the request for words denoting quantities.
+        from ..subjects.calculations import _words
+        return guards.selection([_words(Fraction(raw), zh) for zh in (False, True)],
+                                [literal.casefold()])
     unsigned = literal[1:] if literal.startswith(("+", "-")) else literal
     if not unsigned.replace(".", "", 1).isdecimal():
         return False
@@ -126,7 +134,8 @@ def complete_amount_quotes(reply, values, source, request, complete):
         "If the exact quantity is missing or ambiguous return null. Do not convert anything."))
     for key, raw in values.items():
         row = reply.get(key)
-        if not isinstance(row, dict) or set(row) not in ({"quote", "unit"}, {"quote", "unit", "target"}):
+        if not isinstance(row, dict) or set(row) not in (
+                {"quote", "unit"}, {"quote", "unit", "target"}, {"quote", "unit", "basis"}):
             continue
         number, unit = row["quote"], row["unit"]
         if (isinstance(number, str) and isinstance(unit, str) and unit in _SCALES
@@ -163,15 +172,43 @@ def _converted_operand(value, supplied):
         return original, original, value
 
 
+def _ratio_displays(args):
+    """Bind a conventional scale to a terminal output of a validated worksheet."""
+    steps = args["steps"]
+    labels = {row["step"]: row["unit"] for row in args.get("results", ())}
+    if "results" not in args and guards.shows_unit(args.get("format", "working")):
+        labels[f"r{len(steps)}"] = args.get("unit", "")
+    uses = [step[k] for step in steps for k in ("left", "right") if isinstance(step[k], str)]
+    kinds, displays = {}, set()
+    for i, step in enumerate(steps, 1):
+        key = f"r{i}"
+        if key in labels:
+            for side, other in (("left", "right"), ("right", "left")):
+                scale, ref = step[side], step[other]
+                if type(scale) not in (int, float) or not isinstance(ref, str) or ref not in kinds:
+                    continue
+                if guards.ratio_display([step["kind"]], [kinds[ref]], [str(Fraction(str(scale)))],
+                                        [labels[key]], [key], uses):
+                    displays.add(key)
+        kinds[key] = step["kind"]
+    return displays
+
+
 def arithmetic_units(args, source, request, complete, *, lesson, established=None):
     """Bind each unsupplied scale factor to its own verified conversion."""
     from .confirmation import decimal_literals
     unit = args.get("unit")
-    if not lesson and (not request or unit not in rules.WORKSHEET_SCALES):
+    displays = _ratio_displays(args)
+    lesson = lesson or bool(displays)
+    if not lesson and (not request or unit not in _SCALES):
         return {}
     supplied = {Fraction(v) for v in decimal_literals(source)}
     pending = {}
     for i, step in enumerate(args["steps"], 1):
+        if f"r{i}" in displays:
+            # Exactly one factor and a reference to a checked quotient.
+            # The statement reader still verifies the requested base and rate.
+            continue
         used = {abs(Fraction(str(v))) for v in (step["left"], step["right"])
                 if type(v) in (int, float)}
         if guards.selection(sorted(map(str, supplied)), sorted(map(str, used))):
@@ -190,6 +227,10 @@ def arithmetic_units(args, source, request, complete, *, lesson, established=Non
             if converted:
                 pending[f"r{i}.{side}"] = converted
             elif lesson:
+                if side == "right" and step["kind"] == "divide":
+                    from .aggregate_review import confirmed_divisor
+                    if confirmed_divisor(args["steps"], i - 1, source, request, complete):
+                        continue
                 raise GraphError("Use only the original numbers and references to earlier results.")
     if not pending:
         return {}
@@ -200,7 +241,8 @@ def arithmetic_units(args, source, request, complete, *, lesson, established=Non
                    "the operation. Identify the given and its unit at that operand, independently "
                    "of the step's result. Copy the signed decimal AND the complete original unit "
                    "together as a single verbatim string in quote. A number by itself is invalid. "
-                   "Put just the original unit in unit. Put the NEW unit after scaling in target. "
+                   "Put the exact original unit spelling in unit, including plural endings. "
+                   "Put the NEW unit after scaling in target. "
                    "Use different units. For a denominator the scale direction reverses. Never "
                    "change the given or fill in a missing number. Return null if the conversion "
                    "conflicts with the source or is unclear.")
@@ -235,7 +277,8 @@ def arithmetic_units(args, source, request, complete, *, lesson, established=Non
         target = row["target"]
         witness = {k:v for k,v in row.items() if k != "target"}
         if (not source_amount(source, witness, raw) or not equivalent(x, row["unit"], y, target)
-                or (key == f"r{len(args['steps'])}" and not guards.ordered_rows([target], [unit]))):
+                or (key == f"r{len(args['steps'])}" and not guards.ordered_rows(
+                    [target], [rules.MEASURE_SPELLINGS.get(unit, unit)]))):
             raise GraphError("Could not verify the conversion direction or source unit for " + key + ".")
     if len(args["steps"]) > 1:
         _verify_measures(args, reply, source, request, complete)
@@ -287,14 +330,56 @@ def check_measures(steps, units, result_unit):
         raise GraphError("The combined input units do not produce the requested dimension and scale.")
 
 
+def _source_measures(source, values, reply):
+    """A separately stated denominator must be a unit quantity in the same source."""
+    units, facts = {}, []
+    for key, value in values.items():
+        row = reply[key]
+        if not isinstance(row, dict):
+            raise GraphError("Expected a unit reading for " + key + ".")
+        amount = {k: v for k, v in row.items() if k != "basis"}
+        if not source_amount(source, amount, value, context=True):
+            raise GraphError("Could not establish the original units of " + key + ".")
+        unit = amount["unit"]
+        basis = row.get("basis")
+        if basis is not None:
+            if (not isinstance(basis, dict) or set(basis) != {"quote", "unit", "value"}
+                    or type(basis["value"]) not in (int, float) or basis["value"] != 1
+                    or not isinstance(basis["unit"], str) or basis["unit"] not in _SCALES):
+                raise GraphError("Expected one explicit denominator unit for " + key + ".")
+            text, denominator = basis["quote"], basis["unit"]
+            if not source_amount(source, dict(quote=text, unit=denominator), 1, worded=True):
+                raise GraphError("The rate denominator needs its own exact source quantity.")
+            a, b = source.index(amount["quote"]), source.index(text)
+            if a < b + len(text) and b < a + len(amount["quote"]):
+                raise GraphError("Use separate evidence for a rate and its denominator.")
+            # Accept written unit names only on the same registered scale.
+            # Do not infer a denominator, its amount or direction from a label.
+            top = rules.MEASURE_SPELLINGS.get(unit, unit)
+            bottom = rules.MEASURE_SPELLINGS.get(denominator, denominator)
+            unit = top + "/" + bottom
+            if unit not in rules.WORKSHEET_SCALES:
+                raise GraphError("Unsupported rate unit for " + key + ".")
+        units[key] = unit
+        facts.append((key, amount["quote"], amount["unit"], basis))
+    return units, facts
+
+
 def _verify_measures(args, conversions, source, request, complete):
     """Bind each remaining literal to a source unit without revealing intermediate answers."""
     units = {key: row["target"] for key,row in conversions.items()}
     result = args["unit"]
     gaps = Missing(instruction=(
         "Identify each listed ORIGINAL given in the task. For each one return its exact unit "
-        "symbol including the denominator. In quote copy only the signed number AND full unit "
-        "together, with the original spacing. Do not convert it. For a result symbol, translate the stated "
+        "as written, including any denominator, preserving plural endings. In quote copy only the "
+        "signed number AND full unit together, with original spacing. Do not convert it. "
+        "Decide separately for EVERY quantity whether it describes a rate. If the source says "
+        "ONE unit of something has, yields or occupies this quantity, include basis even when "
+        "the amount itself has no slash. In basis.quote copy just the one (in words or digits) "
+        "and its unit together. In basis.unit copy the UNIT EXACTLY as spelled there, never an "
+        "abbreviation or translation. Give its numeric value in basis.value. Use null for basis "
+        "on ordinary amounts and on units that already contain the denominator. Never assume "
+        "a missing one. For a result symbol, translate the stated "
         "output label exactly without changing its scale. Return null for unsupported or ambiguous units."))
     values = {}
     for i, step in enumerate(args["steps"], 1):
@@ -305,18 +390,31 @@ def _verify_measures(args, conversions, source, request, complete):
             if type(value) in (int, float) and key not in units:
                 values[key] = value
                 fields = dict(quote=dict(type="string", description=f"Copy {value} together with its unit."),
-                              unit=dict(type="string", description="The unconverted unit in that quote."))
+                              unit=dict(type="string", description="The unconverted unit in that quote."),
+                              basis=dict(type=["object","null"], required=["quote", "unit", "value"],
+                                         properties=dict(quote=dict(type="string"), unit=dict(type="string"),
+                                                         value=dict(type="number")), additionalProperties=False))
                 gaps.add((key,), dict(type="object", required=list(fields), properties=fields,
                                       additionalProperties=False))
     if result not in _SCALES:
         gaps.add(("result",), dict(type="string", enum=sorted(_SCALES)))
     if gaps:
-        reply = gaps.fill({}, request, complete, dict(request=source, operands=values, resultLabel=result))
-        reply = complete_amount_quotes(reply, values, source, request, complete)
-        for key, value in values.items():
-            if not source_amount(source, reply[key], value, context=True):
-                raise GraphError("Could not establish the original units of " + key + ".")
-            units[key] = reply[key]["unit"]
+        def read():
+            raw = gaps.fill({}, request, complete, dict(request=source, operands=values, resultLabel=result))
+            return complete_amount_quotes(raw, values, source, request, complete)
+
+        reply = read()
+        assigned, facts = _source_measures(source, values, reply)
+        if any(row[-1] is not None for row in facts):
+            from .confirmation import agree
+            # The second reader sees only original operands and source, never
+            # a proposed rate, equation, assignment or answer.
+            fresh = read()
+            _, witness = _source_measures(source, values, fresh)
+            fixed = [source, args, conversions]
+            if not agree(fixed, fixed, facts, witness, facts) or fresh.get("result") != reply.get("result"):
+                raise GraphError("Independent source readings disagree on the rate units.")
+        units.update(assigned)
         result = reply.get("result", result)
         if not isinstance(result, str) or result not in _SCALES:
             raise GraphError("An exact output unit is required for combined conversions.")

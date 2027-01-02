@@ -376,6 +376,26 @@ export function premise_scope(need, support) {
 }
 
 /**
+ * @param {readonly string[]} kind
+ * @param {readonly string[]} prior
+ * @param {readonly string[]} factor
+ * @param {readonly string[]} unit
+ * @param {readonly string[]} step
+ * @param {readonly string[]} used
+ */
+export function ratio_display(kind, prior, factor, unit, step, used) {
+  return ((kind.length === 1 && ["multiply"].includes(kind[0]) && prior.length === 1 && ["divide"].includes(prior[0])) && (step.every(id => !used.includes(id)) && ((factor.length === 1 && ["100"].includes(factor[0]) && unit.length === 1 && ["%","％"].includes(unit[0])) || (factor.length === 1 && ["1000"].includes(factor[0]) && unit.length === 1 && ["‰"].includes(unit[0])))));
+}
+
+/**
+ * @param {readonly string[]} divisor
+ * @param {readonly string[]} counts
+ */
+export function uniform_multiplicity(divisor, counts) {
+  return (new Set(counts.slice(0, 1)).size === 1 && new Set(divisor.concat(counts)).size === 1);
+}
+
+/**
  * @param {readonly string[]} slots
  * @param {readonly string[]} declared
  * @param {readonly string[]} facts

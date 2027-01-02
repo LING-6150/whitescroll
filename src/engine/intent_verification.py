@@ -1123,7 +1123,11 @@ def review_statement(proposal, source, request, complete, trace=None, *, lesson=
                          "quantity, require the corresponding steps and references. A number supplied "
                          "for another role cannot certify it. Mark givens mismatch for an unsupported "
                          "operand. Inspect the final line separately. Unlabelled intermediate steps "
-                         "cannot deliver multiple named results.")
+                         "cannot deliver multiple named results. A quotient may be multiplied by "
+                         "100 to display a percentage or 1000 for per mille. These are display "
+                         "scales. Verify the original numerator, reference base and requested scale. "
+                         "In a sum of group totals the common multiplicity of each member may be "
+                         "a divisor. Check each membership and the contribution of every member.")
         if not formats:
             instructions += " A missing required visual makes goal mismatch."
         if named:
