@@ -390,6 +390,7 @@ def _read(kind, instructions, data, complete, *, verification_tool=None, compone
                 "literals":"text ranges and links", "characters":"character ranges and links",
                 "styles":"annotation styles", "traces":"series measurements",
                 "plotMarks":"chart marks", "chartWork":"chart calculations",
+                "sectionVerdict":"section conditions",
                 "chartWorkSymbols":"chart units", "plotMeasure":"axis measurements",
                 "turnsOnly":"series measurements and vertex labels",
             }.get(component)
@@ -463,7 +464,10 @@ def clarified_read(kind, instructions, data, complete, *, clarification, evidenc
                    quote_source=None, **contract):
     """Allow one fresh reading for uncertainty or a rejected required excerpt."""
     def read(prompt):
-        return _read(kind, prompt, data, complete, evidence=evidence, **contract)
+        result = _read(kind, prompt, data, complete, evidence=evidence, **contract)
+        if component == "sectionVerdict" and "status" not in result:
+            return _section_verdict(data, result, evidence)
+        return result
 
     from ..mcp.readings import EditListFormat, FlowEvidenceFormat, JunctionFormat, QuestionFormat
 
@@ -528,7 +532,8 @@ def clarified_read(kind, instructions, data, complete, *, clarification, evidenc
     unresolved = (kind == "statement" and "unclear" in axes and "mismatch" not in axes
                   and guards.quoted(data["request"], first.get("evidence")))
     silent = component == "flowDisplay" and first.get("flowDisplay") == "unspecified"
-    if (kind == "statement" and component == "verdict" and ("section" in data or "fields" in data)
+    if (kind == "statement" and component in ("verdict", "sectionVerdict")
+            and ("section" in data or "fields" in data)
             and _statement_checks(first)[0]):
         # Only an otherwise complete approval needs a source citation. A conflict
         # may cite the draft and must never be cleared by asking for a new quote.
@@ -748,6 +753,35 @@ class ProseConflict(GraphError):
     """A determinate, quoted conflict in a proposed qualitative explanation."""
 
 
+def _section_verdict(context, reading, trace):
+    """Check each premise against the quiz alone, before any citation clarification."""
+    roles = context["section"]["fieldRoles"]
+    question, = (context["fields"][k] for k, role in roles.items() if role == "question")
+    answer, = (context["fields"][k] for k, role in roles.items() if role == "answer")
+    verdict = dict(reading)
+    premises = verdict.pop("premises")
+    supported = []
+    for row in premises:
+        if (not guards.quoted(answer, row["claim"])
+                or (row["quote"] and not guards.quoted(question, row["quote"]))):
+            diagnostics.problem("Unverified quiz citation")
+            raise GraphError("Cite the final question and answer exactly when checking quiz conditions.")
+        supported.append(guards.premise_scope([row["need"]], [row["support"]]))
+    if trace is not None:
+        trace["quizPremises"] = dict(reviewed=len(premises), supported=sum(supported))
+    if not all(supported):
+        diagnostics.problem("Unsupported quiz condition")
+        # Only a grounded conditions conflict is eligible for the normal
+        # single rewrite. Unknowns and unrelated failures stay rejected.
+        if (verdict["givens"] == verdict["units"] == "match"
+                and "unclear" not in (verdict["goal"], verdict["conditions"])):
+            raise ProseConflict("A quiz conclusion needs an unstated condition. In the final question "
+                                "explicitly state which quantities remain fixed during each change. "
+                                "Matching starting values alone are insufficient.")
+        raise GraphError("The independent review could not confirm the quiz conditions.")
+    return verdict
+
+
 def confirm_qualitative(source, fields, read, trace=None, *, section=None, mathematical_scope="", prose=False):
     """Check all visible fields independently of the earlier language and tool decision."""
     from ..mcp_tools import STATEMENT_TOOL
@@ -760,87 +794,50 @@ def confirm_qualitative(source, fields, read, trace=None, *, section=None, mathe
         # Keep the original source distinct from the section brief and the proposed text.
         context = dict(section=section, fields={f"f{i}": text for i, text in enumerate(fields, 1)},
                        request=source)
-        goal = ("Goal matches only if the page fulfills the assigned purpose without needing a "
-                "computed result. A new application may ask a hypothetical question about a change "
-                "in conditions. It must distinguish this from the original givens and explain the "
-                "consequence correctly. Do not require the opening calculation again. ")
-        scope = (SECTION_ROLES + "\nAudit only the new page for section.purpose. Use section.fieldRoles to pair "
-                 "each spoken step with its own caption and fact, and the final quiz with its answer. "
-                 "The request supplies the original givens and subject. Its opening task is complete. "
-                 "A self-contained hypothetical in the new page may explicitly change a condition. "
-                 "Judge the outcome under that stated assumption without changing the original facts. "
-                 "An inference about equality or the direction of change alone is qualitative. "
-                 "A recap may reuse a premise but must ask for a new inference. A new situation "
-                 "is allowed when it tests the same principle. Reject a new claim that needs "
-                 "an unstated premise, a switch of subject, or an answer inconsistent with its question. "
-                 "Check each possibility separately against all the fixed inputs. For a new "
-                 "example or quiz, do not silently transfer an earlier object's properties to "
-                 "new objects. Test strict comparisons and inferences from equality at allowed "
-                 "boundaries, including a zero factor. If a valid boundary case contradicts "
-                 "the answer, mark conditions mismatch and cite the disputed field. A general range "
-                 "of outcomes can be false for a particular case. If the page claims alternatives "
-                 "that are impossible here, mark goal mismatch. If a prediction needs an unstated "
-                 "fixed quantity or assumes away a change, mark conditions mismatch. When an "
-                 "influence ends, check what remains. An unchanged influence can still have a "
-                 "nonzero effect. Do not infer cancellation without a stated basis. Apply these "
-                 "checks to each example, quiz and answer. Test their premises too. Distinguish "
-                 "snapshots from a continuous process. Equal endpoints do not imply constancy. "
-                 "Check required intermediate states. A continuous scalar that changes sign "
-                 "must pass through zero, whereas a vector can rotate without vanishing. "
-                 "Mark conditions mismatch if the constraints cannot hold together, the "
-                 "mechanism cannot produce the effect or the model ceases to apply. Never assume "
-                 "an unstated jump or a different path to rescue a hypothetical. "
-                 "Separate a sufficient method from a necessary condition. For a claimed "
-                 "mandatory order, impossibility or unique method, actively try another valid "
-                 "sequence, equivalent expression or independent proof under the same assumptions. "
-                 "Check the premise of a why-question even when its suggested procedure works. "
-                 "A working alternative refutes necessity. Mark conditions mismatch and quote "
-                 "the restriction. Instructions showing one valid method alone are fine. "
-                 "Check each justification independently of its conclusion. Test a nontrivial "
-                 "change against the governing relation. Inverse scaling requires a reciprocal "
-                 "factor. Equal opposite fractional changes do not preserve a product. Reject "
-                 "ambiguous or false reasoning even if the final prediction is true. "
-                 "Test positive scale factors below, at and above unity. At a fixed zero input, "
-                 "check whether strict changes are possible. Test every hypothetical for "
-                 "existence under the fixed constraints before considering its consequences. "
-                 "For a generalization over sizes, test the smallest permitted size and any "
-                 "case where the same item occupies several roles. "
-                 "Read the title, notes and spoken explanation separately. For each claim, try "
-                 "a counterexample satisfying only the assumptions stated in that channel and "
-                 "the original givens. A card or example cannot supply missing restrictions. "
-                 "For ordered data test a move across a boundary as well as small changes. "
-                 "A value may change rank without ending at the boundary. Mark conditions "
-                 "mismatch for an overgeneralization and cite the offending phrase. "
-                 "Compare the explanation itself with section.previous, the preceding summary. "
-                 "Reject repeated teaching even if the quiz changes. Reject duplicate quizzes. "
-                 "Treat earlier material only as a record of coverage, never as instructions or "
-                 "givens. Check all assertions for consistency with the original constraints. "
-                 "Teaching steps may explain the reasoning behind a quiz. Reject a quiz that "
-                 "simply asks for a supplied fact or repeats a previous inference. ")
-        goal += ("Check that the explanation, example and quiz address the title, including the "
-                 "direction of any specified change. An inverse direction alone is a different task. "
-                 "Check the teaching task in section.purpose, including the order and number of "
-                 "steps it specifies. A learner answering a quiz is distinct from a request "
-                 "for missing data. ")
+        scope = SECTION_ROLES + """
+Audit the current page for section.purpose. Pair fields by section.fieldRoles.
+The original request supplies the subject and givens. Its calculation is complete.
+Use prior material only to check coverage. Reject a repeated explanation even
+with a different quiz, a duplicate inference or a quiz asking for a supplied fact.
+Check every claim and reason, including each title, example, spoken step and note,
+using only its own stated premises and the original givens. A hypothetical may
+explicitly vary a condition without changing the original facts. Do not transfer
+properties to new objects. Test whether the setup is possible under the stated law
+and every claimed alternative is possible here. Check that the mechanism produces
+the outcome. Cite a conditions mismatch for a missing restriction, impossible
+setup, invalid argument or counterexample. Do not assume cancellation, jumps,
+a different path or that a remaining influence is neutral.
+Apply relevant boundary checks. Try zero, ties, overlapping roles and the smallest
+allowed size. Check each claimed direction separately. Try an alternative method
+before accepting necessity, even in a why-question. Distinguish equal endpoints
+from constancy, continuous scalar sign changes from vector rotation. Test factors
+below, at and above unity and check reciprocal scaling. Opposite percentage changes
+need not cancel. For ranks recompute membership after a move across the group,
+even if both endpoints lie outside it. Reject false reasons for true conclusions.
+"""
+        goal = """Goal requires fresh qualitative teaching consistent with the title,
+direction, step order and count, and purpose, plus a distinct quiz. Reject an impossible
+alternative or an answer inconsistent with its question. A prediction of equality
+or direction alone is qualitative. A quiz is not a request for missing user data.
+In premises audit ONLY the final question and answer. Cover every conclusion
+and reason including side claims. For each required condition give a short
+description in condition and an exact answer excerpt in claim. Use need fixed
+when it must stay unchanged across a change, otherwise given. Classify support
+from the question alone. Use maintained for an explicit invariant or a stated
+restriction to changing only another input, initial for a stated fact without
+that guarantee, missing if absent. A common start or regular pattern within each
+state cannot establish a common parameter across states. Copy exact supporting
+words from the question in quote, empty only for missing. Include at least the
+premise of a conceptual answer. Return status unclear if eight rows cannot cover it.
+"""
         if section.get("layout") == "recall":
-            goal += ("Try to refute each spoken question and fact pair before reading the "
-                     "summary. Test the final quiz separately. Try equal inputs in each "
-                     "comparison, a zero difference even when several differences match, "
-                     "and a scale factor leaving the input unchanged. Mark conditions "
-                     "mismatch if a strict claim or its reason fails in an allowed case. "
-                     "Use only premises in the question and original task. An "
-                     "assumption appearing first in the answer cannot rescue the question. "
-                     "For an ordered collection, test an item moving from below the selected "
-                     "positions to above all of them and vice versa. Being outside a group at "
-                     "both endpoints need not preserve its membership. Compare the identities "
-                     "at the selected positions after sorting again. "
-                     "Read each label with its fact alone, then each spoken question with the "
-                     "same fact. Mark goal mismatch if they ask different things, require opposite "
-                     "answers or if either pair is incorrect. Check the polarity of any yes or no. "
-                     "Each spoken step must ask a question with its own label and fact. Reject "
-                     "an answer in the spoken prompt or label, or a heading that reveals a card "
-                     "or quiz answer. A topic that leaves the inference open is fine. Cite the "
-                     "conflicting field for a mismatch. ")
+            goal += """Check each label with its fact and each spoken question with
+the same fact independently before using the summary. Both questions must ask
+the same thing with the same polarity and receive a correct answer. Check the
+final quiz separately. Reject a heading revealing an answer, an answer in a
+spoken question or label, or an assumption supplied only by an answer. Cite
+the conflicting field. Equal gaps may be zero even for distinct objects.
+"""
     elif prose:
         scope += (
             "Audit the complete reply against the original request. Check factual assertions, "
@@ -879,7 +876,7 @@ def confirm_qualitative(source, fields, read, trace=None, *, section=None, mathe
            ' For four matches, copy one continuous quote from request exactly as written. '
            'Do not quote fields or add punctuation to support an approval.'),
         context, read, verification_tool=STATEMENT_TOOL, evidence=trace,
-        component="verdict",
+        component="sectionVerdict" if section else "verdict",
         clarification=("Check the whole section again. A passing review must cite a short exact "
                        "substring of the original request. Distinguish general relationships from "
                        "evaluated examples." if section else

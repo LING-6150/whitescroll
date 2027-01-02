@@ -949,7 +949,7 @@ def api_instructions(kind, data, detailed, *, compact_measured=False):
                 if layout != "recall" and "title" in shape:
                     shape["title"] = "neutral topic phrase covering all steps without stating a conclusion"
                 shape["notes"] = "one new inference with its assumptions"
-                shape["question"] = "new inference with explicit premises, including any required strict inequalities"
+                shape["question"] = "new inference stating what stays fixed during each change and any strict inequalities"
                 shape["answer"] = "conclusion and reason using only the stated conditions"
                 # The section brief and the sample JSON describe the same card sequence.
                 # A self-test uses a pair of cues so its final quiz can test a third idea.

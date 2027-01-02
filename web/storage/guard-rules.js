@@ -368,6 +368,14 @@ export function same_ids(left, right) {
 }
 
 /**
+ * @param {readonly string[]} need
+ * @param {readonly string[]} support
+ */
+export function premise_scope(need, support) {
+  return ((need.length === 1 && ["given"].includes(need[0]) && support.length === 1 && ["initial","maintained"].includes(support[0])) || (need.length === 1 && ["fixed"].includes(need[0]) && support.length === 1 && ["maintained"].includes(support[0])));
+}
+
+/**
  * @param {readonly string[]} slots
  * @param {readonly string[]} declared
  * @param {readonly string[]} facts

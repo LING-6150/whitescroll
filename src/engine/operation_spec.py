@@ -174,7 +174,10 @@ a teaching step using the same objects, reference point and rule. State what sta
 fixed and what varies in the example itself. Keep the final quiz solution separate.
 In recall, each spoken question and its label ask the same thing. Its fact gives the
 answer and reason. The example sets up a situation without giving the answers away.
-The final question and answer form a separate test. Identify the fixed inputs, the
+The final question and answer form a separate test. Name what stays unchanged
+throughout each scenario in the question itself. A shared starting value does
+not guarantee it stays fixed. State that only the named input changes if that
+is the intended assumption. Do not rely on a previous card. Identify the fixed inputs, the
 change and the conclusion in each question. Compare these roles with earlier cards
 and quizzes. Renaming objects or reversing a question can repeat the same inference.
 Name original objects explicitly when relying on their given properties. For new

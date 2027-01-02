@@ -137,6 +137,13 @@ def roleProjection (o : Ops L B) (slots declared facts witness requested shown :
         (o.both (selection o slots requested)
           (o.both (o.single (o.first requested)) (o.equal requested shown)))))
 
+-- A premise true in the starting state is not a promise that it survives
+-- an intervention. Each requirement and its evidence refer to the same
+-- occurrence in one question, paired by the independent reader.
+def premiseScope (o : Ops L B) (need support : L) : B :=
+  o.either (o.both (o.kind need ["given"]) (o.kind support ["initial", "maintained"]))
+    (o.both (o.kind need ["fixed"]) (o.kind support ["maintained"]))
+
 -- Each object in a requested scope belongs to exactly one of two roles.
 def scopedPartition (o : Ops L B) (scope direct shared : L) : B :=
   sameRows o (o.append direct shared) scope
@@ -570,6 +577,16 @@ theorem role_projection_spec (slots declared facts witness requested shown : Ids
   simp only [roleProjection, show native.both = Bool.and from rfl, Bool.and_eq_true,
     size, same_rows_spec, authorized_selection, nonempty, eq]
 
+theorem premise_scope_spec (need support : String) :
+    premiseScope native [need] [support] = true ↔
+      (need = "given" ∧ (support = "initial" ∨ support = "maintained")) ∨
+      (need = "fixed" ∧ support = "maintained") := by
+  simp [premiseScope, native]
+
+theorem fixed_requires_maintenance (support : String) :
+    premiseScope native ["fixed"] [support] = true ↔ support = "maintained" := by
+  simp [premise_scope_spec]
+
 theorem same_boundary_spec (a b : String) :
     sameBoundary native [a] [b] = true ↔ a = b := by
   simp [sameBoundary, native]
@@ -902,6 +919,8 @@ def catalogue (o : Ops L B) : List (Rule L B) := [
   ⟨"axis_labels", ["labels"], fun | [xs] => some (o.bounded axisLabelLimit xs) | _ => none⟩,
   ⟨"framing", ["views"], fun | [xs] => some (framing o xs) | _ => none⟩,
   ⟨"same_ids", ["left", "right"], fun | [x,y] => some (sameIds o x y) | _ => none⟩,
+  ⟨"premise_scope", ["need", "support"],
+    fun | [n,s] => some (premiseScope o n s) | _ => none⟩,
   ⟨"role_projection", ["slots", "declared", "facts", "witness", "requested", "shown"],
     fun | [s,d,f,w,r,v] => some (roleProjection o s d f w r v) | _ => none⟩,
   ⟨"result_coverage", ["steps", "used", "names", "outputs"],

@@ -56,12 +56,19 @@ OUTPUT_SYMBOLS = dict(sequence(text(48), 1, 16), description=(
     "For a single target give one symbol even when the worksheet computes more."))
 CALCULATION_REVIEW = dict(goal=REVIEW_AXIS, givens=REVIEW_AXIS, conditions=REVIEW_AXIS,
                           units=REVIEW_AXIS, evidence=text(600))
+# Bound the review of a 250-character question and answer. If eight premises
+# cannot cover every claim, the reader must return unclear.
+QUIZ_PREMISE = obj(claim=text(250), condition=text(120),
+                   need={"type":"string", "enum":["given","fixed"]},
+                   support={"type":"string", "enum":["initial","maintained","missing"]},
+                   quote=text(250,0))
 STATEMENT_FORMS = {
     "theoremReview": obj(resultStatus={"type":"string", "enum":list(theorems.OUTLINES)},
                          language={"type":"string", "enum":list(theorems.LABELS)},
                          checks=obj(**dict.fromkeys(theorems.REVIEW_AXES, REVIEW_AXIS)), evidence=text(600)),
     "statement": obj(statement=LINEAR_STATEMENT, evidence=text(600)),
     "verdict": obj(**CALCULATION_REVIEW),
+    "sectionVerdict": obj(premises=sequence(QUIZ_PREMISE, 1, 8), **CALCULATION_REVIEW),
     "outputs": obj(outputs=OUTPUT_SYMBOLS, **CALCULATION_REVIEW),
     "resultUnit": obj(resultUnit={**text(12,0), "description": "Exact requested output unit or counted noun "
                                  "from evidence. Use an empty string for an unlabeled result."}, **CALCULATION_REVIEW),
@@ -653,6 +660,10 @@ def reading_tool(description, schema, *, contract=None, relations=None):
         elif not data["evidence"].strip():
             raise ValueError("Supply the original excerpt.")
         elif schema is STATEMENT_READING:
+            for row in data.get("premises", []):
+                if (not row["condition"].strip() or not row["claim"].strip()
+                        or (row["quote"] != "" if row["support"] == "missing" else not row["quote"].strip())):
+                    raise ValueError("Give the premise and claim. Only missing support uses an empty quote.")
             if "statement" in data:
                 linear.Statement.parse(data["statement"])
             if label := data.get("resultUnit"):

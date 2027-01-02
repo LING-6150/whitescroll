@@ -1187,6 +1187,8 @@ To validate an independent reading of formula inputs, call `validate_operands` w
 
 Read `whitescroll://schema/statement` and call `validate_statement` to validate a second reading. This tool checks the input structure. The planner separately checks the excerpt against the request and compares the formalizations. For a theorem, use `{"reading":{"statement":…,"evidence":"…"}}` with the theorem's `args` as `statement`. For a calculation, supply a verdict on each dimension. For example, a reviewer can confirm all four dimensions of a sum.
 
+An independent section verdict adds `premises` to the four review axes and `evidence`. Supply one to eight rows for the final quiz, including the conditions of supporting claims. Each row gives a short `condition`, a verbatim answer excerpt in `claim`, the `need` (`given` or `fixed`), the `support` (`initial`, `maintained` or `missing`) and an exact excerpt of the question in `quote`. Only missing support uses an empty quote. Return unclear if the dependencies cannot fit. The tool accepts well-formed negative reviews. The lesson checks excerpts against their fields and applies Lean to every premise before publication. A fixed input requires maintained support, even when the plans start identically. This uses the existing review call.
+
 ```json
 {"reading":{"goal":"match","givens":"match","conditions":"match","units":"match","evidence":"Find the sum of 2 and 3."}}
 ```

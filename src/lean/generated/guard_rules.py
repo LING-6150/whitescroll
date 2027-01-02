@@ -172,6 +172,10 @@ def same_ids(left, right):
     return (set(left) <= set(right) and set(right) <= set(left))
 
 
+def premise_scope(need, support):
+    return ((len(need) == 1 and need[0] in ["given"] and len(support) == 1 and support[0] in ["initial","maintained"]) or (len(need) == 1 and need[0] in ["fixed"] and len(support) == 1 and support[0] in ["maintained"]))
+
+
 def role_projection(slots, declared, facts, witness, requested, shown):
     return (len(declared) == len(facts) and ((len(set(slots)) == len(slots) and (len(set(declared)) == len(declared) and (set(slots) <= set(declared) and set(declared) <= set(slots)))) and ((len(set(facts)) == len(facts) and (len(set(witness)) == len(witness) and (set(facts) <= set(witness) and set(witness) <= set(facts)))) and ((len(set(requested)) == len(requested) and set(requested) <= set(slots)) and (len(set(requested[:1])) == 1 and requested == shown)))))
 
