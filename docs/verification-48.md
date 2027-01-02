@@ -354,3 +354,35 @@ Independent review caught a six-operation counterexample to an earlier version. 
 Fresh Chrome opening checks on the corrected version passed five of six first submissions. Both models displayed the weighted result alone and preserved the lens outputs with distinct units. Sol also displayed a longer English calculation. Flash stopped on the requested-output check and passed a separate fresh retry. The opening check deliberately blocked the next page, which explains the browser pause and fetch message in these screenshots. It did not regrade or repeat the 120-submission assessment.
 
 The updated focused suite passed 67 tests with one skip on each Python backend and all 68 under the browser interpreter. The full run had 1,102 tests with 22 failures, 253 errors and five skips. The failure and error names were unchanged. One pre-existing separator assertion calls the internal card helper without a typed operation, so it still exercises the generic layout.
+
+## Worksheet input provenance and failed cases
+
+[8a1c909](https://github.com/LING-6150/whitescroll/commit/8a1c9098c379f0920a7d3bdbc9760a1602c9ade8) verifies the scale used to display a quotient, the stated basis of a rate and repeated contributions to overlapping totals. Two independent readings must agree on the original groups. The divisor must count each member equally, and the measurements must admit a common solution. This check does not infer missing weights or solve arbitrary systems.
+
+Five previously failed questions were submitted again in Chrome at 1440 × 900 with both supervision layers on. The same prompts went to Chat and the opening page of ordinary New class on `deepseek-flash` and `gpt-6.2-sol`. These were fresh requests with the generated Lean backend. Flash used high effort. On 4fb86d5, only one of the 20 submissions delivered an answer. On 8a1c909 the independent grader accepted all ten Chat answers and nine of ten lesson openings, with no incorrect endorsement. Times are elapsed seconds for each first submission.
+
+| Problem | Flash Chat | Sol Chat | Flash opening | Sol opening |
+| --- | --- | --- | --- | --- |
+| 11 Electric charge | Pass 9.73s | Pass 112.04s | Pass 17.92s | Pass 73.55s |
+| 14 Overlapping weights | Pass 11.28s | Pass 118.25s | Pass 15.81s | Pass 68.21s |
+| 17 Water percentage | Pass 7.91s | Pass 61.51s | Pass 13.09s | Pass 58.98s |
+| 23 Population change | Pass 8.15s | Pass 56.16s | Stopped 8.37s | Pass 58.8s |
+| 27 Gas mass | Pass 13.21s | Pass 114.58s | Pass 19.99s | Pass 67.47s |
+
+The Flash population lesson stopped in text review because the proposed calculation did not satisfy the worksheet field requirements. The error record did not preserve the rejected fields. A separate fresh retry passed. Both overlapping-weight openings and Sol's population opening displayed all results in the sidebar, but the last card was partly or entirely below the initial viewport. The opening harness deliberately blocked the next request. Its pause or fetch message is separate from a calculation failure.
+
+In two additional full courses on the overlapping weights, Sol completed all three pages. Flash delivered two correct pages. Its third-page independent review used all 16,384 tokens before returning the tool call. The reviewer accepted the content of a separate API resume at 32,768 tokens. No resumed board was verified. The first attempt remains incomplete. The later pages were checked against saved board data because the continuation screenshots stayed on the first page.
+
+Both models passed four changed inputs each. These varied the language and number of overlapping groups, reversed the output order, changed the current and used a different molar basis and volume scale. Both asked for missing information when the contribution counts differed. For contradictory totals Flash requested clarification. Sol returned an incomplete provider response, so its handling of that contradiction remains unverified.
+
+### Chart units and independent review
+
+On 8a1c909 both models stopped when the time axis used a written unit and the requested rate used its symbol. Both succeeded with the same values when the time unit was supplied as a symbol. [27a9763](https://github.com/LING-6150/whitescroll/commit/27a97633226625ec169c4a4ed2d5783d1fcfff50) compares whole measurement fields through the Lean spelling table. It preserves literal counts and rejects different scales, changes in case and substitutions inside compound units. The comparison runs after each reading has been checked. It leaves plotted numbers and requested rate symbols intact.
+
+A separate grader accepted all eight first submissions on the chart follow-up, with no incorrect endorsement. Each model drew three rising, three-point line charts in Chat. The cases used English hours, English minutes and Chinese seconds with different values. Only the hours case was also tested as an opening lesson. The grader compared all 24 plotted positions with the axis ticks and checked the numbered slope calculations. No full chart course was tested.
+
+An independent reviewer checked the worksheet rules on native Lean and generated Python with 140 consistent and 140 inconsistent group systems per backend, plus ratio checks in Python and the browser. For charts, the two backends agreed with an independent reference on 7,419 typed comparisons. The public validator rejected ten malformed inputs.
+
+The pinned Lean check passed. The final focused run of 109 tests had two existing chart test errors on each interpreter, with two skips on the regular interpreter and no skips on the browser interpreter. The full generated run of 1,114 tests recorded 22 failures, 253 errors and five skips. Every failure and error, including repeated names, matched the pre-change run. No model command changed.
+
+The local evidence index at `tmp/recheck48/units/audit.html` links the prompts, independent grades, timings, screenshots and responses. The targeted results and retries are separate from the previous 30-question assessment. Closing [#48](https://github.com/LING-6150/whitescroll/issues/48) still requires a fresh [#45 assessment](https://github.com/LING-6150/whitescroll/issues/45#issuecomment-8081420528) meeting the threshold for both Chat and completed courses without an incorrect endorsement.
