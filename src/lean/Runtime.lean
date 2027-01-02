@@ -175,6 +175,9 @@ def dispatch (subject op : String) (args : List Json) : Result := do
   | "language", "count_caption", [role, topic, unit, claim] =>
     return toJson (Annotation.countCaption Annotation.native
       (← role.getStr?) (← topic.getStr?) (← unit.getStr?) (← claim.getStr?))
+  | "language", "work_unit", [role, plotted, work] =>
+    return toJson (Annotation.workUnit Annotation.native Annotation.measureSymbol
+      (← role.getStr?) (← plotted.getStr?) (← work.getStr?))
   | "language", "plot_unit", [role, topic, src, target, proposed] =>
     return toJson (Annotation.plotUnit Annotation.native Annotation.family
       (← role.getStr?) (← topic.getStr?) (← src.getStr?) (← target.getStr?) (← proposed.getStr?))

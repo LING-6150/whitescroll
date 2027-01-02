@@ -4934,9 +4934,13 @@ measurements, or an ambiguous order or step, return {"status":"unclear"}.""",
             for axis, measure in (("y", annotation), ("x", horizontal)):
                 if not measure or not checks_axis(fixed["work"], axis):
                     continue
-                if not guards.ordered_rows(
-                        [measure["target"]], [fixed["work"][axis + "Unit"]]):
-                    raise GraphError("The calculation and plotted measurement units disagree.")
+                plotted, work = measure["target"], fixed["work"][axis + "Unit"]
+                if not guards.work_unit(measure["role"], plotted, work):
+                    raise GraphError("The calculation and plotted measurement units disagree. "
+                                     f"{axis} axis uses {plotted!r}, calculation uses {work!r}.")
+                if evidence is not None and plotted != work:
+                    evidence.setdefault("unitSpellings", []).append(
+                        dict(axis=axis, plotted=plotted, work=work))
     return (None if fixed == original else fixed), (kind,len(args[key]))
 
 
