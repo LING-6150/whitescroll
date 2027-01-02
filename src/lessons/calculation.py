@@ -796,7 +796,7 @@ def _fit_replacement(prose, shape, context, request, complete):
     return prose
 
 
-def review_page(raw, title, data, request, complete, trace):
+def review_page(raw, title, data, request, complete, trace, *, budget=None, rewritten=False):
     from ..engine.intent_verification import ProseConflict
     from ..engine.response_review import CalculationRequired
     topic = data["topic"]
@@ -810,7 +810,7 @@ def review_page(raw, title, data, request, complete, trace):
             raise SlideError("The section heading introduces a number absent from the original problem. "
                              "Resume with a descriptive heading.")
 
-        def check_section(page):
+        def check_section(page, *, replacement):
             diagnostics.stage("section validation")
             question = slide_field("question", page.get("question"), 250)
             if not guards.disjoint(previous, [" ".join(question.casefold().split())]):
@@ -825,6 +825,8 @@ def review_page(raw, title, data, request, complete, trace):
                 diagnostics.problem("Unsupported section quantity")
                 raise ProseConflict("The section adds numbers absent from the problem. "
                                     "Explain the relationship without introducing values or numbered labels.")
+            if budget:
+                budget.reviewing_section(page, title, rewritten=replacement)
             check_draft(page, title, topic, request, complete, trace, route=False, section=section)
 
         def problem(error):
@@ -832,9 +834,15 @@ def review_page(raw, title, data, request, complete, trace):
                 return "The section requires a new calculation. Use a conceptual example and quiz."
             return str(error)
 
+        if rewritten:
+            diagnostics.replacement()
+            if trace is not None:
+                trace["proseClarifications"] = 1
         try:
-            check_section(raw)
+            check_section(raw, replacement=rewritten)
         except (ProseConflict, CalculationRequired) as exc:
+            if rewritten:
+                raise SlideError(problem(exc) + " Resume to try this section again.") from exc
             # Keep the page, step count and all references fixed. The rejected
             # text is never published or used as input to its replacement.
             if trace is not None:
@@ -842,7 +850,7 @@ def review_page(raw, title, data, request, complete, trace):
                              proseClarifications=1)
             fixed = _replace_prose(raw, title, data, request, complete, section_issue=problem(exc))
             try:
-                check_section(fixed)
+                check_section(fixed, replacement=True)
             except (ProseConflict, CalculationRequired) as conflict:
                 raise SlideError(problem(conflict) + " Resume to try this section again.") from conflict
             raw.update(fixed)

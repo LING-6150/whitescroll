@@ -69,11 +69,18 @@ def generate_outline(request, complete):
                  "Use actual concepts and questions, without page numbers or generic names."}])
 
 
-def generate_slide(request, data, complete, detailed, remote=None, *, trace=None):
+def generate_slide(request, data, complete, detailed, remote=None, *, trace=None, budget=None):
     """Read hosted SVG requirements, then make one proposal and at most one component correction."""
     from . import calculation
     ordinary = calculation.uses_call(data)
     contract = presentation = None
+    resumed = budget.take_section() if budget and calculation.followup(data) else None
+    if resumed:
+        # Only a prepared continuation with an explicit null calculation can
+        # reach section review. Re-enter the ordinary checks before any preview.
+        presentation = dict(resumed["page"], calculation=None)
+        if trace is not None:
+            trace["resumedSection"] = True
     if remote and ordinary and calculation.review_diagram(data):
         presentation = calculation.plan_review(data, request, complete, trace)
         if presentation is None:
@@ -115,12 +122,16 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
         # validated steps of a guided SVG page, including during preview.
         checked_preview = bool(data.get("sceneVersion") and not groups)
         count = data["slide_count"]
-        if presentation is not None and not title and presentation.get("title"):
+        if resumed:
+            title = resumed["title"]
+        elif presentation is not None and not title and presentation.get("title"):
             try:
                 title = titles([*previous,presentation["title"]],len(previous)+1)[-1]
             except ValueError:
                 title = ""  # Request only the unresolved heading during preparation.
         pending_scene = None
+        if resumed and data["illustrate"] and presentation.get("scene"):
+            pending_scene = dict(event="scene", text=lesson_text(presentation["scene"], 600))
         if title and not (ordinary or checked_preview):
             yield {"event": "title", "text": title, "layout": data["layout"]}
         invalid = False
@@ -235,7 +246,9 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
             computed = call is not None
             computed_drawing = None
             require_example = detailed or computed
-            if remote and not computed:
+            if resumed:
+                require_example = "example" in raw
+            elif remote and not computed:
                 raw, require_example = remote.slide_fields(raw, data)
             if isinstance(raw, list):
                 raise SlideError(f"Expected one slide object. Received an array of length {len(raw)}.")
@@ -262,10 +275,12 @@ def generate_slide(request, data, complete, detailed, remote=None, *, trace=None
                         if trace is not None:
                             trace["titleCorrection"] = True
                     if not computed:
-                        raw, title, measured_count = prepare(raw, data, title, need_title, require_example,
-                                                             request, complete, trace, contract=contract)
+                        if not resumed:
+                            raw, title, measured_count = prepare(raw, data, title, need_title, require_example,
+                                                                request, complete, trace, contract=contract)
                         if ordinary:
-                            call = calculation.review_page(raw, title, data, request, complete, trace)
+                            call = calculation.review_page(raw, title, data, request, complete, trace,
+                                                           budget=budget, rewritten=bool(resumed and resumed["rewritten"]))
                             if call is not None:
                                 computed = require_example = True
                     if computed:
@@ -766,7 +781,10 @@ class Classroom:
             cap = remote.output_limit
         limits = list(budget.counts.items()) if budget else []
         key = hashlib.sha256(encode([remote.identity if remote else None, request, headings, cap, limits])).digest()
-        if kind != "chat":
+        # Two retries for the same lesson and allowance can refer to different
+        # drafts. Each needs fresh reviews, even if another retry succeeded.
+        cacheable = kind != "chat" and not (budget and budget.retry_limit)
+        if cacheable:
             with self.lock:
                 hit = self.cache.get(key)
                 if hit:
@@ -803,7 +821,7 @@ class Classroom:
             if kind == "outline":
                 result = yield from generate_outline(request, complete)
             elif kind == "lesson" and data.get("sequential"):
-                slide = generate_slide(request, data, complete, detailed, remote, trace=trace)
+                slide = generate_slide(request, data, complete, detailed, remote, trace=trace, budget=budget)
                 if data.get("sceneVersion") or data.get("svg") or data.get("ramp"):
                     result = yield from slide
                 else:
@@ -893,7 +911,7 @@ class Classroom:
         finally:
             with self.lock:
                 cancelled = job and job.cancelled
-                if not cancelled and kind != "chat" and result is not None:
+                if not cancelled and cacheable and result is not None:
                     self.cache[key] = result, trace
                     if len(self.cache) > 64:
                         self.cache.popitem(last=False)

@@ -163,6 +163,8 @@ Hosted Draw and Chat ask a separate model call to read the original operands wit
 
 ## Guard audit
 
+**Resuming a section review.** The host binds a single-use retry ID to the provider, model and full lesson request, including prior cues and questions. On a DeepSeek length stop during text or section review of a conceptual continuation, it can retain the prepared fields in order, the heading and whether the rewrite has been used. The in-memory limit is 64 KiB per draft across at most 64 pending retries. Larger drafts keep only the retry allowance. This state never enters the diagnostic log. A matching retry bypasses the result cache and runs both model reviews, the usual Lean checks and final page validation again. Request identity and retention are host responsibilities.
+
 For a projected perpendicular, `lineMark` checks the foot on the supplied line and `project` checks the vanishing tangent component. The host normalizes coefficients, clips the line to the frame and lays out the right-angle mark. An independent source reading binds point coordinates, labels and the equation or named supporting pair. No auxiliary construction point is attributed to the user.
 
 For sketch circles, `Geometry.sketch_radius_fit` equates the permitted closed radius interval with the minimum size and all four canvas edges. Python reports the command index and bounds. Only matching independent readings permit a generated decorative radius change, with the other fields and all neighboring commands protected. Explicit tool calls stay strict.

@@ -69,6 +69,8 @@ export function showLessonDiagnostic(error,saved,topic,background=false){
   if(d.resumeOutputTokenCap)
     row('Retry limit',d.resumeOutputTokenCap+' tokens for the previously truncated stage on this slide'+
       (d.resumeOutputTokenCap===d.outputTokenCap?' (maximum)':''));
+  if(d.resumeSection)
+    row('Draft','Resume can recheck this draft on the same server with the same lesson and model.');
   row('Elapsed',(d.elapsedMs/1000).toFixed(1)+' s');
   row('Reference',d.id);
   const copy=get('copyDiagnostic');
