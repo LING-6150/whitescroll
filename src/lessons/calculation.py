@@ -1,5 +1,6 @@
 """One typed calculation per ordinary guided page, independent of illustrations."""
 from fractions import Fraction
+from itertools import combinations
 
 from .. import lesson_diagnostics as diagnostics
 from ..lean import guards
@@ -312,6 +313,27 @@ def _groups(lines, layout):
     return [" · ".join(lines[i*len(lines)//count:(i+1)*len(lines)//count]) for i in range(count)]
 
 
+def _arithmetic_groups(lines, layout, pause):
+    """Minimize the longest card without reordering or splitting an equation."""
+    # calculate supplies one to eight equations and one answer. Reserve the
+    # last card for the answer unless both comparison columns are needed.
+    compare = layout == "compare"
+    size = len(lines) if compare else len(lines) - 1
+    slots = min(2 if compare else 5, size)
+
+    def partition(cuts):
+        return [lines[a:b] for a, b in zip((0, *cuts), (*cuts, size))]
+
+    # At most C(7,4) partitions for the five working cards.
+    choices = (partition(cuts) for cuts in combinations(range(1, size), slots - 1))
+    rows = min(choices, key=lambda parts: max(len(pause.join(p)) for p in parts))
+    if not compare:
+        rows.append(lines[-1:])
+    if not guards.ordered_rows([line for group in rows for line in group], lines):
+        raise SlideError("The calculation cards must preserve every step and result in order.")
+    return [pause.join(group) for group in rows]
+
+
 def _cards(result, layout, zh, *, op=None, work=None):
     """Use actual tool lines for every channel, including every intermediate result."""
     if op == "statistics" and work and work.get("resultsOnly"):
@@ -361,7 +383,17 @@ def _cards(result, layout, zh, *, op=None, work=None):
     if "before" in result:
         lines = [("原条件 " if zh else "Original ") + " · ".join(result["before"]),
                  ("新条件 " if zh else "Updated ") + " · ".join(lines)]
-    groups = _groups(lines, layout)
+    pause = " · "
+    if op == "calculate":
+        # A dot between equations looks like multiplication. Join typed rows
+        # without replacing punctuation inside a user's names or units.
+        from ..subjects.calculations import output_lines
+        pause = "，" if zh else ", "
+        if "results" in result:
+            lines[-1] = pause.join(output_lines(result))
+        groups = _arithmetic_groups(lines, layout, pause)
+    else:
+        groups = _groups(lines, layout)
     count = len(groups)
     if zh:
         note = "按顺序核对各步的运算、数值和单位。"
@@ -407,7 +439,7 @@ def _cards(result, layout, zh, *, op=None, work=None):
                    ("Check the original current and voltage drops.",
                     "Compare the current and voltage drops after the replacement."))[i-1]
         steps.append(dict(say=say, label=label, fact=group, icon="-"))
-    working = " · ".join(lines)
+    working = pause.join(lines)
     answer = " · ".join(lines[-2:]) if op in ("integer_draw", "weighted_integer") else working
     recall = op in ("parallel_dc", "divisibility_probability", "finite_draws",
                     "weighted_integer", "weighted_draws", "sum_draw") and layout == "recall"
